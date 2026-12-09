@@ -26,11 +26,13 @@ jobs:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       TZ: UTC
     steps:
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
+          browsers: true
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
       - name: Offline smoke tests

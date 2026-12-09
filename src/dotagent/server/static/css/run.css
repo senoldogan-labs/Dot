@@ -529,9 +529,9 @@
 .stagebar[data-centred] .stage-title {
   position: absolute;
   top: 50%;
-  left: 50%;
+  left: var(--stage-contact-centre, 50%);
   translate: -50% -50%;
-  max-width: calc(100% - 200px);
+  max-width: var(--stage-contact-room, calc(100% - 200px));
 }
 
 .mascot-head {
@@ -615,11 +615,11 @@
   animation-play-state: var(--endless);
 }
 
-.dot-mascot[data-state="done"]:not([data-opened]) {
+.dot-mascot[data-state="done"]:where(:not([data-opened])) {
   animation: mascot-hop var(--motion-hop) ease-out 1;
 }
 
-.dot-mascot[data-state="waiting"]:not([data-opened]) {
+.dot-mascot[data-state="waiting"]:where(:not([data-opened])) {
   animation: mascot-nudge var(--motion-nudge) ease-in-out 1;
 }
 

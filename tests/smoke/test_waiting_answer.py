@@ -224,8 +224,9 @@ _ATTENTION: str = r"""async ([theme, scheme]) => {
     context.fillRect(0, 0, 1, 1);
     return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
   };
+  const block = document.querySelector(".history .turn .attention");
   const probe = document.createElement("span");
-  document.body.append(probe);
+  block.parentElement.append(probe);
   const token = (name) => {
     probe.style.color = `var(${name})`;
     return pixel(getComputedStyle(probe).color);
@@ -238,7 +239,6 @@ _ATTENTION: str = r"""async ([theme, scheme]) => {
     ink: token("--attention-ink"),
   };
   probe.remove();
-  const block = document.querySelector(".history .turn .attention");
   const read = (node, property) => pixel(getComputedStyle(node)[property]);
   const rules = [];
   for (const sheet of document.styleSheets) {

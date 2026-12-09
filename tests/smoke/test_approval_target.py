@@ -280,6 +280,21 @@ async def test_the_bell_leads_to_the_chat_that_asks_and_not_to_the_list_of_chats
                     page: Page = await browser.new_page(
                         viewport={"width": width, "height": 900}, reduced_motion="reduce"
                     )
+                    # Step the live safety-net poll without advancing the stream's silence timer.
+                    await page.add_init_script("""
+                        window.livePolls = new Map();
+                        const start = window.setInterval.bind(window);
+                        const stop = window.clearInterval.bind(window);
+                        window.setInterval = (callback, every, ...args) => {
+                            const id = start(callback, every, ...args);
+                            if (every === 60000) window.livePolls.set(id, () => callback(...args));
+                            return id;
+                        };
+                        window.clearInterval = (id) => {
+                            window.livePolls.delete(id);
+                            stop(id);
+                        };
+                    """)
                     await page.goto(ui_url(host, port, TOKEN))
                     older, _first = await _asking(runtime, manager, f"Write the shelves (bell, {width})")
                     # A newer approval waits too: the store lists them newest first, and the bell must lead to the one
@@ -300,10 +315,12 @@ async def test_the_bell_leads_to_the_chat_that_asks_and_not_to_the_list_of_chats
                     # The newer one waits still, and the bell leads there now.
                     await expect(bell).to_be_visible()
                     await expect(bell).to_have_attribute("href", f"#/runs/{newer.run_id}")
+                    await page.wait_for_function("() => window.livePolls.size > 0")
                     await runtime.store.decide_approval(newer.id, "denied", "test", "")
-                    # Nothing waits now, and the bell hides with the card — the page reads the approvals again on its
-                    # own clock (every fifteen seconds) when nothing told it they changed.
-                    await expect(page.locator(".pill.warn").first).to_be_hidden(timeout=20_000)
+                    # No event was emitted. Drive the normal live refresh timer, not a reconnect.
+                    async with page.expect_response(re.compile(r"/api/approvals\?status=pending&limit=100$")):
+                        await page.evaluate("for (const tick of window.livePolls.values()) tick()")
+                    await expect(bell).to_be_hidden()
                     await page.close()
             finally:
                 await browser.close()

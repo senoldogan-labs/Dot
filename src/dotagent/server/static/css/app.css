@@ -5706,9 +5706,11 @@ dialog.modal.versions-dialog {
    words on the chat's own ground, as wide as the text column, with no fill, corner or padding of a bubble; the owner's
    bubble stays as it is. */
 :root[data-dot-messages="plain"] :is(.answer, .bubble.say, .turn-say) > .prose:not(:empty) {
+  /* Use the column's full width, without letting a wide table or code line size the grid item. Those scroll inside it. */
+  justify-self: stretch;
   width: auto;
-  /* The column's full width, as the phone draws its plain messages (item 2670): no share of the row narrows it. */
-  max-width: none;
+  min-width: 0;
+  max-width: 100%;
   /* The first line stands level with the face beside it, as it did in the bubble. */
   padding: var(--space-1) 0 0;
   border-radius: 0;

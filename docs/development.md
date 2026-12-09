@@ -50,7 +50,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   and UI tests and its end to end. The `chat-detail` and `settings-detail` iOS shards run the fixture-based UI tests
   for those screens. The end-to-end settings job also runs the daemon walk against its throwaway local daemon and
   scripted model. `smoke-macos.yml` runs all the offline smoke tests (where a break only macOS shows in a
-  portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). A
+  portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). The
+  macOS smoke job prepares the bundled browsers for the offline cases that use them. A
   branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml

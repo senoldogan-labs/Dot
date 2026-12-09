@@ -688,8 +688,14 @@ function beginSession() {
       back: backFrom(found, linked),
     });
     setPageTitle(t("main.titleDot", { title: found.route.title }));
+    const ticket = ++asked;
     const ctx = {
       params: found.params,
+      onRunThread: (runId, threadId) => {
+        if (ticket === asked) {
+          shell.setRunThread(runId, threadId);
+        }
+      },
       navigate: (target) => {
         location.hash = `#${target}`;
       },
@@ -709,7 +715,6 @@ function beginSession() {
       // Ask `hook` before this page is left; false keeps the page and the address. Returns what takes the hook away.
       onBeforeLeave: (hook) => leaving.onBeforeLeave(hook),
     };
-    const ticket = ++asked;
     try {
       const view = found.route.view ?? (await found.route.load());
       if (ticket !== asked) {
@@ -785,6 +790,7 @@ function beginSession() {
       liftCurtain();
       disposeView();
       disposeView = () => undefined;
+      clearStage();
       shell.dispose();
     },
   };

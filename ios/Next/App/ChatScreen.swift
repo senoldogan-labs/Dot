@@ -112,6 +112,7 @@ func keepsEndOverGrownInset(before: HeightFacts, now: HeightFacts, pinned: Bool,
 /// What stands at a chat's end: its last row, and the line under it that says a run starts or works. The chat follows
 /// a change of it, never a change of its height (item 1932).
 struct ChatEnd: Equatable {
+    let thread: String
     let last: TranscriptItem?
     let starting: Bool
     let run: String?
@@ -414,18 +415,6 @@ struct ChatScreen: View {
 
     // MARK: The transcript
 
-    /// Shows the chat's end while the owner is there: a few scrolls over half a second, then none. The lazy stack learns
-    /// the true heights of the rows a scroll brings into sight, so one scroll lands short of the end; the later passes
-    /// reach it, and the follow ends there instead of chasing every height change (item 1932). The first pass waits for
-    /// the next turn of the main actor, after the new words are laid out, so they never stand under the composer.
-    private func showEnd() async {
-        for pause in [0, 60, 150, 300] {
-            do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
-            guard pinned, !ownerScrolls else { return }
-            position.scrollTo(edge: .bottom)
-        }
-    }
-
     @ViewBuilder private func content(_ drawn: ChatDrawn) -> some View {
         let items: [TranscriptItem] = drawn.items
         if chat?.freshness == .deleted, items.isEmpty {
@@ -544,7 +533,7 @@ struct ChatScreen: View {
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.m)
             .modifier(TimeShift(reveal: timeReveal))
-            // The transcript's very end, for the scroll that keeps it above a grown composer (`EndHoldFollow`).
+            // The real end of the transcript, shared by opening, following and composer growth (`EndHoldFollow`).
             .background(alignment: .bottom) { Color.clear.frame(height: 1).id(EndHoldFollow.endID) }
         }
         // The window's first block stays where it is once the chat's view is in (item 2633): a block that streams in at the
@@ -603,20 +592,9 @@ struct ChatScreen: View {
             atEnd = now.atEnd
             pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, ownerMovedUp: now.offset < before.offset)
         }
-        // A height that moves after the opening (a picture, a card, a work log group, markdown measured late) asks for one
-        // pass once it has stopped moving (`EndHold`), in a modifier of its own so that a move never draws this screen.
-        .modifier(EndHoldFollow(thread: thread, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd, position: $position))
-        // New words are followed when the transcript's end changes, never when its height does (item 1932): a lazy
-        // stack estimates the rows out of sight, so its height moves as rows come into sight, and following each move
-        // scrolled, which brought other rows into sight, which moved the height again, without end (the asks scene
-        // held the phone at 100 % CPU). A newer end cancels the older one's passes.
-        .task(id: ChatEnd(last: items.last, starting: startingSince != nil, run: activeRun?.id)) {
-            await showEnd()
-        }
-        .task(id: thread) {
-            try? await Task.sleep(for: .milliseconds(80))
-            await showEnd()
-        }
+        .modifier(EndHoldFollow(
+            end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
+            pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         .safeAreaInset(edge: .bottom) { bottom(items) }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
@@ -1388,22 +1366,30 @@ private struct ScrollJumpFollow<Content: View>: View {
 /// Here a move draws this modifier alone, never the rows. The follow's facts are the screen's, read when a move or a pass
 /// comes (a binding read there is the value now, and draws nothing when it changes). A new chat starts with a new hold.
 private struct EndHoldFollow: ViewModifier {
-    let thread: String
+    let end: ChatEnd
     @Binding var pinned: Bool
     @Binding var ownerScrolls: Bool
     @Binding var atEnd: Bool
-    @Binding var position: ScrollPosition
     @State private var hold: EndHold = EndHold()
     @State private var settleTick: Int = 0
 
-    /// The id of the transcript's last point, which the scroll over a grown composer goes to.
     static let endID: String = "chat.transcript.end"
 
     func body(content: Content) -> some View {
-        // The scroll over a grown composer goes through the reader, not `position`: a change of `position` draws the whole
-        // chat screen again, once per line the composer takes (`testTypingDoesNotDrawTheChatAgain`).
+        // Target the last layout point, not the lazy stack's estimated bottom offset. Use the reader without changing
+        // the screen's position binding: the follow should not draw the rows again, just as when the composer grows.
         ScrollViewReader { reader in
             follow(content, reader: reader)
+        }
+    }
+
+    private func showEnd(_ reader: ScrollViewProxy) async {
+        // One cancellable sequence for an open or a new end. Late rows get a few passes to measure; touching the
+        // transcript stops them, and a new end cancels the old sequence (item 1932).
+        for pause in [0, 60, 150, 300] {
+            do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
+            guard !Task.isCancelled, pinned, !ownerScrolls else { return }
+            reader.scrollTo(Self.endID, anchor: .bottom)
         }
     }
 
@@ -1427,10 +1413,11 @@ private struct EndHoldFollow: ViewModifier {
                 guard settleTick > 0 else { return }
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
                 if hold.take(pinned: pinned, ownerScrolls: ownerScrolls, atEnd: atEnd) {
-                    position.scrollTo(edge: .bottom)
+                    reader.scrollTo(Self.endID, anchor: .bottom)
                 }
             }
-            .onChange(of: thread) { _, _ in hold = EndHold() }
+            .task(id: end) { await showEnd(reader) }
+            .onChange(of: end.thread) { _, _ in hold = EndHold() }
     }
 }
 

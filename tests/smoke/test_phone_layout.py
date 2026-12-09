@@ -169,7 +169,11 @@ async def _at_work(runtime: Runtime, run: RunRecord) -> None:
 _EDGES: str = "(node) => { const box = node.getBoundingClientRect(); return { left: box.left, right: box.right }; }"
 
 
-async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(own_home: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("header", ["default-mascot", "optional-breadcrumb"])
+async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(
+    own_home: Path, tmp_path: Path, header: str
+) -> None:
+    mascot: bool = header == "default-mascot"
     with _site() as site:
         async with _served(own_home, site) as (runtime, manager, address), async_playwright() as playwright:
             run: RunRecord = await manager.start(
@@ -188,6 +192,9 @@ async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(own_
                         **playwright.devices[_OWNERS_PHONE], color_scheme=scheme, reduced_motion="reduce"
                     )
                     page: Page = await context.new_page()
+                    # Keep the complete walk in both app configurations; default is never changed.
+                    if not mascot:
+                        await page.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
                     await page.goto(ui_url("127.0.0.1", port, TOKEN))
                     await page.goto(f"{address}/#/runs/{run.id}")
                     bar: Locator = page.locator("header.stagebar")
@@ -195,9 +202,14 @@ async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(own_
                     # slash, the chat's title) and the tools, on one line of 52 px, none on glass; the breadcrumb
                     # stands clear of the way back and of the tools.
                     await expect(bar.locator(".stage-name")).to_have_text("Dot")
-                    await expect(bar.locator(".stage-title .stage-badge")).to_be_visible()
-                    await expect(bar.locator(".stage-heading-title")).to_be_visible()
-                    await expect(bar.locator(".stage-heading-sub")).to_be_hidden()
+                    if mascot:
+                        await expect(bar.locator(".stage-title .dot-mascot")).to_be_visible()
+                        await expect(bar.locator(".stage-title .mascot-name")).to_have_text("Dot")
+                        await expect(bar).to_have_attribute("data-centred", "")
+                    else:
+                        await expect(bar.locator(".stage-title .stage-badge")).to_be_visible()
+                        await expect(bar.locator(".stage-heading-title")).to_be_visible()
+                        await expect(bar.locator(".stage-heading-sub")).to_be_hidden()
                     # The tools come as the run's helpers and screen do: the breadcrumb gives way to them, so it is
                     # read once they are there, and given a moment to settle.
                     await expect(bar.get_by_role("button", name="Show the helpers")).to_be_visible()
@@ -209,13 +221,35 @@ async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(own_
                             break
                         await page.wait_for_timeout(100)
                     assert opener["right"] <= named["left"] and named["right"] <= tools["left"], (opener, named, tools)
-                    assert await bar.locator(".stagebar-row").evaluate("(row) => row.offsetHeight") == 52
+                    row_height = await bar.locator(".stagebar-row").evaluate("(row) => row.offsetHeight")
+                    if mascot:
+                        assert row_height >= 76
+                        viewport_center = await page.evaluate("window.innerWidth / 2")
+                        assert abs((named["left"] + named["right"]) / 2 - viewport_center) < 1
+                    else:
+                        assert row_height == 52
                     assert await bar.evaluate("(node) => getComputedStyle(node).position") == "sticky"
                     helpers_button: Locator = bar.get_by_role("button", name="Show the helpers")
                     await expect(helpers_button).to_have_text(str(len(_HELPERS)))
                     screen_button: Locator = bar.get_by_role("button", name="Show Dot's computer")
                     await expect(screen_button).to_be_visible()
                     await expect(bar.get_by_role("button", name="Task details")).to_be_visible()
+                    if mascot:
+                        original = page.viewport_size
+                        assert original is not None
+                        await page.set_viewport_size({"width": 390, "height": original["height"]})
+                        await page.wait_for_function(
+                            """() => {
+                              const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+                              const head = bounds(".stage-title");
+                              return bounds(".stagebar-left").right <= head.left
+                                && head.right <= bounds(".stage-tools").left;
+                            }"""
+                        )
+                        await expect(bar.get_by_role("button", name="Show Dot's computer")).to_be_visible()
+                        await expect(bar.get_by_role("button", name="Show the helpers")).to_be_visible()
+                        await expect(bar.get_by_role("button", name="Task details")).to_be_visible()
+                        await page.set_viewport_size(original)
                     # The one capsule over the composer (item 1383): the run's time, its helpers and what is queued.
                     capsule: Locator = page.locator(".dockbar-capsule")
                     await expect(capsule.locator('[data-segment="status"]')).to_contain_text("Waiting for 2 helpers")
@@ -318,10 +352,21 @@ async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(own_
                 # (item 2744: Call Dot stands in it); the line over the composer is there too while the run works
                 # (item 352).
                 wide: Page = await browser.new_page(viewport={"width": 1280, "height": 800})
+                if not mascot:
+                    await wide.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
                 await wide.goto(ui_url("127.0.0.1", port, TOKEN))
                 await wide.goto(f"{address}/#/runs/{run.id}")
                 await expect(wide.locator(".stage-title .stage-name")).to_be_visible()
-                await expect(wide.locator(".stage-heading-title")).to_be_visible()
+                if mascot:
+                    await expect(wide.locator(".stage-title .dot-mascot")).to_be_visible()
+                    await expect(wide.locator(".stagebar")).to_have_attribute("data-centred", "")
+                    wide_title = await wide.locator(".stage-title").evaluate(_EDGES)
+                    wide_row = await wide.locator(".stagebar-row").evaluate(_EDGES)
+                    wide_tools = await wide.locator(".stage-tools").evaluate(_EDGES)
+                    assert wide_title["right"] <= wide_tools["left"], (wide_title, wide_tools)
+                    assert abs((wide_title["left"] + wide_title["right"]) - (wide_row["left"] + wide_row["right"])) < 2
+                else:
+                    await expect(wide.locator(".stage-heading-title")).to_be_visible()
                 await expect(wide.locator(".stage-tools button:visible")).to_have_count(2)
                 await expect(wide.locator(".stage-tools .stage-more")).to_have_attribute("aria-label", "More for Dot")
                 await expect(wide.locator(".capsule")).to_contain_text("Waiting for 2 helpers")

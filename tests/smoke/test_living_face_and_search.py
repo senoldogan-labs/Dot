@@ -229,8 +229,15 @@ async def test_a_working_chat_wears_its_face_living_and_the_search_has_chips_wid
             await expect(glowing).to_have_count(1)
             await expect(glowing).to_have_css("animation-name", "face-glow")
             await still.close()
-            # The chat's own bar shows the living face while its run works; stopped, the bar and the row rest.
+            # Observe the same live run in both header styles, without changing the app default.
+            default: Page = await _open(browser, address, _LOOKS[0])
+            await default.goto(default.url.split("#")[0] + f"#/runs/{build.id}")
+            mascot: Locator = default.locator(".stage-title .dot-mascot")
+            await expect(mascot).to_have_attribute("data-state", "working")
+            await expect(mascot).to_have_css("animation-name", "mascot-bob")
+            # The optional breadcrumb still shows the living face while its run works.
             page = await _open(browser, address, _LOOKS[0])
+            await page.evaluate("localStorage.setItem('dot.mascot', 'hidden')")
             await page.goto(page.url.split("#")[0] + f"#/runs/{build.id}")
             await expect(page.locator(".waiting")).to_have_count(0)
             bar: Locator = page.locator(".stage-badge")
@@ -240,6 +247,9 @@ async def test_a_working_chat_wears_its_face_living_and_the_search_has_chips_wid
             async with asyncio.timeout(_RUN_WAIT_S):
                 assert (await manager.wait(build.id)).status == "cancelled"
             await expect(bar.locator(".avatar[data-living]")).to_have_count(0)
+            await expect(mascot).to_have_attribute("data-state", "idle")
+            await expect(mascot).to_have_css("animation-name", "none")
+            await default.close()
             row: Locator = page.locator(f"#sidebar a.side-run[href='#/runs/{build.id}']")
             await expect(row.locator(".side-badge-face .avatar")).to_have_count(1)
             await expect(page.locator("#sidebar [data-living]")).to_have_count(0)

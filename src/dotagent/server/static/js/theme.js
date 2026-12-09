@@ -284,9 +284,32 @@ export function followBarColour() {
   meta.name = "theme-color";
   document.head.append(meta);
   const paintBar = () => {
+    // A chat can give its stage a different ground from the body's (item 2997). If the bar is transparent,
+    // find the first ground it actually shows.
+    for (let node = document.querySelector(".stagebar"); node !== null; node = node.parentElement) {
+      const colour = getComputedStyle(node).backgroundColor;
+      if (colour !== "transparent" && colour !== "rgba(0, 0, 0, 0)") {
+        meta.content = colour;
+        return;
+      }
+    }
     meta.content = getComputedStyle(document.body).backgroundColor;
   };
-  paintBar();
+  const app = document.getElementById("app");
+  const layout = new MutationObserver(paintBar);
+  const mounted = () => {
+    layout.disconnect();
+    const shell = app?.querySelector(":scope > .shell");
+    if (shell !== undefined && shell !== null) {
+      layout.observe(shell, { attributeFilter: ["data-layout"] });
+    }
+    paintBar();
+  };
+  if (app !== null) {
+    // Only the app's direct children and the shell's route can change the visible bar, never chat mutations.
+    new MutationObserver(mounted).observe(app, { childList: true });
+  }
+  mounted();
   new MutationObserver(paintBar).observe(document.documentElement, { attributeFilter: ["data-scheme", "data-theme", "data-contrast", "style"] });
   SYSTEM_DARK.addEventListener("change", paintBar);
 }

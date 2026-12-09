@@ -242,25 +242,48 @@ final class SyncTests: XCTestCase {
     }
 
     func testTheBackoffStartsAgainOnlyAfterAConnectionStayedUpThirtySeconds() async throws {
+        func waitForBothStreams() async throws {
+            _ = try await snapshot(of: rig.store, "both streams live") {
+                $0.transport == .up && $0.list.freshness == .live && $0.chats["thr_1"]?.freshness == .live
+            }
+            // The fake may deliver HTTP headers before it registers the stream that dropStreams and pushRaw use.
+            try await daemonState(daemon, "both streams registered") {
+                $0.openStreams(of: "/api/threads/stream") == 1 && $0.openStreams(of: "/api/threads/thr_1/stream") == 1
+            }
+        }
+
         _ = try await openLive()
+        try await waitForBothStreams()
         // Two quick breaks: the second wait is longer than the first.
         var sleeps: Int = rig.clock.askedCount
         daemon.dropStreams()
         _ = try await snapshot(of: rig.store, "broken") { $0.transport == .reconnecting(attempt: 1) }
         try await rig.clock.advancePastSleep(of: 0.5, count: 2, since: sleeps)
-        _ = try await snapshot(of: rig.store, "up") { $0.transport == .up }
+        try await waitForBothStreams()
         sleeps = rig.clock.askedCount
         daemon.dropStreams()
         _ = try await snapshot(of: rig.store, "broken again soon after") { $0.transport == .reconnecting(attempt: 2) }
         try await rig.clock.advancePastSleep(of: 1, count: 2, since: sleeps)
-        _ = try await snapshot(of: rig.store, "up again") { $0.transport == .up }
-        // Up for 30 s (keepalives keep it alive), then a break: the count starts again.
-        for _ in 0..<6 {
-            daemon.pushRaw(": keepalive\n\n", thread: nil)
+        try await waitForBothStreams()
+        let listOpens: Int = daemon.count("GET", "/api/threads/stream")
+        let chatOpens: Int = daemon.count("GET", "/api/threads/thr_1/stream")
+        // A visible frame after each keepalive proves both readers actually received bytes before time advances.
+        for index in 0..<6 {
+            let heard: Int = await rig.store.snapshot.heard
+            let words: String = "Beat \(index). "
+            daemon.pushRaw(
+                ": keepalive\n\ndata: " + #"{"id":1,"run_id":"run_1","ts":1,"kind":"run_started","data":{}}"# + "\n\n",
+                thread: nil
+            )
             daemon.pushRaw(": keepalive\n\n", thread: "thr_1")
-            await settle()
-            rig.clock.advance(5.5)
+            daemon.delta("run_1", words, step: 1)
+            _ = try await snapshot(of: rig.store, "both keepalives reached their readers") {
+                $0.heard > heard && $0.chats["thr_1"]?.writing["run_1"]?.hasSuffix(words) == true
+            }
+            rig.clock.advance(5)
         }
+        XCTAssertEqual(daemon.count("GET", "/api/threads/stream"), listOpens, "the same list stream stayed up for 30 s")
+        XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/stream"), chatOpens, "the same chat stream stayed up for 30 s")
         daemon.dropStreams()
         _ = try await snapshot(of: rig.store, "the count started again") { $0.transport == .reconnecting(attempt: 1) }
     }

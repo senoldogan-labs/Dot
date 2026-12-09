@@ -33,8 +33,6 @@ NOTE: str = "I prefer short answers."
 # Long enough for a second save, sent with the first, to be sent and stored too.
 _SETTLE_S: float = 0.5
 _PROOF: re.Pattern[str] = re.compile(r"/api/proof\?")
-# Long enough for the page to try a stream that is not answered twice (it waits 0.5 s, then 1 s).
-_RETRIES_MS: int = 1200
 
 
 async def _access_key_box(page: Page) -> Locator:
@@ -208,33 +206,37 @@ async def test_a_stream_is_said_to_be_live_only_once_the_server_has_taken_it(pag
 
     await page.route("**/api/unavailable-stream*", unavailable)
     told: JsonValue = await page.evaluate(
-        """async (waitMs) => {
+        """async () => {
             const { follow } = await import("/js/api.js");
-            const statesOf = async (path) => {
+            const statesOf = async (path, count) => {
                 const states = [];
                 const controller = new AbortController();
-                const following = follow({
-                    path,
-                    after: 0,
-                    signal: controller.signal,
-                    onMessage: () => undefined,
-                    onState: (state) => states.push(state),
-                    isFinished: () => false,
-                });
-                await new Promise((resolve) => setTimeout(resolve, waitMs));
-                controller.abort();
-                await following;
-                return states;
+                const deadline = setTimeout(() => controller.abort(), 15000);
+                try {
+                    await follow({
+                        path,
+                        after: 0,
+                        signal: controller.signal,
+                        onMessage: () => undefined,
+                        onState: (state) => {
+                            states.push(state);
+                            if (states.length === count) queueMicrotask(() => controller.abort());
+                        },
+                        isFinished: () => false,
+                    });
+                    return states;
+                } finally {
+                    clearTimeout(deadline);
+                    controller.abort();
+                }
             };
-            return [await statesOf("/unavailable-stream"), await statesOf("/stream")];
-        }""",
-        _RETRIES_MS,
+            return [await statesOf("/unavailable-stream", 2), await statesOf("/stream", 1)];
+        }"""
     )
     assert isinstance(told, list) and len(told) == 2, told
     refused, taken = told
-    # However often the page tried the stream the server refused in that time (twice on a Mac, once on a slower
-    # runner, item 486), it never said it was live; the one the server took is.
-    assert isinstance(refused, list) and refused and set(refused) == {"reconnecting"}, told
+    # Neither attempt against the stream that was refused is live. The first accepted attempt is.
+    assert refused == ["reconnecting", "reconnecting"], told
     assert taken == ["live"], told
 
 

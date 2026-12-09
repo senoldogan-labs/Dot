@@ -1,12 +1,13 @@
 """What the owner does on the phone with no link is kept and sent once when it is back (item 1523): a message made
 with no link shows at once under the chat as "Waiting to send", survives the page being killed, goes once and in order
-when the link returns (the daemon's queue is counted), is not sent twice when an answer is lost after the daemon took
-it (the key the daemon dedupes by), can be taken back to be edited, is left to the owner when it waited more than a day,
+when the link returns (the daemon's saved owner messages are counted), is not sent twice when an answer after the
+daemon took it is lost (the key the daemon dedupes by), can be taken back to be edited or left to the owner after a day,
 and an answer to a question that was answered meanwhile says so. A real daemon in a throw-away home; Chromium with a
 phone's screen sent offline with ``context.set_offline`` (Playwright's WebKit cannot be sent offline).
 """
 
 import asyncio
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -49,11 +50,17 @@ async def _queued(working: Scene) -> list[str]:
     return [message.text for message in held]
 
 
-async def _until_queued(working: Scene, count: int) -> None:
-    """Wait until the daemon's queue of the chat holds ``count`` messages."""
+async def _sent(working: Scene) -> list[str]:
+    """The owner messages the daemon recorded in this chat's run."""
+    return await working.runtime.store.owners_steers(working.run.thread_id)
+
+
+async def _until_sent(working: Scene, expected: list[str]) -> None:
+    """Wait for every expected message to be recorded, then check its exact order and count."""
     async with asyncio.timeout(20):
-        while len(await _queued(working)) < count:  # noqa: ASYNC110
+        while len(await _sent(working)) < len(expected):  # noqa: ASYNC110
             await asyncio.sleep(0.2)
+    assert await _sent(working) == expected
 
 
 async def _settled(page: Page) -> None:
@@ -108,6 +115,7 @@ async def test_a_message_made_with_no_link_waits_survives_the_page_and_goes_once
             # The box is empty: the message is the outbox's now.
             await expect(page.locator(".composer textarea").first).to_have_value("")
             assert await _queued(working) == before
+            assert await _sent(working) == []
 
             # The page is killed and opened again with no link: the message is still waiting, once.
             await page.close()
@@ -121,9 +129,8 @@ async def test_a_message_made_with_no_link_waits_survives_the_page_and_goes_once
             # The link is back: it goes once, in order, and the row is gone.
             await context.set_offline(False)
             await expect(row).to_have_count(0, timeout=20_000)
-            await _until_queued(working, 2)
-            await asyncio.sleep(1.5)
-            assert await _queued(working) == [*before, _WORDS]
+            await _until_sent(working, [_WORDS])
+            assert await _queued(working) == before
             await context.close()
         finally:
             await browser.close()
@@ -144,8 +151,8 @@ async def test_a_database_that_never_answers_does_not_hold_up_what_is_sent(login
             await _settled(page)
             before: list[str] = await _queued(working)
             await _send(page, _WORDS)
-            await _until_queued(working, len(before) + 1)
-            assert await _queued(working) == [*before, _WORDS]
+            await _until_sent(working, [_WORDS])
+            assert await _queued(working) == before
             await expect(page.locator(".outbox-row")).to_have_count(0)
             await context.close()
         finally:
@@ -168,11 +175,11 @@ async def test_a_mac_page_with_its_network_down_still_sends_to_the_dot_on_the_sa
             await context.add_init_script("Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false })")
             page: Page = await open_chat(context, working.address, working.token, working.run.id)
             await expect(page.locator(".composer textarea").first).to_be_visible(timeout=20_000)
-            await page.wait_for_timeout(1500)
+            await _settled(page)
             before: list[str] = await _queued(working)
             await _send(page, _WORDS)
-            await _until_queued(working, len(before) + 1)
-            assert await _queued(working) == [*before, _WORDS]
+            await _until_sent(working, [_WORDS])
+            assert await _queued(working) == before
             assert await page.locator(".outbox-row").count() == 0
             assert await page.locator(".link-line:not([hidden])").count() == 0
             await context.close()
@@ -181,30 +188,43 @@ async def test_a_mac_page_with_its_network_down_still_sends_to_the_dot_on_the_sa
 
 
 async def test_a_message_whose_answer_was_lost_after_the_daemon_took_it_is_one_message(
-    login_env: dict[str, str],
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with scene(login_env, "work") as working, async_playwright() as playwright:
         browser, context, page = await _phone_at_work(playwright, working, "block")
         try:
             before: list[str] = await _queued(working)
-            taken: list[str] = []
+            placed = Mock(wraps=working.manager.steer_at_work)
+            monkeypatch.setattr(working.manager, "steer_at_work", placed)
+            attempts: list[str] = []
+            retried = asyncio.Event()
 
             async def lose_the_answer(route: Route) -> None:
-                if route.request.method != "POST" or taken:
+                if route.request.method != "POST":
                     await route.continue_()
                     return
-                # The daemon takes the message; its answer never reaches the page.
-                await route.fetch()
-                taken.append(route.request.post_data or "")
-                await route.abort("failed")
+                attempts.append(route.request.post_data or "")
+                response = await route.fetch()
+                assert response.ok and (await response.json())["steered_run_id"] == working.run.id
+                if len(attempts) == 1:
+                    # The daemon takes the message; its successful answer never reaches the page.
+                    await route.abort("failed")
+                    return
+                await route.fulfill(response=response)
+                retried.set()
 
             await page.route("**/api/threads/*/queue", lose_the_answer)
             await _send(page, _WORDS)
             # The page was told nothing came of it, kept the message, and sent it again with the same key.
+            async with asyncio.timeout(20):
+                await retried.wait()
             await expect(page.locator(".outbox-row")).to_have_count(0, timeout=30_000)
-            await asyncio.sleep(2.0)
-            assert len(taken) == 1
-            assert await _queued(working) == [*before, _WORDS]
+            assert len(attempts) == 2 and attempts[0] == attempts[1]
+            # Both HTTP replies have now been computed. Counting placement calls detects a duplicate
+            # even if the run has not yet read and recorded the second message.
+            placed.assert_called_once()
+            await _until_sent(working, [_WORDS])
+            assert await _queued(working) == before
             await context.close()
         finally:
             await browser.close()
@@ -237,14 +257,13 @@ async def test_a_message_taken_back_to_be_edited_is_not_sent_and_one_that_waited
             await expect(row).to_contain_text("Not sent", timeout=20_000)
             await expect(row).to_contain_text("waited more than a day")
             await expect(row.get_by_role("button", name="Send again")).to_be_visible()
-            await asyncio.sleep(2.0)
             assert await _queued(working) == before
+            assert await _sent(working) == []
             # Send again goes under a new key, once.
             await row.get_by_role("button", name="Send again").click()
             await expect(row).to_have_count(0, timeout=20_000)
-            await _until_queued(working, len(before) + 1)
-            await asyncio.sleep(1.5)
-            assert await _queued(working) == [*before, "An old thought."]
+            await _until_sent(working, ["An old thought."])
+            assert await _queued(working) == before
             await context.close()
         finally:
             await browser.close()

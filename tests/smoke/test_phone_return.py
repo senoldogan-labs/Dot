@@ -481,6 +481,17 @@ async def test_a_phone_back_from_the_background_keeps_its_chat_still_while_the_n
         try:
             context: BrowserContext = await _phone(browser, playwright, "dark", "allow")
             page: Page = await _chat_page(context, proxy, run)
+            # Dot's row shares the section cap, so the oldest fixture chat is behind Show more. Exercise that actual
+            # control before the watch so all three DOM nodes exist and the identity checks below cover them all.
+            await page.get_by_role("button", name="Show sidebar").click()
+            oldest: Locator = page.locator(f'.side-chat[data-chat="{earlier[0]}"]')
+            await expect(oldest).to_have_count(0)
+            await page.get_by_role("button", name="Show 1 more").click()
+            for chat_id in earlier:
+                await expect(page.locator(f'.side-chat[data-chat="{chat_id}"]')).to_be_visible()
+            await page.keyboard.press("Escape")
+            await expect(page.locator(".shell")).to_have_attribute("data-sidebar", "closed")
+            await expect(page.locator(".sidebar")).not_to_be_in_viewport()
             # Back while the network wakes: the chat stays still and says nothing; the missed steps come once the
             # network is there; the rows that did not change are the rows that were there.
             await _away_and_back(page, proxy, _WAKE_S)
@@ -562,8 +573,10 @@ async def test_dot_opened_again_shows_the_chat_in_place_and_the_bar_takes_the_pa
         title: str = (await runtime.store.get_thread(run.thread_id)).title
         browser: Browser = await playwright.webkit.launch(headless=True)
         try:
-            for scheme in ("light", "dark"):
+            for scheme, mascot in (("light", True), ("dark", True), ("light", False)):
                 context: BrowserContext = await _phone(browser, playwright, scheme, "allow")
+                if not mascot:
+                    await context.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
                 page: Page = await _chat_page(context, proxy, run)
                 # The browser's bar takes the colour the page's bar shows: its own ground, or, a chat's bar standing
                 # on nothing since item 1113, the ground of what it stands on.
@@ -587,8 +600,14 @@ async def test_dot_opened_again_shows_the_chat_in_place_and_the_bar_takes_the_pa
                 # Dot answers. A clock of its own would measure how loaded the Mac is (538 ms on a CI runner).
                 in_place_ms: float = _IN_PLACE_S * 1000 - (time.monotonic() - started) * 1000
                 assert in_place_ms > 0, f"the page took {_IN_PLACE_S - in_place_ms / 1000:.1f} s to open"
-                await expect(again.locator(".waiting .stage-heading-title")).to_have_text(title, timeout=in_place_ms)
-                await expect(again.locator(".waiting .stage-name")).to_be_visible(timeout=100)
+                if mascot:
+                    await expect(again.locator(".waiting .mascot-name")).to_have_text("Dot", timeout=in_place_ms)
+                    await expect(again.locator(".waiting .dot-mascot")).to_be_visible()
+                else:
+                    await expect(again.locator(".waiting .stage-heading-title")).to_have_text(
+                        title, timeout=in_place_ms
+                    )
+                    await expect(again.locator(".waiting .stage-name")).to_be_visible(timeout=100)
                 named: str = await again.locator(".waiting .stage-name").inner_text()
                 await expect(again.locator(".waiting .composer textarea")).to_be_visible(timeout=100)
                 waiting: dict[str, list[int]] = await _places(again, ".waiting")
@@ -603,16 +622,20 @@ async def test_dot_opened_again_shows_the_chat_in_place_and_the_bar_takes_the_pa
                 await expect(again.locator(".waiting")).to_have_count(0)
                 await again.screenshot(path=str(tmp_path / f"again-shown-{scheme}.png"))
                 shown: dict[str, list[int]] = await _places(again, ".shell")
-                # The composer and the bar's breadcrumb are where they were, the name the same (items 1101 and 1328):
-                # the bar's tools and pills are only on the page, so the breadcrumb starts at the same place and is as
-                # tall, and only its end, which the tools come to, gives way: it never grows or moves when the page
-                # comes.
                 assert waiting["composer"] == shown["composer"], (waiting, shown)
-                assert waiting["title"][:2] == shown["title"][:2] and waiting["title"][3] == shown["title"][3], (
-                    waiting,
-                    shown,
-                )
-                assert waiting["title"][2] >= shown["title"][2], (waiting, shown)
+                if mascot:
+                    await expect(again.locator(".shell .dot-mascot")).to_be_visible()
+                    # The word of live work may be wider than the idle mascot, but its centre, top and height stay put.
+                    old, live = waiting["title"], shown["title"]
+                    assert abs((2 * old[0] + old[2]) - (2 * live[0] + live[2])) <= 2, (waiting, shown)
+                    assert old[1::2] == live[1::2], (waiting, shown)
+                else:
+                    # The tools give the visible breadcrumb less room. Its left, top and height do not move.
+                    assert waiting["title"][:2] == shown["title"][:2] and waiting["title"][3] == shown["title"][3], (
+                        waiting,
+                        shown,
+                    )
+                    assert waiting["title"][2] >= shown["title"][2], (waiting, shown)
                 await expect(again.locator(".shell .stage-name")).to_have_text(named)
                 assert await again.evaluate("() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2")
                 # The shell came from the copy: no script or style sheet was asked of the daemon.
@@ -711,6 +734,9 @@ async def test_a_page_that_an_update_left_behind_says_so_in_place_and_loads_agai
                     await route.continue_()
 
             await page.route("**/api/status", status)
+            # Refocusing refreshes the status without waiting for the live stream's idle safety poll.
+            async with page.expect_response("**/api/status"):
+                await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
             banner = page.locator(".banner.update")
             await expect(banner).to_be_visible(timeout=20_000)
             await expect(banner).to_contain_text("Dot was updated since this page was loaded")

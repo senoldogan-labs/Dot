@@ -270,8 +270,9 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
                     await expect(page).to_have_url(f"http://{host}:{port}/#/runs/{asking.id}")
                     # In the parent's chat, the delegated run's card shows its progress and opens its own page.
                     await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
-                    # While the parent works, its send is its Stop as long as the box is empty (item 120).
-                    await expect(page.locator(".dock .btn.send")).to_have_attribute("aria-label", "Stop")
+                    # While the parent works, the composer still sends; its work line offers Stop (item 2950).
+                    await expect(page.locator(".dock .btn.send")).to_have_attribute("aria-label", "Send")
+                    await expect(page.get_by_role("button", name="Stop this task", exact=True)).to_be_visible()
                     child_card = page.locator("details.child")
                     await expect(child_card).to_have_count(1)
                     # Its last line says what it does now, the shell call it waits in (item 310), read from its events.

@@ -200,7 +200,43 @@ async def _follow_up_walk(page: Page, address: str, run: RunRecord) -> None:
     """A follow-up goes on in the same chat (item 345), whose page opens the list of chats in place (item 401)."""
     button: Locator = page.locator(".stagebar-left button")
     await page.goto(f"{address}/#/runs")
-    await page.locator(f"main a.activity-row[href='#/runs/{run.id}']").first.click()
+    selector = f"main a.activity-row[href='#/runs/{run.id}']"
+    row = page.locator(selector).first
+    await expect(row).to_be_visible()
+    await row.scroll_into_view_if_needed()
+    box = await row.bounding_box()
+    assert box is not None
+    await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    await page.mouse.down()
+    try:
+        async with asyncio.timeout(_RUN_WAIT_S):
+            kept = await page.evaluate(
+                """async (selector) => {
+                  const row = document.querySelector(selector);
+                  const { api, FRESH_EVENT } = await import("/js/api.js");
+                  const original = api.get;
+                  await new Promise((painted, fail) => {
+                    api.get = async (path, ...args) => {
+                      if (path !== "/activity") return original(path, ...args);
+                      api.get = original;
+                      try {
+                        const reply = await original(path, ...args);
+                        requestAnimationFrame(painted);
+                        return reply;
+                      } catch (error) {
+                        fail(error);
+                        throw error;
+                      }
+                    };
+                    window.dispatchEvent(new CustomEvent(FRESH_EVENT));
+                  });
+                  return row.isConnected;
+                }""",
+                selector,
+            )
+    finally:
+        await page.mouse.up()
+    assert kept is True, "an unchanged Today link was replaced under the pointer"
     await _opens_the_chats(page, address, run)
     await page.locator(".dock textarea").fill("And the totals, please")
     await page.locator(".dock .btn.send").click()

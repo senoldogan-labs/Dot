@@ -230,6 +230,12 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(plugins.waitForExistence(timeout: 10))
         for _ in 0..<4 where !plugins.isHittable { app.scrollViews.firstMatch.swipeUp() }
         plugins.tap()
+        XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
+        let manage: XCUIElement = app.buttons["connect.managePlugins"]
+        for _ in 0..<10 where !manage.isHittable { app.swipeUp() }
+        XCTAssertTrue(manage.isHittable)
+        manage.tap()
+        XCTAssertTrue(app.navigationBars["Installed plugins"].waitForExistence(timeout: 5))
         let revert: XCUIElement = app.buttons["Revert"].firstMatch
         XCTAssertTrue(revert.waitForExistence(timeout: 5))
         revert.tap()

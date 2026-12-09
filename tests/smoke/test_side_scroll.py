@@ -14,7 +14,7 @@ from typing import Literal
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, FloatRect, Locator, Page, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 from row_menu import choose, more_of
 
 from dotagent.agent.manager import RunManager
@@ -363,19 +363,25 @@ async def test_the_memory_page_keeps_the_notes_it_read_and_its_place_when_one_is
             # The count of the notes stands beside their name at the head's left, the choice of what to see and the
             # search at its right, level with the card's edge, not in the middle of the row (item 437).
             head: Locator = page.locator(".notes-section .set-section-head")
-            title: FloatRect | None = await head.locator(".set-section-title").bounding_box()
-            count: FloatRect | None = await head.locator(".note-count").bounding_box()
-            search: FloatRect | None = await head.get_by_role("searchbox", name="Search notes").bounding_box()
-            card: FloatRect | None = await page.locator(".note-card").bounding_box()
-            assert title is not None and count is not None and search is not None and card is not None
+            notes: Locator = page.locator("[data-memory]")
+            await expect(notes).to_have_count(30)
+            await expect(head.locator(".note-count")).to_have_text(str(_NOTES))
+            await expect(head.get_by_role("searchbox", name="Search notes")).to_be_visible()
+            # Other reads may insert sections above this one. Measure one paint, not four separate scroll positions.
+            title, count, search, card = await head.evaluate(
+                """(head) => [
+                    head.querySelector(".set-section-title"),
+                    head.querySelector(".note-count"),
+                    head.querySelector("input[type=search]"),
+                    head.closest(".notes-section").querySelector(".note-card"),
+                ].map((element) => element.getBoundingClientRect().toJSON())"""
+            )
             assert title["x"] <= count["x"] and count["x"] + count["width"] <= title["x"] + title["width"] + 1, (
                 title,
                 count,
             )
             assert count["x"] + count["width"] < search["x"], (count, search)
             assert abs(search["x"] + search["width"] - (card["x"] + card["width"])) <= 1, (search, card)
-            notes: Locator = page.locator("[data-memory]")
-            await expect(notes).to_have_count(30)
             # The notes come a page at a time (item 218): Show more notes under them adds the next page.
             await page.get_by_role("button", name="Show more notes").click()
             await expect(notes).to_have_count(_NOTES)

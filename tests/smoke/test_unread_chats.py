@@ -199,6 +199,12 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             await photos_link.click()
             await expect(photos_link).to_have_attribute("aria-current", "page")
             await page.reload()
+            # A directly opened desktop chat starts with the sidebar closed (item 3008). Open it to use its rows.
+            await expect(page.locator(".run-layout")).to_be_visible()
+            await expect(page.locator(".waiting")).to_have_count(0)
+            await expect(page.locator(".shell")).to_have_attribute("data-sidebar", "closed")
+            await page.get_by_role("button", name="Show sidebar").click()
+            await expect(page.locator(".shell")).to_have_attribute("data-sidebar", "open")
             await expect(folders_dot).to_have_count(1)
             await expect(photos_dot).to_have_count(0)
             await page.emulate_media(color_scheme="dark")

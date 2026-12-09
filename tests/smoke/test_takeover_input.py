@@ -729,14 +729,19 @@ async def test_a_phone_uses_the_page_from_its_screen(
                 assert box is not None
                 await page.touchscreen.tap(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
                 await _until(runtime, run.thread_id, "document.getElementById('count').textContent", "1")
+                # Let Chromium pace the finger drag: a pause between separate CDP calls can make it a long press.
                 # A finger dragged up the picture scrolls the page down.
                 cdp: CDPSession = await page.context.new_cdp_session(page)
                 x: float = box["x"] + box["width"] * 0.7
-                await _touch(cdp, "touchStart", [(x, box["y"] + box["height"] * 0.8)])
-                for step in range(1, 9):
-                    await _touch(cdp, "touchMove", [(x, box["y"] + box["height"] * (0.8 - step * 0.06))])
-                    await asyncio.sleep(0.03)
-                await _touch(cdp, "touchEnd", [])
+                await cdp.send(
+                    "Input.synthesizeScrollGesture",
+                    {
+                        "x": x,
+                        "y": box["y"] + box["height"] * 0.8,
+                        "yDistance": -box["height"] * 0.48,
+                        "gestureSourceType": "touch",
+                    },
+                )
                 await _until_true(runtime, run.thread_id, "window.scrollY > 0")
                 await page.touchscreen.tap(box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.08)
                 await full.get_by_role("button", name="Keyboard").click()

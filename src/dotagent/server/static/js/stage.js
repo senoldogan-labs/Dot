@@ -72,14 +72,74 @@ export function setStageGlass() {
   title.closest(".stagebar")?.setAttribute("data-glass", "");
 }
 
-/** Centre the bar's middle on the bar, a contact's avatar, name and status in a column (item 3009: Dot's chat with its
- * mascot), the bar as tall as they need; the router takes the mark away with the rest. */
+/**
+ * Fit the centred contact between the actual left/right controls. Stay at the bar's midpoint whenever the
+ * avatar fits there; only move far enough to keep it clear on a crowded phone. No work updates need a measurement.
+ * @param {Element} bar
+ */
+export function fitCentredStage(bar) {
+  const row = bar.querySelector(".stagebar-row");
+  const middle = bar.querySelector(".stage-title");
+  const ring = middle?.querySelector(".mascot-ring");
+  if (!(row instanceof HTMLElement) || !(middle instanceof HTMLElement) || ring === null || ring === undefined) {
+    return () => undefined;
+  }
+  const contact = middle;
+  const children = [...row.children];
+  const split = children.indexOf(middle);
+  const left = children.slice(0, split);
+  const right = children.slice(split + 1);
+  let keptCentre = null;
+  let keptRoom = null;
+  function fit() {
+    const { left: origin, width } = row.getBoundingClientRect();
+    if (width === 0) {
+      return;
+    }
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+    const start = Math.max(origin, ...left.filter((node) => node.getClientRects().length > 0).map((node) => node.getBoundingClientRect().right)) - origin + gap;
+    const end = Math.min(origin + width, ...right.filter((node) => node.getClientRects().length > 0).map((node) => node.getBoundingClientRect().left)) - origin - gap;
+    const half = Math.min(ring.getBoundingClientRect().width, Math.max(0, end - start)) / 2;
+    const centre = Math.max(start + half, Math.min(width / 2, end - half));
+    const room = 2 * Math.max(0, Math.min(centre - start, end - centre));
+    if (centre !== keptCentre) {
+      keptCentre = centre;
+      contact.style.setProperty("--stage-contact-centre", `${centre}px`);
+    }
+    if (room !== keptRoom) {
+      keptRoom = room;
+      contact.style.setProperty("--stage-contact-room", `${room}px`);
+    }
+  }
+  const resize = new ResizeObserver(fit);
+  for (const element of [row, ...left, ...right]) {
+    resize.observe(element);
+  }
+  fit();
+  return () => {
+    resize.disconnect();
+    contact.style.removeProperty("--stage-contact-centre");
+    contact.style.removeProperty("--stage-contact-room");
+  };
+}
+
+/** @type {() => void} */
+let stopCentred = () => undefined;
+
+/** Centre the bar's middle on the bar for Dot's contact avatar (item 3009); the router takes the mark away. */
 export function setStageCentred() {
-  title.closest(".stagebar")?.setAttribute("data-centred", "");
+  const bar = title.closest(".stagebar");
+  if (bar !== null) {
+    stopCentred();
+    bar.setAttribute("data-centred", "");
+    stopCentred = fitCentredStage(bar);
+  }
 }
 
 /** Empty the bar's middle and tools (the router, before a page mounts). */
 export function clearStage() {
+  stopCentred();
+  stopCentred = () => undefined;
   faceWatch?.disconnect();
   faceWatch = null;
   title.replaceChildren();
