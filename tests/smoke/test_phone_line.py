@@ -16,7 +16,7 @@ import pytest
 import pytest_asyncio
 from dock_scenario import read_login, scene
 from playwright.async_api import Browser, BrowserContext, CDPSession, Page, Request, async_playwright, expect
-from pwa_scene import keep_shell, open_chat, phone, until_kept
+from pwa_scene import keep_shell, open_chat, phone, until_kept, until_true
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -143,6 +143,8 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             # With the link well the line is not there.
             assert await page.locator(".link-line:not([hidden])").count() == 0
             await keep_shell(page)
+            # The chat's own code is fetched after the shell's and kept as it comes: the reload with no link needs it.
+            await until_true(page, "async () => (await caches.match('/js/views/run.js')) !== undefined")
             await page.evaluate(_AGE_COPIES)
             # Keep the application-origin renderer. Emulating the link on about:blank can lose its
             # reported state when Chromium replaces that renderer during the first app navigation.
@@ -151,7 +153,10 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             await _set_phone_offline(context, offline, session, offline=True)
             response = await offline.reload()
             assert response is not None and response.from_service_worker, where
-            assert not await offline.evaluate("navigator.onLine"), where
+            # Playwright's bundled Chromium forgets the reported link on a reload the service worker answers (a
+            # real Chrome keeps it), so the page is told again on a session of the reloaded page.
+            session = await context.new_cdp_session(offline)
+            await _set_phone_offline(context, offline, session, offline=True)
             # API requests bypass the service worker cache, so this also proves the transport is down.
             async with offline.expect_event(
                 "requestfailed", predicate=lambda req: req.url.endswith("/api/health")

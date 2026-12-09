@@ -151,7 +151,11 @@ struct RootView: View {
                             }
                         }
                     }
-                    .onAppear { model.showFixture(fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air") }
+                    .onAppear {
+                        model.showFixture(fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air")
+                        // The group chat's Chats sheet lists the team's chats from the teams the model has read.
+                        if fixture == .group { model.teams = [ChatFixture.groupTeam] }
+                    }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.
                     .modifier(FixtureDotChat(shows: fixture != .group && UserDefaults.standard.bool(forKey: "DotNextBotChat")))

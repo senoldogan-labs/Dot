@@ -213,15 +213,19 @@ async def _follow_up_walk(page: Page, address: str, run: RunRecord) -> None:
             kept = await page.evaluate(
                 """async (selector) => {
                   const row = document.querySelector(selector);
-                  const { api, FRESH_EVENT } = await import("/js/api.js");
-                  const original = api.get;
+                  const { FRESH_EVENT } = await import("/js/api.js");
+                  // The page reads /activity through its shared read, which ends in fetch: the read is watched there,
+                  // and the rows are looked at once the page has drawn its answer.
+                  const original = window.fetch;
                   await new Promise((painted, fail) => {
-                    api.get = async (path, ...args) => {
-                      if (path !== "/activity") return original(path, ...args);
-                      api.get = original;
+                    window.fetch = async (input, ...args) => {
+                      const url = typeof input === "string" ? input : input.url;
+                      const path = new URL(url, location.href).pathname;
+                      if (!path.endsWith("/api/activity")) return original(input, ...args);
+                      window.fetch = original;
                       try {
-                        const reply = await original(path, ...args);
-                        requestAnimationFrame(painted);
+                        const reply = await original(input, ...args);
+                        reply.clone().text().then(() => requestAnimationFrame(() => requestAnimationFrame(painted)));
                         return reply;
                       } catch (error) {
                         fail(error);

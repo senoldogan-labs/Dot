@@ -953,7 +953,7 @@ final class ChatUITests: XCTestCase {
 
     /// Item 2758 (the owner's shot of 2026-12-07): a group chat draws no strip under its header, though its run has two
     /// helpers; the composer's Chats button, as a bot's chat has it (item 2722), counts the team's other chat that is
-    /// unread and opens the sheet of the team's chats, the open one marked; its Agents segment still holds the helpers.
+    /// unread and opens the sheet of the team's chats; its Agents segment still holds the helpers.
     func testAGroupChatHasTheChatsButtonAndNoStrip() {
         let app: XCUIApplication = launch("n2-group")
         let chats: XCUIElement = app.buttons["capsule.chats"]
@@ -963,12 +963,13 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "switcher.chip").count, 0, "no chip of the strip")
         XCTAssertTrue(app.buttons["capsule.helpers"].exists, "the helpers stay a tap away in the capsule")
         chats.tap()
-        let rows: XCUIElementQuery = app.buttons.matching(identifier: "chats.row")
+        // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
+        // its rows are the list's own, which name the chat and how it stands, not the team.
+        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "chats.row")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the Chats sheet")
         XCTAssertEqual(rows.count, 2, "the team's two chats")
-        XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Writers, Working"), rows.element(boundBy: 0).label)
-        XCTAssertTrue(rows.element(boundBy: 0).isSelected, "the open chat is marked")
-        XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("The week's newsletter, Writers, Unread"), rows.element(boundBy: 1).label)
+        XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Working"), rows.element(boundBy: 0).label)
+        XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("The week's newsletter, Done"), rows.element(boundBy: 1).label)
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "group-chats-sheet"
         shot.lifetime = .keepAlways

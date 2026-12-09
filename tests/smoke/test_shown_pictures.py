@@ -163,6 +163,9 @@ async def test_a_picture_a_run_makes_shows_as_its_card_and_in_the_strip_under_it
                 await expect(page.locator(".turn .shown-picture img")).to_have_count(1)
                 earlier: Locator = page.locator(".turn .answer-pictures .shot img")
                 await expect(earlier).to_have_count(1)
+                # The page opens at the chat's end and the strip's pictures load lazily: the earlier turn's is brought
+                # into sight before it is measured.
+                await earlier.scroll_into_view_if_needed()
                 await expect(earlier).to_have_js_property("naturalWidth", 640)
                 await expect(page.locator(".shot")).to_have_count(1)
                 assert await page.locator("img").evaluate_all(_DRAWN) == 2
