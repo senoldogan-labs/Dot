@@ -40,13 +40,21 @@ _PHONE_MIN_SHARE_OF_WIDTH: float = 0.85
 _SIDES: tuple[str, ...] = ("Top", "Right", "Bottom", "Left")
 _LANE: str = "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lane-w'))"
 # The page of a new chat shows its suggestions and its box and nothing else: whatever is drawn in the page outside them
-# (a face, a greeting, a heading, a card) is listed here; the page's own title for a screen reader is not drawn.
+# (a face, a greeting, a heading, a card) is listed here; the page's own title for a screen reader is not drawn. Only
+# two regions are let off: the one that holds the suggestions and the one that holds the box. A greeting or a
+# first-steps card is a labelled region too and is not let off; a region that holds both is no exception either, its
+# own words count.
 _VISIBLE_OUTSIDE_THE_BOX: str = """() => {
   const shown = (element) => {
     const box = element.getBoundingClientRect();
     return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== "hidden";
   };
-  const regions = [...document.querySelectorAll("main section[aria-label], main [role=region]")];
+  const labelled = [...document.querySelectorAll("main section[aria-label], main [role=region]")];
+  const regions = labelled.filter((region) => {
+    const starters = region.querySelector("[data-starter]") !== null;
+    const textbox = region.querySelector("textarea, input[type=text], [role=textbox]") !== null;
+    return starters !== textbox;
+  });
   const media = new Set(["IMG", "SVG", "CANVAS", "VIDEO"]);
   const says = (element) =>
     media.has(element.tagName.toUpperCase()) ||
@@ -162,7 +170,12 @@ async def test_an_empty_new_chat_offers_drafts_and_keeps_its_borderless_one_line
                 # Suggestions and the box: no welcome face, greeting or first steps, nothing else drawn in the page.
                 starters: Locator = page.get_by_role("main").locator("[data-starter]")
                 suggestions: Locator = page.get_by_role("region").filter(has=page.locator("[data-starter]"))
-                assert await starters.count() >= 1, "the new chat offers no suggestion"
+                # As many suggestions as the product deals: its four plain drafts at least, and never more than the six
+                # its list is cut to (starterCards, read from the page).
+                plain: int = await page.evaluate(
+                    "() => import('/js/chatstarters.js').then((module) => module.starterCards(undefined, true).length)"
+                )
+                assert plain <= await starters.count() <= 6, (plain, await starters.count())
                 await expect(starters.first).to_be_visible()
                 for starter in await starters.all():
                     drawn = await _box(starter)

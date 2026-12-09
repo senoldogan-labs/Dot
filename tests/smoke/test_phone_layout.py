@@ -333,6 +333,10 @@ async def test_a_phones_run_page_and_list_of_chats_are_laid_out_for_a_phone(
                     # link of it as on a Mac (item 1328), and no button starts a new chat (item 1245): the one beside
                     # the search writes to Dot, in its one conversation.
                     await expect(sidebar.get_by_role("button", name="Connect apps")).to_be_visible()
+                    for name, href in (("Saved", "#/saved"), ("Watch the Mac", "#/watch")):
+                        foot_link: Locator = sidebar.locator(".side-foot").get_by_role("link", name=name)
+                        await expect(foot_link).to_be_visible()
+                        await expect(foot_link).to_have_attribute("href", href)
                     await expect(sidebar.get_by_role("link", name="Settings")).to_be_visible()
                     await expect(sidebar.get_by_role("link", name="New chat")).to_have_count(0)
                     await expect(sidebar.get_by_role("link", name="Write to Dot")).to_have_attribute("href", "#/runs")

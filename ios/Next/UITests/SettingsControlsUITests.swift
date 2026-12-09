@@ -153,7 +153,9 @@ final class SettingsControlsUITests: XCTestCase {
     }
 
     func testOpeningThisMacLoadsThePaymentPasskeys() {
-        XCTAssertNotNil(open("Devices"), "a row of Settings opens the page of this Mac")
+        let page: String? = open("Devices")
+        XCTAssertNotNil(page, "a row of Settings opens the page of this Mac")
+        XCTAssertTrue(page?.hasPrefix("Devices") == true, "the Devices row opened \(page ?? "nothing"), not its own page")
         let passkey: XCUIElement = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "The confirmed test passkey")).firstMatch
         for _ in 0..<6 where !passkey.exists { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(passkey.waitForExistence(timeout: 5))
@@ -163,15 +165,24 @@ final class SettingsControlsUITests: XCTestCase {
     func testEveryControlOfTheNativePagesDoesSomething() {
         // Each page the owner relies on, by the name of its row (PLAN §27): the walk finds the row wherever it stands (on
         // Settings or one page in, on Access, item 2649) and takes the page's title from the page, so a row that moves
-        // or a page that is renamed does not break it, and a row nothing opens does.
+        // or a page that is renamed does not break it, and a row nothing opens does. The page it opens must be the row's
+        // own: titled as the row is named (or starting with its name), so a row wired to another page fails.
         let rows: [String] = [
             "Devices", "Notifications", "General", "Appearance", "Chat", "AI services", "Scheduled tasks", "How Dot asks", "Memory", "Agents",
             "Health and version", "Usage",
         ]
+        // The one row whose page is titled for what it holds and not for how the row asks (Access, RulesPages.swift).
+        let titled: [String: String] = ["How Dot asks": "Rules"]
         var dead: [String] = []
         for row in rows {
             guard let page = open(row) else {
                 dead.append("\(row) › no row of Settings opens it")
+                continue
+            }
+            let expected: String = titled[row] ?? row
+            guard page.hasPrefix(expected) else {
+                dead.append("\(row) › opened the page \(page), not \(expected)")
+                restore(to: "Settings")
                 continue
             }
             sleep(2)

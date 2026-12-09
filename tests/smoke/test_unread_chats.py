@@ -175,9 +175,12 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             photos_dot: Locator = photos.locator(".side-unread")
             await expect(photos_dot).to_have_count(1)
             await expect(photos_dot).to_be_visible()
-            # Its name says so too, for a screen reader: the name of the row differs from the one it has once read.
+            # The dot is painted: its colour is not transparent, so it is there to be seen and not only to be counted.
+            await expect(photos_dot).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            # Its name says so too, for a screen reader: the row's name is the chat's title and something more that it
+            # has no more once read (checked below, where the dot goes).
             unread_name: str = await photos_link.get_attribute("aria-label") or ""
-            assert PHOTOS in unread_name, unread_name
+            assert PHOTOS in unread_name and unread_name.replace(PHOTOS, "").strip(" ()"), unread_name
 
             # Opened by a key, it is read, and the focus stays on its row; a run that ends in it while the page is in
             # view leaves no dot.

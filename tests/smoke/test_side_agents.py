@@ -196,11 +196,15 @@ async def test_the_owners_agents_are_a_menu_beside_the_search_each_to_its_page_a
                         # Each bot has its entry with the count of its chats (none has worked yet), Dot among them
                         # (item 1245), and the entry of every bot's page is there; what else the menu holds is its own.
                         await expect(items.filter(has_text=_DOT)).to_have_count(1)
+                        # Dot stands first in the menu (item 1245), before every bot the owner made.
+                        await expect(items.first).to_have_text(_DOT)
                         competitor: Locator = items.filter(has_text=re.compile(r"^Competitor Watch"))
                         await expect(competitor).to_have_text(re.compile(r"\s*0$"))
                         scout: Locator = items.filter(has_text=re.compile(r"^Scout"))
                         await expect(scout).to_have_text(re.compile(r"^Scout( Two)?\s*0$"))
                         await expect(items.filter(has_text="All bots")).to_have_count(1)
+                        # The way to make a bot is in the menu: its entry opens the dialog that names a new one.
+                        await expect(menu.get_by_role("menuitem", name="New bot", exact=True)).to_have_count(1)
                         await expect(scout).to_have_attribute("title", "Looks things up")
                         # Each entry wears its bot's drawn face (item 2256), not two letters.
                         dot: Locator = items.filter(has_text=_DOT)
@@ -262,7 +266,9 @@ async def test_the_owners_agents_are_a_menu_beside_the_search_each_to_its_page_a
                     await page.get_by_role("button", name="Your bots", exact=True).click()
                     entries: Locator = page.get_by_role("menu", name="Your bots").get_by_role("menuitem")
                     await expect(entries.filter(has_text=_DOT)).to_have_count(1)
+                    await expect(entries.first).to_have_text(_DOT)
                     await expect(entries.filter(has_text="All bots")).to_have_count(1)
+                    await expect(entries.filter(has_text="New bot")).to_have_count(1)
                     await expect(entries.filter(has_text=re.compile(r"Scout|Competitor Watch"))).to_have_count(0)
                     await page.close()
                 finally:
@@ -393,10 +399,10 @@ async def test_a_bots_and_a_group_chats_row_have_their_menu(
                     row: Locator = page.locator(f"[data-team='{team.id}']")
                     await row.click(button="right")
                     menu: Locator = page.get_by_role("menu", name="Desk")
-                    # The menu holds what the owner does with a group chat: read it, see its settings, remove it. What
-                    # else it holds, and in which order, is the menu's own.
-                    for command in ("Mark read", "Group settings", "Remove…"):
-                        await expect(menu.get_by_role("menuitem", name=command)).to_have_count(1)
+                    # The menu holds what the owner does with a group chat: read it, pin it, hide it, see its settings,
+                    # start it fresh, remove it. Their order is the menu's own.
+                    for command in ("Mark read", "Pin", "Hide", "Group settings", "Start fresh", "Remove…"):
+                        await expect(menu.get_by_role("menuitem", name=command, exact=True)).to_have_count(1)
                     await page.screenshot(path=str(tmp_path / f"team-menu-{width}-{scheme}.png"))
                     await expect(menu.get_by_role("menuitem").first).to_be_focused()
                     await page.keyboard.press("Escape")
@@ -415,8 +421,8 @@ async def test_a_bots_and_a_group_chats_row_have_their_menu(
                 await row.focus()
                 await page.keyboard.press("ContextMenu")
                 await expect(menu.get_by_role("menuitem", name="Mark read")).to_have_count(0)
-                for command in ("Group settings", "Remove…"):
-                    await expect(menu.get_by_role("menuitem", name=command)).to_have_count(1)
+                for command in ("Pin", "Hide", "Group settings", "Start fresh", "Remove…"):
+                    await expect(menu.get_by_role("menuitem", name=command, exact=True)).to_have_count(1)
                 await menu.get_by_role("menuitem", name="Group settings").click()
                 await expect(page).to_have_url(f"{address}/#/teams/{team.id}/edit")
                 # Dot with nothing unread has no menu.

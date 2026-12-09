@@ -127,6 +127,15 @@ async def _page(browser: Browser, address: str, width: int, scheme: Literal["lig
     return page
 
 
+async def _foot_holds_saved_and_watch(sidebar: Locator) -> None:
+    """The foot's Saved and Watch the Mac buttons stand visible, named for what they open and leading to it."""
+    foot: Locator = sidebar.locator(".side-foot")
+    for name, href in (("Saved", "#/saved"), ("Watch the Mac", "#/watch")):
+        link: Locator = foot.get_by_role("link", name=name)
+        await expect(link).to_be_visible()
+        await expect(link).to_have_attribute("href", href)
+
+
 async def _within(page: Page, selector: str) -> float:
     """The length a custom property of the page (a token of the design system) stands for, in px."""
     value: float = await page.evaluate(
@@ -155,6 +164,9 @@ async def test_connect_apps_leads_to_the_connectors_page_from_the_foot_of_the_si
             sidebar: Locator = page.get_by_role("complementary", name="Sidebar")
             button: Locator = sidebar.get_by_role("button", name="Connect apps")
             await expect(button).to_be_visible()
+            # Saved (item 2867) and Watch the Mac (item 1264) are the foot's other two buttons: each a link of its own
+            # name to its own page, so neither can vanish or lead elsewhere unseen.
+            await _foot_holds_saved_and_watch(sidebar)
             settings: FloatRect = await _box(sidebar.get_by_role("link", name="Settings"))
             at: FloatRect = await _box(button)
             assert abs(at["y"] - settings["y"]) <= 1 and settings["x"] + settings["width"] <= at["x"], (at, settings)
@@ -246,6 +258,7 @@ async def test_connect_apps_leads_to_the_connectors_page_from_the_foot_of_the_si
             drawer: Locator = phone.get_by_role("complementary", name="Sidebar")
             round_button: Locator = drawer.get_by_role("button", name="Connect apps")
             await expect(round_button).to_be_visible()
+            await _foot_holds_saved_and_watch(drawer)
             size: FloatRect = await _box(round_button)
             neighbour: FloatRect = await _box(drawer.get_by_role("link", name="Settings"))
             assert abs(size["width"] - size["height"]) <= 1, size
