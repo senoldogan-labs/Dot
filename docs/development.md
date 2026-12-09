@@ -156,4 +156,32 @@ not at a UI paint. The first sample includes attaching to the already-running sc
 host and browser version. No model service, personal profile, or desktop interaction is used. A failed browser step or a result from the wrong page fails the fixture rather than contributing a fast-looking failed
 run to the report.
 
+## Timing real browser and Mac work
+
+Item 3031's harness measures which step slows real browser and local Mac work. It is a fixed set of 30 tasks, each judged
+by the end state it leaves and never by the run saying it is done: 20 browser tasks on local pages (what the page's
+server received) and 10 local Mac tasks (a preferences file read back through `defaults export`, and a fixture window's
+log). Each task is new work, the same work again, or the same goal on a page or window whose labels and layout changed.
+A sample gets throwaway `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR` folders and a Chrome profile of its own, runs under
+the owner's settings (yolo approvals), and leaves two times (to the first useful result, to the verified finish), the
+wall time split into model wait, tool time and approval wait, and counts of turns, tokens, wrong targets, duplicate
+actions and interventions. A run that fails stays in the results.
+
+```bash
+export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+# Offline: each task's reference plan, read page by page by a stand-in for the model. It proves the harness and every
+# task's read-back, and measures what Dot spends around the model; it says nothing of a model.
+DOT_PERF_OUT=/tmp/perf.jsonl DOT_PERF_RUNS=5 uv run pytest -qs --linux-smoke tests/smoke/test_perf_harness.py
+# The measurement: the same tasks played by a model (the Mac tasks need macOS and DOT_DESKTOP_TESTS=1).
+DOT_PERF_MODEL=anthropic:<model> DOT_PERF_RUNS=5 DOT_PERF_OUT=/tmp/perf-live.jsonl uv run pytest -qs tests/smoke/test_perf_harness.py
+uv run python -m dotagent.evals.perf /tmp/perf.jsonl      # the table
+```
+
+`--linux-smoke` is for Linux only (it stands in for what macOS gives). `DOT_PERF_TASKS` picks tasks by id,
+`DOT_PERF_PRICE` (`input,output,cached` dollars per million tokens) turns tokens into cost, and `DOT_PERF_LIMIT_S` cuts a
+run. A 95th percentile is shown only for 20 or more runs. The harness's unit checks (`tests/unit/test_perf_harness.py`)
+run in the gate: the task sets, each browser task's read-back against a real local server (right, wrong, missing and
+doubled end states), and the counts and the table from events. The browser and Mac runs are `browser` and `desktop`
+tests, so they run when asked and at night, not in the gate.
+
 Releasing, and the commands that measure the agent: [Releasing and measuring the agent](operations.md).
