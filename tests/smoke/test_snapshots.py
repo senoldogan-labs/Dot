@@ -274,6 +274,9 @@ async def test_the_box_takes_a_capture_that_waited_and_one_that_comes_while_it_i
 ) -> None:
     await client.post("/api/snapshots/settings", json={"key": "app_text", "value": True})
     await runtime.snapshots.take()
+    pending = (await client.get("/api/snapshots")).json()["pending"]
+    assert len(pending) == 1
+    assert [file["name"] for file in pending[0]["files"]] == ["Finder - Desktop.jpg", "Finder - Desktop.md"]
     page: Page = await browser.new_page(viewport={"width": 1280, "height": 900})
     try:
         await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
@@ -281,11 +284,8 @@ async def test_the_box_takes_a_capture_that_waited_and_one_that_comes_while_it_i
         await page.goto(ui_url(host, port, TOKEN))
         await page.goto(f"http://{host}:{port}/#/")
         chips = page.locator(".composer .attach-chip")
-        # The capture that waited: its picture and its text, as files of the draft.
-        await page.wait_for_timeout(1500)
-        titles: list[str | None] = [await chip.get_attribute("title") for chip in await chips.all()]
-        composers: int = await page.locator(".composer").count()
-        assert titles == ["Finder - Desktop.jpg", "Finder - Desktop.md"], (titles, composers)
+        # The composer exists before its asynchronous claim arrives. Wait for the capture's two files, in order.
+        await expect(chips).to_have_count(2)
         await expect(chips.nth(0)).to_have_attribute("title", "Finder - Desktop.jpg")
         await expect(chips.nth(1)).to_have_attribute("title", "Finder - Desktop.md")
         assert (await client.get("/api/snapshots")).json()["pending"] == []

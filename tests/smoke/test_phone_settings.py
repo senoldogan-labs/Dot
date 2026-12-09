@@ -49,6 +49,7 @@ _TABS: dict[str, str] = {
     "access": "Access",
     "general": "General",
     "appearance": "Appearance",
+    "phone": "Devices",
     "snapshots": "Snapshots",
     "agents": "Bots",
     "websearch": "Web search",
