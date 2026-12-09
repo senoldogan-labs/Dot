@@ -124,7 +124,8 @@ async def _phone_walk(page: Page, address: str, run: RunRecord) -> str:
     await _says(button, "shell.showSidebar")
     # A tab from the list: Back, and no link back of its own; Back returns to the list.
     tab: Locator = page.locator("a[href='#/settings/appearance']:visible")
-    appearance: str = (await tab.inner_text()).strip()
+    # The row's label is its first line; the lines under it say what the tab holds.
+    appearance: str = (await tab.inner_text()).strip().splitlines()[0].strip()
     await tab.click()
     await expect(page).to_have_url(f"{address}/#/settings/appearance")
     await _says(button, "shell.back")
@@ -219,44 +220,27 @@ async def _follow_up_walk(page: Page, address: str, run: RunRecord) -> None:
     """A follow-up goes on in the same chat (item 345), whose page opens the list of chats in place (item 401)."""
     button: Locator = page.locator(".stagebar-left button")
     await page.goto(f"{address}/#/runs")
-    selector = f"main a.activity-row[href='#/runs/{run.id}']"
-    row = page.locator(selector).first
+    row = page.locator(f"main a.activity-row[href='#/runs/{run.id}']").first
     await expect(row).to_be_visible()
     await row.scroll_into_view_if_needed()
+    held = await row.element_handle()
+    assert held is not None
     box = await row.bounding_box()
     assert box is not None
     await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     await page.mouse.down()
     try:
+        # The home reads its day again, as it does when the daemon answers after a copy: the read is the page's own
+        # request, seen on the wire, and the rows are drawn again once it is answered.
         async with asyncio.timeout(_RUN_WAIT_S):
-            kept = await page.evaluate(
-                """async (selector) => {
-                  const row = document.querySelector(selector);
-                  const { FRESH_EVENT } = await import("/js/api.js");
-                  // The page reads /activity through its shared read, which ends in fetch: the read is watched there,
-                  // and the rows are looked at once the page has drawn its answer.
-                  const original = window.fetch;
-                  await new Promise((painted, fail) => {
-                    window.fetch = async (input, ...args) => {
-                      const url = typeof input === "string" ? input : input.url;
-                      const path = new URL(url, location.href).pathname;
-                      if (!path.endsWith("/api/activity")) return original(input, ...args);
-                      window.fetch = original;
-                      try {
-                        const reply = await original(input, ...args);
-                        reply.clone().text().then(() => requestAnimationFrame(() => requestAnimationFrame(painted)));
-                        return reply;
-                      } catch (error) {
-                        fail(error);
-                        throw error;
-                      }
-                    };
-                    window.dispatchEvent(new CustomEvent(FRESH_EVENT));
-                  });
-                  return row.isConnected;
-                }""",
-                selector,
-            )
+            async with page.expect_response(lambda response: response.url.endswith("/api/activity")) as read:
+                await page.evaluate(
+                    "() => import('/js/api.js').then(({ FRESH_EVENT }) =>"
+                    " window.dispatchEvent(new CustomEvent(FRESH_EVENT)))"
+                )
+            await (await read.value).finished()
+            await page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            kept = await held.evaluate("(node) => node.isConnected")
     finally:
         await page.mouse.up()
     assert kept is True, "an unchanged Today link was replaced under the pointer"
