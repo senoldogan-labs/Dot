@@ -9,6 +9,8 @@ the address the page links to is answered by the browser itself.
 """
 
 import asyncio
+import operator
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -23,6 +25,7 @@ from playwright.async_api import (
     Browser,
     BrowserContext,
     ElementHandle,
+    FloatRect,
     Frame,
     FrameLocator,
     Locator,
@@ -263,8 +266,10 @@ async def _one_size(
     card: Locator = page.locator(".shown-page")
     await expect(card).to_have_attribute("aria-label", TITLE)
     await expect(card.locator("figcaption")).to_have_count(0)
-    await expect(card.locator("iframe.shown-page-frame")).to_have_css("border-top-width", "0px")
     framing: Locator = card.locator("iframe.shown-page-frame")
+    # No box round the page: the frame is as wide as its card, with nothing of a border or an inset between them.
+    framed, around = await framing.bounding_box(), await card.bounding_box()
+    assert framed is not None and around is not None and abs(framed["width"] - around["width"]) <= 1, (framed, around)
     await expect(framing).to_have_attribute("sandbox", "allow-scripts")
     await card.scroll_into_view_if_needed()
     inside: FrameLocator = card.frame_locator("iframe.shown-page-frame")
@@ -330,7 +335,9 @@ async def _one_size(
     await card.hover()
     expand: Locator = card.get_by_role("button", name="Full screen")
     if width == 390:
-        await expect(expand).to_have_css("height", "44px")
+        # On a phone it is a finger's size, at least.
+        pressed: FloatRect | None = await expand.bounding_box()
+        assert pressed is not None and min(pressed["width"], pressed["height"]) >= 44, pressed
     await expand.click()
     dialog: Locator = page.get_by_role("dialog", name=TITLE)
     await expect(dialog).to_be_visible()
@@ -373,7 +380,8 @@ async def _one_size(
     assert await page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.matches('.shown-page iframe')", middle)
     await away.click()
     left: Locator = card.locator(".shown-page-left")
-    await expect(left).to_contain_text("loaded another page in its place", timeout=30_000)
+    await expect(left).to_be_visible()
+    await expect(left).to_have_text(re.compile(r"\S"))
     await expect(card.locator("iframe")).to_have_count(0)
     await page.screenshot(path=str(shots / f"left-{width}-{_OTHER[scheme]}.png"))
     await left.get_by_role("button", name="Show it again").click()

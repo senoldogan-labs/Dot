@@ -83,6 +83,20 @@ async def runtime(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Run
         patch.undo()
 
 
+async def _words(page: Page, key: str) -> str:
+    """What the page itself says for ``key``: the test names a control as the page words it, so a change of wording
+    moves both."""
+    words: str = await page.evaluate("(key) => import('/js/i18n.js').then((i18n) => i18n.t(key))", key)
+    assert words, key
+    return words
+
+
+async def _says(button: Locator, key: str) -> None:
+    """The round button at the top left is named as the page words ``key``: ``shell.back`` when it goes back,
+    ``shell.showSidebar`` when it opens the chats."""
+    await expect(button).to_have_attribute("aria-label", await _words(button.page, key))
+
+
 async def _home_with_links(page: Page, address: str) -> None:
     """Open the home and put the test's links on it. WebKit loads the page again when it is asked for the address it is
     at, and the page's `main` is made while it starts, so the links wait for the home to be drawn."""
@@ -96,44 +110,48 @@ async def _opens_the_chats(page: Page, address: str, run: RunRecord) -> None:
     opens the list of chats only after that, or the route would close what it opened."""
     await expect(page).to_have_url(f"{address}/#/runs/{run.id}")
     await expect(page.locator("main")).to_have_attribute("data-layout", "run")
-    await expect(page.locator(".stagebar-left button")).to_have_attribute("aria-label", "Show sidebar")
+    await _says(page.locator(".stagebar-left button"), "shell.showSidebar")
 
 
-async def _phone_walk(page: Page, address: str, run: RunRecord) -> None:
+async def _phone_walk(page: Page, address: str, run: RunRecord) -> str:
+    """The walk on the phone; returns the label the Appearance tab of the settings' list carries, which is its page's
+    heading too."""
     button: Locator = page.locator(".stagebar-left button")
     # Settings, opened from the sidebar: the button opens the chats.
-    await page.get_by_role("button", name="Show sidebar").click()
-    await page.get_by_role("complementary", name="Sidebar").get_by_role("link", name="Settings").click()
+    await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
+    await page.locator("#sidebar").locator("a[href='#/settings']").click()
     await expect(page).to_have_url(f"{address}/#/settings")
-    await expect(button).to_have_attribute("aria-label", "Show sidebar")
+    await _says(button, "shell.showSidebar")
     # A tab from the list: Back, and no link back of its own; Back returns to the list.
-    await page.get_by_role("navigation", name="Settings").get_by_role("link", name="Appearance").click()
+    tab: Locator = page.locator("a[href='#/settings/appearance']:visible")
+    appearance: str = (await tab.inner_text()).strip()
+    await tab.click()
     await expect(page).to_have_url(f"{address}/#/settings/appearance")
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await expect(page.locator("main .back")).to_have_count(0)
     await button.click()
     await expect(page).to_have_url(f"{address}/#/settings")
-    await expect(button).to_have_attribute("aria-label", "Show sidebar")
+    await _says(button, "shell.showSidebar")
     # A service's page opened by its address leads to Connectors; its own link back does not show.
     await page.goto(f"{address}/#/settings/connectors/notion")
     await expect(page.locator(".plugin-hero")).to_be_visible()
     await expect(page.locator("main .back")).to_be_hidden()
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await button.click()
     await expect(page).to_have_url(f"{address}/#/settings/connectors")
     # Connectors is a page of the settings now (item 1336): its Back goes up to the list of the settings.
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     # A service opened from its tile returns to Connectors.
     await page.locator(".plugin-tile[data-plugin='linear'] .plugin-name").click()
     await expect(page).to_have_url(f"{address}/#/settings/connectors/linear")
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await button.click()
     await expect(page).to_have_url(f"{address}/#/settings/connectors")
     # A plugin's page of the gallery leads to Plugins (item 542), and a service's page at the address it had before
     # the gallery took the name leads to the service under Connectors.
     await page.goto(f"{address}/#/customize/plugins/superpowers")
     await expect(page.locator(".gallery-page-head")).to_be_visible()
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await button.click()
     await expect(page).to_have_url(f"{address}/#/settings/plugins")
     await page.goto(f"{address}/#/customize/plugins/notion")
@@ -152,29 +170,29 @@ async def _phone_walk(page: Page, address: str, run: RunRecord) -> None:
     # The browser's Forward to the run, and a reload of it, keep that way to the chats (review B5).
     await page.reload()
     await expect(page.locator(".answer").last).to_contain_text("Done.")
-    await expect(button).to_have_attribute("aria-label", "Show sidebar")
+    await _says(button, "shell.showSidebar")
     # A link to an old address counts for the page it leads to (review B3), and so does a link whose clicks a part of
     # the page stops, or one in a dialog outside the page (review B4).
     await _home_with_links(page, address)
     await page.locator("#old-address").click()
     await expect(page).to_have_url(f"{address}/#/settings/memory")
     await expect(page.locator(".note-composer")).to_be_visible()
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     # As Back it opens no panel and says it controls none (review B8).
     assert await button.get_attribute("aria-expanded") is None and await button.get_attribute("aria-controls") is None
     await button.click()
     await expect(page).to_have_url(f"{address}/#/runs")
-    await expect(button).to_have_attribute("aria-label", "Show sidebar")
+    await _says(button, "shell.showSidebar")
     await _home_with_links(page, address)
     await page.locator("#stopped-link").click()
     await expect(page).to_have_url(f"{address}/#/settings/connectors/notion")
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await button.click()
     await expect(page).to_have_url(f"{address}/#/runs")
     # The page above takes the place of the page Back leaves (review B5): the browser's Back after it does not come
     # back to the tab.
     await page.goto(f"{address}/#/settings/appearance")
-    await expect(button).to_have_attribute("aria-label", "Back")
+    await _says(button, "shell.back")
     await button.click()
     await expect(page).to_have_url(f"{address}/#/settings")
     await page.go_back()
@@ -185,7 +203,7 @@ async def _phone_walk(page: Page, address: str, run: RunRecord) -> None:
     await page.goto(f"{address}/#/runs")
     # A chat opened from the sidebar: the button is the way to the list of chats. On a phone, as on a Mac, Dot's own
     # conversation is a chat of the list (item 1328).
-    await page.get_by_role("button", name="Show sidebar").click()
+    await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
     places: int = await page.evaluate("history.length")
     await page.locator(f"#sidebar .side-chat a.side-run[href='#/runs/{run.id}']").first.click()
     await _opens_the_chats(page, address, run)
@@ -194,6 +212,7 @@ async def _phone_walk(page: Page, address: str, run: RunRecord) -> None:
     assert await page.evaluate("history.length") == places
     await button.click()
     await expect(page.locator(".sidebar")).to_be_in_viewport(timeout=_SLIDES_IN_MS)
+    return appearance
 
 
 async def _follow_up_walk(page: Page, address: str, run: RunRecord) -> None:
@@ -247,7 +266,7 @@ async def _follow_up_walk(page: Page, address: str, run: RunRecord) -> None:
     await expect(page).to_have_url(re.compile(rf"#/runs/(?!{run.id}$)[^/]+$"))
     # The page of the follow-up is drawn once it holds the answers of both runs of the chat.
     await expect(page.locator(".answer")).to_have_count(2)
-    await expect(button).to_have_attribute("aria-label", "Show sidebar")
+    await _says(button, "shell.showSidebar")
     await button.click()
     await expect(page.locator(".sidebar")).to_be_in_viewport(timeout=_SLIDES_IN_MS)
     await expect(page).to_have_url(re.compile(rf"#/runs/(?!{run.id}$)[^/]+$"))
@@ -308,7 +327,7 @@ async def test_a_phone_has_one_way_back_at_the_top_left(runtime: Runtime, tmp_pa
                     await phone_context.add_init_script("localStorage.setItem('dot.homeDay', 'shown')")
                     phone: Page = await phone_context.new_page()
                     await phone.goto(ui_url("127.0.0.1", port, TOKEN))
-                    await _phone_walk(phone, address, ended)
+                    appearance: str = await _phone_walk(phone, address, ended)
                     # A delegated run's page goes Back to the run that started it (item 401): one at work in the
                     # chat of its own (item 941: a run that has ended delegates nothing), so that the walk below still
                     # finds the first chat with no run at work.
@@ -334,7 +353,7 @@ async def test_a_phone_has_one_way_back_at_the_top_left(runtime: Runtime, tmp_pa
                     async with asyncio.timeout(_RUN_WAIT_S):
                         await manager.wait(child.id)
                     await phone.goto(f"{address}/#/runs/{child.id}")
-                    await expect(phone.locator(".stagebar-left button")).to_have_attribute("aria-label", "Back")
+                    await _says(phone.locator(".stagebar-left button"), "shell.back")
                     await phone.locator(".stagebar-left button").click()
                     await expect(phone).to_have_url(f"{address}/#/runs/{asker.id}")
                     await phone.goto(f"{address}/#/runs/{ended.id}")
@@ -347,10 +366,10 @@ async def test_a_phone_has_one_way_back_at_the_top_left(runtime: Runtime, tmp_pa
                     standing: dict[str, int] = dict(phone.viewport_size or {})
                     await phone.set_viewport_size({"width": standing["height"], "height": standing["width"]})
                     await phone.goto(f"{address}/#/settings/appearance")
-                    await expect(phone.get_by_role("heading", level=1)).to_have_text("Appearance")
-                    await expect(phone.get_by_role("button", name="Back")).to_have_count(0)
+                    await expect(phone.get_by_role("heading", level=1)).to_have_text(appearance)
+                    await expect(phone.get_by_role("button", name=await _words(phone, "shell.back"))).to_have_count(0)
                     await phone.set_viewport_size({"width": standing["width"], "height": standing["height"]})
-                    await expect(phone.locator(".stagebar-left button")).to_have_attribute("aria-label", "Back")
+                    await _says(phone.locator(".stagebar-left button"), "shell.back")
                     await phone.locator(".stagebar-left button").click()
                     await expect(phone).to_have_url(f"{address}/#/settings")
                     # In a Mac's window a page keeps its own link back, and no Back shows.
@@ -362,7 +381,7 @@ async def test_a_phone_has_one_way_back_at_the_top_left(runtime: Runtime, tmp_pa
                     async with wide.expect_response("**/api/plugins"):
                         await wide.goto(f"{address}/#/settings/connectors/notion")
                     await expect(wide.locator(".plugin-hero")).to_be_visible()
-                    await expect(wide.get_by_role("button", name="Back")).to_have_count(0)
+                    await expect(wide.get_by_role("button", name=await _words(wide, "shell.back"))).to_have_count(0)
                     # The page's link back shows with the sidebar beside it (item 380), and with the sidebar hidden.
                     await expect(wide.locator("main .back")).to_be_visible()
                     # Diagnostics is a row of the settings' nav (item 1336): the page has no link back of its own.
@@ -370,9 +389,9 @@ async def test_a_phone_has_one_way_back_at_the_top_left(runtime: Runtime, tmp_pa
                     await expect(wide.locator("nav.crumbs .crumb-here")).to_have_text("Diagnostics")
                     await expect(wide.locator("main .back")).to_have_count(0)
                     await wide.goto(f"{address}/#/settings/connectors/notion")
-                    await wide.get_by_role("button", name="Hide sidebar").click()
+                    await wide.get_by_role("button", name=await _words(wide, "sidebar.hide")).click()
                     await expect(wide.locator("main .back")).to_be_visible()
-                    await expect(wide.locator(".stagebar-left button")).to_have_attribute("aria-label", "Show sidebar")
+                    await _says(wide.locator(".stagebar-left button"), "shell.showSidebar")
                 finally:
                     await webkit.close()
                     await chrome.close()

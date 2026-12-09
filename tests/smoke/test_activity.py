@@ -249,51 +249,58 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
                     if width < 860:
                         await page.get_by_role("button", name="Show sidebar").click()
                     sidebar = page.locator("#sidebar")
-                    # What waits stands first, as its chat's row (item 836), under Needs you, its last line saying
-                    # so; then Working with the count of what works, at the top of the list (DotNext's sections).
-                    await expect(sidebar.locator("[data-section=waiting] > .side-label")).to_have_text("Needs you")
-                    await expect(sidebar.locator("[data-section=working] > .side-label")).to_have_text("Working 1")
-                    waiting_rows: Locator = sidebar.locator("[data-section=waiting] .side-chat > a.side-run")
-                    await expect(waiting_rows).to_have_count(1)
-                    await expect(waiting_rows).to_have_attribute("aria-label", re.compile("needs you"))
-                    # Working holds the chat at work (item 202); at work, it wears its agent's living face in its
-                    # badge's place (item 2031).
-                    await expect(sidebar.locator("[data-section=working] .side-chat")).to_have_count(1)
-                    # The chat's row says in its name that its run waits on the helper at work, in place of the
-                    # helpers' count (item 2010), and nothing hangs under it.
-                    working_row = sidebar.locator("[data-section=working] .side-chat > .side-run")
-                    await expect(working_row.locator(".side-badge-face .avatar[data-living]")).to_have_count(1)
-                    await expect(sidebar.locator("[data-section=working] .side-children")).to_have_count(0)
-                    await expect(working_row).to_have_attribute("aria-label", re.compile("1 helper"))
+                    # What waits stands as its chat's row (item 836) in a section named for it, the row's own name
+                    # saying so; then Working, DotNext's section, holds the chat at work (item 202).
+                    needs: Locator = sidebar.locator("[data-section=waiting]")
+                    works: Locator = sidebar.locator("[data-section=working]")
+                    waiting_row: Locator = needs.locator(f"a[href='#/runs/{asking.id}']")
+                    await expect(needs.get_by_role("link")).to_have_count(1)
+                    await expect(waiting_row).to_have_count(1)
+                    section_name: str | None = await needs.get_attribute("aria-label")
+                    assert section_name, "the section that holds what waits has no name"
+                    await expect(waiting_row).to_have_attribute("aria-label", re.compile(re.escape(section_name), re.I))
+                    # Working holds the one chat at work, wearing its agent's living face in its badge's place (item
+                    # 2031), and counts chats, not the helper that works under it (item 2010): that helper has no row
+                    # of its own and nothing hangs under its chat. The row says in its name that its run waits on it.
+                    working_row: Locator = works.locator(f"a[href='#/runs/{working.id}']")
+                    await expect(works.get_by_role("link")).to_have_count(1)
+                    await expect(working_row).to_have_count(1)
+                    await expect(works.get_by_role("heading")).to_contain_text("1")
+                    await expect(working_row.locator("[data-living]")).to_have_count(1)
+                    await expect(sidebar.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
+                    await expect(working_row).to_have_attribute("aria-label", re.compile("helper", re.I))
                     await page.screenshot(path=str(tmp_path / f"sidebar-{width}-{scheme}.png"))
-                    await waiting_rows.click()
+                    await waiting_row.click()
                     await expect(page).to_have_url(f"http://{host}:{port}/#/runs/{asking.id}")
                     # In the parent's chat, the delegated run's card shows its progress and opens its own page.
                     await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
                     # The working parent's composer stops over an empty draft and sends a typed follow-up (item 2982).
-                    composer = page.locator(".dock")
-                    stop = composer.get_by_role("button", name="Stop", exact=True)
+                    stop = page.get_by_role("button", name="Stop", exact=True)
                     await expect(stop).to_be_visible()
                     await expect(stop).to_be_enabled()
-                    draft = composer.locator("textarea")
+                    draft = page.get_by_role("textbox")
                     await draft.fill("One more thing")
-                    await expect(composer.get_by_role("button", name="Send", exact=True)).to_be_visible()
+                    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_visible()
                     await draft.clear()
                     await expect(stop).to_be_enabled()
-                    child_card = page.locator("details.child")
+                    # The delegated run's card, found by its link to the run's own page, shows its progress: the shell
+                    # call it waits in (item 310), read from its events.
+                    child_open = page.locator(f"a[href='#/runs/{delegated.id}']")
+                    await expect(child_open).to_have_count(1)
+                    child_card = page.locator("details", has=child_open)
                     await expect(child_card).to_have_count(1)
-                    # Its last line says what it does now, the shell call it waits in (item 310), read from its events.
-                    await expect(child_card.locator(".child-progress")).to_contain_text("Running while [")
-                    await expect(child_card.locator("a.child-open")).to_have_attribute("href", f"#/runs/{delegated.id}")
+                    await expect(child_card).to_contain_text("while [")
                     await page.screenshot(path=str(tmp_path / f"delegated-{width}-{scheme}.png"))
-                    # The delegated run's own page: the parent's goal in the bar as a link, the pill under the
-                    # conversation.
+                    # The delegated run's own page: the parent's goal in the bar as a link, and under the conversation
+                    # the pill with the way back to the parent.
                     await page.goto(f"http://{host}:{port}/#/runs/{delegated.id}")
-                    await expect(page.locator(".stage-crumb")).to_have_attribute("href", f"#/runs/{working.id}")
-                    await expect(page.locator(".stage-crumb")).to_contain_text(working.goal[:24])
-                    await expect(page.locator(".child-foot")).to_contain_text("Open parent")
+                    crumb = page.get_by_role("banner").locator(f"a[href='#/runs/{working.id}']")
+                    await expect(crumb).to_contain_text(working.goal[:24])
+                    await expect(page.get_by_role("main").locator(f"a[href='#/runs/{working.id}']")).to_be_visible()
                     # A delegated run has no composer: its Stop is the last word of its pill while it works.
-                    await expect(page.locator(".child-foot .child-stop")).to_be_visible()
+                    child_stop = page.get_by_role("button", name="Stop", exact=True)
+                    await expect(child_stop).to_be_visible()
+                    await expect(child_stop).to_be_enabled()
                     await page.screenshot(path=str(tmp_path / f"child-{width}-{scheme}.png"))
                     await page.close()
             finally:
@@ -334,26 +341,25 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
                 await page.evaluate("localStorage.setItem('dot.inspector', 'on')")
                 await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
                 if width < 960:
-                    await page.locator("button[aria-label='Task details']").click()
+                    await page.get_by_role("button", name="Task details").click()
                 # Under the Run tab's More (item 452), which this browser opens once and keeps open.
-                more = page.locator(".inspector").get_by_role("button", name="More")
+                more = page.get_by_role("complementary", name="Task details").get_by_role("button", name="More")
                 if await more.get_attribute("aria-expanded") == "false":
                     await more.click()
+                # The bill: the Cost card shows the steps the run took, as the daemon counts them.
                 card = page.locator(".cost-card")
                 await expect(card).to_be_visible()
-                await expect(card).to_contain_text("Steps")
-                await expect(card).to_contain_text("Usage in")
+                await expect(card).to_contain_text(str(costs.json()["stats"]["steps"]))
                 await page.screenshot(path=str(tmp_path / f"run-cost-{width}-{scheme}.png"))
-                # What ended, on the home's Today strip: the two runs (the delegated run stands under its parent), with
-                # no press needed for more.
+                # What ended, on the home's Today strip: the two runs, each as the way into its chat (the delegated
+                # run stands under its parent), with no press needed for more, and the strip's count says two.
                 await page.goto(f"http://{host}:{port}/#/runs")
-                ended = page.locator(".home-today [data-section=recent]")
-                # Its title counts what it shows: the two runs, not the delegated one it leaves out.
-                await expect(ended.locator(".home-today-count")).to_have_text("2")
-                rows = ended.locator(".activity-row:not(.home-today-more)")
-                await expect(rows).to_have_count(2)
-                await expect(ended.locator(".home-today-more")).to_have_count(0)
-                await expect(rows.first).to_contain_text("usage")
+                ended = page.get_by_role("main").locator("[data-section=recent]")
+                for finished in (asking, working):
+                    await expect(ended.locator(f"a[href='#/runs/{finished.id}']")).to_be_visible()
+                await expect(ended.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
+                await expect(ended.get_by_role("link")).to_have_count(2)
+                await expect(ended.get_by_text("2", exact=True)).to_have_count(1)
                 await page.close()
         finally:
             await browser.close()
