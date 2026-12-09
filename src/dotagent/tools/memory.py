@@ -236,7 +236,7 @@ def expiry_of(valid_days: int | None, now: float) -> float | None:
 def _length_rule(max_chars: int) -> str:
     """What a note may hold, said in the tools that write one: a run on the owner's plan sent 6 of 21 notes over the
     limit, which no word of its tools named (the audit of 2026-11-24)."""
-    return f" A note holds at most {max_chars} characters: split it into single facts."
+    return f" A note holds at most {max_chars} characters: split into single facts."
 
 
 def _save_tool(max_chars: int) -> RegisteredTool:
@@ -571,7 +571,7 @@ def _memory_tool(max_chars: int) -> RegisteredTool:
                 "(a preference, a correction, a detail about the user or their Mac), one per call; never "
                 "secrets (a key is refused: record where it lives), task progress, or what is easy to look up. action "
                 "update: rewrite a note whose fact changed or was wrong, keeping its id; prefer it to forgetting and "
-                "saving again. action forget (memory_id): trash an outdated or wrong note (the owner can restore it, "
+                "re-saving. action forget (memory_id): trash an outdated or wrong note (the owner can restore it, "
                 "you cannot)." + _length_rule(max_chars)
             ),
             parameters=tool_parameters_schema(MemoryArgs),

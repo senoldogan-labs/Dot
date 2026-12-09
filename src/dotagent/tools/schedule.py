@@ -117,9 +117,9 @@ class CreateArgs(ToolArgs):
         min_length=10,
         max_length=4000,
         description=(
-            "The complete task for the future run, in this chat with nobody watching. With cron the same words run "
-            "every time: no date or news of today; what changes goes in a file the run reads first and updates. Give "
-            "goal or command."
+            "The complete task for the future run: it goes on in this chat with its model, reasoning, speed, approvals "
+            "and goal mode, nobody watching. With cron the same words run every time: no date or news of today; what "
+            "changes goes in a file the run reads first and updates. Give goal or command."
         ),
     )
     command: str | None = Field(
@@ -147,7 +147,7 @@ class CreateArgs(ToolArgs):
     )
     mode: Literal["task", "research"] | None = Field(
         default=None,
-        description=("research only reads and reports. Default: this chat's."),
+        description="task may act on the Mac and the web; research only reads and reports. Default: this chat's.",
     )
     watch: list[str] = Field(
         default_factory=list,
@@ -375,7 +375,7 @@ def _create_tool() -> RegisteredTool:
         name="schedule_create",
         description=(
             "Run a goal later, once or repeatedly, without the user present, when they ask for something at a time or "
-            "on a rhythm, in the Mac's local time. A script that does the "
+            "rhythm, in the Mac's local time. A script that does the "
             "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs "
             "start only while Dot's daemon runs: say so when you create one."
         ),

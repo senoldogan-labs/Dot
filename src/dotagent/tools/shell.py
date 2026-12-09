@@ -276,7 +276,7 @@ def build_shell_tool() -> RegisteredTool:
         name="shell",
         description=(
             "Run a shell command on the user's Mac (zsh, non-interactive, no stdin). Prefer it to the GUI where a "
-            "command can do the job. To change the text of a file use edit_file, and write_file for a new one "
+            "command will do. To change the text of a file use edit_file, and write_file for a new one "
             "(undoable; not sed -i or a heredoc). Start servers in the background (nohup cmd > log 2>&1 &) "
             f"and wait with wait_until, not sleep.{BACKGROUND_HINT} Outside yolo, with the sandbox on, Dot's own files "
             "are out of reach and no program that runs as root starts (ps, top, sudo: use pgrep -lf, lsof), nor open, "

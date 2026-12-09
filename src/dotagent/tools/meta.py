@@ -182,7 +182,7 @@ def _finish_tool() -> RegisteredTool:
     return make_tool(
         name=FINISH_TOOL,
         description=(
-            "End the run with your final answer for the user. Call it once, when the goal is achieved and verified, or "
+            "End the run with your final answer. Call it once, when the goal is achieved and verified, or "
             "impossible or blocked, saying why."
         ),
         args_model=FinishArgs,

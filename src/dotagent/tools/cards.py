@@ -199,7 +199,7 @@ class Choice(FrozenModel):
     options: tuple[ChoiceText, ...] = Field(
         min_length=2,
         max_length=6,
-        description="A tap writes one into the owner's message box.",
+        description="A tap writes one into the owner's message box for them to send.",
     )
 
     @model_validator(mode="after")
