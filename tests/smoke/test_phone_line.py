@@ -165,9 +165,8 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             await _set_phone_offline(context, offline, session, offline=True)
             response = await offline.reload()
             assert response is not None and response.from_service_worker, where
-            # Playwright's bundled Chromium forgets the reported link on a reload the service worker answers (a
-            # real Chrome keeps it), so the page is told again on a session of the reloaded page.
-            session = await context.new_cdp_session(offline)
+            # A reload can hand the page a renderer that has not taken the emulated link yet (macOS CI, 12-09): say it
+            # again, which waits until the page itself reports that it is offline.
             await _set_phone_offline(context, offline, session, offline=True)
             # API requests bypass the service worker cache, so this also proves the transport is down.
             async with offline.expect_event(
