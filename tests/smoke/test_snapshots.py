@@ -314,6 +314,6 @@ async def test_the_box_takes_a_capture_that_waited_and_one_that_comes_while_it_i
         await expect(page.locator(".composer .attach-chip")).to_have_count(9)
         await runtime.snapshots.take()
         await expect(page.locator(".composer .attach-chip")).to_have_count(10)
-        await expect(page.locator(".toast.error")).to_contain_text("10")
+        await expect(page.locator(".toast.error").first).to_contain_text("10")
     finally:
         await page.close()
