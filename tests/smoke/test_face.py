@@ -156,11 +156,12 @@ def _face(page: Page) -> Locator:
 
 def _drawn(page: Page) -> Locator:
     """The part of that face that carries its animation: the mascot itself, or the face drawn inside the badge."""
-    return page.get_by_role("banner").locator("[data-state]").last
+    return _face(page).locator("xpath=descendant-or-self::*[@data-state][last()]")
 
 
 async def _animation(face: Locator) -> str:
-    return await face.evaluate("(node) => getComputedStyle(node).animationName")
+    name: str = await face.evaluate("(node) => getComputedStyle(node).animationName")
+    return name
 
 
 async def _favicon_state(page: Page) -> str:
@@ -256,9 +257,8 @@ async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
                 await page.screenshot(path=str(tmp_path / "done-1280-light.png"))
                 await _favicon_becomes(page, "idle")
                 await page.goto(f"{base}/#/")
-                # The new chat is its composer alone (item 2733): no face and no name over it, the box says the name.
-                # The home has no face and no name over its box (test_new_chat_composer_only.py checks that it shows
-                # nothing but its suggestions and the box); the box carries the name.
+                # The new chat is its composer alone (item 2733): no face and no name over it, the box says the name
+                # (test_new_chat_composer_only.py checks that the page shows nothing but its suggestions and the box).
                 await expect(page.get_by_role("textbox")).to_have_attribute("placeholder", re.compile(_NAME))
                 await page.goto(f"{base}/#/runs/{run.id}")
                 if mascot:

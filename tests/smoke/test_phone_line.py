@@ -39,6 +39,15 @@ _AGE_COPIES: str = """async () => {
   }
   db.close();
 }"""
+# Whether the service worker has stopped keeping files: the number it holds has stood still for a moment.
+_CACHE_QUIET: str = """async () => {
+  let held = 0;
+  for (const name of await caches.keys()) { held += (await (await caches.open(name)).keys()).length; }
+  const before = window.__kept;
+  if (before !== undefined && before.held === held) { return Date.now() - before.since >= 1500; }
+  window.__kept = { held, since: Date.now() };
+  return false;
+}"""
 # What the page shows of the line and of what stands round it.
 _MEASURE: str = """() => {
   const box = (node) => {
@@ -145,8 +154,9 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             # With the link well the line is not there.
             assert await page.locator(".link-line:not([hidden])").count() == 0
             await keep_shell(page)
-            # The chat's own code is fetched after the shell's and kept as it comes: the reload with no link needs it.
-            await until_true(page, "async () => (await caches.match('/js/views/run.js')) !== undefined")
+            # The chat is drawn from the files kept for it, which the worker keeps as the page loads them: wait until it
+            # has kept them all, or the reload with no link below finds the chat's own view missing.
+            await until_true(page, _CACHE_QUIET)
             await page.evaluate(_AGE_COPIES)
             # Keep the application-origin renderer. Emulating the link on about:blank can lose its
             # reported state when Chromium replaces that renderer during the first app navigation.

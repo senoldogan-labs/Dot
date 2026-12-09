@@ -36,6 +36,8 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _SHELVES: tuple[str, ...] = ("Read the first shelf", "Read the second shelf", "Read the third shelf")
 # Long enough for every look below; the run is stopped long before.
 _WAIT_COMMAND: str = "sleep 300"
+# A menu entry of Dot: its name and the count of its chats, which the entry shows beside it.
+_DOT: re.Pattern[str] = re.compile(r"^Dot\s*\d*$")
 _STEP_WAIT_S: float = 20.0
 _RUN_WAIT_S: float = 30.0
 _SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
@@ -148,7 +150,7 @@ async def _open_sidebar(browser: Browser, address: str, width: int, scheme: Lite
 async def _open_the_list(page: Page) -> None:
     """The bots and the group chats stand in the one list by recency (item 2780), where the list shows three rows and a
     Show more: open it, as the module's daemon keeps the chats of its other tests."""
-    more: Locator = page.get_by_role("button", name="Show more", expanded=False)
+    more: Locator = page.get_by_role("button", name=re.compile(r"show.*more", re.IGNORECASE), expanded=False)
     dot: Locator = page.locator("[data-bot='dot']")
     await page.locator("[data-bot='dot']").or_(more).first.wait_for()
     while await more.count():
@@ -193,19 +195,24 @@ async def test_the_owners_agents_are_a_menu_beside_the_search_each_to_its_page_a
                         items: Locator = menu.get_by_role("menuitem")
                         # Each bot has its entry with the count of its chats (none has worked yet), Dot among them
                         # (item 1245), and the entry of every bot's page is there; what else the menu holds is its own.
-                        await expect(items.filter(has_text=re.compile(r"^Dot\b"))).to_have_count(1)
-                        competitor: Locator = items.filter(has_text=re.compile(r"^Competitor Watch\b"))
-                        await expect(competitor).to_have_text(re.compile(r"\s0$"))
+                        await expect(items.filter(has_text=_DOT)).to_have_count(1)
+                        competitor: Locator = items.filter(has_text=re.compile(r"^Competitor Watch"))
+                        await expect(competitor).to_have_text(re.compile(r"\s*0$"))
                         scout: Locator = items.filter(has_text=re.compile(r"^Scout"))
                         await expect(scout).to_have_text(re.compile(r"^Scout( Two)?\s*0$"))
                         await expect(items.filter(has_text="All bots")).to_have_count(1)
                         await expect(scout).to_have_attribute("title", "Looks things up")
                         # Each entry wears its bot's drawn face (item 2256), not two letters.
-                        for entry, bot in ((competitor, agents["Competitor Watch"]), (scout, agents["Scout"])):
-                            await expect(entry.locator("[data-actor]")).to_have_attribute("data-actor", bot)
-                        await expect(
-                            items.filter(has_text=re.compile(r"^Dot\b")).locator("[data-actor]")
-                        ).to_have_attribute("data-actor", "dot")
+                        dot: Locator = items.filter(has_text=_DOT)
+                        for entry, bot in (
+                            (dot, "dot"),
+                            (competitor, agents["Competitor Watch"]),
+                            (scout, agents["Scout"]),
+                        ):
+                            faces: list[str] = await entry.locator("[data-actor]").evaluate_all(
+                                "(faces) => faces.map((face) => face.dataset.actor)"
+                            )
+                            assert faces and set(faces) == {bot}, (bot, faces)
                         await page.screenshot(
                             path=str(tmp_path / f"agents-{width}-{scheme}.png"), animations="disabled"
                         )
@@ -254,7 +261,7 @@ async def test_the_owners_agents_are_a_menu_beside_the_search_each_to_its_page_a
                         await page.evaluate("() => window.dispatchEvent(new CustomEvent('dot:agents-changed'))")
                     await page.get_by_role("button", name="Your bots", exact=True).click()
                     entries: Locator = page.get_by_role("menu", name="Your bots").get_by_role("menuitem")
-                    await expect(entries.filter(has_text=re.compile(r"^Dot\b"))).to_have_count(1)
+                    await expect(entries.filter(has_text=_DOT)).to_have_count(1)
                     await expect(entries.filter(has_text="All bots")).to_have_count(1)
                     await expect(entries.filter(has_text=re.compile(r"Scout|Competitor Watch"))).to_have_count(0)
                     await page.close()

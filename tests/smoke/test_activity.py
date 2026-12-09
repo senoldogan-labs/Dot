@@ -354,12 +354,12 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
                 # What ended, on the home's Today strip: the two runs, each as the way into its chat (the delegated
                 # run stands under its parent), with no press needed for more, and the strip's count says two.
                 await page.goto(f"http://{host}:{port}/#/runs")
-                ended = page.get_by_role("main").locator("[data-section=recent]")
+                today = page.get_by_role("main").locator("[data-section=recent]")
                 for finished in (asking, working):
-                    await expect(ended.locator(f"a[href='#/runs/{finished.id}']")).to_be_visible()
-                await expect(ended.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
-                await expect(ended.get_by_role("link")).to_have_count(2)
-                await expect(ended.get_by_text("2", exact=True)).to_have_count(1)
+                    await expect(today.locator(f"a[href='#/runs/{finished.id}']")).to_be_visible()
+                await expect(today.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
+                await expect(today.get_by_role("link")).to_have_count(2)
+                await expect(today.get_by_text("2", exact=True)).to_have_count(1)
                 await page.close()
         finally:
             await browser.close()
