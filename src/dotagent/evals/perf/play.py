@@ -24,7 +24,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_config
 from dotagent.core.errors import EvalError
 from dotagent.evals.perf.solver import SnapshotSolver
-from dotagent.evals.perf.split import Sample, cost_usd, counts_of, first_useful_s, split_of
+from dotagent.evals.perf.split import Sample, cost_usd, counts_of, first_useful_s, split_of, tool_times
 from dotagent.evals.perf.types import BrowserTask, MacTask
 from dotagent.evals.perf.verify import plist_problems, read_plist, site_problems, window_problems
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, owner_config, site_config
@@ -187,6 +187,7 @@ def sample_of(
         counts=counts,
         duplicate_effects=played.extra,
         cost_usd=cost_usd(counts, options.price),
+        tools=tool_times(played.events),
     )
 
 

@@ -87,6 +87,8 @@ class Sample(FrozenModel):
     counts: Counts
     duplicate_effects: int
     cost_usd: float | None
+    # Each tool's calls of the run, the seconds each spent in its tool (``ran_s``), in the order they were made.
+    tools: dict[str, tuple[float, ...]]
 
 
 class Stat(FrozenModel):
@@ -141,6 +143,14 @@ def split_of(events: Sequence[EventRecord], wall_s: float) -> Split:
         around_s=round(around, 3),
         other_s=round(other, 3),
     )
+
+
+def tool_times(events: Sequence[EventRecord]) -> dict[str, tuple[float, ...]]:
+    """The seconds each call of each tool spent in its tool, by tool name, in the order of the calls."""
+    found: dict[str, list[float]] = {}
+    for event in _results(events):
+        found.setdefault(str(event.data.get("tool")), []).append(_number(event.data.get("ran_s")))
+    return {name: tuple(seconds) for name, seconds in found.items()}
 
 
 def _wrong_targets(results: Sequence[EventRecord]) -> int:

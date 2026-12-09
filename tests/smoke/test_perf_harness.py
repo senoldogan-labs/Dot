@@ -113,6 +113,16 @@ async def test_the_browser_tasks(results: Path, tmp_path: Path) -> None:
     tasks: tuple[BrowserTask, ...] = tuple(t for t in browser_tasks() if wanted is None or t.id in wanted)
     by_id: dict[str, BrowserTask] = {task.id: task for task in browser_tasks()}
     append(results, "info", _info(options, runs, await _browser_version()))
+    if options.offline:
+        append(
+            results,
+            "not_run",
+            NotRun(
+                surface="browser",
+                tasks=tuple(t.id for t in tasks),
+                reason="a model's wait, turns, tokens and cost: no model played these (DOT_PERF_MODEL is not set)",
+            ),
+        )
     samples: list[Sample] = []
     # Every task once before any is played again, so that a drift of the machine is spread over the tasks.
     for attempt in range(1, runs + 1):

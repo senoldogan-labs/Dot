@@ -184,6 +184,26 @@ def counts_table(samples: Sequence[Sample]) -> list[str]:
     return _table([*header, "wrong targets", "duplicate calls", "duplicate effects", "interventions"], rows)
 
 
+def tools_table(samples: Sequence[Sample]) -> list[str]:
+    """Which tool the tool time went to, over every run: each tool's calls, its seconds in all, its share of the tool
+    time, and the median and 95th percentile of one call (a percentile of fewer than 20 calls is `-`)."""
+    calls: dict[str, list[float]] = {}
+    for sample in samples:
+        for name, per_call in sample.tools.items():
+            calls.setdefault(name, []).extend(per_call)
+    total: float = sum(sum(seconds) for seconds in calls.values())
+    rows: list[list[str]] = []
+    for name, seconds in sorted(calls.items(), key=lambda item: -sum(item[1])):
+        stat: Stat = stat_of(seconds)
+        share: str = "-" if total == 0 else f"{sum(seconds) / total:.0%}"
+        rows.append(
+            [name, str(len(seconds)), f"{sum(seconds):.2f}", share, _seconds(stat), _seconds(stat, percentile=True)]
+        )
+    return _table(
+        ["tool", "calls", "seconds in all", "share of tool time", "per call, median s", "per call, p95 s"], rows
+    )
+
+
 def tasks_table(samples: Sequence[Sample]) -> list[str]:
     """Every task that was played: its runs, its passes and its median verified finish."""
     rows: list[list[str]] = []
@@ -223,6 +243,7 @@ def render(results: Results) -> str:
     lines += [f"A 95th percentile is shown only for {FIRM_SAMPLES} or more runs; below that it is `-`.", ""]
     lines += ["Where the wall time went (median seconds per run):", "", *split_table(samples), ""]
     lines += ["Turns, tokens, cost and what went wrong:", "", *counts_table(samples), ""]
+    lines += ["Where the tool time went, by tool (all runs):", "", *tools_table(samples), ""]
     lines += ["Per task:", "", *tasks_table(samples), ""]
     lines += ["Failed runs (all of them):", "", *failures_list(samples), ""]
     lines += ["Not run:", ""]

@@ -25,6 +25,7 @@ from dotagent.evals.perf.split import (
     first_useful_s,
     split_of,
     stat_of,
+    tool_times,
 )
 from dotagent.evals.perf.types import BrowserTask, Expect, Finish, MacTask, Open
 from dotagent.evals.perf.verify import plist_problems, read_plist, site_problems, window_problems
@@ -222,6 +223,10 @@ def test_the_wall_time_is_split_by_what_the_events_record() -> None:
     assert split_of(_run_events(), 1.0).other_s == 0.0
 
 
+def test_each_tools_seconds_are_kept_per_call() -> None:
+    assert tool_times(_run_events()) == {"browser_act": (0.8, 0.4)}
+
+
 def test_the_counts_come_from_the_events() -> None:
     counts: Counts = counts_of(_run_events())
     assert counts.turns == 2
@@ -304,6 +309,7 @@ def _sample(task_id: str, group: str, wall: float, *, passed: bool = True, failu
             },
             "duplicate_effects": 0,
             "cost_usd": None,
+            "tools": {"browser_open": [wall * 0.3], "browser_act": [wall * 0.6]},
         }
     )
 
@@ -334,6 +340,7 @@ def test_the_table_keeps_a_failed_run_and_shows_a_small_p95_as_a_dash(tmp_path: 
     assert "b02 run 1" in text and "the site took 0 requests" in text
     assert "3/4" in text
     assert "mac m01: this machine is Linux" in text
+    assert "| browser_act | 4 | 9.00 | 67% | 1.50 | - |" in text
     assert "abc1234" in text and "no model service" in text
     # Four runs: the median of the verified finishes is shown with its count, the 95th percentile is not.
     row: str = next(line for line in text.splitlines() if line.startswith("| browser | new"))
