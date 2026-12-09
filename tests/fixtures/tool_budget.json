@@ -1,6 +1,21 @@
 {
   "tools": 116,
-  "description_chars": 33450,
+  "description_chars": 30162,
   "target_tools": 60,
-  "target_description_chars": 20000
+  "target_description_chars": 20000,
+  "largest_tools": [
+    "show_cards",
+    "browser_act",
+    "desktop_act",
+    "schedule_create",
+    "memory",
+    "web_fetch",
+    "delegate",
+    "update_plan",
+    "finish",
+    "safari_act",
+    "shell",
+    "show_page"
+  ],
+  "largest_wire_tokens": 8100
 }

@@ -36,19 +36,15 @@ _PAGE_MAX_BYTES: int = PAGE_MAX_CHARS * 4
 
 # What the tool says of a page; since item 521 it asks for one that lives: animated, with values on hover.
 _DESCRIPTION: str = (
-    "Show an interactive HTML page inline in the conversation (chart, table, diagram, 3D view, mockup, or sharp-text "
-    "document such as a CV). Renders frameless on the conversation ground (~360px on phone, full-screenable): give "
-    "html/body/root no background, border, or side padding; inner boxes get 16px padding and var(--radius). Keep the "
-    "top-right 72x40px free of controls (Full screen/Open sit there). Pass a full document, a body fragment, or a "
-    f"workspace file path ({', '.join(sorted(PAGE_SUFFIXES))}) instead of html; relative workspace assets (CSS, JS, "
-    "images, fonts) are inlined (no external media URLs, frames, objects, embeds, or script fetches except pinned "
-    f"libraries from {', '.join(LIBRARY_HOSTS)}: ECharts/Chart.js, Mermaid, D3, three.js). Size charts/3D in px, not "
-    "vh. Use theme vars "
-    f"{', '.join(name for name, _ in THEME_VARIABLES if not name.startswith('--chart-'))}; charts use --chart-1..-8, "
-    '--chart-seq-1..-5, --chart-div-neg/-mid/-pos, --chart-pos/-neg. Interactive helpers: data-answer="Option" '
-    'writes into the composer; <aside class="callout"> and <ol class="steps"><li><strong>Title</strong>...</li> '
-    "are pre-styled. Animate entrance, show hover values, support table sorting/series toggles, and respect "
-    "prefers-reduced-motion. Open the returned URL in the browser at phone and conversation widths to verify layout."
+    "Show an interactive HTML page inline in the conversation (chart, table, diagram, 3D view, mockup, document): "
+    "one page per question. It renders frameless: html, body and root get no "
+    "background, border or side padding; inner boxes 16px padding and var(--radius); keep the top-right 72x40px "
+    "free. Pass a full document, a body fragment or a workspace file path "
+    f"({', '.join(sorted(PAGE_SUFFIXES))}) instead of html; relative workspace assets are inlined. No external "
+    f"media, frames, embeds or script fetches except pinned libraries from {', '.join(LIBRARY_HOSTS)}. Size "
+    "charts and 3D in px, not vh. Theme vars: "
+    f"{', '.join(name for name, _ in THEME_VARIABLES if not name.startswith('--chart-'))}; charts: --chart-1..-8, "
+    "--chart-seq-1..-5, --chart-div-neg/-mid/-pos, --chart-pos/-neg."
 )
 
 
@@ -70,14 +66,14 @@ _INLINE_PAGE: str = "shown-page.html"
 
 class ShowPageArgs(ToolArgs):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PAGE_TITLE_MAX_CHARS)] = (
-        Field(description="A few words that name the page.")
+        Field(description="A few words that name it.")
     )
     html: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PAGE_MAX_CHARS)] | None = (
-        Field(default=None, description="The page in HTML.")
+        Field(default=None)
     )
     path: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = Field(
         default=None,
-        description="Instead of html, a page you made in the workspace. Relative paths resolve against the workspace.",
+        description="Instead of html: a page file in the workspace.",
     )
 
     @field_validator("html", mode="before")

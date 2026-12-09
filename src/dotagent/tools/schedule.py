@@ -86,14 +86,14 @@ def _action(tool: str, summary: str, risk: Risk) -> ActionInfo:
 
 # What a schedule's watched sources do (item 2138), for the model that makes or changes one (item 2361).
 _WATCH_WORDS: str = (
-    "Looked at with no model before each firing: 'mail', 'github' or an http(s) address; when unchanged since the "
-    "last done run, the firing runs nothing. Give it when the goal looks there for something new. Cron only."
+    "Checked with no model before each firing: 'mail', 'github' or an http(s) address; unchanged, the firing does "
+    "nothing. Cron only."
 )
 
 # What a schedule's check is (item 1855), for the model that makes or changes one (item 2657).
 _CHECK_WORDS: str = (
-    "The file name of a check in Dot's checks folder, which each firing runs first with no model: a run starts only "
-    "when the check says wake, with what it printed. Cron only; not with watch."
+    "A check in Dot's checks folder, run first with no model: the run starts only when it says wake. "
+    "Cron only; not with watch."
 )
 
 
@@ -111,17 +111,15 @@ type CheckName = Annotated[str, AfterValidator(_plain_check)]
 
 
 class CreateArgs(ToolArgs):
-    name: str = Field(min_length=1, max_length=80, description="A short label, for example 'Weekday news digest'.")
+    name: str = Field(min_length=1, max_length=80)
     goal: str | None = Field(
         default=None,
         min_length=10,
         max_length=4000,
         description=(
-            "The complete task for the future run of a model. It goes on in this chat, with this chat's model, "
-            "reasoning level, speed, approvals and goal mode, without anyone watching, so it must say everything it "
-            "needs: what to do, where to look, how to report. With cron the same words run every time: say what to do "
-            "each time, never today's date or what happened today; what changes between runs goes in a file the goal "
-            "names, which each run reads first and brings up to date. Give goal or command."
+            "The complete task for the future run, in this chat with nobody watching. With cron the same words run "
+            "every time: no date or news of today; what changes goes in a file the run reads first and updates. Give "
+            "goal or command."
         ),
     )
     command: str | None = Field(
@@ -129,33 +127,27 @@ class CreateArgs(ToolArgs):
         min_length=1,
         max_length=4000,
         description=(
-            "Instead of a goal: a zsh command line each time runs with no model, for a script that does the whole job "
-            "(for example '~/reports/run-daily.sh'). It runs as the shell tool runs it, under the same rules and "
-            "sandbox; its exit code and the end of its output are kept, and a failure is told as a failed task is. "
-            "Daily automation goes here, never in launchd, cron or another scheduler outside Dot."
+            "Instead of a goal: a zsh command line for a script that does the whole job, run with no model, under "
+            "shell's rules and sandbox. Daily automation goes here, never in launchd, cron or another scheduler "
+            "outside Dot."
         ),
     )
-    cwd: str | None = Field(default=None, description="With command: the folder it runs in. Defaults to the workspace.")
-    timeout_s: int | None = Field(
-        default=None, ge=1, description="With command: seconds before it is killed. Defaults to the shell's default."
-    )
+    cwd: str | None = Field(default=None, description="With command: its folder.")
+    timeout_s: int | None = Field(default=None, ge=1, description="With command: seconds before it is killed.")
     cron: str | None = Field(
         default=None,
         description=(
-            "For a recurring schedule: five fields (minute hour day-of-month month day-of-week) in this Mac's local "
-            "time, for example '0 9 * * 1-5' for 09:00 on weekdays. A schedule may not repeat more often than every "
-            "5 minutes by default."
+            "Recurring: five fields (minute hour day-of-month month day-of-week), local time, e.g. '0 9 * * 1-5'. At "
+            "most every 5 minutes."
         ),
     )
     at: str | None = Field(
         default=None,
-        description="For a single run: the local date and time, for example '2026-10-06T09:30'. Give cron or at.",
+        description="One run: local date and time, e.g. '2026-10-06T09:30'. Give cron or at.",
     )
     mode: Literal["task", "research"] | None = Field(
         default=None,
-        description=(
-            "task may act on the Mac and the web; research only reads and reports. Leave it out to keep this chat's."
-        ),
+        description=("research only reads and reports. Default: this chat's."),
     )
     watch: list[str] = Field(
         default_factory=list,
@@ -382,11 +374,10 @@ def _create_tool() -> RegisteredTool:
     return make_tool(
         name="schedule_create",
         description=(
-            "Run a goal later, once or repeatedly, without the user being present. Use it when the user asks for "
-            "something to happen at a time or on a rhythm ('every weekday at 9', 'tomorrow at 18:30'). Times are the "
-            "Mac's local time. Each run goes on in this chat with this chat's settings. A script that does the whole "
-            "job takes command instead of goal: it runs with no model. Check schedule_list first so you do not create "
-            "a duplicate."
+            "Run a goal later, once or repeatedly, without the user present, when they ask for something at a time or "
+            "on a rhythm, in the Mac's local time. A script that does the "
+            "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs "
+            "start only while Dot's daemon runs: say so when you create one."
         ),
         args_model=CreateArgs,
         modes=ACTING_MODES,

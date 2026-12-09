@@ -122,10 +122,8 @@ class FinishQuestion(FrozenModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
         description="One decision, as a precise question."
     )
-    options: list[Option] | None = Field(
-        default=None, description="Answers to pick from; the user may write their own."
-    )
-    multiple: bool = Field(default=False, description="True if several may be chosen.")
+    options: list[Option] | None = Field(default=None, description="Answers to pick from; the user may write one.")
+    multiple: bool = False
 
     @model_validator(mode="after")
     def _check_options(self) -> Self:
@@ -135,36 +133,32 @@ class FinishQuestion(FrozenModel):
 
 class FinishArgs(ToolArgs):
     # Before answer (item 2412): a model that wrote a long answer first left success out.
-    success: bool = Field(description="True only if the goal was fully achieved and you verified the result.")
+    success: bool = Field(description="True only if the goal was fully achieved and verified.")
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
         description=(
-            "Your complete final message, exactly as the user will read it, in the user's language and in markdown. "
-            "It holds the result itself: the findings, the figures or the text that was asked for, with concrete "
-            "paths, values and links to the sources, and what failed or could not be verified. It is all the user "
-            "sees of the work, so never write about a result without including it, and do not write it a second "
-            "time as plain text before the call."
+            "Your complete final message as the user will read it, in their language, in markdown: the result itself "
+            "(findings, figures, text, paths, links) and what failed or could not be "
+            "verified. It is all the user sees: never describe a result without including it, nor write it as text "
+            "before the call."
         )
     )
     needs_from_user: Annotated[str, StringConstraints(strip_whitespace=True)] | None = Field(
         default=None,
-        description=(
-            "What else you could not do without the user (not a decision): what they need to give or do, shown under "
-            "the answer. Leave it out when nothing is needed."
-        ),
+        description=("What you could not do without the user (not a decision): what they must give or do."),
     )
     questions: list[FinishQuestion] | None = Field(
         default=None,
         max_length=FINISH_QUESTIONS_MAX,
         description=(
-            "Decisions only the user can make, when the work cannot go on without them. They are asked on one card "
-            "and their answers carry the work on; never list them in the answer too."
+            "Decisions only the user can make, when the work cannot go on without them (one card; not also in the "
+            "answer)."
         ),
     )
     # A schedule's run that found nothing new is not told (item 880): the owner's client mail ran every two hours on
     # 2026-10-30 and told them seven times that nobody had answered.
     nothing_new: bool = Field(
         default=False,
-        description="A scheduled run that found nothing new since its last: true, and its end is not pushed.",
+        description="A scheduled run that found nothing new: true; its end is not pushed.",
     )
 
 
@@ -188,8 +182,8 @@ def _finish_tool() -> RegisteredTool:
     return make_tool(
         name=FINISH_TOOL,
         description=(
-            "End the run and hand the user your final answer. Call it exactly once, when the goal is achieved and "
-            "verified, or when it is impossible or blocked and the answer says why. Nothing happens after this call."
+            "End the run with your final answer for the user. Call it once, when the goal is achieved and verified, or "
+            "impossible or blocked and the answer says why."
         ),
         args_model=FinishArgs,
         modes=_FINISH_MODES,
@@ -548,15 +542,16 @@ _FAN_OUT_TIMEOUT_S: float = 4 * 3600.0
 
 
 class PlanStep(ToolArgs):
-    text: str = Field(description="One short step.")
+    text: str
     status: StepStatus = Field(
-        description="pending, in_progress, done, failed (tried and did not work) or skipped (no longer needed)."
+        description="pending, in_progress, done, failed (tried, did not work) or skipped (no longer needed)."
     )
     evidence: Evidence = Field(
         default="",
         description=(
-            f"{_EVIDENCE_DESCRIPTION} A step kept from the previous plan with the same text keeps its evidence when "
-            "none is given."
+            "What you observed that shows the step done, quoted or named (a path and what you read back, a count, a "
+            f"line of output), at most {EVIDENCE_MAX_CHARS} characters. Required for done; for failed or skipped, "
+            "why. Kept when the step keeps its text."
         ),
     )
     # Empty means the step waits for nothing: a provider sees an optional list.
@@ -564,9 +559,8 @@ class PlanStep(ToolArgs):
         default_factory=list,
         max_length=20,
         description=(
-            "The numbers of the steps this one waits for, if any. Steps that wait for nothing open are ready: two or "
-            "more with a brief go to helpers at once, never delegate those too; delegate can run the others in one "
-            "turn."
+            "Numbers of the steps this one waits for. Two or more ready steps with a brief go to helpers at once: do "
+            "not delegate those too."
         ),
     )
     # Empty: the step is the run's own. A provider sees an optional text.
@@ -574,23 +568,22 @@ class PlanStep(ToolArgs):
         default="",
         max_length=4000,
         description=(
-            "Only for a step a helper can do alone: its whole instruction with every input, as the helper sees "
-            "nothing of this chat. Two or more ready steps with one run at once as helpers."
+            "Only for a step a helper can do alone: its whole instruction and every input (it sees nothing of this "
+            "chat)."
         ),
     )
 
 
 class UpdatePlanArgs(ToolArgs):
     steps: list[PlanStep] = Field(
-        min_length=1, max_length=20, description="The complete plan; it replaces the previous plan."
+        min_length=1, max_length=20, description="The complete plan; it replaces the previous one."
     )
     # Empty keeps the targets: a provider sees an optional text, and some models fill one they do not use with "".
     targets: Annotated[str, StringConstraints(strip_whitespace=True, max_length=_TARGETS_MAX_CHARS)] = Field(
         default="",
         description=(
-            "For a goal that names an outcome rather than a task: the measurable targets you will reach and how your "
-            "own tools will measure them, e.g. '20 new leads in leads.csv, counted with wc -l'. Leave it out to keep "
-            "the targets already recorded; new targets replace them."
+            "For a goal that names an outcome: measurable targets and how your tools measure them ('20 leads in "
+            "leads.csv, counted with wc -l'). Left out, the recorded ones stay."
         ),
     )
 
@@ -714,10 +707,9 @@ def _update_plan_tool() -> RegisteredTool:
         name=UPDATE_PLAN_TOOL,
         description=(
             "Record or rewrite a short step-by-step plan for multi-step work, and the targets of a goal that names an "
-            "outcome. The user sees it live. Skip it for trivial tasks. To mark progress on one step use "
-            "mark_plan_step instead. A step given as done needs its evidence, unless the previous plan already holds "
-            "that step done. A step that must wait for others names them in depends_on; the result says which steps "
-            "are ready now."
+            "outcome. Not for trivial tasks; mark_plan_step marks one step. A step given as "
+            "done needs evidence. A step that waits for others names them in depends_on; the result says which are "
+            "ready."
         ),
         args_model=UpdatePlanArgs,
         modes=ALL_MODES,
