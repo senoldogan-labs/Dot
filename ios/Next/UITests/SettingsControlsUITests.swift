@@ -162,7 +162,9 @@ final class SettingsControlsUITests: XCTestCase {
             sleep(2)
             // A field is typed into, not tapped; Copy of the address is a context menu. Developer mode (item 3020) stays
             // on: switched off, the later pages it lists would be gone; SettingsUITests checks that it switches.
-            for control in controls(skipping: []) where !control.hasPrefix("Developer mode") && !tapChanges(control, on: page) {
+            // Disconnect this iPhone asks in a confirmation dialog that ReachSettingsUITests opens and cancels; tapped
+            // here, the walk's generic dismiss could confirm it and leave Settings for pairing.
+            for control in controls(skipping: []) where !control.hasPrefix("Developer mode") && !control.hasPrefix("Disconnect this iPhone") && !tapChanges(control, on: page) {
                 dead.append("\(page) › \(control)")
             }
             for item in app.navigationBars[page].buttons.allElementsBoundByIndex.dropFirst() where item.isHittable {
