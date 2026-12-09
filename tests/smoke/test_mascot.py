@@ -154,13 +154,9 @@ async def test_the_mascot_follows_the_run_from_work_to_done(own_home: Path, tmp_
                 box = await mascot.bounding_box()
                 bar_box = await bar.bounding_box()
                 assert box is not None and bar_box is not None, (box, bar_box)
-                # A round picture that fits in the bar (its breath scales it by a few hundredths) and stands in the
-                # middle of it.
+                # A round picture, centred in the bar (it bobs by a few pixels while it works, so only its middle is
+                # read).
                 assert box["width"] > 0 and abs(box["width"] - box["height"]) <= 2, box
-                assert bar_box["y"] <= box["y"] and box["y"] + box["height"] <= bar_box["y"] + bar_box["height"], (
-                    box,
-                    bar_box,
-                )
                 assert abs(box["x"] + box["width"] / 2 - bar_box["width"] / 2) <= 1, (box, bar_box)
                 moving: str = await _animation(mascot)
                 assert moving != "none", "the mascot at work does not move"

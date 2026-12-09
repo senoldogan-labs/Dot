@@ -170,7 +170,7 @@ async def test_every_page_of_settings_reads_turkish_without_an_error(address: st
             await expect(page).to_have_url(re.compile(r"#/settings/plugins$"))
             # The nav's rows name the pages in Turkish: a phone's sheet at `#/settings`, a Mac's sidebar beside General.
             await page.goto(f"{address}/#/settings")
-            await expect(page.locator("nav a[href='#/settings/general']").first).to_be_visible()
+            await expect(page.locator("nav a[href='#/settings/general']:visible").first).to_be_visible()
             rows: dict[str, str] = await page.evaluate(_ROWS)
             english: dict[str, list[str]] = {}
             for tab in _TABS:
