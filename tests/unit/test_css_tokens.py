@@ -741,6 +741,15 @@ def test_the_chats_rows_draw_their_marks_faces_and_words_on_one_scale() -> None:
     assert "line-height: var(--row-leading);" in step_rows
 
 
+def test_the_composer_draws_its_corner_from_the_composer_token_and_no_literal() -> None:
+    """The one place the composer's corner is guarded (the browser test of the box no longer reads a px, which flipped
+    with every redesign: 8, then 26): the `.composer` rule takes `--radius-composer` of the design system's shape scale
+    and writes no radius of its own, so a redesign moves the token and the box follows it on every screen."""
+    body: str = _rule((_CSS / "app.css").read_text(encoding="utf-8"), ".composer")
+    radii: list[str] = re.findall(r"border-(?:[a-z]+-)*radius:\s*([^;]+);", body)
+    assert radii == ["var(--radius-composer)"], radii
+
+
 _CHAT_GROUNDS: tuple[str, ...] = ("--chat-bg", "--chat-surface", "--chat-surface-2", "--chat-surface-3")
 
 

@@ -1078,11 +1078,12 @@ async def test_slash_at_and_hash_open_the_phones_pickers_in_a_chat_and_the_send_
 
 
 @pytest.mark.parametrize(("width", "height"), [(1440, 900), (390, 844)], ids=["desktop", "phone"])
-async def test_the_box_is_a_pill_and_its_send_is_the_ink_in_the_neutral_look(
+async def test_the_boxs_send_is_the_round_ink_button_in_the_neutral_look(
     runtime: Runtime, client: httpx.AsyncClient, width: int, height: int
 ) -> None:
-    """Item 2997: the composer is a 26 px pill, and in the Neutral look
-    its send is the phone's round ink button (DotNext has no accent hue), quiet while the box is empty."""
+    """Items 2782 and 2997: in the Neutral look the composer's send is the phone's round ink button (DotNext has no
+    accent hue), quiet while the box is empty. The box's own corner is not read here: it is the design system's
+    `--radius-composer`, which `tests/unit/test_css_tokens.py` holds in one place."""
     host: str = client.base_url.host
     port: int | None = client.base_url.port
     assert port is not None
@@ -1094,14 +1095,22 @@ async def test_the_box_is_a_pill_and_its_send_is_the_ink_in_the_neutral_look(
             composer: Locator = page.locator(".composer").first
             await expect(composer).to_be_visible()
             assert await page.evaluate("document.documentElement.dataset.theme") == "neutral"
-            assert await composer.evaluate("node => getComputedStyle(node).borderTopLeftRadius") == "26px"
             send: Locator = composer.locator(".btn.send")
             ink: str = await page.evaluate("getComputedStyle(document.body).color")
             quiet: str = await send.evaluate("node => getComputedStyle(node).backgroundColor")
             assert quiet != ink, quiet
             await page.locator(GOAL).fill("Plan the trip")
             await expect(send).to_have_css("background-color", ink)
-            assert await send.evaluate("node => getComputedStyle(node).borderTopLeftRadius") == "50%"
+            # Round is a relation, not a number: a square box whose corner takes at least half its side.
+            side, corner = await send.evaluate(
+                """node => {
+                    const box = node.getBoundingClientRect();
+                    const radius = getComputedStyle(node).borderTopLeftRadius;
+                    const px = radius.endsWith("%") ? (box.width * parseFloat(radius)) / 100 : parseFloat(radius);
+                    return [[box.width, box.height], px];
+                }"""
+            )
+            assert abs(side[0] - side[1]) <= 1 and corner >= side[0] / 2 - 0.5, (side, corner)
         finally:
             await browser.close()
 

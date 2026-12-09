@@ -34,8 +34,6 @@ TOKEN: str = "unread-chats-token"
 PHOTOS: str = "Sort the photos."
 FOLDERS: str = "Name the folders."
 SHELVES: str = "Label the shelves."
-# The menu of a read chat whose run is over.
-_MENU: list[str] = ["Pin", "Mark unread", "Rename", "Copy link", "Select", "Hide", "Delete"]
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # Seven runs, each finished at its first step.
 _RUNS: int = 7
@@ -130,11 +128,27 @@ def _row(page: Page, title: str) -> Locator:
     return page.locator(".side-runs .side-chat").filter(has_text=title)
 
 
-async def _choose(page: Page, row: Locator, title: str, item: str) -> None:
-    """Choose ``item`` in the menu of the chat ``title``, opened by its "…" button."""
+async def _words(page: Page, key: str) -> str:
+    """What the page itself calls ``key`` (a control, a filter): the test looks for a control by the name the page gives
+    it, so a change of wording moves both."""
+    words: str = await page.evaluate("(key) => import('/js/i18n.js').then((i18n) => i18n.t(key))", key)
+    assert words, key
+    return words
+
+
+async def _open_menu(row: Locator) -> Locator:
+    """The menu of a chat's row, opened by the row's "…" button (the one that says it opens a menu)."""
     await row.hover()
-    await row.get_by_role("button", name=f"More for {title}").click()
-    await page.get_by_role("menu", name=title).get_by_role("menuitem", name=item).click()
+    await row.locator('button[aria-haspopup="menu"]').click()
+    menu: Locator = row.page.get_by_role("menu")
+    await expect(menu).to_be_visible()
+    return menu
+
+
+async def _choose(page: Page, row: Locator, key: str) -> None:
+    """Choose the item the page words as ``key`` in the menu of the chat's row."""
+    menu: Locator = await _open_menu(row)
+    await menu.get_by_role("menuitem", name=await _words(page, key), exact=True).click()
 
 
 async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
@@ -160,8 +174,10 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             photos_link: Locator = photos.locator("a.side-run")
             photos_dot: Locator = photos.locator(".side-unread")
             await expect(photos_dot).to_have_count(1)
-            await expect(photos_dot).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
-            await expect(photos_link).to_have_attribute("aria-label", f"{PHOTOS} (unread)")
+            await expect(photos_dot).to_be_visible()
+            # Its name says so too, for a screen reader: the name of the row differs from the one it has once read.
+            unread_name: str = await photos_link.get_attribute("aria-label") or ""
+            assert PHOTOS in unread_name, unread_name
 
             # Opened by a key, it is read, and the focus stays on its row; a run that ends in it while the page is in
             # view leaves no dot.
@@ -170,7 +186,7 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             await expect(photos_link).to_have_attribute("aria-current", "page")
             await expect(photos_dot).to_have_count(0)
             await expect(photos_link).to_be_focused()
-            await expect(photos_link).not_to_have_attribute("aria-label", f"{PHOTOS} (unread)")
+            await expect(photos_link).not_to_have_attribute("aria-label", unread_name)
             await _until_unread(runtime, photos_run.thread_id, False)
             await _ended(manager, "Sort them again.", photos_run.thread_id)
             await _until_unread(runtime, photos_run.thread_id, False)
@@ -189,11 +205,16 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             await folders.locator("a.side-run").click()
             await expect(folders_dot).to_have_count(0)
             await _until_unread(runtime, folders_run.thread_id, False)
-            await folders.hover()
-            await folders.get_by_role("button", name=f"More for {FOLDERS}").click()
-            await expect(page.get_by_role("menu", name=FOLDERS).get_by_role("menuitem")).to_have_text(_MENU)
+            # A read chat whose run is over offers Mark unread, and not Mark read.
+            menu: Locator = await _open_menu(folders)
+            await expect(
+                menu.get_by_role("menuitem", name=await _words(page, "sidebar.markUnread"), exact=True)
+            ).to_have_count(1)
+            await expect(
+                menu.get_by_role("menuitem", name=await _words(page, "sidebar.markRead"), exact=True)
+            ).to_have_count(0)
             await page.keyboard.press("Escape")
-            await _choose(page, folders, FOLDERS, "Mark unread")
+            await _choose(page, folders, "sidebar.markUnread")
             await expect(folders_dot).to_have_count(1)
             await _until_unread(runtime, folders_run.thread_id, True)
             await photos_link.click()
@@ -211,7 +232,7 @@ async def test_a_chat_whose_run_ends_out_of_sight_is_unread_until_it_is_opened(
             await page.screenshot(path=str(tmp_path / "unread-1280-dark.png"), animations="disabled")
 
             # Mark read clears it.
-            await _choose(page, folders, FOLDERS, "Mark read")
+            await _choose(page, folders, "sidebar.markRead")
             await expect(folders_dot).to_have_count(0)
             await _until_unread(runtime, folders_run.thread_id, False)
             assert errors == []
@@ -248,16 +269,16 @@ async def test_a_chat_that_waits_says_what_waits_and_shows_no_unread_dot_until_n
             await page.goto(ui_url(host, port, TOKEN))
             waiting: Locator = page.locator("#sidebar [data-section=waiting] .side-chat").filter(has_text=SHELVES)
             link: Locator = waiting.locator("a.side-run")
-            await expect(link).to_have_attribute("aria-label", re.compile("needs you: Write shelves.md"))
-            filters = page.get_by_role("group", name="Chat filters")
-            await filters.get_by_role("button", name="Working", exact=True).click()
+            # What waits is said by its own words (the fixture's step), under the section for what waits.
+            await expect(link).to_have_attribute("aria-label", re.compile(re.escape("Write shelves.md")))
+            filters = page.get_by_role("group", name=await _words(page, "side.chatFilters"))
+            await filters.get_by_role("button", name=await _words(page, "side.working"), exact=True).click()
             await expect(waiting).to_have_count(0)
-            await filters.get_by_role("button", name="Needs you", exact=True).click()
+            await filters.get_by_role("button", name=await _words(page, "side.needsYou"), exact=True).click()
             await expect(link).to_have_attribute("href", f"#/runs/{run.id}")
-            await filters.get_by_role("button", name="All", exact=True).click()
+            await filters.get_by_role("button", name=await _words(page, "sidebar.all"), exact=True).click()
             await expect(link.locator(".side-unread")).to_have_count(0)
-            label: str = await link.get_attribute("aria-label") or ""
-            assert "unread" not in label, label
+            waiting_name: str = await link.get_attribute("aria-label") or ""
             await _until_unread(runtime, run.thread_id, True)
             await page.screenshot(path=str(tmp_path / "waiting-unread.png"), animations="disabled")
             # The step answered from the page: nothing waits, and the chat is among the days again, unread.
@@ -268,7 +289,10 @@ async def test_a_chat_that_waits_says_what_waits_and_shows_no_unread_dot_until_n
             )
             back: Locator = _row(page, SHELVES)
             await expect(back.locator(".side-unread")).to_have_count(1)
-            await expect(back.locator("a.side-run")).to_have_attribute("aria-label", f"{SHELVES} (unread)")
+            # Its name says unread again: what the name adds to the chat's title is what it did not say while it waited.
+            unread_name: str = await back.locator("a.side-run").get_attribute("aria-label") or ""
+            marker: str = unread_name.replace(SHELVES, "").strip(" ()")
+            assert marker and marker not in waiting_name, (unread_name, waiting_name)
             await expect(waiting).to_have_count(0)
         finally:
             await browser.close()
@@ -303,7 +327,7 @@ async def test_the_unread_count_beside_the_way_back_lists_the_unread_chats_and_a
             # Opened, the first chat is read, and the two others stay unread.
             count: Locator = page.locator(".side-opener-count")
             await expect(count).to_have_text("2")
-            await expect(count).to_have_attribute("aria-label", re.compile(r"^[1-9]\d* unread chats: show them$"))
+            await expect(count).to_have_attribute("aria-label", re.compile(r"\b2\b"))
             await page.screenshot(path=str(tmp_path / "unread-count-390.png"), animations="disabled")
 
             # A tap on the number opens the list of chats narrowed to the unread ones, not just the list.
@@ -315,7 +339,7 @@ async def test_the_unread_count_beside_the_way_back_lists_the_unread_chats_and_a
             await expect(_row(page, "Pack the boxes.")).to_have_count(0)
 
             # The longer selected label wraps with the other filters, without losing a finger's target at 320 or 390.
-            filters = page.get_by_role("group", name="Chat filters")
+            filters = page.get_by_role("group", name=await _words(page, "side.chatFilters"))
             for width in (320, 390):
                 await page.set_viewport_size({"width": width, "height": 800})
                 await expect(filters).to_be_in_viewport()

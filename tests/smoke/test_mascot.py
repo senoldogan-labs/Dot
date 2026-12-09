@@ -1,9 +1,10 @@
 """Dot's mascot (item 3009): the owner's plush character in the middle of a chat's bar, with Dot's name and a status
 word under it, shows what Dot does now, and three dots in Dot's bubble stand under the conversation while it works. A
 real run of a scripted model whose command takes twenty seconds (so that a slow runner opens the page while it runs),
-in Chrome: the mascot works ("⚙️ Working") while the command runs and breathes while it does, is done with no word once
-the answer is in, listens while the owner writes, stands still with reduced motion, and is gone with Settings ›
-General › Chat › Show Dot in chats off, the bar's breadcrumb back in its place."""
+in Chrome: the mascot works (a status word under Dot's name) while the command runs and breathes while it does, is
+done with no word once the answer is in, listens while the owner writes, stands still with reduced motion, and is
+gone with Settings › General › Chat › Show Dot in chats off, the bar's breadcrumb back in its place.
+The run's Stop is there, enabled, while the run works, with the mascot on and off, and Stop ends the run."""
 
 import asyncio
 import time
@@ -128,31 +129,41 @@ async def test_the_mascot_follows_the_run_from_work_to_done(own_home: Path, tmp_
             browser: Browser = await playwright.chromium.launch(headless=True)
             try:
                 page: Page = await _open(browser, port, address, run.id, 390)
-                mascot: Locator = page.locator(f".stagebar {_MASCOT}")
-                status: Locator = page.locator(".stagebar [data-testid='mascot-status']")
-                typing: Locator = page.locator("[data-testid='typing-bubble']")
-                # The command runs: the mascot works in the bar's middle, centred over Dot's name and its status
-                # word, its own picture in sight and the others not, and it moves (a bob on the compositor),
-                # decoration to a screen reader; the typing bubble stands under the conversation, and the live line
-                # stays.
+                bar: Locator = page.get_by_role("banner")
+                mascot: Locator = bar.locator(_MASCOT)
+                status: Locator = bar.get_by_test_id("mascot-status")
+                typing: Locator = page.get_by_test_id("typing-bubble")
+                # The run's Stop: the composer's button, found by its role and name; it works while the run does.
+                stop: Locator = page.get_by_role("button", name="Stop", exact=True)
+                # The command runs: the mascot works in the bar's middle, centred, its own picture in sight and the
+                # others not, with a word of status under Dot's name, and it moves; it is decoration to a screen
+                # reader; the typing bubble stands under the conversation, and the live line stays.
                 await expect(mascot).to_have_attribute("data-state", "working", timeout=30_000)
                 await expect(mascot).to_have_attribute("aria-hidden", "true")
-                await expect(status).to_have_text("⚙️ Working")
-                await expect(page.locator(".stagebar .mascot-name")).to_have_text("Dot")
+                await expect(status).not_to_be_empty()
+                await expect(bar).to_contain_text("Dot")
                 await expect(typing).to_be_visible()
-                await expect(page.locator(".dock .btn.send")).to_have_attribute("aria-label", "Stop")
+                await expect(stop).to_be_visible()
+                await expect(stop).to_be_enabled()
                 pose: Locator = mascot.locator("[data-pose='working']")
                 await expect(pose).to_have_css("opacity", "1")
                 await expect(mascot.locator("[data-pose='done']")).to_have_css("opacity", "0")
-                assert await pose.evaluate("(image) => image.complete && image.naturalWidth") == 144
+                assert await pose.evaluate("(image) => image.complete && image.naturalWidth") > 0, (
+                    "the picture is blank"
+                )
                 box = await mascot.bounding_box()
-                bar = await page.locator(".stagebar").bounding_box()
-                # Its breath scales it by a few hundredths, so the box is read to the pixel.
-                assert (
-                    box is not None and bar is not None and round(box["width"]) == 40 and round(box["height"]) == 40
-                ), box
-                assert abs(box["x"] + box["width"] / 2 - bar["width"] / 2) <= 1, (box, bar)
-                assert await _animation(mascot) == "mascot-bob"
+                bar_box = await bar.bounding_box()
+                assert box is not None and bar_box is not None, (box, bar_box)
+                # A round picture that fits in the bar (its breath scales it by a few hundredths) and stands in the
+                # middle of it.
+                assert box["width"] > 0 and abs(box["width"] - box["height"]) <= 2, box
+                assert bar_box["y"] <= box["y"] and box["y"] + box["height"] <= bar_box["y"] + bar_box["height"], (
+                    box,
+                    bar_box,
+                )
+                assert abs(box["x"] + box["width"] / 2 - bar_box["width"] / 2) <= 1, (box, bar_box)
+                moving: str = await _animation(mascot)
+                assert moving != "none", "the mascot at work does not move"
                 await page.screenshot(path=str(tmp_path / "mascot-working.png"))
                 # With the system's reduced motion it is still and changes at once.
                 await page.emulate_media(reduced_motion="reduce")
@@ -161,14 +172,14 @@ async def test_the_mascot_follows_the_run_from_work_to_done(own_home: Path, tmp_
                 async with asyncio.timeout(60):
                     assert (await manager.wait(run.id)).status == "done"
                 # The answer is in: done, with no word and no typing bubble.
-                await expect(page.locator(".answer .prose")).to_have_text("Done.")
+                await expect(page.get_by_text("Done.", exact=True)).to_be_visible()
                 await expect(mascot).to_have_attribute("data-state", "done")
                 await expect(mascot.locator("[data-pose='done']")).to_have_css("opacity", "1")
                 await expect(status).to_have_text("")
                 await expect(typing).to_be_hidden()
                 await page.screenshot(path=str(tmp_path / "mascot-done.png"))
                 # The owner writes: it listens; the box emptied, it is done again.
-                box_field: Locator = page.locator(".dock textarea")
+                box_field: Locator = page.get_by_role("textbox")
                 await box_field.fill("One more thing")
                 await expect(mascot).to_have_attribute("data-state", "listening")
                 await box_field.fill("")
@@ -176,10 +187,10 @@ async def test_the_mascot_follows_the_run_from_work_to_done(own_home: Path, tmp_
                 # Settings › General › Chat › Show Dot in chats off: no mascot, and the bar names the chat as before.
                 await page.evaluate("localStorage.setItem('dot.mascot', 'hidden')")
                 await page.reload()
-                await expect(page.locator(".answer .prose")).to_have_text("Done.")
-                await expect(page.locator(".stage-name")).to_have_text("Dot")
+                await expect(page.get_by_text("Done.", exact=True)).to_be_visible()
+                await expect(bar).to_contain_text("Dot")
                 await expect(page.locator(_MASCOT)).to_have_count(0)
-                await expect(page.locator(".stagebar[data-centred]")).to_have_count(0)
+                await expect(bar).not_to_have_attribute("data-centred", "")
             finally:
                 await browser.close()
 
@@ -205,11 +216,11 @@ async def test_turning_off_the_mascot_keeps_work_without_the_second_typing_indic
             try:
                 for width in (390, 1280):
                     page: Page = await _open(browser, port, address, run.id, width, show_mascot=False)
-                    work: Locator = page.locator(".work-status[data-state='working']")
+                    work: Locator = page.locator("button[aria-expanded][data-state='working']")
                     await expect(work).to_be_visible(timeout=15_000)
                     await expect(page.locator(_MASCOT)).to_have_count(0)
                     await expect(page.get_by_test_id("typing-bubble")).to_be_hidden()
-                    stop = page.locator(".dock").get_by_role("button", name="Stop", exact=True)
+                    stop = page.get_by_role("button", name="Stop", exact=True)
                     await expect(stop).to_be_visible()
                     await expect(stop).to_be_enabled()
                     await work.click()

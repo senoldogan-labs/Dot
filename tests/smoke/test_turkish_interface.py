@@ -31,28 +31,42 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
 TOKEN: str = "turkish-interface-token"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
-# The pages of Settings, as the nav lists them (js/settingstabs.js), with the Turkish name each carries.
-_TABS: dict[str, str] = {
-    "general": "Genel",
-    "appearance": "Görünüm",
-    "rules": "Kurallar",
-    "memory": "Bellek",
-    "vault": "Kasa",
-    "snapshots": "Anlık görüntüler",
-    "agents": "Botlar",
-    "browser": "Tarayıcı",
-    "websearch": "Web araması",
-    "schedules": "Zamanlanmış görevler",
-    "connectors": "Uygulamaları bağla",
-    "plugins": "Eklentiler",
-    "keys": "Yapay zekâ hizmetleri",
-    "phone": "Cihazlar",
-    "channels": "Kanallar",
-    "system": "Sistem",
-    "repair": "Sorunlar",
-    "diagnostics": "Tanılama",
-    "licences": "Açık kaynak lisansları",
-}
+# The pages of Settings (js/settingstabs.js), by the tab each opens. Each carries the name its row in the nav (the
+# phone's sheet) shows, which the page reads from its own row: no Turkish name is typed here.
+_TABS: tuple[str, ...] = (
+    "general",
+    "appearance",
+    "rules",
+    "memory",
+    "vault",
+    "snapshots",
+    "agents",
+    "browser",
+    "websearch",
+    "schedules",
+    "connectors",
+    "plugins",
+    "keys",
+    "phone",
+    "channels",
+    "system",
+    "repair",
+    "diagnostics",
+    "licences",
+)
+# The pages that have no row of their own: Plugins opens from Connect apps and is listed as it is (item 2649).
+_WITHOUT_ROW: frozenset[str] = frozenset({"plugins"})
+# What each row of a nav says, by the address it leads to: its name (a phone's sheet adds a line under it).
+_ROWS: str = """() => {
+  const found = {};
+  for (const link of document.querySelectorAll("nav a[href^='#/settings/']")) {
+    const href = link.getAttribute('href');
+    if (!(href in found)) {
+      found[href] = link.textContent.trim();
+    }
+  }
+  return found;
+}"""
 # Words that only a sentence of English holds together: a line with three of them is English, not a name.
 _ENGLISH: re.Pattern[str] = re.compile(r"\b(the|and|your|you|of|for|is|are|with|to|that|this|from|when|its|it)\b", re.I)
 _ENGLISH_LINE_MOST: int = 3
@@ -154,10 +168,22 @@ async def test_every_page_of_settings_reads_turkish_without_an_error(address: st
             # Item 3001 removed the Skills page. A saved link should open Plugins, not a dead screen.
             await page.goto(f"{address}/#/settings/skills")
             await expect(page).to_have_url(re.compile(r"#/settings/plugins$"))
+            # The nav's rows name the pages in Turkish: a phone's sheet at `#/settings`, a Mac's sidebar beside General.
+            await page.goto(f"{address}/#/settings")
+            await expect(page.locator("nav a[href='#/settings/general']").first).to_be_visible()
+            rows: dict[str, str] = await page.evaluate(_ROWS)
             english: dict[str, list[str]] = {}
-            for tab, name in _TABS.items():
+            for tab in _TABS:
                 await page.goto(f"{address}/#/settings/{tab}")
-                await expect(page).to_have_title(re.compile(re.escape(name)), timeout=_WAIT_S * 1000)
+                await expect(page.locator(f"[data-page='{tab}']")).to_be_visible(timeout=_WAIT_S * 1000)
+                # The page names itself as its row in the nav does, and the window's title carries that name.
+                heading: str = (await page.get_by_role("heading", level=1).inner_text()).strip()
+                assert heading != "", f"{tab} has no heading"
+                row: str | None = rows.get(f"#/settings/{tab}")
+                if tab not in _WITHOUT_ROW:
+                    assert row is not None, f"the nav has no row for {tab}: {sorted(rows)}"
+                    assert row.startswith(heading), f"{tab}: the nav says {row!r}, the page {heading!r}"
+                await expect(page).to_have_title(re.compile(re.escape(heading)), timeout=_WAIT_S * 1000)
                 await page.wait_for_timeout(300)
                 lines = _english_lines(await page.locator("main").inner_text())
                 if lines:
