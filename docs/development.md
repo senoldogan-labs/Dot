@@ -167,21 +167,70 @@ the owner's settings (yolo approvals), and leaves two times (to the first useful
 wall time split into model wait, tool time and approval wait, and counts of turns, tokens, wrong targets, duplicate
 actions and interventions. A run that fails stays in the results.
 
+Every run below starts from the same three throwaway folders and writes to a results file, which the last command turns
+into the table. A model-backed run is `live`, so it finds a model the way a `live` test does; the documented model is
+your own Claude plan, `claude_code:<model>` (`claude_code:sonnet` here, any model `dotx models` lists for the plan
+works), which needs no API key: it runs the `claude` program you installed and signed in to, and counts against your
+plan's window. A provider with a key (`anthropic:<model>`, `openai:<model>`, ...) works too, with its key in the
+environment, the home's `.env` or your Keychain. Without a `live` test in the run (the offline command) your keys and
+Keychain are out of reach, as in every offline test.
+
 ```bash
 export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
-# Offline: each task's reference plan, read page by page by a stand-in for the model. It proves the harness and every
-# task's read-back, and measures what Dot spends around the model; it says nothing of a model.
+
+# Offline, any machine: each browser task's reference plan, read page by page by a stand-in for the model. It proves the
+# harness and every task's read-back, and measures what Dot spends around the model; it says nothing of a model.
 DOT_PERF_OUT=/tmp/perf.jsonl DOT_PERF_RUNS=5 uv run pytest -qs --linux-smoke tests/smoke/test_perf_harness.py
-# The measurement: the same tasks played by a model (the Mac tasks need macOS and DOT_DESKTOP_TESTS=1).
-DOT_PERF_MODEL=anthropic:<model> DOT_PERF_RUNS=5 DOT_PERF_OUT=/tmp/perf-live.jsonl uv run pytest -qs tests/smoke/test_perf_harness.py
-uv run python -m dotagent.evals.perf /tmp/perf.jsonl      # the table
+
+# Mac defaults tasks, m01 to m05 (a preferences file in the run's workspace; nothing of your Mac's is touched). macOS.
+DOT_DESKTOP_TESTS=1 DOT_PERF_MODEL=claude_code:sonnet DOT_PERF_RUNS=5 DOT_PERF_OUT=/tmp/perf-mac-defaults.jsonl \
+  uv run pytest -qs tests/smoke/test_perf_harness.py::test_the_mac_defaults_tasks
+
+# Mac window tasks, m06 to m10 (the fixture window: the model moves the real pointer and keyboard). macOS, and read
+# "A window run on your Mac" below first.
+DOT_DESKTOP_TESTS=1 DOT_PERF_MODEL=claude_code:sonnet DOT_PERF_RUNS=5 DOT_PERF_OUT=/tmp/perf-mac-window.jsonl \
+  uv run pytest -qs tests/smoke/test_perf_harness.py::test_the_mac_window_tasks
+
+# A model-backed browser run, b01 to b20 (a scratch Chrome of its own on local pages).
+DOT_PERF_MODEL=claude_code:sonnet DOT_PERF_RUNS=5 DOT_PERF_OUT=/tmp/perf-live.jsonl \
+  uv run pytest -qs tests/smoke/test_perf_harness.py::test_the_browser_tasks_by_a_model
+
+uv run python -m dotagent.evals.perf /tmp/perf-live.jsonl      # the table of one results file
 ```
 
-`--linux-smoke` is for Linux only (it stands in for what macOS gives). `DOT_PERF_TASKS` picks tasks by id,
-`DOT_PERF_PRICE` (`input,output,cached` dollars per million tokens) turns tokens into cost, and `DOT_PERF_LIMIT_S` cuts a
-run. A 95th percentile is shown only for 20 or more runs. The harness's unit checks (`tests/unit/test_perf_harness.py`)
-run in the gate: the task sets, each browser task's read-back against a real local server (right, wrong, missing and
-doubled end states), and the counts and the table from events. The browser and Mac runs are `browser` and `desktop`
-tests, so they run when asked and at night, not in the gate.
+The Mac defaults command without `DOT_PERF_MODEL` plays the stand-in instead (no model, no `live`), and the window
+command needs one. `--linux-smoke` is for Linux only (it stands in for what macOS gives). `DOT_PERF_TASKS` picks tasks by
+id, `DOT_PERF_PRICE` (`input,output,cached` dollars per million tokens) turns tokens into cost, `DOT_PERF_LIMIT_S` cuts a
+run, and `DOT_PERF_CLAUDE` names a `claude` program other than the one on your path. A 95th percentile is shown only for
+20 or more runs. The harness's unit checks (`tests/unit/test_perf_harness.py`, `tests/unit/test_perf_contain.py`) run in
+the gate: the task sets, each browser task's read-back against a real local server (right, wrong, missing and doubled
+end states), the counts and the table from events, the check below and the settings a sample runs under (no Mac kept
+awake). The browser and Mac runs are `browser` and `desktop` tests (the model-backed ones also `live`), so they run when
+asked and at night, not in the gate. The fixture window (`tests/fixtures/dot_perf_app.py`) is built from the one the
+desktop tests drive and has been run only where AppKit is: a first window run on a Mac is its first run.
+
+### A window run on your Mac
+
+The window tasks (m06 to m10) run under your settings: yolo approvals, free mode, and the shell and desktop tools, in your
+own home, with the real pointer and keyboard. "Work only in that application" is the goal's text, and a model may not
+follow it, so before you run them:
+
+- Close the windows that show anything sensitive (mail, messages, a password manager, a bank, documents) and quit the
+  applications that hold it. A model that opens the list of applications or looks at the whole screen is shown what is
+  open, and the harness does not stop that.
+- Keep your hands off the Mac while a window run goes. Pointer, key and activation steps take the real input, and
+  without CuaDriver they are not sent until nobody but Dot has touched the keyboard, mouse or trackpad for
+  `[desktop] away_after_s` (10 minutes), and a batch waits for that at most `away_wait_s` (2 minutes): start the run, and
+  walk away for those 10 minutes, or the steps wait and the sample fails or is slow. That wait is in the sample's wall time
+  (its run's `desktop_waiting_away` and `desktop_away` events hold its seconds), so a table of such runs is a table of
+  your waiting. [CuaDriver](browser-and-computer-use.md) is recommended (`dotx doctor` says whether it is there and the
+  one command that installs it): with it a step goes to the fixture window itself, whether or not it is in front, with
+  no wait for you; a step the driver cannot send still waits.
+- Every run is read afterwards (`dotagent.evals.perf.contain`) and a sample fails, with the reason in its `failure`, if
+  its events show a desktop tool named or resolved to an application other than the fixture window, the clipboard, a
+  file read or written outside the run's workspace and the temporary folders, a shell command other than a plain `ps`,
+  `pgrep`, `sleep` or `date`, or any web, browser, message, schedule, helper or MCP call. The check reads what the run's
+  events hold: it does not see a file written by something a command started or by macOS itself, and it does not tell
+  apart the tools that name no application (the list of open applications, a screenshot of the whole screen).
 
 Releasing, and the commands that measure the agent: [Releasing and measuring the agent](operations.md).

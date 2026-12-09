@@ -10,6 +10,7 @@ or one on a changed page first does its base task once, unmeasured, in the same 
 :mod:`dotagent.evals.perf.verify`, never by what it says."""
 
 import asyncio
+import json
 import os
 import plistlib
 import subprocess
@@ -20,9 +21,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_config
 from dotagent.core.errors import EvalError
+from dotagent.core.types import JsonObject
+from dotagent.evals.perf.contain import Fixture, allowed_folders, containment_problems
 from dotagent.evals.perf.solver import SnapshotSolver
 from dotagent.evals.perf.split import Sample, cost_usd, counts_of, first_useful_s, split_of, tool_times
 from dotagent.evals.perf.types import BrowserTask, MacTask
@@ -116,7 +121,9 @@ def config_for(folders: Folders, model: str, *, browser: bool, desktop: bool) ->
     if browser:
         update["browser"] = loaded.browser
     if desktop:
-        update["desktop"] = loaded.desktop
+        # The owner's desktop settings, but with no Mac kept awake: eval_config turns that off on purpose, and the
+        # copy of the loaded settings would turn it back on.
+        update["desktop"] = loaded.desktop.model_copy(update={"keep_awake": False})
     return site_config(base.model_copy(update=update))
 
 
@@ -150,10 +157,22 @@ def _failed_calls(events: list[EventRecord]) -> list[str]:
 type Check = Callable[[], Awaitable[tuple[list[str], int]]]
 
 
-async def _played(runtime: Runtime, manager: RunManager, goal: str, options: Options, check: Check) -> Played:
+type Contained = Callable[[list[EventRecord]], list[str]]
+
+
+def _anywhere(events: list[EventRecord]) -> list[str]:
+    return []
+
+
+async def _played(
+    runtime: Runtime, manager: RunManager, goal: str, options: Options, check: Check, contained: Contained = _anywhere
+) -> Played:
+    """Play ``goal`` and judge the run: by ``check``'s read-back of the end state and by ``contained``, which reads the
+    run's events for what it did where it should not have (a browser task has none to read)."""
     record, cut, started_at, wall_s = await _run(runtime, manager, goal, options)
     events: list[EventRecord] = await runtime.store.list_events(record.id, 0, _MAX_EVENTS)
     problems, extra = await check()
+    problems = [*problems, *contained(events)]
     if record.status != "done":
         problems = [*problems, f"the run ended {record.status}: {record.result[:200]}"]
     if problems:
@@ -268,17 +287,31 @@ async def _defaults_run(runtime: Runtime, manager: RunManager, task: MacTask, pl
     return await _played(runtime, manager, goal, options, check)
 
 
+def _ready_line(log: Path) -> JsonObject | None:
+    """The fixture window's ``ready`` line, once it is in the log."""
+    if not log.exists():
+        return None
+    for line in log.read_text(encoding="utf-8").split("\n")[:-1]:
+        event: JsonValue = json.loads(line) if line.strip() else None
+        if isinstance(event, dict) and event.get("event") == "ready":
+            return event
+    return None
+
+
 @contextmanager
-def window_app(variant: str, log: Path) -> Iterator[int]:
-    """Start the fixture window in ``variant`` and give its process id once it logged ready; stop it after."""
+def window_app(variant: str, log: Path) -> Iterator[Fixture]:
+    """Start the fixture window in ``variant`` and give how a run's calls name it once it logged ready; stop it
+    after."""
     if not _WINDOW_APP.exists():
         raise EvalError("the fixture window is not in this checkout", {"path": str(_WINDOW_APP)})
     process: subprocess.Popen[bytes] = subprocess.Popen([sys.executable, str(_WINDOW_APP), str(log), variant])
     try:
         deadline: float = time.monotonic() + _WINDOW_READY_S
         while time.monotonic() < deadline:
-            if log.exists() and '"event": "ready"' in log.read_text(encoding="utf-8"):
-                yield process.pid
+            ready: JsonObject | None = _ready_line(log)
+            if ready is not None:
+                names: list[str] = [str(ready.get(key, "")) for key in ("name", "process", "title", "bundle")]
+                yield Fixture.of(process.pid, *names)
                 return
             if process.poll() is not None:
                 raise EvalError("the fixture window exited at start", {"code": process.returncode})
@@ -289,13 +322,20 @@ def window_app(variant: str, log: Path) -> Iterator[int]:
         process.wait(timeout=10)
 
 
-async def _window_run(runtime: Runtime, manager: RunManager, task: MacTask, log: Path, options: Options) -> Played:
-    with window_app(task.variant, log) as pid:
+async def _window_run(
+    runtime: Runtime, manager: RunManager, task: MacTask, log: Path, options: Options, folders: Folders
+) -> Played:
+    allowed: tuple[Path, ...] = allowed_folders(runtime.workspace, folders.home, folders.logs, folders.chrome)
+    with window_app(task.variant, log) as fixture:
 
         async def check() -> tuple[list[str], int]:
             return window_problems(log, task.expected), 0
 
-        return await _played(runtime, manager, _placed(task.goal, pid=str(pid)), options, check)
+        def contained(events: list[EventRecord]) -> list[str]:
+            return containment_problems(events, fixture, allowed)
+
+        goal: str = _placed(task.goal, pid=str(fixture.pid))
+        return await _played(runtime, manager, goal, options, check, contained)
 
 
 async def play_mac(task: MacTask, base: MacTask | None, attempt: int, options: Options, folders: Folders) -> Sample:
@@ -329,5 +369,5 @@ async def _mac_run(
     if task.kind == "defaults":
         return await _defaults_run(runtime, manager, task, plist, options)
     return await _window_run(
-        runtime, manager, task, folders.home / f"{task.id}-{int(time.time() * 1000)}.jsonl", options
+        runtime, manager, task, folders.home / f"{task.id}-{int(time.time() * 1000)}.jsonl", options, folders
     )

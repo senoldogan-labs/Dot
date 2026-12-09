@@ -1,7 +1,14 @@
-"""A small AppKit window for the timing harness's Mac tasks (item 3031): a name field, a checkbox, a button that
+"""A small AppKit window for the timing harness's window tasks (item 3031): a name field, a checkbox, a button that
 counts and a button that saves. Save appends one JSON line to the log, ``saved`` with the three values, so that a task
-is judged by what the application received and not by what a run says. ``b`` draws the same window another way:
-other labels and the controls in the opposite order. Usage: ``python dot_perf_app.py <log path> <a|b>``."""
+is judged by what the application received and not by what a run says. ``b`` draws the same window another way: other
+labels and the controls in the opposite order. Usage: ``python dot_perf_app.py <log path> <a|b>``.
+
+It is built from ``dot_fixture_app.py``, which the desktop tests have driven on a Mac: the same log (one JSON line per
+event, the file opened for each), the same ``NSObject`` delegate, accessibility labels and activation, and the same menu
+bar (without its Edit menu a paste into a field does nothing). Beyond that one it logs what the harness needs: the
+``ready`` line names the application as the Mac's own lists give it (its pid, name and bundle id), which is what the
+harness's check that nothing else was acted on compares a run's steps with, and Save ends the editing of the name field
+before it reads it, so that the text still being typed is the text saved."""
 
 import json
 import sys
@@ -16,6 +23,9 @@ from AppKit import (
     NSBezelStyleRounded,
     NSButton,
     NSButtonTypeSwitch,
+    NSMenu,
+    NSMenuItem,
+    NSRunningApplication,
     NSTextField,
     NSWindow,
     NSWindowStyleMaskClosable,
@@ -27,11 +37,14 @@ from Foundation import NSMakeRect, NSObject, NSProcessInfo
 
 _LOG_PATH: Path = Path(sys.argv[1])
 _VARIANT: str = sys.argv[2]
+_PROCESS_NAME: str = "DotPerfForm"
+_WINDOW_TITLE: str = "Dot Perf Form"
 _LABELS: dict[str, dict[str, str]] = {
     "a": {"name": "Name", "enabled": "Enabled", "add": "Increment", "save": "Save"},
     "b": {"name": "Full name", "enabled": "Active", "add": "Add one", "save": "Apply"},
 }
-_ROW_Y: tuple[float, ...] = (200, 160, 120, 80, 40)
+# The tops of the four controls, from the top of the window down.
+_ROW_Y: tuple[float, ...] = (160, 120, 80, 40)
 
 
 def log_event(kind: str, **fields: object) -> None:
@@ -57,7 +70,15 @@ class PerfDelegate(NSObject):
         self.counter_label.setStringValue_(f"Count: {self.count}")
         log_event("counted", count=self.count)
 
+    def checkboxToggled_(self, sender: object) -> None:
+        log_event("checkbox", on=bool(sender.state()))
+
+    def controlTextDidChange_(self, notification: object) -> None:
+        log_event("text", value=str(notification.object().stringValue()))
+
     def savePressed_(self, sender: object) -> None:
+        # What is still being typed is committed to the field before it is read.
+        sender.window().endEditingFor_(None)
         log_event(
             "saved",
             name=str(self.name_field.stringValue()),
@@ -72,11 +93,20 @@ class PerfDelegate(NSObject):
         window = build_window(self)
         window.makeKeyAndOrderFront_(None)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-        log_event("ready", pid=int(NSProcessInfo.processInfo().processIdentifier()), variant=_VARIANT)
+        me = NSRunningApplication.currentApplication()
+        log_event(
+            "ready",
+            pid=int(NSProcessInfo.processInfo().processIdentifier()),
+            variant=_VARIANT,
+            name=str(me.localizedName() or ""),
+            bundle=str(me.bundleIdentifier() or ""),
+            process=_PROCESS_NAME,
+            title=_WINDOW_TITLE,
+        )
 
 
-def _button(delegate: PerfDelegate, title: str, action: str, y: float) -> NSButton:
-    button = NSButton.alloc().initWithFrame_(NSMakeRect(20, y, 160, 30))
+def _button(delegate: PerfDelegate, title: str, action: str) -> NSButton:
+    button = NSButton.alloc().initWithFrame_(NSMakeRect(20, 0, 160, 30))
     button.setTitle_(title)
     button.setBezelStyle_(NSBezelStyleRounded)
     button.setTarget_(delegate)
@@ -95,7 +125,7 @@ def build_window(delegate: PerfDelegate) -> NSWindow:
     window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
         NSMakeRect(0, 0, 360, 280), style, NSBackingStoreBuffered, False
     )
-    window.setTitle_("Dot Perf Form")
+    window.setTitle_(_WINDOW_TITLE)
     window.setDelegate_(delegate)
     window.setReleasedWhenClosed_(False)
     window.center()
@@ -106,39 +136,67 @@ def build_window(delegate: PerfDelegate) -> NSWindow:
     counter.setEditable_(False)
     counter.setBezeled_(False)
     counter.setDrawsBackground_(False)
+    counter.setSelectable_(False)
     delegate.counter_label = counter
     content.addSubview_(counter)
 
     name_field = NSTextField.alloc().initWithFrame_(NSMakeRect(20, 0, 300, 24))
     name_field.setPlaceholderString_(labels["name"])
+    name_field.setDelegate_(delegate)
     name_field.setAccessibilityLabel_(labels["name"])
     delegate.name_field = name_field
 
     box = NSButton.alloc().initWithFrame_(NSMakeRect(20, 0, 160, 26))
     box.setButtonType_(NSButtonTypeSwitch)
     box.setTitle_(labels["enabled"])
+    box.setTarget_(delegate)
+    box.setAction_("checkboxToggled:")
     delegate.enabled_box = box
 
     controls: list[object] = [
         name_field,
         box,
-        _button(delegate, labels["add"], "addPressed:", 0),
-        _button(delegate, labels["save"], "savePressed:", 0),
+        _button(delegate, labels["add"], "addPressed:"),
+        _button(delegate, labels["save"], "savePressed:"),
     ]
     # ``a`` lists the controls from the top down in this order, ``b`` in the opposite one.
-    for control, y in zip(controls if _VARIANT == "a" else controls[::-1], _ROW_Y[1:], strict=True):
+    for control, y in zip(controls if _VARIANT == "a" else controls[::-1], _ROW_Y, strict=True):
         frame = control.frame()
         control.setFrame_(NSMakeRect(frame.origin.x, y, frame.size.width, frame.size.height))
         content.addSubview_(control)
     return window
 
 
+def build_menu() -> NSMenu:
+    """The menu bar of ``dot_fixture_app.py`` less its Ping: the Quit and Edit menus (Cut, Copy, Paste and Select All
+    are what a paste into the name field goes through)."""
+    menubar = NSMenu.alloc().init()
+    app_item = NSMenuItem.alloc().init()
+    menubar.addItem_(app_item)
+    app_menu = NSMenu.alloc().init()
+    app_menu.addItemWithTitle_action_keyEquivalent_(f"Quit {_WINDOW_TITLE}", "terminate:", "q")
+    app_item.setSubmenu_(app_menu)
+    edit_item = NSMenuItem.alloc().init()
+    menubar.addItem_(edit_item)
+    edit_menu = NSMenu.alloc().initWithTitle_("Edit")
+    for title, selector, key in (
+        ("Cut", "cut:", "x"),
+        ("Copy", "copy:", "c"),
+        ("Paste", "paste:", "v"),
+        ("Select All", "selectAll:", "a"),
+    ):
+        edit_menu.addItemWithTitle_action_keyEquivalent_(title, selector, key)
+    edit_item.setSubmenu_(edit_menu)
+    return menubar
+
+
 def main() -> None:
-    NSProcessInfo.processInfo().setProcessName_("DotPerfForm")
+    NSProcessInfo.processInfo().setProcessName_(_PROCESS_NAME)
     application = NSApplication.sharedApplication()
     application.setActivationPolicy_(NSApplicationActivationPolicyRegular)
     delegate = PerfDelegate.alloc().init()
     application.setDelegate_(delegate)
+    application.setMainMenu_(build_menu())
     application.run()
 
 
