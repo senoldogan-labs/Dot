@@ -270,9 +270,16 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
                     await expect(page).to_have_url(f"http://{host}:{port}/#/runs/{asking.id}")
                     # In the parent's chat, the delegated run's card shows its progress and opens its own page.
                     await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
-                    # While the parent works, the composer still sends; its work line offers Stop (item 2950).
-                    await expect(page.locator(".dock .btn.send")).to_have_attribute("aria-label", "Send")
-                    await expect(page.get_by_role("button", name="Stop this task", exact=True)).to_be_visible()
+                    # The working parent's composer stops over an empty draft and sends a typed follow-up (item 2982).
+                    composer = page.locator(".dock")
+                    stop = composer.get_by_role("button", name="Stop", exact=True)
+                    await expect(stop).to_be_visible()
+                    await expect(stop).to_be_enabled()
+                    draft = composer.locator("textarea")
+                    await draft.fill("One more thing")
+                    await expect(composer.get_by_role("button", name="Send", exact=True)).to_be_visible()
+                    await draft.clear()
+                    await expect(stop).to_be_enabled()
                     child_card = page.locator("details.child")
                     await expect(child_card).to_have_count(1)
                     # Its last line says what it does now, the shell call it waits in (item 310), read from its events.
@@ -311,6 +318,9 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
     assert costs.json()["status"] == "done" and costs.json()["stats"]["steps"] >= 2 and costs.json()["minutes"] > 0
     assert (await client.get("/api/runs/run_none/stats")).status_code == 404
     # The bill of the run on its page: the head line of the Cost card, the grid once opened, and the Ended today rows.
+    # The More section that holds Cost is only shown in developer mode (item 3020).
+    developer = await client.put("/api/assistant", json={"developer_mode": True})
+    assert developer.status_code == 200 and developer.json()["developer_mode"] is True, developer.text
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
         try:

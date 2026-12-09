@@ -209,9 +209,16 @@ async def test_turning_off_the_mascot_keeps_work_without_the_second_typing_indic
                     await expect(work).to_be_visible(timeout=15_000)
                     await expect(page.locator(_MASCOT)).to_have_count(0)
                     await expect(page.get_by_test_id("typing-bubble")).to_be_hidden()
-                    await expect(page.locator(".work-stop")).to_be_visible()
+                    stop = page.locator(".dock").get_by_role("button", name="Stop", exact=True)
+                    await expect(stop).to_be_visible()
+                    await expect(stop).to_be_enabled()
                     await work.click()
                     await expect(work).to_have_attribute("aria-expanded", "true")
+                    if width == 1280:
+                        # Both widths saw the same active run. Stop it after the last one and check the daemon.
+                        await stop.click()
+                        async with asyncio.timeout(15):
+                            assert (await manager.wait(run.id)).status == "cancelled"
                     await page.close()
             finally:
                 await browser.close()
