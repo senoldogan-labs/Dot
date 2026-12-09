@@ -129,7 +129,7 @@ final class SettingsControlsUITests: XCTestCase {
     }
 
     func testOpeningThisMacLoadsThePaymentPasskeys() {
-        for label in ["Access", "Devices"] {
+        for label in ["Devices"] {
             let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
             for _ in 0..<6 where !row.isHittable { app.scrollViews.firstMatch.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 5), label)
@@ -144,9 +144,9 @@ final class SettingsControlsUITests: XCTestCase {
     /// Every control of each native page.
     func testEveryControlOfTheNativePagesDoesSomething() {
         // Each row of the settings sheet (PLAN §27) and the title of its page; the pages Access holds through its rows
-        // (item 2649), "Access" before the row's name.
+        // (item 2649), "Access" before the row's name; Devices is a row of its own (item 3033).
         let pages: [(String, String)] = [
-            ("Access › Devices", "Devices"), ("Notifications", "Notifications"), ("General", "General"), ("Appearance", "Appearance"), ("Chat", "Chat"),
+            ("Devices", "Devices"), ("Notifications", "Notifications"), ("General", "General"), ("Appearance", "Appearance"), ("Chat", "Chat"),
             ("AI services", "AI services"), ("Scheduled tasks", "Scheduled tasks"), ("Access › How Dot asks", "Rules"),
             ("Access › Memory", "Memory"), ("Agents", "Agents"), ("Health and version", "Health and version"), ("Usage", "Usage"),
         ]
@@ -174,6 +174,7 @@ final class SettingsControlsUITests: XCTestCase {
                 restore(to: page)
             }
             restore(to: "Settings")
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "back on Settings after \(page)")
             for _ in 0..<8 { app.scrollViews.firstMatch.swipeDown() }
         }
         XCTAssertEqual(dead, [], "controls that did nothing")
