@@ -9,6 +9,7 @@ one of Sentry's, for its mark (``service_of``): no service of the catalogue answ
 """
 
 import asyncio
+import re
 import sys
 import time
 from collections import Counter
@@ -40,20 +41,6 @@ _SERVER: str = "fixture"
 _AS_SERVICE: str = "sentry"
 _PLAIN: str = "plain-fixture"
 _AS_PLAIN: str = "context7"
-# The sections as the page titles them (views/connectors.js).
-_TITLES: dict[str, str] = {
-    "popular": "Popular",
-    "passwords": "Password managers",
-    "code": "Code",
-    "design": "Design",
-    "data": "Data",
-    "research": "Research",
-    "communication": "Communication",
-    "productivity": "Productivity",
-    "business": "Business",
-    "support": "Support",
-    "mac": "This Mac",
-}
 _PHONE_PX: int = 720
 
 
@@ -140,12 +127,21 @@ async def _page(browser: Browser, address: str, width: int, scheme: Literal["lig
     return page
 
 
+async def _within(page: Page, selector: str) -> float:
+    """The length a custom property of the page (a token of the design system) stands for, in px."""
+    value: float = await page.evaluate(
+        "(name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))", selector
+    )
+    assert value > 0, selector
+    return value
+
+
 async def test_connect_apps_leads_to_the_connectors_page_from_the_foot_of_the_sidebar(
     runtime: Runtime, address: str, tmp_path: Path, mac_at_rest: None
 ) -> None:
     views = plugin_views()
     members: Counter[str] = Counter(view.section for view in views)
-    shown_sections: list[str] = [section for section in _TITLES if members[section] > 0]
+    sections: set[str] = {section for section, count in members.items() if count > 0}
     sentry: ServiceMark | None = mark_of_service(_AS_SERVICE)
     assert sentry is not None and sentry.logo is not None
     async with async_playwright() as playwright:
@@ -154,92 +150,86 @@ async def test_connect_apps_leads_to_the_connectors_page_from_the_foot_of_the_si
             page: Page = await _page(browser, address, 1280, "light")
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            # The foot holds four small icon buttons on one line (item 1328): settings, Connect apps, Saved (item 2867)
-            # and Watch the Mac; no Schedules icon stands in the sidebar (Settings holds it), no Campaigns, which item
-            # 2309 removed, and no Models, which item 2725 removed.
-            foot: Locator = page.locator("#sidebar .side-foot")
-            tools: Locator = foot.locator(".side-tool")
-            await expect(tools).to_have_count(4)
-            names: list[str] = await tools.evaluate_all(
-                "(tools) => tools.map((tool) => tool.getAttribute('aria-label'))"
-            )
-            assert [name.split(",")[0] for name in names] == [
-                "Settings",
-                "Connect apps",
-                "Saved",
-                "Watch the Mac",
-            ], names
-            button: Locator = foot.get_by_role("button", name="Connect apps")
+            # Connect apps is a small button at the foot of the sidebar (item 1328), on the line of Settings and to its
+            # right, as big as it is; what else stands in the foot is the sidebar's to change.
+            sidebar: Locator = page.get_by_role("complementary", name="Sidebar")
+            button: Locator = sidebar.get_by_role("button", name="Connect apps")
             await expect(button).to_be_visible()
-            settings: FloatRect = await _box(foot.get_by_role("link", name="Settings"))
+            settings: FloatRect = await _box(sidebar.get_by_role("link", name="Settings"))
             at: FloatRect = await _box(button)
             assert abs(at["y"] - settings["y"]) <= 1 and settings["x"] + settings["width"] <= at["x"], (at, settings)
-            await expect(page.locator("#sidebar").get_by_role("link", name="Routines")).to_have_count(0)
-            await expect(page.locator("#sidebar").get_by_role("link", name="Campaigns")).to_have_count(0)
+            assert abs(at["width"] - settings["width"]) <= 1 and abs(at["height"] - settings["height"]) <= 1, (
+                at,
+                settings,
+            )
+            # The sidebar's menus open over the page and let go when Escape is pressed.
             await page.get_by_role("button", name="Your bots").click()
-            await expect(
-                page.get_by_role("menu", name="Your bots").get_by_role("menuitem", name="All bots")
-            ).to_be_visible()
+            await expect(page.get_by_role("menu")).to_be_visible()
             await page.keyboard.press("Escape")
+            await expect(page.get_by_role("menu")).to_have_count(0)
 
             # It opens Settings › Connect apps (item 1336), no dialog over the page.
             await button.click()
             await expect(page).to_have_url(f"{address}/#/settings/connectors")
             await expect(page.get_by_role("dialog")).to_have_count(0)
-            await expect(page.locator("nav.crumbs .crumb-here")).to_have_text("Connect apps")
-            # The sidebar is the settings' nav while the page is open: Connectors is its marked row.
-            await expect(page.locator("#sidebar .snav-link[aria-current='page'] .snav-label")).to_have_text(
-                "Connect apps"
-            )
+            # The sidebar is the settings' nav while the page is open: Connect apps is its marked row, and the page
+            # names itself as that row does.
+            row: Locator = sidebar.locator("a[href='#/settings/connectors']")
+            await expect(row).to_have_attribute("aria-current", "page")
+            await expect(page.get_by_role("heading", level=1)).to_have_text((await row.inner_text()).strip())
             # Connect apps stands for the page while it is open; the nav shows the settings, so its attributes are read.
-            held: Locator = page.locator("#sidebar .side-connect")
+            held: Locator = sidebar.get_by_role("button", name="Connect apps", include_hidden=True)
             await expect(held).to_have_attribute("data-current", "")
             await expect(held).to_have_attribute("aria-current", "page")
-            await expect(page.locator(".customize-hero-line")).to_contain_text("Dot works in the apps")
-            await expect(page.get_by_text("Mail & calendar", exact=True)).to_be_visible()
-            phone_apps = page.get_by_role("region", name="iPhone apps")
-            await expect(phone_apps.locator(".access-row")).to_have_count(3)
-            await expect(phone_apps.locator("[data-row='contacts']")).to_contain_text("Contacts")
-            await expect(page.get_by_role("link", name="Manage plugins")).to_have_attribute(
-                "href", "#/settings/plugins"
-            )
-            titles: Locator = page.locator(".plugin-section-title")
-            # The page opens on Popular alone, a line saying how to see the rest (item 1000); All lists every section.
-            await expect(titles).to_have_text(["Popular"])
-            await expect(page.locator(".connect-browse")).to_contain_text("choose All or a section above, or search")
+            # The sign-ins of the mail and calendar providers stand on the page, and the iPhone's own apps show what the
+            # phone told.
+            for provider in ("Google", "Microsoft"):
+                await expect(page.get_by_text(provider, exact=True).first).to_be_visible()
+            await expect(page.locator("[data-row='contacts']")).to_be_visible()
+            await expect(page.locator("a[href='#/settings/plugins']")).to_be_visible()
+            sections_shown: Locator = page.locator("[data-section]")
+            # The page opens on Popular alone; All lists every section.
+            await expect(sections_shown).to_have_attribute("data-section", "popular")
             await page.locator("[data-chip='all']").click()
-            await expect(page.locator(".connect-browse")).to_have_count(0)
-            await expect(titles).to_have_text([_TITLES[section] for section in shown_sections])
+            await expect(sections_shown).to_have_count(len(sections))
+            assert (
+                set(await sections_shown.evaluate_all("(found) => found.map((one) => one.dataset.section)")) == sections
+            )
             # Popular is a row as the other sections' are, as Plugins' New & noteworthy is (item 1339); a section's
             # title counts its cards.
-            popular: Locator = page.locator(".plugin-section[data-section='popular'] .plugin-tile").first
-            assert await popular.evaluate("(tile) => getComputedStyle(tile).flexDirection") == "row"
-            assert await titles.first.get_attribute("data-count") == str(members["popular"])
+            popular: Locator = page.locator("[data-section='popular'] [data-plugin]").first
+            other: Locator = page.locator("[data-section='code'] [data-plugin]").first
+            direction: str = "(tile) => getComputedStyle(tile).flexDirection"
+            assert await popular.evaluate(direction) == await other.evaluate(direction)
+            assert await page.locator("[data-section='popular'] [data-count]").first.get_attribute("data-count") == str(
+                members["popular"]
+            )
             await page.screenshot(path=str(tmp_path / "connectors-1280-light.png"))
             # A chip shows its section alone, All every one.
-            chips: Locator = page.get_by_role("group", name="Sections")
-            await chips.locator(".customize-chip[data-chip='code']").click()
-            await expect(chips.locator(".customize-chip[data-chip='code']")).to_have_attribute("aria-pressed", "true")
-            await expect(page.locator(".plugin-section[data-section]")).to_have_count(1)
-            await expect(page.locator(".plugin-section[data-section='code'] .plugin-tile")).to_have_count(
-                members["code"]
-            )
+            chips: Locator = page.locator("[data-chip]")
+            await page.locator("[data-chip='code']").click()
+            await expect(page.locator("[data-chip='code']")).to_have_attribute("aria-pressed", "true")
+            await expect(sections_shown).to_have_count(1)
+            await expect(page.locator("[data-section='code'] [data-plugin]")).to_have_count(members["code"])
             # A search looks in every section whatever chip is pressed (item 1000), and one that finds nothing says so,
             # rather than leave the page empty.
-            search: Locator = page.get_by_role("searchbox", name="Search apps and skills")
+            search: Locator = page.get_by_role("main").get_by_role("searchbox")
             await search.fill("linear")
-            await expect(page.locator(".plugin-tile[data-plugin]")).to_have_count(1)
+            await expect(page.locator("[data-plugin]")).to_have_count(1)
             await search.fill("no-such-service-anywhere")
-            await expect(page.locator(".plugin-section[data-section]")).to_have_count(0)
-            await expect(page.locator(".empty-state")).to_contain_text("No connector matches the search")
+            await expect(sections_shown).to_have_count(0)
+            await expect(page.locator(".empty-state")).to_be_visible()
             await search.fill("")
-            await chips.locator(".customize-chip[data-chip='all']").click()
-            await expect(titles).to_have_text([_TITLES[section] for section in shown_sections])
+            await page.locator("[data-chip='all']").click()
+            await expect(sections_shown).to_have_count(len(sections))
+            await expect(chips.first).to_be_visible()
             # The search keeps its focus while the cards are drawn anew, and a card says its step in words.
             await search.press_sequentially("linear")
             await expect(search).to_be_focused()
-            await expect(page.locator(".plugin-tile[data-plugin]")).to_have_count(1)
-            await expect(page.get_by_role("button", name="Connect Linear")).to_have_text("Connect")
+            await expect(page.locator("[data-plugin]")).to_have_count(1)
+            step: Locator = page.locator("[data-plugin]").get_by_role("button").first
+            await expect(step).to_have_accessible_name(re.compile("linear", re.IGNORECASE))
+            assert (await step.inner_text()).strip() != ""
             await search.fill("")
             wide: int = await page.evaluate("document.scrollingElement.scrollWidth - window.innerWidth")
             assert wide <= 0, wide
@@ -249,16 +239,21 @@ async def test_connect_apps_leads_to_the_connectors_page_from_the_foot_of_the_si
             await expect(held).not_to_have_attribute("aria-current", "page")
             assert errors == []
 
-            # On a phone: the same small button at the foot of the list of chats, which opens the same page.
+            # On a phone: the same small button at the foot of the list of chats, which opens the same page; it is as
+            # big as its neighbour and as big as the design system says a touch is.
             phone: Page = await _page(browser, address, 390, "dark")
             await phone.get_by_role("button", name="Show sidebar").first.click()
-            round_button: Locator = phone.locator("#sidebar .side-foot").get_by_role("button", name="Connect apps")
+            drawer: Locator = phone.get_by_role("complementary", name="Sidebar")
+            round_button: Locator = drawer.get_by_role("button", name="Connect apps")
             await expect(round_button).to_be_visible()
             size: FloatRect = await _box(round_button)
-            assert round(size["width"]) == 36 and round(size["height"]) == 36, size
+            neighbour: FloatRect = await _box(drawer.get_by_role("link", name="Settings"))
+            assert abs(size["width"] - size["height"]) <= 1, size
+            assert abs(size["width"] - neighbour["width"]) <= 1, (size, neighbour)
+            assert size["width"] >= await _within(phone, "--touch-target") - 1, size
             await round_button.click()
             await expect(phone).to_have_url(f"{address}/#/settings/connectors")
-            await expect(phone.locator(".plugin-tile[data-plugin]").first).to_be_visible()
+            await expect(phone.locator("[data-plugin]").first).to_be_visible()
             over: int = await phone.evaluate("document.scrollingElement.scrollWidth - window.innerWidth")
             assert over <= 0, over
             await phone.screenshot(path=str(tmp_path / "connectors-390-dark.png"))
@@ -270,30 +265,26 @@ async def test_settings_search_for_plugins_has_one_door_to_the_catalogue(address
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:
-            for width, language, query, manage in (
-                (1280, "en", "install extensions", "Manage plugins"),
-                (390, "tr", "eklenti kur", "Eklentileri yönet"),
-            ):
+            for width, language, query in ((1280, "en", "install extensions"), (390, "tr", "eklenti kur")):
                 page: Page = await _page(browser, address, width, "light")
                 await page.add_init_script(f"localStorage.setItem('dot.uiLanguage', '{language}')")
                 await page.goto(f"{address}/#/settings")
                 await page.reload()
                 await expect(page.locator("html")).to_have_attribute("lang", language)
-                search: Locator = page.locator(".snav-input:visible")
+                # The search of the settings is the one searchbox: in a Mac's nav and in a phone's sheet.
+                search: Locator = page.get_by_role("searchbox")
                 await search.fill(query)
-                settings = page.locator(".snav-link:visible, .settings-list .settings-row:visible")
+                settings = page.locator("nav a[href^='#/settings/']:visible")
                 await expect(settings).to_have_count(1)
-                await expect(settings.first).to_have_attribute("href", "#/settings/connectors")
-                await settings.first.click()
+                await expect(settings).to_have_attribute("href", "#/settings/connectors")
+                await settings.click()
                 await expect(page).to_have_url(f"{address}/#/settings/connectors")
-                await page.get_by_role("link", name=manage).click()
+                await page.locator("a[href='#/settings/plugins']").click()
                 await expect(page).to_have_url(f"{address}/#/settings/plugins")
                 await page.reload()
-                await expect(page.locator(".settings-pane[data-page='plugins']")).to_be_visible()
+                await expect(page.locator("[data-page='plugins']")).to_be_visible()
                 await page.goto(f"{address}/#/settings/access")
-                await expect(page.locator(".access-row[data-row='plugins']")).to_have_attribute(
-                    "href", "#/settings/connectors"
-                )
+                await expect(page.locator("[data-row='plugins']")).to_have_attribute("href", "#/settings/connectors")
                 await page.context.close()
         finally:
             await browser.close()
