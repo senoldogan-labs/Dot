@@ -56,10 +56,12 @@ async def _sent(working: Scene) -> list[str]:
 
 
 async def _until_sent(working: Scene, expected: list[str]) -> None:
-    """Wait for every expected message to be recorded, then check its exact order and count."""
+    """Wait for every expected message to be recorded, then, after a settle in which a second delivery would land,
+    check its exact order and count."""
     async with asyncio.timeout(20):
         while len(await _sent(working)) < len(expected):  # noqa: ASYNC110
             await asyncio.sleep(0.2)
+    await asyncio.sleep(1.5)
     assert await _sent(working) == expected
 
 

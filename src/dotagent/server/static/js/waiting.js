@@ -23,7 +23,7 @@ export const PAGE_READY_EVENT = "dot:page-ready";
 
 /** Remember what the page of the chat `runId` shows in its bar (whom it is with, item 1101) and as its composer's
  * placeholder, and its title with the agent and the model, which the curtain keeps in its hidden heading. */
-export function keepChatLook(runId, name, title, sub, placeholder, mascot = false) {
+export function keepChatLook(runId, name, title, sub, placeholder, mascot) {
   const look = JSON.stringify({ runId, name, title, sub, placeholder, mascot });
   if (readPref(LOOK_KEY) !== look) {
     writePref(LOOK_KEY, look);
