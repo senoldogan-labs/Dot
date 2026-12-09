@@ -374,7 +374,7 @@ def _create_tool() -> RegisteredTool:
     return make_tool(
         name="schedule_create",
         description=(
-            "Run a goal later, once or repeatedly, without the user present, when they ask for something at a time or "
+            "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or "
             "rhythm, in the Mac's local time. A script that does the "
             "whole job takes command instead of goal, with no model. Look in schedule_list first: no duplicates. Runs "
             "start only while Dot's daemon runs: say so when you create one."

@@ -400,7 +400,7 @@ def _delegate_tool() -> RegisteredTool:
             "Run one self-contained part of the work in a separate agent with a clean context and get its final "
             "report back. It starts with your plan, files, check results and failures; the goal carries the rest. Use "
             "it to keep your context small when a part is bulky (many pages or files, deep research) and to run "
-            "independent parts at once: call it several times in one turn. "
+            "independent parts at once (several calls in one turn). "
             "Not for what one or two tool calls can do. Name the plan step (step): "
             "the report closes it unless the part goes on in the background. A report with no final `Verification:` "
             "section is marked as a claim. A report in <delegate_content "

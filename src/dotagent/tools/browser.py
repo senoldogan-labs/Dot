@@ -1061,7 +1061,7 @@ def _act_tool() -> RegisteredTool:
     return make_reviewed_tool(
         name="browser_act",
         description=(
-            "Do several steps on the current page in one call. Batch every step whose element the latest snapshot "
+            "Do several steps on the page in one call. Batch every step whose element the latest snapshot "
             "shows (a form's fields, then its submit); only a step whose element appears after an earlier one needs a "
             "new call. fill, type and insert write only into the field their own ref names: give the ref even right "
             "after a click on it. Each step reports done, verified, uncertain "
