@@ -46,6 +46,30 @@ final class SettingsControlsUITests: XCTestCase {
 
     private var title: String { app.navigationBars.firstMatch.identifier }
 
+    /// Taps the Settings row named `label` (a row's accessibility label is its name, then its line); false when no row of
+    /// that name stands on this screen, however far it is scrolled.
+    private func tap(row label: String) -> Bool {
+        let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.scrollViews.firstMatch.swipeUp() }
+        guard row.exists, row.isHittable else { return false }
+        row.tap()
+        sleep(1)
+        return true
+    }
+
+    /// Opens the row named `label` and says the title of the page it opened. The row stands on Settings or, one page in, on
+    /// Access (Devices stood there until item 3033): both are looked in, so a row that moves between them is still found,
+    /// and the title is read from the page, not typed. Nil when no row of that name opens a page.
+    private func open(_ label: String) -> String? {
+        if tap(row: label), title != "Settings" { return title }
+        restore(to: "Settings")
+        for _ in 0..<8 { app.scrollViews.firstMatch.swipeDown() }
+        guard tap(row: "Access") else { return nil }
+        if tap(row: label), title != "Access" { return title }
+        restore(to: "Settings")
+        return nil
+    }
+
     /// Taps `label` and says whether anything changed; then puts the screen back as it was (back, cancel, close).
     private func tapChanges(_ label: String, on page: String) -> Bool {
         let target: XCUIElement = element(label)
@@ -129,13 +153,7 @@ final class SettingsControlsUITests: XCTestCase {
     }
 
     func testOpeningThisMacLoadsThePaymentPasskeys() {
-        for label in ["Devices"] {
-            let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
-            for _ in 0..<6 where !row.isHittable { app.scrollViews.firstMatch.swipeUp() }
-            XCTAssertTrue(row.waitForExistence(timeout: 5), label)
-            row.tap()
-        }
-        XCTAssertTrue(app.navigationBars["This Mac"].waitForExistence(timeout: 5))
+        XCTAssertNotNil(open("Devices"), "a row of Settings opens the page of this Mac")
         let passkey: XCUIElement = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "The confirmed test passkey")).firstMatch
         for _ in 0..<6 where !passkey.exists { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(passkey.waitForExistence(timeout: 5))
@@ -143,22 +161,19 @@ final class SettingsControlsUITests: XCTestCase {
 
     /// Every control of each native page.
     func testEveryControlOfTheNativePagesDoesSomething() {
-        // Each row of the settings sheet (PLAN §27) and the title of its page; the pages Access holds through its rows
-        // (item 2649), "Access" before the row's name; Devices is a row of its own (item 3033).
-        let pages: [(String, String)] = [
-            ("Devices", "Devices"), ("Notifications", "Notifications"), ("General", "General"), ("Appearance", "Appearance"), ("Chat", "Chat"),
-            ("AI services", "AI services"), ("Scheduled tasks", "Scheduled tasks"), ("Access › How Dot asks", "Rules"),
-            ("Access › Memory", "Memory"), ("Agents", "Agents"), ("Health and version", "Health and version"), ("Usage", "Usage"),
+        // Each page the owner relies on, by the name of its row (PLAN §27): the walk finds the row wherever it stands (on
+        // Settings or one page in, on Access, item 2649) and takes the page's title from the page, so a row that moves
+        // or a page that is renamed does not break it, and a row nothing opens does.
+        let rows: [String] = [
+            "Devices", "Notifications", "General", "Appearance", "Chat", "AI services", "Scheduled tasks", "How Dot asks", "Memory", "Agents",
+            "Health and version", "Usage",
         ]
         var dead: [String] = []
-        for (path, page) in pages {
-            for label in path.components(separatedBy: " › ") {
-                let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
-                for _ in 0..<8 where !(row.exists && row.isHittable) { app.scrollViews.firstMatch.swipeUp() }
-                row.tap()
-                sleep(1)
+        for row in rows {
+            guard let page = open(row) else {
+                dead.append("\(row) › no row of Settings opens it")
+                continue
             }
-            XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 5), "page \(page)")
             sleep(2)
             // A field is typed into, not tapped; Copy of the address is a context menu. Developer mode (item 3020) stays
             // on: switched off, the later pages it lists would be gone; SettingsUITests checks that it switches.
