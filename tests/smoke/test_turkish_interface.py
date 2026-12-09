@@ -45,7 +45,6 @@ _TABS: dict[str, str] = {
     "schedules": "Zamanlanmış görevler",
     "connectors": "Uygulamaları bağla",
     "plugins": "Eklentiler",
-    "skills": "Beceriler",
     "keys": "Yapay zekâ hizmetleri",
     "phone": "Cihazlar",
     "channels": "Kanallar",
@@ -152,6 +151,9 @@ async def test_every_page_of_settings_reads_turkish_without_an_error(address: st
         try:
             page, errors = await _open(browser, address, width)
             await expect(page.locator("html")).to_have_attribute("lang", "tr", timeout=_WAIT_S * 1000)
+            # Item 3001 removed the Skills page. A saved link should open Plugins, not a dead screen.
+            await page.goto(f"{address}/#/settings/skills")
+            await expect(page).to_have_url(re.compile(r"#/settings/plugins$"))
             english: dict[str, list[str]] = {}
             for tab, name in _TABS.items():
                 await page.goto(f"{address}/#/settings/{tab}")

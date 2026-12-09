@@ -51,9 +51,9 @@ _READ_CHUNK: int = 65_536
 _DRAWER_BELOW: int = 860
 _STREAM_REQUEST: bytes = b"GET /api/stream"
 # The side menu's read of its chats (LIST_LIMIT in static/js/sidebar.js), the read that draws a chat's row.
-_LIST_READ: re.Pattern[str] = re.compile(r"/api/threads\?limit=200$")
-# The side menu reads its chats as the page opens and once more as the stream first comes live (item 2676).
-_READS_BY_LIVE: int = 2
+_LIST_READ: re.Pattern[str] = re.compile(r"/api/threads/view\?limit=200$")
+# The initial read already has the list; the stream only asks for another read on reconnect.
+_READS_BY_LIVE: int = 1
 # Longer than a page away may leave its stream silent before it cuts it once back in view (BACK_SILENCE_MS in
 # static/js/api.js), shorter than the silence that cuts a stream in any case (IDLE_TIMEOUT_MS).
 _AWAY_MS: int = 25_000
@@ -259,9 +259,8 @@ def _list_reads(page: Page) -> list[str]:
 
 
 async def _until_read_on_live(answered: list[str]) -> None:
-    """Wait until the side menu has had its reads of the opening and of the stream's first live answered. A chat made
-    after that is drawn only by a read the stream asks for later, as once it is followed again; a chat made before the
-    first live's read answered would be drawn by that read, followed again or not."""
+    """Wait until the sidebar's opening read has answered. A new chat made after that needs a fresh read on reconnect;
+    a chat made while the opening read is still in flight could be drawn even without a reconnect."""
     deadline: float = time.monotonic() + _UNTIL_S
     while len(answered) < _READS_BY_LIVE:
         assert time.monotonic() < deadline, f"the side menu read its chats {len(answered)} times by its first live"

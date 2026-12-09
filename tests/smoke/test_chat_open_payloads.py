@@ -236,7 +236,7 @@ async def _reload_with_late_list(page: Page) -> None:
         await resume.wait()
         await route.continue_()
 
-    await page.route("**/api/threads?limit=*", hold_chats)
+    await page.route("**/api/threads/view?limit=*", hold_chats)
     try:
         await page.reload()
         async with asyncio.timeout(15):
