@@ -1,12 +1,21 @@
 # The offline smoke tests, all of them, on a macOS runner every night and when asked (item 2714). A pull request runs
-# the ones that can run on Linux (gate.yml `smoke-linux`, item 2703) and main's push runs the macOS-only ones
+# the ones that can run on Linux (gate.yml `tests`, item 2703) and main's push runs the macOS-only ones
 # (tests/smoke/linux_macos_only.tsv, `--macos-smoke-only`), so the portable ones are checked on macOS here: a break that
-# only macOS shows is seen the next morning. A red night opens, or tells again, the fix item "smoke-macos is red on main"
-# (label flaky-or-red-suite) and a green night closes it; it holds no merge (only the gate does), and the owner's deploy
-# waits for the night's run to pass (scripts/main_macos_green.py check).
+# only macOS shows is seen the next morning. A pull request also runs here, on one macOS runner, the smoke test files
+# the gate's selection chose for it (scripts/test_impact.py `plan`, from the map main's full run left in the Actions
+# cache; every one when the selection is everything), when its files can affect them at all (scripts/ui_ci.py,
+# scripts/python_ci.py): the owner's decision of 2026-12-09, item 3039. The Linux `select` job decides, with main's copy
+# of the scripts (the merge's first parent); a pull request that touches nothing they read, a draft and a fork's pull
+# request run no macOS job, and scripts/merge_pr.py waits for this run and refuses a merge while it is red or going.
+# A red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green
+# night closes it; a night holds no merge, and the owner's deploy waits for the night's run to pass
+# (scripts/main_macos_green.py check).
 name: smoke-macos
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    branches: [main]
   schedule:
     - cron: "37 1 * * *"
   workflow_dispatch:
@@ -14,15 +23,76 @@ on:
 permissions:
   contents: read
 
+# A new run of a pull request or a branch stops the one still going; the night's run of main is never stopped.
 concurrency:
   group: smoke-macos-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.whole.outputs.run || steps.pick.outputs.run }}
+      files: ${{ steps.pick.outputs.files }}
+    steps:
+      - name: Every smoke test, whole
+        id: whole
+        if: ${{ github.event_name != 'pull_request' }}
+        run: echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          persist-credentials: false
+          # The merge a pull request's run checks, and its first parent: main as the merge has it.
+          fetch-depth: 2
+      # The map the gate's selection reads (gate.yml `plan`), which main's full run keeps in the Actions cache.
+      - name: The map of the tests' files
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ci/impact-map.json
+          key: impact-map-v1-${{ github.sha }}
+          restore-keys: |
+            impact-map-v1-
+      - name: The smoke test files the change reaches
+        id: pick
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          # A draft or a fork's pull request spends no Mac runner; marking a draft ready starts the run again.
+          SKIP: ${{ github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [[ "$SKIP" == "true" ]]; then
+            echo "a draft or a fork's pull request runs no smoke test on macOS"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$(git rev-parse HEAD^1)"
+          scripts=scripts
+          if git cat-file -e "HEAD^1:scripts/ui_ci.py" 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/main"
+            git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
+            scripts="$RUNNER_TEMP/main/scripts"
+          else
+            echo "main has no scripts/ui_ci.py yet; this branch's decides"
+          fi
+          changed="$(git diff --name-only --no-renames "$base" HEAD)"
+          if [[ "$(python3 "$scripts/ui_ci.py" smoke-affected <<<"$changed")" != "true" ]]; then
+            echo "no changed file can affect the smoke tests on macOS"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 "$scripts/test_impact.py" plan --map .ci/impact-map.json --base "$base" --workers 4 --max-shards 8 \
+            | python3 "$scripts/ui_ci.py" smoke-plan >> "$GITHUB_OUTPUT"
+
   smoke:
+    needs: [select]
+    if: ${{ github.event_name != 'pull_request' || needs.select.outputs.run == 'true' }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
+      # The files a pull request runs, separated by spaces; empty for every smoke test.
+      FILES: ${{ needs.select.outputs.files }}
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
@@ -36,9 +106,15 @@ jobs:
       - name: Offline smoke tests
         # One retry of the tests that failed, as the gate's part 2 has: the second result is the job's.
         run: |
+          selected=()
+          if [[ -n "$FILES" ]]; then
+            tr ' ' '\n' <<< "$FILES" > "$RUNNER_TEMP/files.txt"
+            selected=(--files-from "$RUNNER_TEMP/files.txt")
+            echo "selected by the change: $(wc -l < "$RUNNER_TEMP/files.txt") files"
+          fi
           run_all() {
             uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --durations=10 \
-              -m "not live and not browser and not internet and not desktop and not hosted" "$@"
+              -m "not live and not browser and not internet and not desktop and not hosted" "${selected[@]}" "$@"
           }
           if run_all; then
             exit 0

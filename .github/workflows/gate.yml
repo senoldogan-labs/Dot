@@ -2,10 +2,13 @@
 # interface, the item records, the portable offline smoke tests (item 2703: no macOS, browser, network or model) and the
 # unit tests but those that need macOS (item 1270; the marker on the PyObjC dependencies lets `uv sync` install there),
 # and the desktop checks and zizmor when their files change. It runs no browser test and no iPhone test: the long UI
-# suites run only at night (the owner's decision of 2026-12-06, item 2723): browser.yml every browser test, ios.yml the
-# iPhone app's tests and smoke-macos.yml every offline smoke test on macOS. A nightly agent and those runs find what the
-# day's merges broke, and the owner's deploy waits for them to be green (scripts/main_macos_green.py check); a merge
-# waits for this gate alone. The other macOS jobs run on the push to main that merges a pull request, chosen by the
+# suites are their own workflows (the owner's decision of 2026-12-09, items 3039 and 3040, which replaced the night-only
+# rule of 2026-12-06, item 2723): browser.yml, ios.yml and smoke-macos.yml run every night, and on a pull request the
+# browser tests its files can break run on the owner's Mac right before the merge (scripts/merge_pr.py), while ios.yml
+# and smoke-macos.yml run the parts its changed files can affect on GitHub (scripts/ui_ci.py; the smoke files are this
+# gate's own selection, `plan` below, run again on macOS). The owner's deploy waits for the nights to be green
+# (scripts/main_macos_green.py check); a merge waits for this gate, for those two runs and for the Mac's browser tests.
+# The other macOS jobs run on the push to main that merges a pull request, chosen by the
 # files changed since main was last green: the unit tests Linux leaves out (`--macos-only`), `dotx eval check` and the
 # smoke tests when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is seen on
 # main, and fixed before anything else is merged; the job `main-health` keeps the issue "main is red on macOS" (item
@@ -735,7 +738,8 @@ jobs:
   # The iPhone engine's `swift test` for a pull request that changes what it reads (item 2971): an engine test that
   # failed from its first commit went into main and kept ios.yml red all day (AnswerOnceTests, 2026-12-08). This gate job
   # runs only the engine's tests. The separate ios.yml gives affected, review-ready native changes early compile
-  # feedback; the full iPhone UI tests run only at night or by hand. A decision that failed runs the engine job.
+  # feedback; the iPhone UI tests of a pull request are ios.yml's own, by the files it changes, and the whole of them
+  # run at night or by hand. A decision that failed runs the engine job.
   engine:
     needs: [changes, prose]
     if: >-

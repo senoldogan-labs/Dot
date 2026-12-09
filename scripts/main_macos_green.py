@@ -6,9 +6,10 @@ Merges and the deploy are held by different things (the owner's decisions of 202
 - Only the gate holds a merge. The gate's run of main (gate.yml's ``ci``: the Linux checks, the Linux smoke tests, and
   the macOS unit and smoke tests the push's files can affect) holds merges while it is red (:func:`red_now`, read by
   scripts/merge_pr.py) and keeps the issue "main is red on macOS". A night's red holds no merge: the long browser and
-  iPhone UI suites and the macOS smoke tests run only at night (browser.yml, ios.yml, smoke-macos.yml,
-  :data:`NIGHT_WORKFLOWS`), because over 2026-12-01..06 ios.yml passed 19 of 52 finished runs on main and browser.yml 8
-  of 36, nearly all reds flaky UI tests that held every merge for hours.
+  iPhone UI suites and the macOS smoke tests run their whole every night (browser.yml, ios.yml, smoke-macos.yml,
+  :data:`NIGHT_WORKFLOWS`; a pull request's own selected runs of ios.yml and smoke-macos.yml hold its merge, items
+  3039 and 3040), because over 2026-12-01..06 ios.yml passed 19 of 52 finished runs on main and browser.yml 8 of 36,
+  nearly all reds flaky UI tests that held every merge for hours.
 - The deploy needs the gate green and a green night (:func:`deploy_verdict`): the newest completed scheduled or manual
   run on main of each night workflow must have passed (:func:`night_run`, :func:`night_problem`).
 - A red run of ios.yml or browser.yml on main opens, or tells again, one fix item of its own, the issue "<workflow> is

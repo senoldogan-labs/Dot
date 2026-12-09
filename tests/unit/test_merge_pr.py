@@ -101,8 +101,36 @@ def _gate_jobs(checks: str) -> str:
     return json.dumps({"jobs": [{"name": "prose", "conclusion": "success"}, {"name": "checks", "conclusion": checks}]})
 
 
+def _ui_runs(*runs: tuple[str, str]) -> str:
+    """The runs `gh run list` gives for a UI workflow: (status, conclusion), newest first."""
+    return json.dumps(
+        [
+            {
+                "databaseId": 40 + index,
+                "status": status,
+                "conclusion": conclusion,
+                "url": f"https://x/runs/{40 + index}",
+            }
+            for index, (status, conclusion) in enumerate(runs)
+        ]
+    )
+
+
+_PASSED: str = _ui_runs(("completed", "success"))
+
+
+def _ui_answers(ios: str = "[]", smoke: str = _PASSED) -> dict[tuple[str, ...], str]:
+    """What `gh run list --workflow <ui workflow>` gives for the head; a head with no run of ios.yml by default, as a
+    change to the agent's loop reaches neither the iPhone app nor its tests."""
+    return {
+        ("gh", "run", "list", "--workflow", "ios.yml"): ios,
+        ("gh", "run", "list", "--workflow", "smoke-macos.yml"): smoke,
+    }
+
+
 def _answers(view: str, moved: str) -> dict[tuple[str, ...], str]:
     return {
+        **_ui_answers(),
         ("gh", "pr", "view"): view,
         ("gh", "api", "user"): "dot\n",
         ("gh", "api", "--paginate"): "src/dotagent/agent/loop.py\n",
@@ -347,3 +375,133 @@ def test_the_worktree_is_made_once_and_moved_to_each_head_after(
     assert merge_pr._checkout("def456") == path
     assert [argv[3] for argv in calls[1:]] == ["checkout", "clean"]
     assert "def456" in calls[1]
+
+
+# The iPhone and macOS smoke runs of the head hold the merge as the gate does (item 3039); the browser tests are the
+# Mac's (above).
+
+
+def test_a_ui_workflow_holds_the_merge_while_it_is_going_red_or_cancelled_and_not_when_the_change_cannot_reach_it() -> (
+    None
+):
+    """The owner's decision of 2026-12-09: the iPhone and macOS smoke runs a pull request's files select are waited
+    for as the gate is."""
+    refusal = merge_pr.ui_refusal
+    run = merge_pr.UiRun
+    assert refusal("smoke-macos.yml", [], "abc", False, "") is None
+    assert "has no run for abc" in refusal("smoke-macos.yml", [], "abc", True, "")
+    assert refusal("smoke-macos.yml", [run("smoke-macos.yml", 5, "completed", "success", "u")], "abc", True, "") is None
+    going = refusal("ios.yml", [run("ios.yml", 5, "in_progress", "", "u")], "abc", True, "")
+    assert "run 5" in going and "in_progress" in going
+    red = refusal("ios.yml", [run("ios.yml", 6, "completed", "failure", "u")], "abc", True, "tests (controls)")
+    assert "ended failure (tests (controls))" in red and "quarantine" in red
+    assert "ended cancelled" in refusal("ios.yml", [run("ios.yml", 6, "completed", "cancelled", "u")], "abc", False, "")
+    # The newest run counts: a run started again after a red one that passed lets the merge through.
+    runs = [run("ios.yml", 7, "completed", "success", "u"), run("ios.yml", 6, "completed", "failure", "u")]
+    assert refusal("ios.yml", runs, "abc", True, "") is None
+
+
+def test_the_merge_waits_only_for_the_workflows_that_run_on_github() -> None:
+    """browser.yml has no pull request trigger (it runs at night and by hand): a pull request is not held for it."""
+    assert merge_pr.ui_ci.UI_WORKFLOWS == ("ios.yml", "smoke-macos.yml")
+    answers = _ui_answers()
+    assert all("browser.yml" not in key for key in answers)
+
+
+def test_the_merge_waits_for_the_ui_runs_of_the_head_and_names_each_that_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = {**_answers(_OURS, "docs/other.md\n"), **_ui_answers(smoke=_ui_runs(("in_progress", "")))}
+    calls = _install(monkeypatch, answers, False, frozenset())
+    with pytest.raises(merge_pr.MergeRefused, match=r"smoke-macos.yml's run 40 for abc123 is in_progress"):
+        merge_pr.merge(7, "squash")
+    assert _touched(calls) == []
+    red = {
+        **answers,
+        **_ui_answers(ios=_ui_runs(("completed", "failure")), smoke=_ui_runs(("completed", "cancelled"))),
+        ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (chat2)\n",
+    }
+    calls = _install(monkeypatch, red, False, frozenset())
+    with pytest.raises(merge_pr.MergeRefused) as refused:
+        merge_pr.merge(7, "squash")
+    text = str(refused.value)
+    assert "ios.yml's run 40 for abc123 ended failure (tests (chat2))" in text
+    assert "smoke-macos.yml's run 40 for abc123 ended cancelled" in text
+    assert _touched(calls) == []
+    merged = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
+    assert merge_pr.merge(7, "squash") == 0
+    assert _touched(merged) == [
+        ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"]
+    ]
+
+
+def test_a_head_with_no_ui_run_waits_only_where_its_files_reach_a_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pull request pushed before the rule has no UI run: a docs one merges, one the smoke tests can see waits."""
+    none = _ui_answers(ios="[]", smoke="[]")
+    docs = {**_answers(_OURS, "docs/other.md\n"), **none, ("gh", "api", "--paginate"): "docs/development.md\n"}
+    _install(monkeypatch, docs, False, frozenset())
+    assert merge_pr.merge(7, "squash") == 0
+    web = {**docs, ("gh", "api", "--paginate"): "src/dotagent/server/static/js/views/vault.js\n"}
+    calls = _install(monkeypatch, web, False, frozenset())
+    with pytest.raises(merge_pr.MergeRefused, match=r"smoke-macos.yml has no run for abc123") as held:
+        merge_pr.merge(7, "squash")
+    assert "ios.yml" not in str(held.value) and "browser.yml" not in str(held.value)
+    assert _touched(calls) == []
+    # An iPhone change waits for ios.yml, and for the smoke tests only where the gate's macOS jobs read its files.
+    swift = {**docs, ("gh", "api", "--paginate"): "ios/Next/Settings/SettingsRoot.swift\n"}
+    _install(monkeypatch, swift, False, frozenset())
+    with pytest.raises(merge_pr.MergeRefused) as refused:
+        merge_pr.merge(7, "squash")
+    assert "ios.yml has no run" in str(refused.value) and "browser.yml" not in str(refused.value)
+
+
+def test_a_fix_of_a_red_main_waits_for_the_ui_runs_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Fixes-main-red:` lets a pull request past main's red gate, not past its own red UI run."""
+    view = json.dumps({**json.loads(_OURS), "body": "Fixes-main-red: 19876543210\n"})
+    answers = {
+        **_answers(view, "docs/other.md\n"),
+        **_ui_answers(ios=_ui_runs(("completed", "failure"))),
+        ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (rows)\n",
+    }
+    calls = _install(monkeypatch, answers, False, frozenset({19876543210}))
+    with pytest.raises(merge_pr.MergeRefused, match=r"ios.yml's run 40"):
+        merge_pr.merge(7, "squash")
+    assert _touched(calls) == []
+    calls = _install(monkeypatch, {**_answers(view, "docs/other.md\n")}, False, frozenset({19876543210}))
+    assert merge_pr.merge(7, "squash") == 0
+
+
+def test_a_pull_request_needs_both_the_mac_and_the_github_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Local browser tests pass AND the GitHub iPhone and smoke runs of the head passed: either one alone refuses."""
+    ran: list[str] = []
+    answers = {
+        **_answers(_OURS, "docs/other.md\n"),
+        **_ui_answers(ios=_ui_runs(("completed", "failure"))),
+        ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (rows)\n",
+    }
+    calls = _install(monkeypatch, answers, False, frozenset())
+    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
+    with pytest.raises(merge_pr.MergeRefused, match=r"ios.yml's run 40"):
+        merge_pr.merge(7, "squash")
+    assert ran == [], "a head GitHub did not pass does not spend the Mac's time"
+    assert _touched(calls) == []
+    calls = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
+
+    def refuse(head: str, changed: list[str]) -> None:
+        raise merge_pr.MergeRefused("1 browser tests failed on this Mac")
+
+    monkeypatch.setattr(merge_pr, "_browser_check", refuse)
+    with pytest.raises(merge_pr.MergeRefused, match="browser tests failed"):
+        merge_pr.merge(7, "squash")
+    assert _touched(calls) == []
+    calls = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
+    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
+    assert merge_pr.merge(7, "squash") == 0
+    assert ran == ["abc123"]
+
+
+def test_the_docstring_says_the_rule() -> None:
+    doc = merge_pr.__doc__
+    assert "each of ios.yml and smoke-macos.yml" in doc and "refuses the merge" in doc
+    assert "browser.yml is not one of them" in doc and "both must hold" in doc
+    assert "no merge waits for them" not in doc

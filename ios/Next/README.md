@@ -227,8 +227,12 @@ with `ChatSettingsUITests`, `SettingsUITests` and `VaultUITests`), `tests (chat-
 throwaway daemon of the same commit), and `ios`, which passes only when all of them did.
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
-  checker gets the `build` job for early compile feedback. It does not run tests, upload its build or replace
-  the required gate. The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
+  checker gets the `build` job for early compile feedback (item 3013) and the `tests` parts its files reach (item 3039,
+  `scripts/ui_ci.py`: a UI test class's file the parts that hold it, a file of `Settings/` the settings parts that
+  reach its page (not all four), `App/` and `Components/` the chat parts, what the whole app shares `settings` and
+  `chat1`; a change to no part's file, such as a README, runs none), from that build, which it keeps for one day for
+  them and uploads for no other reason. `e2e` stays at night. `scripts/merge_pr.py` waits for the run. It does not
+  replace the required gate. The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
   `e2e`) runs every night and when asked:
   `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges.

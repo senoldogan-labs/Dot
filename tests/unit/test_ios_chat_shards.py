@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -116,12 +117,22 @@ def test_a_shard_with_no_tests_is_an_error(monkeypatch: pytest.MonkeyPatch) -> N
         shards.only("chat1")
 
 
+def _night_parts() -> list[str]:
+    """The parts the `select` job names for the night's run and one asked for: the matrix it echoes, read as JSON."""
+    loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
+    select = loaded["jobs"]["select"]
+    whole = next(step for step in select["steps"] if step.get("id") == "whole")
+    line = next(row for row in whole["run"].splitlines() if row.startswith("echo 'matrix="))
+    include = json.loads(line.removeprefix("echo 'matrix=").split("' >>")[0])["include"]
+    return [entry["part"] for entry in include]
+
+
 def test_the_night_s_run_holds_every_part_and_every_chat_shard() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     strategy = loaded["jobs"]["tests"]["strategy"]
-    part = strategy["matrix"]["part"]
+    part = _night_parts()
 
-    assert isinstance(part, list), part
+    assert strategy["matrix"] == "${{ fromJSON(needs.select.outputs.matrix) }}"
     assert len(part) == len(set(part)), "a part named twice"
     assert set(part) == {"controls", "rows", "settings", "chat-detail", "settings-detail", *shards.SHARDS}
     assert strategy["max-parallel"] == 2 and strategy["fail-fast"] is False
@@ -132,17 +143,20 @@ def test_the_repository_s_own_shards_cover_every_chat_test() -> None:
     assert shards.check(_ROOT) == []
 
 
-def test_ios_workflow_compiles_on_pulls_and_only_runs_app_tests_at_night_or_by_hand() -> None:
-    """Only the compile runs on affected review-ready pulls; main's push and the whole run keep their earlier jobs."""
+def test_ios_workflow_runs_the_parts_a_pull_request_reaches_and_the_whole_at_night() -> None:
+    """A review-ready pull request compiles and runs the parts `select` names; main's push and the whole run keep their
+    earlier jobs, and `e2e` stays at night."""
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     triggers = loaded[True]
     assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch"}
     jobs = loaded["jobs"]
-    assert " ".join(jobs["build"]["if"].split()) == (
-        "${{ github.event_name != 'pull_request' "
-        "|| (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}"
-    )
+    assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
     assert jobs["engine"]["if"] == "${{ github.event_name != 'pull_request' }}"
-    assert jobs["tests"]["if"] == "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
+    tests = " ".join(jobs["tests"]["if"].split())
+    assert "needs.build.result == 'success'" in tests
+    assert "needs.engine.result == 'success'" in tests
+    assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in tests
+    assert "github.event_name == 'pull_request' && needs.select.outputs.parts != '0'" in tests
+    assert set(jobs["tests"]["needs"]) == {"select", "build", "engine"}
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in jobs["e2e"]["if"]
     assert jobs["ios"]["if"] == "${{ always() && github.event_name != 'pull_request' }}"
