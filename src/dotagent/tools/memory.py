@@ -236,7 +236,7 @@ def expiry_of(valid_days: int | None, now: float) -> float | None:
 def _length_rule(max_chars: int) -> str:
     """What a note may hold, said in the tools that write one: a run on the owner's plan sent 6 of 21 notes over the
     limit, which no word of its tools named (the audit of 2026-11-24)."""
-    return f" A note holds at most {max_chars} characters (a longer one is refused): split it into single facts."
+    return f" A note holds at most {max_chars} characters: split it into single facts."
 
 
 def _save_tool(max_chars: int) -> RegisteredTool:

@@ -183,7 +183,7 @@ def _finish_tool() -> RegisteredTool:
         name=FINISH_TOOL,
         description=(
             "End the run with your final answer for the user. Call it once, when the goal is achieved and verified, or "
-            "impossible or blocked and the answer says why."
+            "impossible or blocked, saying why."
         ),
         args_model=FinishArgs,
         modes=_FINISH_MODES,
@@ -550,8 +550,7 @@ class PlanStep(ToolArgs):
         default="",
         description=(
             "What you observed that shows the step done, quoted or named (a path and what you read back, a count, a "
-            f"line of output), at most {EVIDENCE_MAX_CHARS} characters. Required for done; for failed or skipped, "
-            "why. Kept when the step keeps its text."
+            "line of output). Required for done; for failed or skipped, why."
         ),
     )
     # Empty means the step waits for nothing: a provider sees an optional list.
@@ -707,7 +706,7 @@ def _update_plan_tool() -> RegisteredTool:
         name=UPDATE_PLAN_TOOL,
         description=(
             "Record or rewrite a short step-by-step plan for multi-step work, and the targets of a goal that names an "
-            "outcome. Not for trivial tasks; mark_plan_step marks one step. A step given as "
+            "outcome. Not for trivial tasks. A step given as "
             "done needs evidence. A step that waits for others names them in depends_on; the result says which are "
             "ready."
         ),

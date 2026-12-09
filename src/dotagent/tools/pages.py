@@ -39,8 +39,8 @@ _DESCRIPTION: str = (
     "Show an interactive HTML page inline in the conversation (chart, table, diagram, 3D view, mockup, document): "
     "one page per question. It renders frameless: html, body and root get no "
     "background, border or side padding; inner boxes 16px padding and var(--radius); keep the top-right 72x40px "
-    "free. Pass a full document, a body fragment or a workspace file path "
-    f"({', '.join(sorted(PAGE_SUFFIXES))}) instead of html; relative workspace assets are inlined. No external "
+    "free. Pass a full document, a body fragment or a workspace file path instead of html; relative workspace "
+    "assets are inlined. No external "
     f"media, frames, embeds or script fetches except pinned libraries from {', '.join(LIBRARY_HOSTS)}. Size "
     "charts and 3D in px, not vh. Theme vars: "
     f"{', '.join(name for name, _ in THEME_VARIABLES if not name.startswith('--chart-'))}; charts: --chart-1..-8, "
@@ -71,10 +71,7 @@ class ShowPageArgs(ToolArgs):
     html: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PAGE_MAX_CHARS)] | None = (
         Field(default=None)
     )
-    path: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = Field(
-        default=None,
-        description="Instead of html: a page file in the workspace.",
-    )
+    path: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
 
     @field_validator("html", mode="before")
     @classmethod
