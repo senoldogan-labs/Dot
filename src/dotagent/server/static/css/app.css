@@ -15606,3 +15606,11 @@ dialog.product-sheet::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The phone's disclosure row keeps its native marker and has room for a finger. */
+@media (pointer: coarse) {
+  .agent-profile-advanced > summary {
+    min-height: 32px;
+    padding-block: var(--space-1);
+  }
+}
