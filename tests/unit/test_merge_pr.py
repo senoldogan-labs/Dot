@@ -245,9 +245,16 @@ def test_a_red_ui_suite_holds_no_merge(monkeypatch: pytest.MonkeyPatch) -> None:
 # The browser tests the pull request can break run on this Mac before the merge (item 3040).
 
 
-def _browser_tests(monkeypatch: pytest.MonkeyPatch, result: object, calls: list[tuple[str, object]]) -> None:
+def _browser_tests(
+    monkeypatch: pytest.MonkeyPatch, result: object, calls: list[tuple[str, object]], git_dir: Path
+) -> None:
     """``merge_pr._browser_check`` with a stand-in for the Mac's run: it records the head checked out and what it was
-    asked to run, and answers ``result`` (an exception is raised)."""
+    asked to run, and answers ``result`` (an exception is raised). Its lock is taken in ``git_dir``, a throwaway one:
+    the clone's own lock is held by any real merge running on this Mac, and a test that took it would wait for it."""
+
+    def run(argv: list[str]) -> str:
+        assert argv == ["git", "rev-parse", "--git-common-dir"], argv
+        return f"{git_dir}\n"
 
     def checkout(head: str) -> Path:
         calls.append(("checkout", head))
@@ -259,6 +266,7 @@ def _browser_tests(monkeypatch: pytest.MonkeyPatch, result: object, calls: list[
             raise result
         return result
 
+    monkeypatch.setattr(merge_pr, "_run", run)
     monkeypatch.setattr(merge_pr, "_checkout", checkout)
     monkeypatch.setattr(merge_pr.browser_local, "run_selected", run_selected)
 
@@ -269,33 +277,37 @@ def _ran(passed: bool, failed: tuple[str, ...] = ()) -> object:
     )
 
 
-def test_a_failing_browser_test_refuses_the_merge_and_names_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failing_browser_test_refuses_the_merge_and_names_the_test(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, _ran(False, ("tests/smoke/test_tour.py::test_a",)), calls)
+    _browser_tests(monkeypatch, _ran(False, ("tests/smoke/test_tour.py::test_a",)), calls, tmp_path)
     with pytest.raises(merge_pr.MergeRefused, match=r"1 browser tests failed.*test_tour\.py::test_a"):
         merge_pr._browser_check("abc123def456", ["src/dotagent/server/static/js/main.js"])
     assert calls == [("checkout", "abc123def456"), ("run", ["src/dotagent/server/static/js/main.js"])]
 
 
 def test_a_passing_browser_run_prints_its_time_and_lets_the_merge_go_on(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, _ran(True), calls)
+    _browser_tests(monkeypatch, _ran(True), calls, tmp_path)
     merge_pr._browser_check("abc123", ["src/dotagent/server/static/js/main.js"])
     assert "passed: 12 files, -n 6, 23m 04s, peak load average 17.8" in capsys.readouterr().out
 
 
-def test_a_change_no_browser_test_can_see_runs_none_and_the_merge_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_change_no_browser_test_can_see_runs_none_and_the_merge_goes_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, None, calls)
+    _browser_tests(monkeypatch, None, calls, tmp_path)
     merge_pr._browser_check("abc123", ["docs/development.md"])
     assert [kind for kind, _ in calls] == ["checkout", "run"]
 
 
-def test_a_browser_run_that_cannot_start_refuses_the_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_browser_run_that_cannot_start_refuses_the_merge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, merge_pr.browser_local.StepFailed("npm ci failed (1)"), calls)
+    _browser_tests(monkeypatch, merge_pr.browser_local.StepFailed("npm ci failed (1)"), calls, tmp_path)
     with pytest.raises(merge_pr.MergeRefused, match="could not run: npm ci failed"):
         merge_pr._browser_check("abc123", ["src/dotagent/agent/loop.py"])
 
