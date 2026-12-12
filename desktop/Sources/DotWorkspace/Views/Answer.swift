@@ -18,7 +18,7 @@ struct Answer: View {
         .textSelection(.enabled)
         .onChange(of: text, initial: true) { _, value in parsed = readGrowing(parsed, value) }
         .environment(\.openURL, OpenURLAction { url in
-            guard let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme) else { return .discarded }
+            guard let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme) else { return .discarded }
             return .systemAction
         })
     }

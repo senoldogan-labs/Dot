@@ -58,3 +58,7 @@ jobs:
       - name: Test
         run: cargo test
         working-directory: desktop/src-tauri
+      # The native window's own tests: the loopback-only origin check among them. The round trip against a scripted
+      # daemon needs Python and runs on the Mac (desktop/test-workspace.sh); without DOT_WORKSPACE_FIXTURE it skips.
+      - name: Swift tests
+        run: swift test --package-path desktop

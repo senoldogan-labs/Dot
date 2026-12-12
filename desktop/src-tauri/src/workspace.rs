@@ -16,7 +16,10 @@ static ENTRY: OnceLock<Option<Entry>> = OnceLock::new();
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 
 fn library() -> Result<PathBuf, String> {
-    let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+    // current_exe() keeps a link's own path: resolve it, so a link in another folder cannot name its own library.
+    let binary = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|error| error.to_string())?;
     if let Some(folder) = binary
         .parent()
         .filter(|dir| dir.ends_with("Contents/MacOS"))
