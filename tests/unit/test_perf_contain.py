@@ -137,13 +137,11 @@ def test_the_fixture_goes_by_its_pid_its_names_and_its_bundle() -> None:
 
 
 def test_a_sample_runs_with_no_mac_kept_awake(tmp_path: Path) -> None:
-    """eval_config turns ``desktop.keep_awake`` off on purpose; the owner's desktop settings are copied in for a Mac
-    task and must not turn it back on, whatever the file they load says."""
+    """eval_config turns ``desktop.keep_awake`` off on purpose; the desktop settings config_for loads are copied in
+    for a Mac task and must not turn it back on, though their default (``defaults.toml``) keeps the Mac awake."""
     folders: Folders = Folders(home=tmp_path / "home", logs=tmp_path / "logs", chrome=tmp_path / "chrome")
     for folder in (folders.home, folders.logs, folders.chrome):
         folder.mkdir()
-    awake: str = "[desktop]\nenabled = true\nkeep_awake = true\n"
-    (folders.home / "config.toml").write_text(awake, encoding="utf-8")
     config = config_for(folders, "ollama:x", browser=False, desktop=True)
     assert config.desktop.enabled is True
     assert config.desktop.keep_awake is False

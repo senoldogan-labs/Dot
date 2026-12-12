@@ -61,7 +61,10 @@ def _saved(log: Path) -> list[JsonObject]:
 
 
 def window_problems(log: Path, expected: JsonObject) -> list[str]:
-    """What the fixture window logged that is not what the task expects: exactly one save, with exactly these fields."""
+    """What the fixture window logged that is not what the task expects: exactly one save, with exactly these fields. A
+    window that wrote no log at all (it never started, or was ended first) is a failed sample, not an error."""
+    if not log.is_file():
+        return [f"the window wrote no log at {log}"]
     saved: list[JsonObject] = _saved(log)
     if len(saved) != 1:
         return [f"the window logged {len(saved)} saves, the task needs 1"]
