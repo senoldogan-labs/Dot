@@ -364,13 +364,18 @@ async def test_an_agent_is_made_runs_in_its_own_voice_and_bounds_and_leaves_its_
             await page_ui.goto(f"http://{host}:{port}/#/runs")
             await page_ui.wait_for_timeout(_SETTLE_MS)
             await page_ui.locator(".composer-pill[data-pill='agent']").click()
-            options: list[str] = await page_ui.locator(
+            choices: Locator = page_ui.locator(
                 ".composer-popover [role=listbox][aria-label='Bot'] .pop-option-text > span:first-child"
-            ).all_inner_texts()
+            )
+            # The list is read once it is drawn: a fixed pause read it empty on a busy Mac.
+            await expect(choices).to_have_count(2)
+            options: list[str] = await choices.all_inner_texts()
             assert options == ["Dot", "Scout"], options
             await page_ui.keyboard.press("Escape")
             await page_ui.goto(f"http://{host}:{port}/#/agents")
             await page_ui.wait_for_timeout(_SETTLE_MS)
+            # The cards are read once both are drawn: a fixed pause read none on a busy Mac.
+            await expect(page_ui.locator(".agent-card")).to_have_count(2)
             rows_text: list[str] = await page_ui.locator(".agent-card").all_inner_texts()
             assert len(rows_text) == 2 and "Scout" in rows_text[1] and "Find two sources" in rows_text[1], rows_text
             # Dot's card names its own newest chat, as an agent's does (item 633): it said "No chats yet" always.
