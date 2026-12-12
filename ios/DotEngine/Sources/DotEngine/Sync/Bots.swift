@@ -322,17 +322,6 @@ public func ordinaryUnread(_ row: ThreadRow, group: Bool) -> Bool {
     row.summary.hasUnread && row.summary.hiddenAt == nil && (group || isConversation(row.summary))
 }
 
-/// Whether a bot's chat asks for the owner (pure): it needs them, or it holds something unread that counts. What
-/// `Bot.unread` and `Bot.asks` count, chat by chat.
-public func botChatAttends(_ row: ThreadRow) -> Bool {
-    needsOwner(row) || ordinaryUnread(row, group: false)
-}
-
-/// Whether a group chat's chat asks for the owner (pure): it needs them, or it holds something unread that counts.
-public func groupChatAttends(_ row: ThreadRow) -> Bool {
-    needsOwner(row) || ordinaryUnread(row, group: true)
-}
-
 /// The chats that need the owner, muted or not, but the chat `open`, the one that moved last first (pure).
 public func needsOwnerChats(bots: [Bot], groups: [GroupChat], except open: String?) -> [UnreadChat] {
     sortedChats(

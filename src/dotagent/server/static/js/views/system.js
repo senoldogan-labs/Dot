@@ -76,10 +76,6 @@ function wideEntry(label, value) {
   return el("div", { class: "kv-wide" }, el("dt", null, label), el("dd", null, value));
 }
 
-function orDash(value) {
-  return value === null || value === "" ? NOT_SET : String(value);
-}
-
 function desktopText(status) {
   if (status.failsafe_engaged) {
     return t("views.system.blockedByTheEmergencyStop");

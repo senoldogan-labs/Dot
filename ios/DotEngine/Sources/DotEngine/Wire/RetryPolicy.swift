@@ -24,31 +24,4 @@ public struct RetryPolicy: Sendable, Equatable {
         let seconds: Double = grown / 2 + grown / 2 * min(1, max(0, jitter))
         return .milliseconds(Int(seconds * 1000))
     }
-
-    /// Whether `error` may go away by itself: the network failed, or the daemon said it was busy or broken. An answer
-    /// the app cannot read, a refusal (4xx but 408 and 429) and a cancelled request will not change when asked again.
-    public static func isWorthRepeating(_ error: any Error) -> Bool {
-        if error is CancellationError { return false }
-        guard let failure: DaemonRequestError = error as? DaemonRequestError else { return false }
-        if case .transport(_, let underlying) = failure {
-            switch underlying.code {
-            case .cancelled, .cannotParseResponse, .badURL, .unsupportedURL, .userAuthenticationRequired: return false
-            default: return true
-            }
-        }
-        return failure.isRetryable
-    }
-
-    /// Whether the request was cancelled (the screen was left, the app was told to stop): neither a failure of the network nor
-    /// something to say.
-    public static func isCancellation(_ error: DaemonRequestError) -> Bool {
-        if case .transport(_, let underlying) = error { return underlying.code == .cancelled }
-        return false
-    }
-
-    /// Whether the failure says the phone has no link at all (as against a daemon that is slow or a link that drops).
-    public static func isNoLink(_ error: any Error) -> Bool {
-        guard case DaemonRequestError.transport(_, let underlying) = error else { return false }
-        return underlying.code == .notConnectedToInternet || underlying.code == .dataNotAllowed || underlying.code == .internationalRoamingOff
-    }
 }
