@@ -466,9 +466,12 @@ only a connection still not there then shows the bar's pill and, on a chat's pag
 what changed is drawn again: the sidebar and the helpers keep the rows that did not. Opened again after iOS let it go,
 Dot does not wait for the network either: the service worker answers from its copy (below), and while the page waits
 for the daemon a curtain shows the chat it opens on, its bar and its composer with the draft, where the chat's page has
-them. The curtain lifts once the chat is there, and says that Dot connects only after those 8 seconds. The browser's bar
-(the status bar of an app on the home screen, Safari's tab bar) takes the colour of the page's ground, in the theme and
-the scheme on screen.
+them; a chat with Dot keeps its mascot in the middle of that bar while **Show Dot in chats** is on (item 3025). The
+curtain lifts once the chat is there, and says that Dot connects only after those 8 seconds. Opened with no link at all
+before the phone has kept the code of the page it opens, Dot waits for the link and loads that page then, instead of
+saying the page could not open (item 3025). The browser's bar (the status bar of an app on the home screen, Safari's tab
+bar) takes the colour of the chat's bar where the chat gives its bar a ground of its own, and of the page's ground
+otherwise, in the theme and the scheme on screen.
 
 On a phone Dot reads at a phone's size and takes a finger (item 329). On a touch screen of a phone's width (720 px and
 under, or under 500 px high on its side) the body is 16 px, as iOS's own text, a hint 15 px, and only the times, badges
