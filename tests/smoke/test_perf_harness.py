@@ -228,13 +228,19 @@ async def test_the_mac_defaults_tasks(results: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.desktop
+@_live_when_asked
 async def test_the_mac_window_tasks(results: Path, tmp_path: Path) -> None:
     """m06 to m10, the fixture window, played by the model: it moves the real pointer and keyboard (without CuaDriver
     only while nobody is at the Mac), and each run is checked afterwards for having stayed in that window. With no
-    model they are written down as not run, so the table lists every task."""
+    model the tasks asked for are written down as not run, after the check for a Mac, so the table lists every task
+    with the first reason it was not played."""
     if _MODEL is None:
-        window: tuple[str, ...] = tuple(task.id for task in mac_tasks() if task.kind == "window")
-        append(results, "not_run", NotRun(surface="mac", tasks=window, reason=_NO_MODEL))
+        wanted: set[str] | None = _wanted()
+        window: tuple[MacTask, ...] = tuple(
+            t for t in mac_tasks() if t.kind == "window" and (wanted is None or t.id in wanted)
+        )
+        _not_a_mac(results, window)
+        append(results, "not_run", NotRun(surface="mac", tasks=tuple(t.id for t in window), reason=_NO_MODEL))
         pytest.skip(_NO_MODEL)
     await _the_mac_tasks(results, tmp_path, "window", _MODEL)
 
