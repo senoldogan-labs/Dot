@@ -347,7 +347,7 @@ merges another first.
 The twelve largest tool schemas (`show_cards`, `browser_act`, `desktop_act`, `schedule_create`, `memory`, `web_fetch`,
 `delegate`, `update_plan`, `finish`, `safari_act`, `shell` and `show_page`) have a ceiling of their own in the same file,
 in the tokens the model is sent (`tool_wire_tokens`: each tool's name, description and parameters as compact JSON at 3.2
-characters a token, 8,100 in all, down from 11,552; item 3007). Their words are what a model reads before its first
+characters a token, 8,100 in all, down from 11,546; item 3007). Their words are what a model reads before its first
 step, so a shorter description is behaviour: `dotx eval tools` plays it before it merges, and a revert of one tool's
 file undoes only that tool's words. Page text, window text and a helper's report each reach a run inside a fence, and the
 description of the tool that returns one says so in a sentence (the line above the fence is from the system, what is
