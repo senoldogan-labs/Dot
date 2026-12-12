@@ -7,7 +7,7 @@ name: desktop
 on:
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "ios/DotEngine/**", ".github/workflows/desktop.yml"]
   workflow_call:
   # dependabot-merge.yml starts main's run after a merge of desktop/ it made (item 1190): a merge made with a workflow's
   # token starts no push run.
@@ -26,13 +26,19 @@ concurrency:
 
 jobs:
   desktop:
-    runs-on: macos-latest
+    # The shell's build script compiles the SwiftUI window (desktop/Package.swift), which needs macOS 26 and Swift
+    # tools 6.2, as the gate's `engine` job.
+    runs-on: macos-26
     timeout-minutes: 30
+    env:
+      XCODE: "26.6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The job pushes nothing: the checkout's token is not left in .git/config (item 487).
           persist-credentials: false
+      - name: Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       # The runner's own rustup, rather than an action: the branch the action was pinned by is rewritten, so the commit
       # it named belongs to no branch of its repository any more (zizmor's impostor-commit, item 487). It installs the
       # version desktop/src-tauri/rust-toolchain.toml names (item 1189), so a new Rust release cannot turn the checks

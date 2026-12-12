@@ -577,9 +577,10 @@ jobs:
             decide true true true true
             exit 0
           fi
-          # The desktop checks read desktop/ and their workflow, which the gate calls; zizmor reads all of .github/.
+          # The desktop checks read desktop/, the iPhone engine its Mac window links, and their workflow, which the gate
+          # calls; zizmor reads all of .github/.
           desktop=false
-          if printf '%s\n' "$files" | grep -qE '^(desktop/|\.github/workflows/(desktop|gate)\.yml$)'; then
+          if printf '%s\n' "$files" | grep -qE '^(desktop/|ios/DotEngine/|\.github/workflows/(desktop|gate)\.yml$)'; then
             desktop=true
           fi
           workflows=false
