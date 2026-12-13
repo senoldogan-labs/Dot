@@ -20,3 +20,9 @@ case "$1" in
 esac
 mkdir -p .build/bundle
 cp "$binary/libDotWorkspace.dylib" .build/bundle/
+# DotLook's resources (the mascot's clips, the icons, their licence) ship in the app's Resources, where its own lookup
+# finds them (ios/DotLook, LookResources). The bundle holds no code, so the copy drops SwiftPM's ad hoc signature and
+# the app's signature seals it as resources.
+rm -rf .build/bundle/DotLook_DotLook.bundle
+cp -R "$binary/DotLook_DotLook.bundle" .build/bundle/
+rm -rf .build/bundle/DotLook_DotLook.bundle/Contents/_CodeSignature
