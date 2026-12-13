@@ -25,7 +25,7 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
 every row below that says unproven: proof checks, custom providers, flight search, the ten added connectors
 (Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid, Railway, Otter.ai, Ahrefs), `mcp_resource`,
-loading a browser extension, Safari read and act, the Cua background driver, objectives, the continuing-work ledger,
+loading a browser extension, Safari read and act, the Cua background driver, objectives,
 webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, and making
 pictures.
 Proven but with gaps a row names: the watchers' GitHub kind and
