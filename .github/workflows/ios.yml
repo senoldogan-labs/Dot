@@ -142,6 +142,9 @@ jobs:
       - name: swift test
         working-directory: ios/DotEngine
         run: swift test
+      - name: swift test (DotLook)
+        working-directory: ios/DotLook
+        run: swift test
 
   build:
     needs: [select]

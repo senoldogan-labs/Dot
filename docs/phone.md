@@ -992,7 +992,9 @@ for a development profile (including a cable install built in Release) and `prod
 
 Dot Next is installed from the Mac, not through TestFlight: `ios/Next/scripts/install_phone.sh` builds Release with
 `APS_ENVIRONMENT=development`, signs it for development and installs it with `devicectl` on the paired iPhone, by
-cable or over the same Wi-Fi. Installing over a build signed the same way keeps the saved Mac address and key;
+cable or over the same Wi-Fi. The phone is picked from `devicectl`'s JSON listing as the one paired physical
+iPhone in reach (item 3078); with more than one, the script names them and installs nothing until one is passed
+by its identifier, `ios/Next/scripts/install_phone.sh <device-id>`. Installing over a build signed the same way keeps the saved Mac address and key;
 installing over a differently signed build drops them, and the phone is paired again. App Store Connect refuses a build whose App Intent
 words name Apple's products or Siri (error 90626); `tests/unit/test_ios_intent_words.py` catches that first.
 
