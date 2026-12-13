@@ -234,11 +234,179 @@ test("a tab that opens while another tab holds a fresh claim leaves it sending, 
   assert.equal(browser.world.rows("outbox")[0].state, "sending", "the claim is not turned back to waiting in the store");
   assert.equal(browser.world.rows("outbox")[0].sentAt, rows.get("k-a").sentAt, "and not written over");
   assert.deepEqual(browser.daemon.requests, [], "the second tab sends nothing while the lease holds");
-  assert.deepEqual(b.shown(), []);
+  assert.deepEqual(b.shown(), ["k-a"], "it shows the message as on its way, not as gone");
 
-  // The first tab finishes: the daemon took it and the claim is let go.
-  await a.outbox.discard("k-a");
+  // The first tab finishes: the daemon took it and the claim is let go (the store's delete, as the sending tab does it).
+  rows.delete("k-a");
   await later();
   assert.deepEqual(browser.daemon.requests, []);
   assert.deepEqual(stored(browser), []);
+});
+
+// What another tab's claim looks like in the store: it began to send `ago` ms ago. The lease is 60 s: `ago` of 59_900 leaves
+// 100 ms of it, to wait out in a test.
+function claimedByAnotherTab(browser, id, ago) {
+  const rows = browser.world.databases.get("dot-cache").stores.get("outbox").rows;
+  rows.set(id, { ...rows.get(id), state: "sending", tries: 1, sentAt: Date.now() - ago });
+  return rows;
+}
+
+test("a tab that sees another tab's fresh claim sends the message itself when the lease is over (the other tab was killed)", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a14");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "claimed, and its tab killed"));
+  claimedByAnotherTab(browser, "k-a", 59_700);
+  await a.close();
+
+  // The owner opens a new tab within the lease: it must not send it now, and must send it when the lease is over, with no
+  // online or visibility event to bring it back.
+  browser.online = true;
+  const b = await browser.open("b14");
+  await later(100);
+  assert.deepEqual(browser.daemon.requests, [], "not within the lease");
+
+  await later(500);
+
+  assert.deepEqual(browser.daemon.words(), ["claimed, and its tab killed"]);
+  assert.deepEqual(stored(browser), []);
+  assert.deepEqual(b.shown(), []);
+});
+
+test("a tab that held the message as waiting and finds another tab's claim at its flush wakes when the lease is over", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a15");
+  const b = await browser.open("b15");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "claimed after b loaded it"));
+  await b.outbox.retryNow();
+  assert.deepEqual(b.shown(), ["k-a"]);
+  claimedByAnotherTab(browser, "k-a", 59_700);
+  await a.close();
+
+  browser.setOnline(true);
+  await later(100);
+  assert.deepEqual(browser.daemon.requests, []);
+  await later(500);
+
+  assert.deepEqual(browser.daemon.words(), ["claimed after b loaded it"]);
+  assert.deepEqual(stored(browser), []);
+});
+
+test("a message another tab is sending still holds back the later messages of its chat, and not those of another chat", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a16");
+  browser.online = false;
+  await a.outbox.keep(message("k-x", "first", "thread_a"));
+  await a.outbox.keep(message("k-y", "second", "thread_a"));
+  await a.outbox.keep(message("k-z", "other chat", "thread_b"));
+  claimedByAnotherTab(browser, "k-x", 59_600);
+  await a.close();
+
+  browser.online = true;
+  const b = await browser.open("b16");
+  await later(100);
+
+  assert.deepEqual(browser.daemon.words(), ["other chat"], "the second message of the chat is not sent ahead of the first");
+
+  await later(600);
+
+  assert.deepEqual(browser.daemon.words(), ["other chat", "first", "second"], "and goes after it once its lease is over");
+  assert.deepEqual(stored(browser), []);
+  assert.deepEqual(b.shown(), []);
+});
+
+test("a message made in a chat while another tab sends its earlier one goes behind it, not ahead", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a17");
+  browser.online = false;
+  await a.outbox.keep(message("k-x", "first", "thread_a"));
+  claimedByAnotherTab(browser, "k-x", 1000);
+  await a.close();
+  browser.online = true;
+  const b = await browser.open("b17");
+  let sentAtOnce = 0;
+
+  const result = await b.outbox.viaOutbox(message("k-y", "second", "thread_a"), async () => {
+    sentAtOnce += 1;
+    return { id: "run" };
+  });
+
+  assert.equal(sentAtOnce, 0);
+  assert.equal(result.kept.id, "k-y");
+});
+
+test("Edit in a tab that holds a message as waiting while another tab is sending it does not put it in the composer", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a18");
+  const b = await browser.open("b18");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "on its way in tab a"));
+  await b.outbox.retryNow();
+  assert.deepEqual(b.shown(), ["k-a"]);
+  claimedByAnotherTab(browser, "k-a", 1000);
+
+  const back = await b.outbox.takeBack("k-a");
+
+  assert.equal(back, null, "nothing is returned for the composer");
+  assert.deepEqual(stored(browser), ["k-a"], "the entry stays where the sending tab has it");
+  assert.equal(browser.world.rows("outbox")[0].state, "sending");
+  assert.deepEqual(b.state.toasts.map((toast) => toast.kind), ["error"], "the owner is told it is being sent");
+  assert.deepEqual(b.shown(), ["k-a"]);
+});
+
+test("Discard in a tab that holds a message as waiting while another tab is sending it leaves it", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a19");
+  const b = await browser.open("b19");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "on its way in tab a"));
+  await b.outbox.retryNow();
+  claimedByAnotherTab(browser, "k-a", 1000);
+
+  assert.equal(await b.outbox.discard("k-a"), false);
+
+  assert.deepEqual(stored(browser), ["k-a"]);
+  assert.equal(b.state.toasts.length, 1);
+});
+
+test("Edit takes back what the store holds, and says nothing of a message another tab sent already", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a20");
+  const b = await browser.open("b20");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "stays here"));
+  await a.outbox.keep(message("k-b", "sent elsewhere"));
+  await b.outbox.retryNow();
+  browser.world.databases.get("dot-cache").stores.get("outbox").rows.delete("k-b");
+
+  const mine = await b.outbox.takeBack("k-a");
+  const sent = await b.outbox.takeBack("k-b");
+
+  assert.equal(mine?.text, "stays here");
+  assert.equal(sent, null, "it is not in the box and in the chat too");
+  assert.deepEqual(stored(browser), []);
+  assert.deepEqual(b.shown(), []);
+  assert.deepEqual(b.state.toasts, []);
+});
+
+test("a change a tab makes of an entry does not overwrite a newer state another tab wrote", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a21");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "words"));
+  browser.daemon.down = true;
+  browser.online = true;
+  // Tab a claims it and its request fails; before it writes the failure, another tab's claim (the lease was over) is in the store.
+  a.state.request = async () => {
+    const rows = browser.world.databases.get("dot-cache").stores.get("outbox").rows;
+    rows.set("k-a", { ...rows.get("k-a"), state: "sending", tries: 2, sentAt: Date.now() + 5 });
+    throw Object.assign(new Error("Dot could not be reached"), { status: 0, name: "ApiError" });
+  };
+  a.outbox.retryNow();
+  await later(150);
+
+  const row = browser.world.rows("outbox")[0];
+  assert.equal(row.state, "sending", "the claim of the other tab is not written back to waiting");
+  assert.equal(row.tries, 2);
 });

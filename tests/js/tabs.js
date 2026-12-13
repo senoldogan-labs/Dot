@@ -3,11 +3,36 @@
 // message once by its key as `server/sending.py` does. What a test sees is what a person sees: the rows a tab shows, what
 // the database keeps, what the daemon recorded.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { register } from "node:module";
 
 import { FakeWorld } from "./fakeidb.js";
 
 register("./tabhooks.js", import.meta.url);
+
+// A timer belongs to the tab that made it (the async context a tab's code runs in): a tab that is closed is a killed page, which
+// has no timer left and makes none, and a long wait (a lease of another tab's claim, a retry that backs off) does not keep the
+// test process alive when the test is done. A short one is the test's own to wait for.
+const inTab = new AsyncLocalStorage();
+if (globalThis.dotTimersByTab !== true) {
+  globalThis.dotTimersByTab = true;
+  const set = globalThis.setTimeout;
+  globalThis.setTimeout = Object.assign(
+    (/** @type {any[]} */ ...args) => {
+      const state = globalThis.dotTabs?.get(inTab.getStore());
+      if (state !== undefined && state.open === false) {
+        return set(() => {}, 0);
+      }
+      const timer = set(...args);
+      if (typeof args[1] === "number" && args[1] > 5000) {
+        timer.unref();
+      }
+      state?.timers.add(timer);
+      return timer;
+    },
+    set,
+  );
+}
 
 const JS = new URL("../../src/dotagent/server/static/js/", import.meta.url);
 
@@ -91,7 +116,7 @@ export class Browser {
   fire(place, type) {
     for (const heard of this.listeners.filter((one) => one.place === place && one.type === type)) {
       if (this.tabs.get(heard.tab)?.open === true) {
-        heard.listener();
+        inTab.run(heard.tab, heard.listener);
       }
     }
   }
@@ -112,12 +137,17 @@ export class Browser {
       open: true,
       toasts: [],
       lives: new Set(),
+      timers: new Set(),
       waiting: 0,
       request: (/** @type {string} */ method, /** @type {string} */ path, /** @type {unknown} */ body) => this.daemon.answer(method, path, body),
     };
     this.tabs.set(name, state);
     this.running = name;
-    const outbox = await import(new URL(`outbox.js?tab=${name}`, JS).href);
+    const module = await import(new URL(`outbox.js?tab=${name}`, JS).href);
+    // What the test calls of the tab runs as the tab: the timers it starts are the tab's.
+    const outbox = Object.fromEntries(
+      Object.entries(module).map(([key, value]) => [key, typeof value === "function" && !/^[A-Z]/.test(key) ? (/** @type {any[]} */ ...args) => inTab.run(name, () => value(...args)) : value]),
+    );
     await outbox.loadOutbox();
     this.running = "";
     const rows = { current: /** @type {any[]} */ ([]) };
@@ -135,6 +165,9 @@ export class Browser {
       close: async () => {
         await new Promise((resolve) => setTimeout(resolve, 40));
         state.open = false;
+        for (const timer of state.timers) {
+          clearTimeout(timer);
+        }
         state.request = () => new Promise(() => {});
       },
     };

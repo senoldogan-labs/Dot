@@ -324,6 +324,7 @@ const CORE = {
   "outbox.notKeptMessage": "Dot cannot be reached, and this phone could not keep your message to send later, so it was not sent. It is still in the box.",
   "outbox.notKept": "Dot cannot be reached, and this phone could not keep that to send later, so it was not done. Try again when the link is back.",
   "outbox.notChanged": "This phone could not update what it keeps to send later, so nothing changed.",
+  "outbox.beingSent": "Another tab is sending this right now, so it cannot be changed. If it does not go, it comes back here.",
   // The thin line under the bar that says how the link stands (linewords.js, item 1524).
   "line.refused": "This phone's key was refused",
   "line.pairAgain": "Pair again",

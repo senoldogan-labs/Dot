@@ -16,7 +16,7 @@ import { request, unreachable } from "./api.js";
 import { canKeep, inTime, openDatabase } from "./datacache.js";
 import { t } from "./i18n.js";
 import { noteWaiting, phoneScreen } from "./linkfacts.js";
-import { added, afterKill, claimable, claimed, entryOf, leaveOld, merged, nextDue, ofChat, sendAgain, settled, verdictOf, waitingCount } from "./outboxrules.js";
+import { added, afterKill, claimable, claimed, entryOf, leaseEnd, leaveOld, liveClaim, merged, nextDue, ofChat, sameClaim, sendAgain, settled, verdictOf, waitingCount } from "./outboxrules.js";
 import { reconnectWait } from "./sseframes.js";
 import { onLive } from "./state.js";
 import { toast } from "./ui.js";
@@ -32,6 +32,10 @@ let flushing = false;
 let flushAgain = false;
 let breaks = 0;
 let timer = null;
+/** The wake-up at the end of another tab's lease (`watchLeases`): nothing else brings this tab back to what that tab held. */
+let leaseTimer = null;
+/** The id of the entry this tab is sending now: it is this tab's to settle, whatever the store holds of it. */
+let sendingHere = null;
 let toldAbout = false;
 const listeners = new Set();
 
@@ -137,23 +141,45 @@ async function persist(entry) {
   return done === null ? null : /** @type {import("./outboxrules.js").Entry} */ (done.value);
 }
 
-/** Write `entry` as it is now, if the store still holds it: another tab may have sent it, or the owner may have let it go
- * there, and it is not brought back. */
-async function record(entry) {
+/** Write `entry`, the change of `was`, if the store still holds `was` (`sameClaim`): another tab may have sent it, claimed it,
+ * or the owner may have decided it there, and a change made from what this tab read is not written over that. */
+async function record(entry, was) {
   await transact("readwrite", async (store) => {
-    if ((await answered(store.get(entry.id))) !== undefined) {
+    const found = await answered(store.get(entry.id));
+    if (found !== undefined && sameClaim(found, was)) {
       store.put(entry);
     }
   });
 }
 
-/** Let go of an entry; whether the store did. */
+/** Let go of an entry that was sent: it is deleted whatever the store holds of it; whether the store did. */
 async function erase(id) {
   return (
     (await transact("readwrite", async (store) => {
       store.delete(id);
     })) !== null
   );
+}
+
+/**
+ * Let go of an entry the owner decided on (Discard, Edit), in the one transaction that looks at what the store holds of it
+ * now (item 3073): this tab's copy may be old, and another tab may be sending it. `{ gone }` when the store holds none (sent
+ * or discarded in another tab); `{ busy }` with what it holds when a tab has it on its way within its lease, and it is
+ * left; `{ taken }` with what it held when it was let go; null when the store did not answer.
+ */
+async function letGo(id) {
+  const done = await transact("readwrite", async (store) => {
+    const found = await answered(store.get(id));
+    if (found === undefined) {
+      return { gone: true };
+    }
+    if (liveClaim(found, Date.now())) {
+      return { busy: found };
+    }
+    store.delete(id);
+    return { taken: found };
+  });
+  return done === null ? null : done.value;
 }
 
 /** Take an entry to send it, in the one transaction that decides which tab sends it: `{ won }` with the entry as it is on
@@ -175,14 +201,19 @@ async function claim(id) {
   return done === null ? null : done.value;
 }
 
-/** Let go of the entry `id` and keep `entry` in its place, in one transaction (Send again); whether the store did. */
+/** Let go of the entry `id` and keep `entry` in its place, in one transaction (Send again): only while the store still holds
+ * `id` as the owner's to decide (`left` or `refused`); whether the store did. */
 async function replace(id, entry) {
-  return (
-    (await transact("readwrite", async (store) => {
-      store.delete(id);
-      store.put(entry);
-    })) !== null
-  );
+  const done = await transact("readwrite", async (store) => {
+    const found = await answered(store.get(id));
+    if (found === undefined || (found.state !== "left" && found.state !== "refused")) {
+      return false;
+    }
+    store.delete(id);
+    store.put(entry);
+    return true;
+  });
+  return done?.value === true;
 }
 
 /** What the store holds now, or null when it could not be read. */
@@ -198,10 +229,22 @@ async function adopt() {
   if (stored === null) {
     return;
   }
-  const next = merged(entries, stored, Date.now());
-  if (next.length !== entries.length || next.some((entry, index) => entry.id !== entries[index].id)) {
+  const next = merged(entries, stored, Date.now(), sendingHere);
+  if (next.length !== entries.length || next.some((entry, index) => entry !== entries[index])) {
     entries = next;
     paint();
+  }
+  watchLeases();
+}
+
+/** Wake at the end of the first lease of another tab that this tab sees: a tab that is put away or killed while it sends
+ * leaves its entry `sending` in the store, and nothing would send it when the lease is over (item 3073). */
+function watchLeases() {
+  clearTimeout(leaseTimer);
+  leaseTimer = null;
+  const ends = entries.filter((entry) => entry.state === "sending" && entry.id !== sendingHere).map(leaseEnd);
+  if (ends.length > 0) {
+    leaseTimer = setTimeout(flush, Math.max(0, Math.min(...ends) - Date.now()));
   }
 }
 
@@ -218,11 +261,12 @@ export function loadOutbox() {
       // What another tab claimed within its lease is left alone, in the store and here (`afterKill`).
       const kept = afterKill(found, Date.now());
       const reset = kept.filter((entry) => entry.state === "waiting" && found.find((was) => was.id === entry.id)?.state === "sending");
-      await Promise.all(reset.map(record));
+      await Promise.all(reset.map((entry) => record(entry, /** @type {import("./outboxrules.js").Entry} */ (found.find((was) => was.id === entry.id)))));
       entries = kept;
       seq = entries.reduce((highest, entry) => Math.max(highest, entry.seq), Date.now());
       await leaveWhatIsOld();
       paint();
+      watchLeases();
       window.addEventListener("online", flush);
       document.addEventListener("visibilitychange", flush);
       onLive(flush);
@@ -323,11 +367,11 @@ function say(verdict) {
 /** What waited more than a day is the owner's now (the daemon has forgotten its key): its row says so. */
 async function leaveWhatIsOld() {
   const left = leaveOld(entries, Date.now(), t("outbox.left"));
-  const changed = left.filter((entry, index) => entry !== entries[index]);
+  const changed = left.flatMap((entry, index) => (entry !== entries[index] ? [{ entry, was: entries[index] }] : []));
   if (changed.length > 0) {
     entries = left;
     paint();
-    await Promise.all(changed.map(record));
+    await Promise.all(changed.map(({ entry, was }) => record(entry, was)));
   }
 }
 
@@ -357,13 +401,15 @@ export async function flush() {
           return;
         }
         if ("other" in taken) {
-          // Another tab sent it or has it on its way (it is not held here: it comes back if that tab is put away and its
-          // lease is over), or the owner decided it there (what the store holds of it is what is held).
-          const decided = taken.other !== null && taken.other.state !== "sending" ? taken.other : null;
-          entries = entries.flatMap((entry) => (entry.id !== next.id ? [entry] : decided === null ? [] : [decided]));
+          // Another tab sent it, or has it on its way, or the owner decided it there: what the store holds of it is what
+          // this tab holds. One on its way holds back the later entries of its chat, and this tab wakes when its lease is
+          // over, in case that tab was put away or killed while it sent (`watchLeases`).
+          entries = entries.flatMap((entry) => (entry.id !== next.id ? [entry] : taken.other === null ? [] : [taken.other]));
           paint();
+          watchLeases();
           continue;
         }
+        sendingHere = next.id;
         entries = entries.map((entry) => (entry.id === next.id ? taken.won : entry));
         paint();
         /** @type {import("./outboxrules.js").Verdict} */
@@ -382,7 +428,8 @@ export async function flush() {
         }
         paint();
         const after = entries.find((entry) => entry.id === next.id);
-        await (after === undefined ? erase(next.id) : record(after));
+        await (after === undefined ? erase(next.id) : record(after, taken.won));
+        sendingHere = null;
         if ("again" in verdict) {
           // The link or the daemon is the trouble: wait, longer each time, and try again; nothing behind it goes first.
           retryLater();
@@ -392,6 +439,7 @@ export async function flush() {
       }
     } while (flushAgain);
   } finally {
+    sendingHere = null;
     flushing = false;
   }
 }
@@ -413,30 +461,52 @@ function notChanged() {
   toast("error", t("outbox.notChanged"));
 }
 
-/** Let go of an entry (Discard); whether it went. */
-export async function discard(id) {
-  await loadOutbox();
-  if (!(await erase(id))) {
+/** What the owner is told when another tab has the entry on its way: it is not theirs to change now. */
+function beingSent() {
+  toast("error", t("outbox.beingSent"));
+}
+
+/**
+ * Let go of an entry the owner decided on, if no tab has it on its way: `{ taken }` with the entry as the store held it,
+ * `{ gone: true }` when another tab sent or discarded it, or `null` when it was left (the owner is told why: nothing changed).
+ * @param {string} id
+ * @returns {Promise<{ taken: import("./outboxrules.js").Entry } | { gone: true } | null>}
+ */
+async function release(id) {
+  const done = await letGo(id);
+  if (done === null) {
     notChanged();
-    return false;
+    return null;
+  }
+  if ("busy" in done) {
+    // What this tab held was old: the entry is on its way in another tab, and the row says so now.
+    entries = entries.map((entry) => (entry.id === id ? done.busy : entry));
+    paint();
+    watchLeases();
+    beingSent();
+    return null;
   }
   entries = entries.filter((entry) => entry.id !== id);
   paint();
-  return true;
+  return "taken" in done ? { taken: done.taken } : { gone: true };
+}
+
+/** Let go of an entry (Discard); whether it went. An entry another tab is sending is not let go. */
+export async function discard(id) {
+  await loadOutbox();
+  return (await release(id)) !== null;
 }
 
 /**
  * Take an entry back, to be edited: it leaves the outbox, and what the owner wrote is returned. Nothing is returned while
- * the entry stays, so that it is not both in the outbox and in the composer.
+ * the entry stays, so that it is not both in the outbox and in the composer: not when another tab is sending it (the store
+ * says so, whatever this tab held), and not when another tab sent or discarded it already.
  * @returns {Promise<import("./outboxrules.js").Entry | null>}
  */
 export async function takeBack(id) {
   await loadOutbox();
-  const entry = entries.find((held) => held.id === id) ?? null;
-  if (entry === null || entry.state === "sending") {
-    return null;
-  }
-  return (await discard(id)) ? entry : null;
+  const done = await release(id);
+  return done !== null && "taken" in done ? done.taken : null;
 }
 
 /** A message that was left or refused is sent again, under a new key (Send again). */

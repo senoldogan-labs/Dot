@@ -317,6 +317,7 @@ const CORE = {
   "outbox.notKeptMessage": "Dot'a ulaşılamıyor ve bu telefon mesajını sonra göndermek üzere saklayamadı, bu yüzden gönderilmedi. Mesajın hâlâ kutuda.",
   "outbox.notKept": "Dot'a ulaşılamıyor ve bu telefon bunu sonra göndermek üzere saklayamadı, bu yüzden yapılmadı. Bağlantı dönünce yeniden dene.",
   "outbox.notChanged": "Bu telefon sonra göndermek üzere sakladıklarını güncelleyemedi, bu yüzden hiçbir şey değişmedi.",
+  "outbox.beingSent": "Bu şu anda başka bir sekmede gönderiliyor, bu yüzden değiştirilemez. Gitmezse buraya geri döner.",
   // Çubuğun altındaki bağlantının durumunu söyleyen ince satır (linewords.js, 1524).
   "line.refused": "Bu telefonun anahtarı reddedildi",
   "line.pairAgain": "Yeniden eşle",
