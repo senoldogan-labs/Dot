@@ -165,9 +165,12 @@ def test_the_pages_the_controls_part_walks_are_never_narrowed_away_from_it() -> 
     """`SettingsControlsUITests.testEveryControlOfTheNativePagesDoesSomething` walks twelve pages: the files that build
     them run `controls`, and a thirteenth page added to the walk fails here until it is listed."""
     text = _read("ios/Next/UITests/SettingsControlsUITests.swift")
-    table = text[text.index("let pages: [(String, String)] = [") :].split("\n        ]\n")[0]
-    walked = re.findall(r'\("([^"]+)", "([^"]+)"\)', table)
-    assert [title for _, title in walked] == [
+    walk = text.split("func testEveryControlOfTheNativePagesDoesSomething()", 1)[1]
+    rows = walk.split("let rows: [String] = [", 1)[1].split("]", 1)[0]
+    titles = walk.split("let titled: [String: String] = [", 1)[1].split("]", 1)[0]
+    renamed = dict(re.findall(r'"([^"]+)":\s*"([^"]+)"', titles))
+    walked = re.findall(r'"([^"]+)"', rows)
+    assert [renamed.get(row, row) for row in walked] == [
         "Devices", "Notifications", "General", "Appearance", "Chat", "AI services", "Scheduled tasks", "Rules",
         "Memory", "Agents", "Health and version", "Usage",
     ]  # fmt: skip
@@ -181,7 +184,7 @@ def test_the_pages_the_controls_part_walks_are_never_narrowed_away_from_it() -> 
             declared[name] = file.name
     for title, view in views.items():
         assert "controls" in ui_ci.SETTINGS_PAGES.get(declared[view], ui_ci._IOS_SETTINGS), f"{title} ({view})"
-    # Access holds Devices, How Dot asks and Memory (the walk goes through its rows).
+    # Access holds How Dot asks and Memory (the walk goes through its rows).
     assert "controls" in ui_ci.SETTINGS_PAGES["AccessPage.swift"]
 
 
