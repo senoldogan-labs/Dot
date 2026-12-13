@@ -60,6 +60,7 @@ nav:
       - Nightly QA: nightly-qa.md
       - Releasing and measuring the agent: operations.md
       - Daemon and desktop shell: daemon.md
+      - The Mac app's parity with the web: mac-parity.md
       - Problems: repair.md
       - Pull request reviewer: pr-review.md
       - Maturity: maturity.md
