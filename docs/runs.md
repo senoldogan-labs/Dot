@@ -189,7 +189,9 @@ composer make it *listening*, a task that ended done *done*, one that ended wait
 anything else *idle*. The picture cross-fades in; while Dot is busy (thinking, working, listening) it breathes with
 transforms alone, *done* hops once and *waiting* nudges once as they come, and then each rests; nothing runs on a timer.
 With the system's reduced motion (and on the web with Settings › Appearance › *Faces that move* off) the picture changes
-at once and never moves; a screen reader hears the bot's name and the word, never the picture. While a task works and
+at once and never moves; a screen reader hears the bot's name and the word, never the picture. On a narrow
+phone the mascot stays in the middle of the bar while it fits there, and moves only as far as it must to stay clear of
+the bar's buttons (item 3025). While a task works and
 neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. Settings ›
 General › Chat › **Show Dot in chats** on the web (kept in this browser as `dot.mascot`) and Settings › Chat ›
 **Show Dot in chats** in Dot Next turn off both the mascot and its extra typing bubble; the ordinary live work line

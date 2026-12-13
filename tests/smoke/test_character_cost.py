@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, CDPSession, Page, async_playwright
+from playwright.async_api import Browser, CDPSession, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -31,7 +31,6 @@ TOKEN: str = "cost-test-token"
 # for what costs a second there what it costs on a Mac that read 1.3 ms a frame (item 2448).
 WINDOW_MS: int = 4000
 PAGE_CAP_MS_A_SECOND: float = 6.0 * 60
-_SETTLE_MS: int = 1200
 _COUNT_FRAMES: str = """
 (ms) => new Promise((done) => {
   let frames = 0;
@@ -159,18 +158,17 @@ async def test_one_moving_face_costs_a_few_milliseconds_a_frame_at_most(
             await cdp.send("Performance.enable")
             await page.goto(ui_url(host, port, TOKEN))
             await page.goto(agent_page)
-            await page.wait_for_timeout(_SETTLE_MS)
-            assert await page.locator(".agent-who .character[data-still='false']").count() == 1
+            await expect(page.locator(".agent-who .character[data-still='false']")).to_have_count(1)
             page_on: dict[str, float] = await _per_second_ms(page, cdp)
             await page.evaluate("localStorage.setItem('dot.characters', 'off')")
             await page.reload()
-            await page.wait_for_timeout(_SETTLE_MS)
-            assert await page.locator(".agent-who .character[data-still='true']").count() == 1
+            await expect(page.locator(".agent-who .character[data-still='true']")).to_have_count(1)
             page_off: dict[str, float] = await _per_second_ms(page, cdp)
             await page.evaluate("localStorage.removeItem('dot.characters')")
             await page.goto(f"http://{host}:{port}/#/controls")
-            await page.wait_for_timeout(_SETTLE_MS)
-            moving: int = await page.locator(".character[data-still='false']").count()
+            characters = page.locator(".character[data-still='false']")
+            await expect(characters.nth(13)).to_be_attached()
+            moving: int = await characters.count()
             assert moving >= 14, moving
             gallery: dict[str, float] = await _per_second_ms(page, cdp)
             lines: list[str] = [

@@ -124,14 +124,21 @@ async def test_the_tile_of_the_server_that_comes_with_dot_has_its_switch(
                 await expect(tile.locator(".plugin-meta .chip")).to_have_text(["Connected app", "Built in"])
                 await expect(tile.locator(".plugin-meta .badge")).to_have_text("Ready")
                 await expect(tile).to_contain_text("Comes with Dot")
-                await expect(tile.locator(".plugin-address")).to_have_text("python -P -m web_scraper.mcp_server")
                 await expect(tile.get_by_text(SHOWN)).to_have_count(1)
                 # It can be neither removed nor signed in again while it runs: its switch is all it has.
                 await expect(tile.get_by_role("button")).to_have_count(0)
                 await expect(tile.get_by_role("switch")).to_have_count(1)
                 switch: Locator = tile.get_by_role("switch", name=f"Use {SERVER}")
                 await expect(switch).to_have_attribute("aria-checked", "true")
-                for part in (tile.locator(".plugin-address"), tile.locator(".plugin-name"), switch):
+                details: Locator = tile.locator("details.error-details")
+                summary: Locator = details.locator("summary")
+                command: Locator = details.locator(".plugin-address")
+                await expect(summary).to_have_text("Details")
+                await expect(command).to_be_hidden()
+                await summary.click()
+                await expect(command).to_be_visible()
+                await expect(command).to_have_text("python -P -m web_scraper.mcp_server")
+                for part in (command, tile.locator(".plugin-name"), switch):
                     await _inside(part, tile)
                 wide: int = await page.evaluate("document.scrollingElement.scrollWidth - window.innerWidth")
                 assert wide <= 0, wide

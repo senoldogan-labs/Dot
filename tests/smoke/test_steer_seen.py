@@ -7,6 +7,7 @@ server."""
 import asyncio
 import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -35,23 +36,23 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 TOKEN: Final[str] = "seen-test-token"
 _PROVIDER: Final[str] = parse_model_ref(SCRIPTED_MODEL).provider
 _RUN_WAIT_S: Final[float] = 60.0
-# The shell command the run works in while the owner writes: the run reads the message when it ends.
-_WORK_SECONDS: Final[int] = 6
+_RELEASE: Final[str] = ".test-steer-release"
 _MAX_EVENTS: Final[int] = 1000
 
 
 def _script() -> list[ScriptedTurn]:
     """Per run: a step that waits in the shell, then the finish that ends it (the script serves its turns in order)."""
     work: ScriptedTurn = ScriptedTurn(
-        text="", calls=(ScriptedCall(tool="shell", arguments={"command": f"sleep {_WORK_SECONDS}"}),)
+        text="",
+        calls=(ScriptedCall(tool="shell", arguments={"command": f"while [ ! -f {_RELEASE} ]; do sleep 0.05; done"}),),
     )
     done: ScriptedTurn = ScriptedTurn(
         text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "Done.", "success": True}),)
     )
-    return [work, done] * 3
+    return [work, done]
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
+@pytest_asyncio.fixture(loop_scope="module")
 async def served() -> AsyncIterator[tuple[Runtime, RunManager, str]]:
     """A runtime in a throw-away home with the scripted provider, served by a real server."""
     login_env: dict[str, str] = await read_login_env(load_default_config().shell.login_env_timeout_s, ())
@@ -104,6 +105,11 @@ async def _working(runtime: Runtime, run: RunRecord) -> None:
             await asyncio.sleep(0.05)
 
 
+def _let_the_run_read(runtime: Runtime) -> None:
+    release: Path = runtime.workspace / _RELEASE
+    release.touch(exist_ok=False)
+
+
 async def _kinds(runtime: Runtime, run: RunRecord) -> list[str]:
     events: list[EventRecord] = await runtime.store.list_events(run.id, 0, _MAX_EVENTS)
     return [event.kind for event in events if event.kind in ("steer", STEER_SEEN_EVENT, "dot_reaction")]
@@ -117,6 +123,7 @@ async def test_each_message_the_run_reads_is_seen_right_after_it_and_the_model_m
     await _working(runtime, run)
     manager.steer(run.id, "Also look at the other file.", ())
     manager.steer(run.id, "And say how long it took.", ())
+    _let_the_run_read(runtime)
     async with asyncio.timeout(_RUN_WAIT_S):
         await manager.wait(run.id)
     # One seen for each message, right after it, and nothing of the model's own reaction used up.
@@ -132,6 +139,7 @@ async def test_a_note_about_the_owners_reaction_is_no_message_and_is_not_marked_
     run: RunRecord = await _start(manager, "Wait in the shell, then finish.")
     await _working(runtime, run)
     manager.tell(run.id, "The owner put a 👍 on your message.", "note")
+    _let_the_run_read(runtime)
     async with asyncio.timeout(_RUN_WAIT_S):
         await manager.wait(run.id)
     kinds: list[str] = await _kinds(runtime, run)
@@ -154,12 +162,21 @@ async def test_the_page_draws_the_seen_mark_on_the_message_once_the_run_reads_it
             await _working(runtime, run)
             box = page.locator(".dock textarea")
             await box.fill("Also look at the other file.")
-            await page.locator(".dock .btn.send").click()
-            # The run is still in its shell command: the message is sent and has not been read, so nothing marks it.
-            await page.wait_for_timeout(500)
+            async with page.expect_response(
+                lambda response: (
+                    response.request.method == "POST" and response.url.endswith(f"/threads/{run.thread_id}/queue")
+                )
+            ) as sent:
+                await page.locator(".dock .btn.send").click()
+            # Keep the shell held until the daemon has accepted the message; it is still pending on the page.
+            response = await sent.value
+            assert response.status == 201
+            assert (await response.json())["steered_run_id"] == run.id
+            await expect(page.get_by_text("Sending to Dot: “Also look at the other file.”", exact=True)).to_be_visible()
             await expect(page.locator(".dot-reaction")).to_have_count(0)
+            _let_the_run_read(runtime)
             # Read at the run's next step: Dot's 👋 stands on the owner's bubble, live, with its name.
-            chip = page.locator(".user-message .dot-reaction")
+            chip = page.locator(".user-message", has_text="Also look at the other file.").locator(".dot-reaction")
             await expect(chip).to_have_text(SEEN_REACTION, timeout=_RUN_WAIT_S * 1000)
             await expect(chip).to_have_attribute("aria-label", "Reacted 👋: seen, the task read your message")
             async with asyncio.timeout(_RUN_WAIT_S):

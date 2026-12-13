@@ -4,15 +4,18 @@
 // network has woken. Nothing says that Dot connects unless that takes longer than a phone's network takes to wake
 // (RETURN_GRACE_MS); the curtain lifts once the page shows what it was opened for (PAGE_READY_EVENT, main.js).
 
+import { MASCOT, settingValue } from "./appearance/settings.js";
 import { badge } from "./badge.js";
 import { CHAT_BOX_PX, composerFrame } from "./composer.js";
 import { el, showAfter } from "./dom.js";
 import { icon } from "./icons.js";
+import { createMascotHead } from "./mascot.js";
 import { readPref, UNREAD_CHATS_KEY, writePref } from "./prefs.js";
+import { fitCentredStage } from "./stage.js";
 import { RETURN_GRACE_MS } from "./state.js";
 import { t } from "./i18n.js";
 
-// What a chat's page showed last in its bar and its composer: `{ runId, name, title, sub, placeholder }`.
+// What a chat's page showed last in its bar and its composer: `{ runId, name, title, sub, placeholder, mascot }`.
 const LOOK_KEY = "dot.chatLook";
 
 /** The event a page sends up once it shows what it was opened for, or why it cannot. */
@@ -20,8 +23,8 @@ export const PAGE_READY_EVENT = "dot:page-ready";
 
 /** Remember what the page of the chat `runId` shows in its bar (whom it is with, item 1101) and as its composer's
  * placeholder, and its title with the agent and the model, which the curtain keeps in its hidden heading. */
-export function keepChatLook(runId, name, title, sub, placeholder) {
-  const look = JSON.stringify({ runId, name, title, sub, placeholder });
+export function keepChatLook(runId, name, title, sub, placeholder, mascot) {
+  const look = JSON.stringify({ runId, name, title, sub, placeholder, mascot });
   if (readPref(LOOK_KEY) !== look) {
     writePref(LOOK_KEY, look);
   }
@@ -56,12 +59,14 @@ function unreadCount() {
 }
 
 function chatPage(look, frame, note) {
+  // Old copies have no mascot flag. The flag is scoped to the exact run above and never stores work status.
+  const mascot = look.mascot === true && settingValue(MASCOT) === "shown";
   return el(
     "div",
     { class: "stage" },
     el(
       "header",
-      { class: "stagebar" },
+      { class: "stagebar", "data-centred": mascot ? "" : null },
       el(
         "div",
         { class: "stagebar-row" },
@@ -72,9 +77,13 @@ function chatPage(look, frame, note) {
         el(
           "div",
           { class: "stage-title" },
-          badge(look.name),
-          el("span", { class: "stage-name" }, look.name),
-          el("span", { class: "stage-heading" }, el("span", { class: "stage-heading-title" }, look.title), el("span", { class: "stage-heading-sub" }, look.sub)),
+          ...(mascot
+            ? [createMascotHead(look.name, "idle", "over", false).element]
+            : [
+                badge(look.name),
+                el("span", { class: "stage-name" }, look.name),
+                el("span", { class: "stage-heading" }, el("span", { class: "stage-heading-title" }, look.title), el("span", { class: "stage-heading-sub" }, look.sub)),
+              ]),
         ),
         // The place of the panel's switch, so that the title has the room it will have (item 1329).
         el("div", { class: "stage-tools" }, el("div", { class: "stage-pill" }, el("span", { class: "icon-btn" }, icon("panelRight")))),
@@ -112,10 +121,13 @@ export function openingCurtain(runId) {
           draftKey: runId,
         });
   const element = el("div", { class: "waiting", "aria-hidden": "true", inert: true }, look === null ? note : chatPage(look, frame, note));
+  const bar = element.querySelector(".stagebar[data-centred]");
+  const stopCentred = bar === null ? null : fitCentredStage(bar);
   return {
     element,
     lift() {
       showNote(false);
+      stopCentred?.();
       frame?.dispose();
       element.remove();
     },

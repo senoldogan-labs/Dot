@@ -6,7 +6,7 @@
 
 import { activityRow, LIFECYCLE_KINDS } from "./activityrow.js";
 import { sharedGet } from "./api.js";
-import { debounce, el } from "./dom.js";
+import { ago, debounce, el, keepChildren, setText } from "./dom.js";
 import { icon } from "./icons.js";
 import { nestRows } from "./nesting.js";
 import { readFolds, readPref, writePref } from "./prefs.js";
@@ -94,6 +94,7 @@ export function buildDay() {
   let folds = readFolds(FOLDS_KEY);
   // The sections whose "Show N more" was pressed: they show all their rows until the page is left.
   const opened = new Set();
+  const keptSections = new Map();
 
   function toggleFold(key) {
     folds = { ...folds, [key]: folds[key] !== true };
@@ -114,13 +115,25 @@ export function buildDay() {
     if (activity === null) {
       return;
     }
-    now.textContent = nowLine(activity);
+    setText(now, nowLine(activity));
     const sections = todaySections(activity);
     strip.hidden = sections.length === 0;
-    strip.replaceChildren(
-      ...sections.map(({ key, title, count: sectionCount, rows, rest }) => {
+    keepChildren(
+      strip,
+      sections.map(({ key, title, count: sectionCount, rows, rest }) => {
         const folded = folds[key] === true;
-        return el(
+        const visible = folded ? [] : opened.has(key) ? [...rows, ...rest] : rows;
+        const more = folded || opened.has(key) ? 0 : rest.length;
+        // A live read of the same rows must not take a link out from under a pointer or keyboard focus.
+        const words = JSON.stringify([sectionCount, folded, visible, more]);
+        const old = keptSections.get(key);
+        if (old?.words === words) {
+          old.node.querySelectorAll("a.activity-row .activity-side .small.muted").forEach((age, index) => {
+            setText(age, ago(visible[index].since));
+          });
+          return old.node;
+        }
+        const node = el(
           "div",
           { class: "home-today-section", "data-section": key },
           el(
@@ -139,12 +152,14 @@ export function buildDay() {
             : el(
                 "div",
                 { class: "home-today-list" },
-                ...(opened.has(key) ? [...rows, ...rest] : rows).map((row) => activityRow(row, false)),
-                rest.length === 0 || opened.has(key)
+                ...visible.map((row) => activityRow(row, false)),
+                more === 0
                   ? null
-                  : el("button", { class: "activity-row home-today-more", type: "button", onclick: () => openSection(key) }, t("presence.showLengthMore", { length: rest.length })),
+                  : el("button", { class: "activity-row home-today-more", type: "button", onclick: () => openSection(key) }, t("presence.showLengthMore", { length: more })),
               ),
         );
+        keptSections.set(key, { words, node });
+        return node;
       }),
     );
   }

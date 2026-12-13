@@ -22,7 +22,9 @@ before ``security`` runs for the sign-ins' tokens (item 628).
 
 import asyncio
 import json
+import os
 import re
+import sys
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -264,6 +266,11 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
     # The skills and servers "found on this Mac" are read from the folders of the other apps in the user's home: a home
     # of this test's own, so that none of the owner's is read.
     userhome: Path = tmp_path_factory.mktemp("userhome")
+    # Playwright finds its browsers under the home folder unless told where: the real one is named before the home
+    # moves, or every test of the module fails to launch Chromium (as `test_tour.py` does).
+    if "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+        cache: Path = Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache") / "ms-playwright"
+        patch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(cache))
     patch.setenv("HOME", str(userhome))
     _other_apps(userhome)
     # The Mac at rest: macOS's permission service, the programs that answer for it and launchd say nothing new, and

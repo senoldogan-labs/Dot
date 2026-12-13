@@ -51,11 +51,15 @@ final class ReachSettingsUITests: XCTestCase {
         for _ in 0..<4 where !disconnect.isHittable { app.swipeUp() }
         XCTAssertTrue(disconnect.isHittable)
         disconnect.tap()
-        let cancel: XCUIElement = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Disconnect"].exists)
-        cancel.tap()
+        // iOS 26 draws the confirmation as a popover with the destructive button alone; a tap beside it cancels.
+        let ask: XCUIElement = app.sheets.matching(NSPredicate(format: "label BEGINSWITH %@", "Disconnect this iPhone?")).firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        XCTAssertTrue(ask.buttons["Disconnect"].exists)
+        // The popover's dismiss region covers the screen; its foot is clear of the popover.
+        app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "a tap beside the question cancels it")
         XCTAssertTrue(app.navigationBars["Devices"].exists)
+        XCTAssertTrue(app.buttons["devices.disconnect"].exists, "cancelled, the iPhone is still paired")
     }
 
     func testTheMacIsKeptAwakeFromThePhone() {

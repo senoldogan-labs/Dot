@@ -2778,12 +2778,6 @@ EN_PLURALS.update(
         "%lld notes": ("%lld note", "%lld notes"),
     }
 )
-# Item 2727: Problems' counts.
-EN_PLURALS.update(
-    {
-        "Seen %lld times · last %@": ("Seen %lld time · last %@", "Seen %lld times · last %@"),
-    }
-)
 # Item 2767: the call screen's own settings and living backgrounds (the web's talk.* words).
 TR.update(
     {

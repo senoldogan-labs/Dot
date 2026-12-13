@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
+from playwright.async_api import Browser, BrowserContext, CDPSession, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -90,6 +90,20 @@ async def client(runtime: Runtime) -> AsyncIterator[httpx.AsyncClient]:
         await manager.shutdown()
 
 
+async def _held(context: BrowserContext, page: Page) -> CDPSession:
+    """Hold the page's animations at their start: the opening runs 1.3 s from the first frame, and the page reaches
+    `domcontentloaded` only once every module has run, which on a busy Mac can take longer. The test then reads the
+    overlay's first frame and lets the time run itself (`_release`)."""
+    session: CDPSession = await context.new_cdp_session(page)
+    await session.send("Animation.enable")
+    await session.send("Animation.setPlaybackRate", {"playbackRate": 0})
+    return session
+
+
+async def _release(session: CDPSession) -> None:
+    await session.send("Animation.setPlaybackRate", {"playbackRate": 1})
+
+
 async def _left(page: Page) -> None:
     await page.wait_for_selector("html:not([data-opening])", state="attached", timeout=_LEAVE_MS)
     assert await page.evaluate(_OVERLAY) == ["none", "auto", "none"]
@@ -106,6 +120,7 @@ async def test_the_opening_plays_once_per_window_and_never_when_motion_is_reduce
         try:
             context: BrowserContext = await browser.new_context(viewport={"width": 1280, "height": 800})
             page: Page = await context.new_page()
+            held: CDPSession = await _held(context, page)
             await page.goto(ui_url(host, port, TOKEN), wait_until="domcontentloaded")
             assert await page.evaluate("document.documentElement.dataset.opening") == "on"
             assert await page.evaluate(_OVERLAY) == ["grid", "none", "opening-out"]
@@ -114,6 +129,7 @@ async def test_the_opening_plays_once_per_window_and_never_when_motion_is_reduce
             for name, at in (("drop", 470), ("blink", 1030)):
                 await page.evaluate(_HOLD, at)
                 await page.screenshot(path=str(tmp_path / f"opening-{name}.png"))
+            await _release(held)
             await page.evaluate("document.getAnimations().forEach((animation) => animation.play())")
             await _left(page)
             await page.reload()
@@ -123,10 +139,12 @@ async def test_the_opening_plays_once_per_window_and_never_when_motion_is_reduce
             # A key, like a click, ends it at once with a quick fade, and still reaches the page.
             context = await browser.new_context(viewport={"width": 1280, "height": 800})
             page = await context.new_page()
+            held = await _held(context, page)
             await page.goto(ui_url(host, port, TOKEN), wait_until="domcontentloaded")
             await page.keyboard.press("Shift")
             assert await page.evaluate("document.documentElement.dataset.opening") == "skip"
             assert (await page.evaluate(_OVERLAY))[2] == "opening-skip"
+            await _release(held)
             await _left(page)
             await context.close()
 

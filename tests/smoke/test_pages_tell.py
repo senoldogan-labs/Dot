@@ -205,15 +205,18 @@ async def test_a_queue_that_could_not_be_read_says_so_and_is_read_again(
                 for width, scheme in _SHOTS:
                     page: Page = await _signed_in(browser, address, width, scheme)
                     refused: list[str] = []
+                    # A failed bundled read falls back to the queue's own endpoint. Neither can read the queue.
+                    await page.route(f"**/api/threads/{thread_id}/view?dock=true", _refusing_reads(refused))
                     await page.route(f"**/api/threads/{thread_id}/queue", _refusing_reads(refused))
                     await page.goto(f"{address}/#/runs/{run_id}")
                     unread: Locator = page.locator(".queue-unread")
                     await expect(unread).to_contain_text("The queue could not be read: the store is busy")
-                    assert refused, "the page did not read the queue"
+                    assert any(url.endswith("/queue") for url in refused), "the page did not read the queue"
                     # A phone shows the queue in the sheet its segment of the capsule opens, which says it is unread.
                     if is_phone(page):
                         await open_sheet(page, "queue")
                     await _shot(page, tmp_path / f"queue-unread-{width}-{scheme}.png")
+                    await page.unroute(f"**/api/threads/{thread_id}/view?dock=true")
                     await page.unroute(f"**/api/threads/{thread_id}/queue")
                     await unread.get_by_role("button", name="Read again").click()
                     await expect(unread).to_be_hidden()

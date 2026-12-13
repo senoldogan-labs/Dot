@@ -338,6 +338,11 @@ async def test_every_page_on_a_phone_reads_at_a_phones_size_and_takes_a_finger(
                 for label, route in pages:
                     await page.goto(f"{address}/{route}")
                     await expect(page.locator("main.page")).to_be_visible()
+                    # A run's page loads its view after the shell: two looks at a half-drawn page agree on a slow
+                    # Mac, so it is measured once the run's own message is drawn.
+                    for run in (task, chat):
+                        if route.endswith(run.id):
+                            await expect(page.locator(f'[data-message="u:{run.id}"]')).to_be_visible()
                     faults += _faults(f"{device} {label}", await _seen(page, "body"))
 
                 # The list of chats, as the bar's button opens it.

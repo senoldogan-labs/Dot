@@ -304,7 +304,10 @@ async def test_on_a_phone_only_the_conversation_scrolls(login_env: dict[str, str
                 await webkit.close()
 
 
-async def test_on_a_phone_the_conversation_never_scrolls_sideways(login_env: dict[str, str], tmp_path: Path) -> None:
+@pytest.mark.parametrize("message_style", ["bubble", "plain"])
+async def test_on_a_phone_the_conversation_never_scrolls_sideways(
+    login_env: dict[str, str], tmp_path: Path, message_style: str
+) -> None:
     turns: list[ScriptedTurn] = [
         ScriptedTurn(text="", calls=(ScriptedCall(tool=_LONG_TOOL, arguments={"question": "invoices"}),)),
         _finish(_WIDE_ANSWER),
@@ -321,6 +324,7 @@ async def test_on_a_phone_the_conversation_never_scrolls_sideways(login_env: dic
                     await context.add_init_script(
                         "localStorage.setItem('dot.work', 'steps')"
                     )  # the steps this test reads (item 830)
+                    await context.add_init_script(f"localStorage.setItem('dot.messageStyle', '{message_style}')")
                     page: Page = await context.new_page()
                     await page.goto(ui_url(host, port, TOKEN))
                     # The review model's line shows only once such lines are turned on (item 362); here it is one of

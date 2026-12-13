@@ -179,9 +179,11 @@ async def _favicon_becomes(page: Page, state: str) -> None:
     assert seen == state, f"the favicon shows {seen}, not {state}"
 
 
+@pytest.mark.parametrize("header", ["default-mascot", "optional-breadcrumb"])
 async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path, header: str
 ) -> None:
+    mascot: bool = header == "default-mascot"
     host: str = client.base_url.host
     port: int | None = client.base_url.port
     assert port is not None
@@ -205,21 +207,25 @@ async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
             try:
                 for width, scheme in schemes:
                     page: Page = await browser.new_page(viewport={"width": width, "height": 900}, color_scheme=scheme)
+                    if not mascot:
+                        await page.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
                     await page.goto(ui_url(host, port, TOKEN))
                     await page.goto(f"{base}/#/runs/{run.id}")
-                    face = page.locator(".stage-title .avatar")
+                    face = page.locator(".stage-title .dot-mascot" if mascot else ".stage-title .avatar")
                     await expect(face).to_have_attribute("data-state", "waiting")
                     await page.screenshot(path=str(tmp_path / f"waiting-{width}-{scheme}.png"))
                     await page.close()
 
                 page = await browser.new_page(viewport={"width": 1280, "height": 900}, color_scheme="light")
+                if not mascot:
+                    await page.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
                 await page.goto(ui_url(host, port, TOKEN))
                 await page.goto(f"{base}/#/settings/general")
                 name = page.get_by_label("Name", exact=True)
                 await name.fill(_NAME)
                 await name.press("Enter")
                 await page.goto(f"{base}/#/runs/{run.id}")
-                face = page.locator(".stage-title .avatar")
+                face = page.locator(".stage-title .dot-mascot" if mascot else ".stage-title .avatar")
                 await expect(page.locator(".stage-name")).to_have_text(_NAME)
                 await expect(face).to_have_attribute("data-state", "waiting")
                 await _favicon_becomes(page, "waiting")
@@ -238,7 +244,11 @@ async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
                 )
                 await expect(page.locator(".home-who")).to_have_count(0)
                 await page.goto(f"{base}/#/runs/{run.id}")
-                await expect(page.locator(".stage-title .avatar")).to_have_attribute("data-state", "idle")
+                if mascot:
+                    await expect(face).to_have_attribute("data-state", "done")
+                    await expect(face).to_have_css("animation-name", "none")
+                else:
+                    await expect(page.locator(".stage-title .avatar")).to_have_attribute("data-state", "idle")
 
                 MODEL.script = ScriptedProvider(_PROVIDER, [])
                 failing: RunRecord = await manager.start(
@@ -259,7 +269,11 @@ async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
                     failed: RunRecord = await manager.wait(failing.id)
                 assert failed.status == "failed", failed
                 await page.goto(f"{base}/#/runs/{failing.id}")
-                await expect(page.locator(".stage-title .avatar")).to_have_attribute("data-state", "failed")
+                if mascot:
+                    await expect(face).to_have_attribute("data-state", "idle")
+                    await expect(page.locator(".stage-title .mascot-status")).to_have_text("")
+                else:
+                    await expect(page.locator(".stage-title .avatar")).to_have_attribute("data-state", "failed")
                 await page.screenshot(path=str(tmp_path / "failed-1280-light.png"))
                 await page.close()
             finally:
@@ -272,9 +286,11 @@ async def test_the_face_tells_the_state_through_a_runs_life_and_wears_the_name(
     assert ended.status == "done", ended
 
 
+@pytest.mark.parametrize("header", ["default-mascot", "optional-breadcrumb"])
 async def test_the_face_moves_at_work_and_only_glows_under_reduced_motion(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, header: str
 ) -> None:
+    mascot: bool = header == "default-mascot"
     host: str = client.base_url.host
     port: int | None = client.base_url.port
     assert port is not None
@@ -287,21 +303,36 @@ async def test_the_face_moves_at_work_and_only_glows_under_reduced_motion(
         browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
         try:
             page: Page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            if not mascot:
+                await page.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
             await page.goto(ui_url(host, port, TOKEN))
             run: RunRecord = await manager.start(
                 "Rest a while", "task", SCRIPTED_MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
             )
             await page.goto(f"{base}/#/runs/{run.id}")
-            face = page.locator(".stage-title .avatar")
+            face = page.locator(".stage-title .dot-mascot" if mascot else ".stage-title .avatar")
             await expect(face).to_have_attribute("data-state", "working")
-            assert await page.evaluate(_CORE_ANIMATION) == "face-live"
+            if mascot:
+                await expect(face).to_have_css("animation-name", "mascot-bob")
+            else:
+                assert await page.evaluate(_CORE_ANIMATION) == "face-live"
             # Reduced motion: the face does not move while it works, it glows.
             await page.emulate_media(reduced_motion="reduce")
-            assert await page.evaluate(_CORE_ANIMATION) == "face-glow"
+            if mascot:
+                await expect(face).to_have_css("animation-name", "none")
+            else:
+                assert await page.evaluate(_CORE_ANIMATION) == "face-glow"
             async with asyncio.timeout(_RUN_WAIT_S):
                 await manager.wait(run.id)
             await expect(face).to_have_attribute("data-state", "done", timeout=_STEP_WAIT_S * 1000)
-            assert await page.evaluate(_CORE_ANIMATION) == "none"
+            if mascot:
+                await expect(face).to_have_css("animation-name", "none")
+                await page.emulate_media(reduced_motion="no-preference")
+                await expect(face).to_have_css("animation-name", "mascot-hop")
+                await page.emulate_media(reduced_motion="reduce")
+                await expect(face).to_have_css("animation-name", "none")
+            else:
+                assert await page.evaluate(_CORE_ANIMATION) == "none"
             # The fades stay under reduced motion (the slash menu of the new chat's box fades in).
             await page.goto(f"{base}/#/runs")
             await page.locator(".home .composer textarea").fill("/")
@@ -325,11 +356,13 @@ async def test_the_face_moves_at_work_and_only_glows_under_reduced_motion(
             await browser.close()
 
 
+@pytest.mark.parametrize("header", ["default-mascot", "optional-breadcrumb"])
 async def test_the_run_page_has_no_character_card_and_its_answer_wears_the_face(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path, header: str
 ) -> None:
     """Item 113: a run's state is the top bar's face and badge, with no character card at the head of the conversation
     or of the side panel, at the panel's own width or wider; the answer opens with its actor's still face."""
+    mascot: bool = header == "default-mascot"
     host: str = client.base_url.host
     port: int | None = client.base_url.port
     assert port is not None
@@ -345,6 +378,8 @@ async def test_the_run_page_has_no_character_card_and_its_answer_wears_the_face(
         browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
         try:
             page: Page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            if not mascot:
+                await page.add_init_script("localStorage.setItem('dot.mascot', 'hidden')")
             await page.goto(ui_url(host, port, TOKEN))
             await page.evaluate(
                 "localStorage.setItem('dot.inspector', 'on'); localStorage.setItem('dot.computer.size', 'wide');"
@@ -358,7 +393,11 @@ async def test_the_run_page_has_no_character_card_and_its_answer_wears_the_face(
             await expect(page.locator(".inspector [data-section='computer']")).to_be_hidden()
             await expect(page.locator(".answer .turn-face .avatar[data-state='done']")).to_have_count(1)
             assert await page.locator(".character-card, .run-chat-head").count() == 0
-            await expect(page.locator(".stage-title .stage-badge")).to_be_visible()
+            if mascot:
+                await expect(page.locator(".stage-title .dot-mascot")).to_be_visible()
+                await expect(page.locator(".stage-title .dot-mascot")).to_have_attribute("data-state", "done")
+            else:
+                await expect(page.locator(".stage-title .stage-badge")).to_be_visible()
             await page.screenshot(path=str(tmp_path / "run-wide.png"))
             await page.close()
         finally:

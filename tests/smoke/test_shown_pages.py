@@ -9,7 +9,6 @@ the address the page links to is answered by the browser itself.
 """
 
 import asyncio
-import operator
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -362,13 +361,19 @@ async def _one_size(
     await expect(dialog).to_have_count(0)
 
     # A page that loads another in its frame is closed, and the run's page can be shown again.
-    # The frame is waited for until it has left the page (the UI's frame-src keeps the other address out, so what it
-    # loads is the browser's page of a refused load) before the card is looked at: on a slow runner that load alone
-    # can take the whole of an expectation's wait.
-    async with page.expect_event("framenavigated", partial(operator.is_, frame)):
-        await inside.locator("#away").click()
+    # The UI's frame-src keeps the other address out, and Chromium reports no navigation of the frame for that refused
+    # load, so the card is what is waited for: on a slow runner the refused load alone can take an expectation's wait.
+    # Playwright looks for what covers a button only inside its frame: on a phone the composer over the frame's foot
+    # would take the click, so the button is brought to the middle of the screen and found there first.
+    away: Locator = inside.locator("#away")
+    await away.evaluate("(button) => button.scrollIntoView({ block: 'center' })")
+    spot: dict[str, float] | None = await away.bounding_box()
+    assert spot is not None
+    middle: tuple[float, float] = (spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    assert await page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.matches('.shown-page iframe')", middle)
+    await away.click()
     left: Locator = card.locator(".shown-page-left")
-    await expect(left).to_contain_text("loaded another page in its place")
+    await expect(left).to_contain_text("loaded another page in its place", timeout=30_000)
     await expect(card.locator("iframe")).to_have_count(0)
     await page.screenshot(path=str(shots / f"left-{width}-{_OTHER[scheme]}.png"))
     await left.get_by_role("button", name="Show it again").click()

@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from dock_scenario import read_login, scene
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
-from pwa_scene import keep_shell, open_chat, phone, until_kept
+from playwright.async_api import Browser, BrowserContext, CDPSession, Page, Request, async_playwright, expect
+from pwa_scene import keep_shell, open_chat, phone, until_kept, until_true
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -99,69 +99,109 @@ def _fits(seen: dict[str, Any], where: str, lines: int, floating: bool = False) 
         assert seen["button"]["height"] >= 43.99, where
 
 
-async def test_the_line_says_how_the_link_stands_and_covers_nothing(login_env: dict[str, str], tmp_path: Path) -> None:
+async def _set_phone_offline(context: BrowserContext, page: Page, session: CDPSession, *, offline: bool) -> None:
+    """Switch both request transport and the link the Chromium page reports."""
+    await context.set_offline(offline)
+    # A cached navigation can change the renderer's reported link without restoring the actual transport.
+    # Set both independently so the page distinguishes offline from an unreachable Mac.
+    await session.send(
+        "Network.overrideNetworkState",
+        {"offline": offline, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1},
+    )
+    await page.wait_for_function("(online) => navigator.onLine === online", arg=not offline)
+
+
+def _record_message_writes(page: Page) -> list[Request]:
+    writes: list[Request] = []
+
+    def record(request: Request) -> None:
+        if request.method == "POST" and _WORDS in (request.post_data or ""):
+            writes.append(request)
+
+    page.on("request", record)
+    return writes
+
+
+@pytest.mark.parametrize("width,height", _SIZES)
+@pytest.mark.parametrize("scheme", _SCHEMES)
+async def test_the_line_says_how_the_link_stands_and_covers_nothing(
+    login_env: dict[str, str], tmp_path: Path, width: int, height: int, scheme: str
+) -> None:
+    # Sending can steer the working run. Start a fresh run for each phone and look.
     async with scene(login_env, "work") as working, async_playwright() as playwright:
         chromium: Browser = await playwright.chromium.launch(
             channel=working.runtime.config.browser.channel, headless=True
         )
         try:
-            for width, height in _SIZES:
-                lines: int = 2 if width <= 320 else 1
-                for scheme in _SCHEMES:
-                    where: str = f"{width}x{height} {scheme}"
-                    tag: str = f"{width}x{height}-{scheme}"
-                    context: BrowserContext = await phone(chromium, playwright, width, height, scheme)
-                    page: Page = await open_chat(context, working.address, working.token, working.run.id)
-                    await expect(page.locator(".capsule")).to_contain_text("Waiting for 2 helpers", timeout=20_000)
-                    await until_kept(page, chats=1, lists=2)
-                    # With the link well the line is not there.
-                    assert await page.locator(".link-line:not([hidden])").count() == 0
-                    await keep_shell(page)
-                    await page.evaluate(_AGE_COPIES)
-                    await page.close()
+            lines: int = 2 if width <= 320 else 1
+            where: str = f"{width}x{height} {scheme}"
+            tag: str = f"{width}x{height}-{scheme}"
+            context: BrowserContext = await phone(chromium, playwright, width, height, scheme)
+            page: Page = await open_chat(context, working.address, working.token, working.run.id)
+            await expect(page.locator(".capsule")).to_contain_text("Waiting for 2 helpers", timeout=20_000)
+            await until_kept(page, chats=1, lists=2)
+            # With the link well the line is not there.
+            assert await page.locator(".link-line:not([hidden])").count() == 0
+            await keep_shell(page)
+            # The chat's own code is fetched after the shell's and kept as it comes: the reload with no link needs it.
+            await until_true(page, "async () => (await caches.match('/js/views/run.js')) !== undefined")
+            await page.evaluate(_AGE_COPIES)
+            # Keep the application-origin renderer. Emulating the link on about:blank can lose its
+            # reported state when Chromium replaces that renderer during the first app navigation.
+            offline: Page = page
+            session: CDPSession = await context.new_cdp_session(offline)
+            await _set_phone_offline(context, offline, session, offline=True)
+            response = await offline.reload()
+            assert response is not None and response.from_service_worker, where
+            # Playwright's bundled Chromium forgets the reported link on a reload the service worker answers (a
+            # real Chrome keeps it), so the page is told again on a session of the reloaded page.
+            session = await context.new_cdp_session(offline)
+            await _set_phone_offline(context, offline, session, offline=True)
+            # API requests bypass the service worker cache, so this also proves the transport is down.
+            async with offline.expect_event(
+                "requestfailed", predicate=lambda req: req.url.endswith("/api/health")
+            ) as failed:
+                await offline.evaluate("() => fetch('/api/health', {cache: 'no-store'}).catch(() => {})")
+            assert (await failed.value).failure == "net::ERR_INTERNET_DISCONNECTED", where
+            line = offline.locator(".link-line:not([hidden])")
+            await expect(line).to_contain_text("Offline: showing saved chats, last updated 3 min ago", timeout=20_000)
+            await offline.wait_for_timeout(600)
+            seen: dict[str, Any] = await offline.evaluate(_MEASURE)
+            _fits(seen, f"copy {where}", lines)
+            await offline.screenshot(
+                path=_shot_path(f"offline-line-cached-chat-{tag}.png", tmp_path), animations="disabled"
+            )
 
-                    # No link: the chat is drawn from the copy, and the line says so and how old it is.
-                    await context.set_offline(True)
-                    offline: Page = await context.new_page()
-                    await offline.goto(f"{working.address}/#/runs/{working.run.id}")
-                    line = offline.locator(".link-line:not([hidden])")
-                    await expect(line).to_contain_text(
-                        "Offline: showing saved chats, last updated 3 min ago", timeout=20_000
-                    )
-                    await offline.wait_for_timeout(600)
-                    seen: dict[str, Any] = await offline.evaluate(_MEASURE)
-                    _fits(seen, f"copy {where}", lines)
-                    await offline.screenshot(
-                        path=_shot_path(f"offline-line-cached-chat-{tag}.png", tmp_path), animations="disabled"
-                    )
+            # A message made with no link: a row under the chat, and the line counts what waits.
+            writes = _record_message_writes(offline)
+            box = offline.locator(".composer textarea").first
+            await box.fill(_WORDS)
+            await expect(offline.locator(".composer .send").first).not_to_contain_text("Stop")
+            await offline.locator(".composer .send").first.click()
+            await expect(offline.locator(".outbox-row")).to_have_count(1)
+            await expect(line).to_contain_text("Offline: 1 waiting to send")
+            await offline.wait_for_timeout(600)
+            seen = await offline.evaluate(_MEASURE)
+            _fits(seen, f"waiting {where}", lines)
+            row: dict[str, Any] = seen["row"]
+            assert row is not None and row["right"] <= width and row["left"] >= 0, (row, where)
+            for part in ("retry", "edit"):
+                pressed = await offline.locator(f'.outbox-button[data-part="{part}"]').bounding_box()
+                assert pressed is not None and pressed["height"] >= 43.99, (part, pressed, where)
+            await offline.evaluate("() => document.querySelector('.outbox-row').scrollIntoView({ block: 'center' })")
+            await offline.screenshot(
+                path=_shot_path(f"offline-line-waiting-message-{tag}.png", tmp_path), animations="disabled"
+            )
 
-                    # A message made with no link: a row under the chat, and the line counts what waits.
-                    box = offline.locator(".composer textarea").first
-                    await box.fill(_WORDS)
-                    await expect(offline.locator(".composer .send").first).not_to_contain_text("Stop")
-                    await offline.locator(".composer .send").first.click()
-                    await expect(offline.locator(".outbox-row")).to_have_count(1)
-                    await expect(line).to_contain_text("Offline: 1 waiting to send")
-                    await offline.wait_for_timeout(600)
-                    seen = await offline.evaluate(_MEASURE)
-                    _fits(seen, f"waiting {where}", lines)
-                    row: dict[str, Any] = seen["row"]
-                    assert row is not None and row["right"] <= width and row["left"] >= 0, (row, where)
-                    for part in ("retry", "edit"):
-                        pressed = await offline.locator(f'.outbox-button[data-part="{part}"]').bounding_box()
-                        assert pressed is not None and pressed["height"] >= 43.99, (part, pressed, where)
-                    await offline.evaluate(
-                        "() => document.querySelector('.outbox-row').scrollIntoView({ block: 'center' })"
-                    )
-                    await offline.screenshot(
-                        path=_shot_path(f"offline-line-waiting-message-{tag}.png", tmp_path), animations="disabled"
-                    )
-
-                    # The link is back: the line goes and the message was sent.
-                    await context.set_offline(False)
-                    await expect(offline.locator(".link-line:not([hidden])")).to_have_count(0, timeout=30_000)
-                    await expect(offline.locator(".outbox-row")).to_have_count(0, timeout=30_000)
-                    await context.close()
+            assert not writes, where
+            # The link is back: the line goes and the message was sent.
+            await _set_phone_offline(context, offline, session, offline=False)
+            await expect(offline.locator(".link-line:not([hidden])")).to_have_count(0, timeout=30_000)
+            await expect(offline.locator(".outbox-row")).to_have_count(0, timeout=30_000)
+            assert len(writes) == 1, (where, [request.url for request in writes])
+            delivered = await writes[0].response()
+            assert delivered is not None and delivered.ok, where
+            await context.close()
         finally:
             await chromium.close()
 

@@ -339,6 +339,7 @@ export function buildShell({ homeRoute }) {
         });
       }
     },
+    setRunThread: sidebar.setRunThread,
     setRoute(route) {
       sidebar.setRoute(route);
       main.dataset.layout = route.layout;

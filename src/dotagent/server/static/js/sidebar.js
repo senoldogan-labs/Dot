@@ -439,7 +439,6 @@ export function buildSidebar({ homeHref, onCollapse, onNavigate }) {
   // chat, and otherwise stays where the owner scrolled it, through a delete, a pin, a rename, a reload of the activity
   // and a follow-up in the same chat, which moves the chat under Working.
   let revealedThreadId = null;
-  let resolveTicket = 0;
   // The open chat the owner marked unread (item 131): it stays so until it is opened again or the page comes back into
   // view. Any other open chat is seen whenever the page is in view, so a run that ends there leaves no dot.
   let keptUnread = null;
@@ -1890,38 +1889,25 @@ export function buildSidebar({ homeHref, onCollapse, onNavigate }) {
     await load();
   }
 
-  async function resolveThread(runId) {
-    resolveTicket += 1;
-    const ticket = resolveTicket;
-    let detail;
-    try {
-      // The run's page reads it at the same moment: one request for both (item 1169).
-      detail = await sharedGet(`/runs/${runId}`);
-    } catch (error) {
-      console.warn("the chat of the open run could not be looked up", error);
+  // The run's page owns the run read; a sidebar list may arrive after that read has already settled.
+  function setRunThread(runId, threadId) {
+    if (disposed || routeRunId !== runId || routeThreadId === threadId) {
       return;
     }
-    if (disposed || ticket !== resolveTicket || routeRunId !== runId) {
-      return;
-    }
-    routeThreadId = detail.run.thread_id;
+    routeThreadId = threadId;
     markCurrent();
     seeOpenChat();
   }
 
-  /** Find the chat of the run on the page in the list, or ask the daemon which thread it is on. */
+  /** Find the chat of the latest run in the list; for an earlier run its page tells us the thread. */
   function locateRoute() {
     if (routeRunId === null || routeThreadId !== null || chats === null) {
       return;
     }
     const owner = chats.find((chat) => chat.latest_run_id === routeRunId);
     if (owner !== undefined) {
-      routeThreadId = owner.id;
-      markCurrent();
-      seeOpenChat();
-      return;
+      setRunThread(routeRunId, owner.id);
     }
-    resolveThread(routeRunId);
   }
 
   // The chats whose delete was asked and has not answered yet (deleteChats).
@@ -2208,6 +2194,7 @@ export function buildSidebar({ homeHref, onCollapse, onNavigate }) {
         close.focus();
       }
     },
+    setRunThread,
     setRoute({ tab, runId }) {
       // On a phone the list of unread chats is left once a chat is opened: the way back shows every chat again.
       if (PHONE.matches && shows !== "all") {

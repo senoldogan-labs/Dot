@@ -211,18 +211,24 @@ async def _one_size(
     # The bot's one chat (item 2608) keeps the earlier sizes' sends above this one, so the new message is the last.
     await expect(page.locator(".bubble.user").last).to_contain_text("See the attached file.")
 
-    # On a run at work an empty box makes the send its Stop; a long paste leaves the box empty and the send a send.
+    # The running composer stops over an empty draft, but a pasted file turns that same button into Send.
     await page.goto(f"{address}/#/runs/{working.id}")
     dock: Locator = page.locator(".dock .composer")
-    send: Locator = dock.locator(".btn.send")
-    await expect(send).to_have_attribute("aria-label", "Stop")
+    stop: Locator = dock.get_by_role("button", name="Stop", exact=True)
+    send: Locator = dock.get_by_role("button", name="Send", exact=True)
+    await expect(stop).to_be_visible()
+    await expect(stop).to_be_enabled()
+    await expect(send).to_have_count(0)
+    await expect(dock.get_by_role("textbox")).to_have_value("")
     assert await _paste(dock.get_by_role("textbox"), PLAIN)
     await expect(dock.locator(".attach-chip")).to_have_class(re.compile(r"\bready\b"))
-    await expect(send).not_to_have_attribute("aria-label", "Stop")
+    await expect(send).to_be_enabled()
+    await expect(stop).to_have_count(0)
     await page.screenshot(path=str(shots / f"working-{width}-{scheme}.png"))
     # Sent with no word typed, the pasted text goes: the dock clears and its file with it (item 445).
     await send.click()
     await expect(dock.locator(".attach-chip")).to_have_count(0)
+    await expect(stop).to_be_enabled()
     await page.close()
 
 

@@ -403,6 +403,10 @@ async def test_on_a_phone_the_button_of_a_chats_menu_always_shows_beside_the_age
     )
     try:
         page, errors = await _signed_in(context, client)
+        # Reapply Chromium's touch input to the committed page: CI sometimes reports the Mac's pointer after navigation.
+        device = await context.new_cdp_session(page)
+        await device.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1})
+        await page.wait_for_function("() => matchMedia('(hover: none) and (pointer: coarse)').matches")
         assert await page.evaluate("() => matchMedia('(hover: none)').matches")
         await page.get_by_role("button", name="Show sidebar").tap()
         row: Locator = _row(page, "Phone chat")

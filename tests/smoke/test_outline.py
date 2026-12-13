@@ -204,7 +204,13 @@ async def test_the_marks_show_each_message_and_go_to_it(
                 if width < 720:
                     # A phone has no room at the left of the conversation.
                     await expect(page.locator(".run-thread .bubble.user")).to_have_count(len(_TURNS))
-                    await expect(_message(page, len(_TURNS) - 1)).to_be_in_viewport()
+                    # The conversation opens at its end: the last answer, whose paragraphs can fill a phone's
+                    # screen and leave the message it answers above it.
+                    await expect(page.get_by_text(_TURNS[-1][1]).last).to_be_in_viewport()
+                    await page.wait_for_function(
+                        "() => { const t = document.querySelector('.run-thread');"
+                        " return t.scrollTop + t.clientHeight >= t.scrollHeight - 2; }"
+                    )
                     await expect(outline).to_be_hidden()
                     await page.screenshot(path=str(tmp_path / f"outline-{width}-{scheme}.png"), animations="disabled")
                     assert errors == []

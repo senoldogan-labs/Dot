@@ -607,6 +607,15 @@ async def test_a_click_that_asks_for_two_tabs_stops_at_the_one_chrome_opened(
         await session.aclose()
 
 
+def remove_saved_tabs(data_dir: Path) -> None:
+    """A stopped scratch browser's startup should use its test URL, not restore its last window."""
+    sessions: Path = data_dir / "Default" / "Sessions"
+    if sessions.is_dir():
+        for record in sessions.iterdir():
+            if record.name.startswith(("Session_", "Tabs_")):
+                record.unlink()
+
+
 async def test_a_session_reports_that_chrome_has_quit_and_works_again_when_chrome_is_back(
     data_dir: Path, attach_config: BrowserConfig, site: str, tmp_path: Path
 ) -> None:
@@ -625,14 +634,23 @@ async def test_a_session_reports_that_chrome_has_quit_and_works_again_when_chrom
     try:
         await session.open_url("agent", f"{site}/", True)
         assert not session.lost and told == []
+        browser: Browser | None = session._browser
+        assert browser is not None
+        disconnected = asyncio.Event()
+        browser.once("disconnected", lambda _: disconnected.set())
         await stop_chrome(first)
+        async with asyncio.timeout(_READY_TIMEOUT_S):
+            await disconnected.wait()
         assert profile_holder_pid(data_dir) is None
-        await asyncio.sleep(_EVENT_GRACE_S)
         assert session.lost and not session.connected
         with pytest.raises(BrowserError, match="Chrome is not running; open Chrome"):
             await session.snapshot("agent", True)
+        # Clear the stopped scratch browser's saved tabs so its next command-line page opens by itself, even when
+        # this browser version restores the previous windows. The profile and its remote-debugging settings stay.
+        await asyncio.to_thread(remove_saved_tabs, data_dir)
         second: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
         try:
+            await wait_for_tabs(second.port, [f"{site}/mine"])
             view: PageView = await session.open_url("agent", f"{site}/", True)
             assert view.title == "Home"
             assert await open_tabs(second.port) == sorted([f"{site}/mine", f"{site}/"])
@@ -640,7 +658,10 @@ async def test_a_session_reports_that_chrome_has_quit_and_works_again_when_chrom
         finally:
             await stop_chrome(second)
     finally:
-        await session.aclose()
+        try:
+            await session.aclose()
+        finally:
+            await stop_chrome(first)
 
 
 async def test_a_reconnection_whose_notice_fails_connects_all_the_same(

@@ -305,7 +305,27 @@ final class ChatSettingsUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10), name)
             let window: CGRect = app.windows.firstMatch.frame
             let reasoning: XCUIElement = any(app, "chatSettings.reasoning").firstMatch
-            for _ in 0..<6 where !reasoning.isHittable { app.swipeUp() }
+            for _ in 0..<6 {
+                guard reasoning.exists else {
+                    app.swipeUp()
+                    continue
+                }
+                let row: CGRect = reasoning.frame
+                if row.maxY <= window.minY {
+                    app.swipeDown()
+                } else if row.minY >= window.maxY {
+                    app.swipeUp()
+                } else {
+                    // AX3 can expose a hit point before the whole row has scrolled into view. Once the row
+                    // crosses an edge, use a short drag so a full swipe cannot send it past the opposite edge.
+                    let below: Bool = row.maxY > window.maxY
+                    let above: Bool = row.minY < window.minY
+                    guard below || above else { break }
+                    let lower: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
+                    let upper: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+                    (below ? lower : upper).press(forDuration: 0.1, thenDragTo: below ? upper : lower, withVelocity: .slow, thenHoldForDuration: 0.3)
+                }
+            }
             XCTAssertTrue(reasoning.isHittable, "\(name): the level row")
             XCTAssertGreaterThanOrEqual(reasoning.frame.height, 44, name)
             XCTAssertTrue(window.contains(reasoning.frame), "\(name): the row lies inside the window: \(reasoning.frame)")

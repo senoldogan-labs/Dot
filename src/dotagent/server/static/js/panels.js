@@ -2,7 +2,7 @@
 // and the blocks that fold away.
 
 import { setStageTitle } from "./stage.js";
-import { el, switchRow } from "./dom.js";
+import { el, setText, switchRow } from "./dom.js";
 import { explain } from "./errors.js";
 import { icon } from "./icons.js";
 import { rowsShown, rowsToggle } from "./panelrows.js";
@@ -369,7 +369,7 @@ export function capRows(list) {
     const toggle = rowsToggle(rows.length, open);
     foot.hidden = toggle === null;
     button.setAttribute("aria-expanded", String(open));
-    words.textContent = toggle?.kind === "more" ? t("panels.showMore", { count: toggle.hidden }) : t("panels.showLess");
+    setText(words, toggle?.kind === "more" ? t("panels.showMore", { count: toggle.hidden }) : t("panels.showLess"));
     if (list.lastElementChild !== foot) {
       list.append(foot);
     }

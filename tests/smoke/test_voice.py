@@ -518,6 +518,10 @@ async def test_the_tick_puts_the_words_in_the_box_at_once_and_the_settled_ones_a
     await page.evaluate("() => window.__voice.hear([['good mor', false]])")
     await done.click()
     await expect(page.locator(GOAL)).to_have_value("good mor")
+    # The pointer tick deliberately did not focus the box. Place the caret where the owner adds the letters;
+    # focusing a textarea with Playwright can leave its caret at the start on macOS.
+    await page.locator(GOAL).focus()
+    await page.locator(GOAL).evaluate("(box) => box.setSelectionRange(box.value.length, box.value.length)")
     await page.locator(GOAL).press_sequentially("ning")
     await page.evaluate("() => window.__voice.hear([['good morning to you', true]])")
     await page.clock.run_for(1_100)

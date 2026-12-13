@@ -417,13 +417,14 @@
 
         private func rowsJSON(now: Double) -> String {
             """
-            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":null,"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
+            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
         }
 
-        /// The group chat's other chat (`n2-group`): one the team ended and the owner has not read.
+        /// The group chat's other chat (`n2-group`): one the team ended and the owner has not read. Both chats of the scene
+        /// are led by the team, as the group chat's list counts a team's chats (item 2983).
         private static func otherTeamChatJSON(now: Double) -> String {
-            #"{"summary":{"id":"thr_team_week","title":"The week's newsletter","source":"phone","created_at":\#(now - 86400),"updated_at":\#(now - 7200),"pinned_at":null,"run_count":1,"latest_run_id":"run_w","latest_status":"done","latest_created_at":\#(now - 8000),"unread":true,"actor_id":null,"last_message":"The newsletter is ready","last_role":"assistant"},"revision":3,"asks":0}"#
+            #"{"summary":{"id":"thr_team_week","title":"The week's newsletter","source":"phone","created_at":\#(now - 86400),"updated_at":\#(now - 7200),"pinned_at":null,"run_count":1,"latest_run_id":"run_w","latest_status":"done","latest_created_at":\#(now - 8000),"unread":true,"actor_id":"team_writers","last_message":"The newsletter is ready","last_role":"assistant"},"revision":3,"asks":0}"#
         }
 
         /// The team whose group chat `n2-group` is.
