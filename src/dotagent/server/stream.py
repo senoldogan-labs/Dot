@@ -22,7 +22,7 @@ from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
 from dotagent.agent.helper_reports import HELPER_RELEASED_EVENT
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, TERMINALS_CHANGED_EVENT
 from dotagent.agent.reaction_words import REACTION_ADDED_EVENT, REACTION_REMOVED_EVENT
-from dotagent.agent.rewind import CHAT_REWOUND_EVENT
+from dotagent.agent.rewind import CHAT_REWOUND_EVENT, REWIND_RECEIPT_EVENT
 from dotagent.browser.types import Frame
 from dotagent.core.errors import PhoneError
 from dotagent.core.images import EncodedImage, encode_image
@@ -205,8 +205,9 @@ async def phone_frames(phone: PhoneDesk, run_id: str, going: Callable[[], bool])
 
 
 # The events no page draws, kept out of what a page reads of a run (item 1170): the loop's snapshot, the whole context
-# of a step (100 to 330 KB a run on the owner's Dot), which only the loop reads back, from the store.
-UNREAD_BY_PAGES: tuple[str, ...] = (LOOP_STATE_EVENT,)
+# of a step (100 to 330 KB a run on the owner's Dot), which only the loop reads back, from the store, and a rewind's
+# receipt (item 3073), which only a repeated rewind reads back.
+UNREAD_BY_PAGES: tuple[str, ...] = (LOOP_STATE_EVENT, REWIND_RECEIPT_EVENT)
 
 
 async def stored_events(
