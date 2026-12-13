@@ -118,7 +118,7 @@ of the message of each test that failed or errored, so the next one says exactly
 on the source modules, or with `DOT_WEB_SOURCE=1`.
 
 **Plan a local check.** `uv run python scripts/browser_local.py plan --base origin/main` lists the test files
-a change can affect. To run particular files, pass them to `browser_local.py files`.
+a change can affect. To run particular files, pass them to `uv run python scripts/browser_local.py files`.
 
 **What a change runs.** The selection reuses the gate's (`scripts/test_impact.py`): the test files whose tests ran code
 of, or read, a changed file, which for a web file under `src/dotagent/server/static/` is the files that loaded it and
