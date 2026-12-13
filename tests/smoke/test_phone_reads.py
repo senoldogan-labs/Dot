@@ -153,13 +153,31 @@ async def test_the_same_read_asked_twice_is_one_request_and_a_read_is_cancelled_
         browser: Browser = await playwright.webkit.launch(headless=True)
         try:
             context: BrowserContext = await phone(browser, playwright, workers="block")
-            page: Page = await _connected(context, resting)
+            # A real API client on Dot's origin, without the app shell's own reads of /agents sharing the flight.
+            page: Page = await context.new_page()
+            fixture: str = f"{resting.address}/read-fixture"
+
+            async def blank(route: Route) -> None:
+                await route.fulfill(content_type="text/html", body="<!doctype html><title>Phone reads</title>")
+
+            await page.route(fixture, blank)
+            await page.goto(fixture)
+            await page.evaluate(
+                """async (token) => {
+                  const { api, setToken } = await import('/js/api.js');
+                  setToken(token);
+                  await api.get('/status');
+                }""",
+                resting.token,
+            )
             held: list[Route] = []
             arrived: asyncio.Event = asyncio.Event()
 
             async def hold(route: Route) -> None:
                 held.append(route)
                 arrived.set()
+                if len(held) > 1:
+                    await route.continue_()
 
             await page.route("**/api/agents", hold)
             # Two callers, one request; each has an answer of its own to change.
@@ -171,19 +189,17 @@ async def test_the_same_read_asked_twice_is_one_request_and_a_read_is_cancelled_
             )
             async with asyncio.timeout(10):
                 await arrived.wait()
-            await asyncio.sleep(0.5)
-            assert len(held) == 1, f"{len(held)} requests for one read"
             await held[0].continue_()
-            copies: object = await page.evaluate(
-                "() => window.__both.then(([a, b]) => [Array.isArray(a), Array.isArray(b), a !== b])"
-            )
+            async with asyncio.timeout(10):
+                copies: object = await page.evaluate(
+                    "() => window.__both.then(([a, b]) => [Array.isArray(a), Array.isArray(b), a !== b])"
+                )
             assert copies == [True, True, True], copies
+            assert len(held) == 1, f"{len(held)} requests for one read"
 
             # A read whose caller leaves is cancelled: the request is dropped, not left to run on.
             held.clear()
             arrived.clear()
-            dropped: list[str] = []
-            page.on("requestfailed", lambda request: dropped.append(request.url))
             await page.evaluate(
                 """() => import('/js/api.js').then(({ api }) => {
                   window.__leave = new AbortController();
@@ -194,10 +210,11 @@ async def test_the_same_read_asked_twice_is_one_request_and_a_read_is_cancelled_
             async with asyncio.timeout(10):
                 await arrived.wait()
             assert len(held) == 1
-            await page.evaluate("() => window.__leave.abort()")
-            assert await page.evaluate("() => window.__read") == "AbortError"
-            await asyncio.sleep(0.5)
-            assert any(url.endswith("/api/agents") for url in dropped), dropped
+            async with page.expect_event(
+                "requestfailed", predicate=lambda request: request.url.endswith("/api/agents")
+            ):
+                await page.evaluate("() => window.__leave.abort()")
+                assert await page.evaluate("() => window.__read") == "AbortError"
             await context.close()
         finally:
             await browser.close()
