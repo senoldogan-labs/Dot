@@ -35,9 +35,6 @@ extension DaemonAPI {
         try await send("POST", "/api/runs/\(run)/resume", body: nil)
     }
 
-    /// The run as its page shows it (`GET /api/runs/{id}`): whether it can be resumed.
-    public func runDetail(run: String) async throws(DaemonRequestError) -> RunDetail { try await get("/api/runs/\(run)", query: []) }
-
     public func recap(run: String) async throws(DaemonRequestError) -> RecapView { try await get("/api/runs/\(run)/recap", query: []) }
 
     /// Writes a recap now (`force`), or when one is due; one being written is waited for.
