@@ -25,7 +25,7 @@ const NOT_TEXT_PROPS = new Set(
   ),
 );
 const TEXT_PROPS = new Set(
-  "title label text hint placeholder aria-label description message line lead summary heading confirmLabel submitLabel verb tooltip note empty caption subtitle name".split(
+  "title label text word hint placeholder aria-label description message line lead summary heading confirmLabel submitLabel verb tooltip note empty caption subtitle name".split(
     " ",
   ),
 );
@@ -44,6 +44,10 @@ function bare(text) {
 /** Whether `text` reads as a line of English written for a person, wherever it stands. */
 function readsAsProse(text) {
   const plain = text.trim();
+  // "in ${minutes}m": a short word before a value is a line too, though its letters alone are too few to read as one.
+  if (/^[a-z]{2} \$\{/.test(plain)) {
+    return true;
+  }
   const letters = bare(plain);
   if (!/[A-Za-z]{3,}/.test(letters)) {
     return false;
@@ -160,10 +164,16 @@ function reachesTheScreen(text, use) {
         const first = use.call.arguments[0];
         return first.type === "Literal" && ARIA_ATTRIBUTES.has(first.value);
       }
+      // `tile.set(tone, word, line)` (a tile of the System page) puts its last two arguments on the screen; a `Map`'s or a
+      // `URLSearchParams`' `set` takes two, so three arguments tell the two apart.
+      if (/\.set$/.test(use.name) && use.call.arguments.length === 3) {
+        return use.argIndex >= 1 && isWords(text);
+      }
       if (NOT_FOR_THE_SCREEN.test(use.name)) {
         return false;
       }
-      if (SCREEN_CALLS.test(use.name) && use.argIndex >= 1 && isWords(text) && (use.name === "toast" || !/^[a-z]+$/.test(text))) {
+      // The rows of a facts list (`entry(label, value)`) show their value as it is, a lowercase word among them ("on", "off").
+      if (SCREEN_CALLS.test(use.name) && use.argIndex >= 1 && isWords(text) && (use.name === "toast" || use.name === "entry" || !/^[a-z]+$/.test(text))) {
         return true;
       }
       return readsAsProse(text);
@@ -178,6 +188,17 @@ function reachesTheScreen(text, use) {
     default:
       return readsAsProse(text);
   }
+}
+
+// A table may hold the keys of the catalogue (`"tools.shell"`) instead of the words: those are translated where they are read.
+const CATALOGUE_KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/;
+
+/** Whether `node`, a property's value, stands in a table of words for the screen: `const STATUS_WORDS = { done: "done" }`.
+ * A table's words are often one lowercase word, which the prose test lets by. */
+function inATableOfWords(parents) {
+  const table = parents[parents.length - 1];
+  const declaration = parents[parents.length - 2];
+  return table?.type === "ObjectExpression" && declaration?.type === "VariableDeclarator" && declaration.id.type === "Identifier" && /(WORDS|LABELS|NAMES|TEXT)$/i.test(declaration.id.name);
 }
 
 /** The text of a literal node with each `${...}` place left empty (`${}`): its shape, which the scan reads, whatever the
@@ -223,7 +244,9 @@ export function hardcodedWords(source) {
         (parent.type === "MemberExpression" && parent.property === node));
     if ((stringNode || templateNode) && !skipped) {
       const shape = shapeOf(node);
-      if (/[A-Za-z]{2,}/.test(bare(shape)) && reachesTheScreen(shape, consumer(node, parents))) {
+      const use = consumer(node, parents);
+      const listed = use.kind === "prop" && parent?.type === "Property" && inATableOfWords(parents.slice(0, -1)) && isWords(shape) && !CATALOGUE_KEY.test(shape);
+      if (/[A-Za-z]{2,}/.test(bare(shape)) && (listed || reachesTheScreen(shape, use))) {
         found.push({ line: node.loc.start.line, text: textOf(node, source).trim() });
       }
     }

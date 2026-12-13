@@ -288,7 +288,9 @@ items_per_request = 100
 # A run has no step limit: it ends by finishing, by the progress watchdog (below), at a limit below or by the stop button.
 # Goal mode: a reviewer model checks the answer of a task or research run against the goal and sends the run back to work
 # until the goal is reached; a run is sent back to work at most goal_patience times, then it ends as failed. On for a
-# task or research run that does not say otherwise; a chat has none. --no-goal-mode and the composer switch turn it off.
+# task or research run that does not say otherwise; a chat has none. --no-goal-mode and the composer switch turn it off,
+# except for a goal that asks to keep going until it is done ("don't stop", "until it is done"): its words turn it on
+# whatever was chosen and hold the run to its limits instead of goal_patience (items 132 and 2200).
 goal_mode = true
 goal_patience = 4
 # The limits of a task or research run: minutes of wall time (waits for the user included), and tokens of every model
