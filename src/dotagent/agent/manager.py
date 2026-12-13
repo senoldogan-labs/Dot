@@ -6336,18 +6336,7 @@ class RunManager:
                     run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, result)
                 )
             if not self._stopping:
-                # The tabs the run left (items 696 and 2152) close, unless it ended needing the owner in one of them.
-                # Before the queue moves on, so that the chat's next run starts tidy, and never in another chat's tabs.
-                await self._tail_step(
-                    run,
-                    status,
-                    "browsers",
-                    lambda: runtime.browsers.end_of_run(
-                        run.thread_id, tab_kept_after_run_s(run, needs, runtime.config.browser)
-                    ),
-                )
-                # And the front of the Mac goes back to the application the run took it from (item 702).
-                await self._tail_step(run, status, "desktop", lambda: runtime.desktop.end_of_run(run.thread_id))
+                await self._tidy_after_run(run, status, needs)
             await self._tail_step(run, status, "unattended", lambda: self._end_unattended(run.thread_id))
             if recorded and status == "done" and not self._stopping:
                 # A schedule's run that ended done records its browser steps for the next firings (item 2742).
@@ -6361,6 +6350,22 @@ class RunManager:
                     await self._follow_queue(run, "cancelled" if cancel.is_set() else status)
                 except Exception:
                     log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+
+    async def _tidy_after_run(self, run: RunRecord, status: RunStatus, needs: str) -> None:
+        """The steps after a run's end that tidy the Mac (:meth:`_drive`), each logged on its own (:meth:`_tail_step`).
+        The tabs the run left (items 696 and 2152) close, unless it ended needing the owner in one of them: before the
+        queue moves on, so that the chat's next run starts tidy, and never in another chat's tabs. And the front of the
+        Mac goes back to the application the run took it from (item 702)."""
+        runtime: Runtime = self._runtime
+        await self._tail_step(
+            run,
+            status,
+            "browsers",
+            lambda: runtime.browsers.end_of_run(
+                run.thread_id, tab_kept_after_run_s(run, needs, runtime.config.browser)
+            ),
+        )
+        await self._tail_step(run, status, "desktop", lambda: runtime.desktop.end_of_run(run.thread_id))
 
     async def _tail_step(
         self, run: RunRecord, status: RunStatus, step: str, work: Callable[[], Awaitable[object]]
