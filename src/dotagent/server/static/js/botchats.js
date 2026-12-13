@@ -52,7 +52,7 @@ export function watchBotChats({ threadId, name, face, onChange }) {
         return;
       }
       told = false;
-      const next = botChatRows(view.threads, threadId);
+      const next = botChatRows(view.threads, threadId, false);
       openSummary = view.threads.find((entry) => entry.summary.id === threadId)?.summary ?? openSummary;
       const wasMore = more;
       more = mayHaveMore(view.threads.length, limit);
