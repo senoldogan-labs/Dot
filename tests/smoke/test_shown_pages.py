@@ -9,7 +9,6 @@ the address the page links to is answered by the browser itself.
 """
 
 import asyncio
-import operator
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
