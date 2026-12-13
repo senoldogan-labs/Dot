@@ -248,6 +248,19 @@ grep -qF "Authority=$identity" <<<"$signature" || fail "libDotWorkspace.dylib is
 grep -q '^Timestamp=' <<<"$signature" || fail "the signature of libDotWorkspace.dylib has no secure timestamp"
 archs=$(lipo -archs "$library")
 [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || fail "libDotWorkspace.dylib is built for $archs only"
+# The native window's look (item 3056): the mascot's clips and still, the icon catalogue and its licence, in the bundle
+# DotLook's lookup reads from the app's Resources; without it the window would draw no mascot and no icons.
+look=$app/Contents/Resources/DotLook_DotLook.bundle/Contents/Resources
+[ -s "$look/Assets.car" ] || fail "DotLook_DotLook.bundle in the app has no Assets.car: the native window would draw no icons"
+source_look=$root/ios/DotLook/Sources/DotLook/Resources
+cmp -s "$source_look/LICENSE-lucide.txt" "$look/LICENSE-lucide.txt" || fail "the icons' licence in the app is not ios/DotLook's"
+# Every clip and the still, byte for byte: a wrong file under the right name would pass a count.
+for part in "$source_look"/Mascot/*; do
+  name=Mascot/$(basename "$part")
+  cmp -s "$part" "$look/$name" || fail "DotLook_DotLook.bundle in the app has no $name, or another file under that name"
+done
+[ "$(find "$look/Mascot" -type f | wc -l | tr -d ' ')" = "$(find "$source_look/Mascot" -type f | wc -l | tr -d ' ')" ] ||
+  fail "DotLook_DotLook.bundle in the app holds files under Mascot that ios/DotLook does not"
 
 # The requirements and the wheel in the app are the ones made above: a file in the app that is not that copy stops the
 # release. The wheel is not built again here (a second build need not be the same bytes); it is compared with the one
