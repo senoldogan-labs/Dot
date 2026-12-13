@@ -13,6 +13,7 @@ final class Conversation {
     private(set) var live = false
     private(set) var unreadable = 0
     private(set) var work: WorkNow?
+    private(set) var mascotCue: WorkspaceMascotCue?
 
     var latest: RunRecord? { view.flatMap { ownRuns(of: $0).last } }
     var running: String? {
@@ -28,6 +29,7 @@ final class Conversation {
         if live != update.live { live = update.live }
         if unreadable != update.unreadable { unreadable = update.unreadable }
         if work != update.work { work = update.work }
+        if mascotCue != update.mascotCue { mascotCue = update.mascotCue }
     }
 }
 
@@ -39,6 +41,7 @@ struct ChatUpdate: Sendable {
     let live: Bool
     let unreadable: Int
     let work: WorkNow?
+    let mascotCue: WorkspaceMascotCue?
 
     init(state: EngineSnapshot, chat: ChatProjection, mode: ToolCallMode, memo: TranscriptMemo) {
         view = chat.view
@@ -49,9 +52,11 @@ struct ChatUpdate: Sendable {
         work = run.flatMap { $0.isActive ? workNow(of: chat, run: $0.id, stopping: false) : nil }
         items = transcript(of: chat, pending: state.pending(in: chat.threadId), mode: mode,
                            streaming: true, context: .none, memo: memo)
-        entries = dockEntries(
+        let currentEntries = dockEntries(
             asks: chat.view?.asks ?? [], chatRuns: Set(chat.heldRuns.map(\.id)), outbox: state.outbox,
             online: state.online, local: [:], shown: [], decided: [:], answeredHere: [])
+        entries = currentEntries
+        mascotCue = run.map { workspaceMascotCue(chat, run: $0, entries: currentEntries) }
     }
 }
 

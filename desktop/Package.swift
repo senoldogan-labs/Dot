@@ -8,6 +8,6 @@ let package = Package(
     dependencies: [.package(path: "../ios/DotEngine"), .package(path: "../ios/DotLook")],
     targets: [
         .target(name: "DotWorkspace", dependencies: ["DotEngine", "DotLook"]),
-        .testTarget(name: "DotWorkspaceTests", dependencies: ["DotWorkspace", "DotEngine"]),
+        .testTarget(name: "DotWorkspaceTests", dependencies: ["DotWorkspace", "DotEngine", "DotLook"]),
     ]
 )

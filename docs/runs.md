@@ -198,6 +198,12 @@ General › Chat › **Show Dot in chats** on the web (kept in this browser as `
 and its steps stay. An agent's, a team's and a helper's chat keep their own header, as does a chat Dot Next opens from
 elsewhere (Activity, an agent's page), whose header names the chat. The setting is on until turned off.
 
+In the native Mac workspace (item 3068), the mascot is at the top centre of the open sidebar, below the window
+buttons and above Search chats. With the sidebar closed, it is centred on a transparent background in a new chat,
+or compact at the top of an open conversation. The same player moves between those places without restarting its
+clip just because the sidebar changed. The compact header leaves room below for the messages. Reduce Motion shows
+the still in the same place instead of playing the clip.
+
 `finish` takes the `answer` and a `success` flag. The `answer` is the complete message the user reads (the findings, the
 figures or the text that was asked for, with the links to the sources), and it is the result of the run: the web UI
 shows it as the last message of the conversation, `dotx run` prints it. A `chat` turn has no `finish`: its plain reply

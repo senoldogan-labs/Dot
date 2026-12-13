@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 struct ChatGroups: Equatable {
@@ -19,6 +20,7 @@ struct ChatGroups: Equatable {
 
 struct Sidebar: View {
     @Bindable var model: Workspace
+    let showsMascot: Bool
     @State private var editing: ThreadSummary?
     @State private var proposed = ""
     @State private var removing: ThreadSummary?
@@ -31,12 +33,12 @@ struct Sidebar: View {
             set: { if let next = $0 { model.destination = next } }
         )) {
             if model.query.isEmpty {
-                Label("New chat", systemImage: "square.and.pencil").tag(Destination.compose(.dot))
+                WorkspaceIconLabel("New chat", .squarePen).tag(Destination.compose(.dot))
                 Label("Activity", systemImage: "waveform.path.ecg").tag(Destination.activity)
-                Label("Routines", systemImage: "calendar").tag(Destination.routines)
-                Label("Agents", systemImage: "person.2").tag(Destination.agents)
+                WorkspaceIconLabel("Routines", .calendar).tag(Destination.routines)
+                WorkspaceIconLabel("Agents", .users).tag(Destination.agents)
                 ForEach(model.pending) { pending in
-                    Label(pending.text, systemImage: "clock").lineLimit(1).tag(Destination.pending(pending.key))
+                    Label { Text(pending.text) } icon: { DotIcon.clock.view(size: 16) }.lineLimit(1).tag(Destination.pending(pending.key))
                 }
             }
             chats("Needs you", groups.waiting)
@@ -51,23 +53,26 @@ struct Sidebar: View {
         }
         .listStyle(.sidebar)
         .scrollEdgeEffectStyle(.hard, for: .bottom)
-        .searchable(text: $model.query, placement: .sidebar, prompt: "Search chats")
-        .searchFocused($searching)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if showsMascot { WorkspaceMascotSpace(place: .sidebar).padding(.top, 8) }
+                searchField
+            }
+        }
         .safeAreaBar(edge: .bottom) {
             HStack(spacing: 9) {
                 Circle().fill(model.transport == .up ? Color.green : .orange).frame(width: 8, height: 8)
-                Text(connectionLabel).font(.callout).foregroundStyle(.secondary)
+                Text(connectionLabel).dotType(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Open full interface", systemImage: "macwindow.on.rectangle") { model.present("") }
+                Button { model.present("") } label: { WorkspaceIconLabel("Open full interface", .appWindow) }
                     .help("Open full interface")
-                Button("Settings", systemImage: "gearshape") { model.present("#/settings/general") }
+                Button { model.present("#/settings/general") } label: { WorkspaceIconLabel("Settings", .settings) }
                     .help("Settings (⌘,)")
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless)
             .padding(.horizontal, 18).padding(.bottom, 14)
         }
         .background {
-            // The search field is already visible: ⌘F only moves the focus there.
             Button("Search chats") { searching = true }
                 .keyboardShortcut("f")
                 .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
@@ -87,13 +92,31 @@ struct Sidebar: View {
         } message: { chat in Text(chat.title) }
     }
 
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            DotIcon.search.view(size: 15).foregroundStyle(.secondary)
+            TextField("Search chats", text: $model.query)
+                .textFieldStyle(.plain)
+                .dotType(.body)
+                .focused($searching)
+                .onExitCommand { model.query = ""; searching = false }
+            if !model.query.isEmpty {
+                Button { model.query = "" } label: { WorkspaceIconLabel("Clear search", .x) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+            }
+        }
+        .padding(8)
+        .background(.quaternary, in: .rect(cornerRadius: 8))
+        .padding(.horizontal, 12).padding(.bottom, 6)
+    }
+
     private func showing(_ value: Binding<ThreadSummary?>) -> Binding<Bool> {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 
     @ViewBuilder private func chats(_ heading: LocalizedStringKey, _ rows: [ThreadRow]) -> some View {
         if !rows.isEmpty {
-            Section(heading) {
+            Section {
                 ForEach(rows, id: \.summary.id) { row in
                     let chat = row.summary
                     SidebarRow(row: row).tag(Destination.thread(chat.id))
@@ -101,13 +124,15 @@ struct Sidebar: View {
                             Button(chat.pinnedAt == nil ? "Pin" : "Unpin", systemImage: "pin") {
                                 Task { await model.perform(.pin(thread: chat.id, pinned: chat.pinnedAt == nil)) }
                             }
-                            Button("Rename…", systemImage: "pencil") { proposed = chat.title; editing = chat }
-                            Button("Open full chat", systemImage: "macwindow") { model.present("#/runs/\(chat.latestRunId)") }
+                            Button { proposed = chat.title; editing = chat } label: { WorkspaceIconLabel("Rename…", .pencil) }
+                            Button { model.present("#/runs/\(chat.latestRunId)") } label: { WorkspaceIconLabel("Open full chat", .appWindow) }
                             Divider()
                             Button("Hide", systemImage: "eye.slash") { Task { await model.perform(.hide(thread: chat.id, hidden: true)) } }
                             Button("Delete…", systemImage: "trash", role: .destructive) { removing = chat }
                         }
                 }
+            } header: {
+                Text(heading).dotType(.sectionHeader).textCase(.uppercase).foregroundStyle(.secondary)
             }
         }
     }
@@ -133,18 +158,19 @@ private struct SidebarRow: View {
         HStack(spacing: 9) {
             Group {
                 switch rowState(row) {
-                case .needsYou: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                case .needsYou: DotIcon.circleAlert.view(size: 16).foregroundStyle(.orange)
                 case .working, .waitingOnHelpers: Image(systemName: "waveform").foregroundStyle(.tint)
-                case .waiting: Image(systemName: "clock")
+                case .waiting: DotIcon.clock.view(size: 16)
                 case .rest:
                     if chat.hasUnread { Circle().fill(.tint).frame(width: 8, height: 8) }
-                    else { Image(systemName: chat.pinnedAt == nil ? "bubble.left" : "pin").foregroundStyle(.secondary) }
+                    else if chat.pinnedAt == nil { DotIcon.messageCircle.view(size: 16).foregroundStyle(.secondary) }
+                    else { Image(systemName: "pin").foregroundStyle(.secondary) }
                 }
             }.frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
-                Text(chat.title.isEmpty ? "Untitled chat" : chat.title).fontWeight(chat.hasUnread ? .semibold : .regular)
+                Text(chat.title.isEmpty ? "Untitled chat" : chat.title).dotType(chat.hasUnread ? .rowTitle : .body)
                 if !chat.lastMessage.isEmpty {
-                    Text(chat.lastMessage.prefix(160)).font(.caption).foregroundStyle(.secondary)
+                    Text(chat.lastMessage.prefix(160)).dotType(.rowSubtitle).foregroundStyle(.secondary)
                 }
             }.lineLimit(1)
         }

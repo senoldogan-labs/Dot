@@ -1,10 +1,12 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct NewChat: View {
     let model: Workspace
     let recipient: Recipient
+    let showsMascot: Bool
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -12,19 +14,18 @@ struct NewChat: View {
         let draft = model.draft(for: target)
         ScrollView {
             VStack(spacing: 24) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().frame(width: 82, height: 82).accessibilityHidden(true)
+                if showsMascot { WorkspaceMascotSpace(place: .emptyChat) }
                 Text(recipient == .dot ? "What can I help with?" : "Message \(recipient.name)")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .dotType(.screenTitle)
                     .multilineTextAlignment(.center)
                 Composer(model: model, draft: draft, target: target, running: nil)
                 if recipient == .dot {
                     // Kept in the layout while typing so the composer does not jump when they fade.
                     let idle = draft.text.isEmpty && draft.files.isEmpty
                     VStack(alignment: .leading, spacing: 2) {
-                        suggestion("doc.text", "Summarize a document", draft)
-                        suggestion("calendar", "Plan my week", draft)
-                        suggestion("folder", "Find a file on my Mac", draft)
+                        suggestion("Summarize a document", draft) { DotIcon.fileText.view(size: 16) }
+                        suggestion("Plan my week", draft) { DotIcon.calendar.view(size: 16) }
+                        suggestion("Find a file on my Mac", draft) { Image(systemName: "folder").accessibilityHidden(true) }
                     }
                     .frame(maxWidth: 420)
                     .opacity(idle ? 1 : 0)
@@ -42,17 +43,17 @@ struct NewChat: View {
         .navigationTitle(Text(verbatim: recipient == .dot ? "Dot" : recipient.name))
     }
 
-    private func suggestion(_ icon: String, _ prompt: String, _ draft: Draft) -> some View {
+    private func suggestion<Icon: View>(_ prompt: String, _ draft: Draft, @ViewBuilder icon: () -> Icon) -> some View {
         let label = localized(prompt, in: locale)
         return Button {
             draft.text = label + " "
             model.focusRequest += 1
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20)
-                Text(label)
+                icon().foregroundStyle(.secondary).frame(width: 20)
+                Text(label).dotType(.body)
                 Spacer()
-                Image(systemName: "arrow.up.left").imageScale(.small).foregroundStyle(.secondary)
+                DotIcon.arrowUp.view(size: 14).rotationEffect(.degrees(-45)).foregroundStyle(.secondary)
             }
             .padding(.vertical, 8).padding(.horizontal, 12).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -74,7 +75,7 @@ struct Composer: View {
             if !draft.files.isEmpty { attachments }
             TextField("Message Dot", text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 16))
+                .dotType(.body)
                 .lineLimit(2...9).padding(.horizontal, 4)
                 .focused($focused)
                 .onKeyPress(keys: [.return], phases: .down) { key in
@@ -93,12 +94,12 @@ struct Composer: View {
                         Task { await model.perform(.stop(run: running, thread: thread)) }
                     }.help("Stop this task")
                     if draft.ready {
-                        Button("Queue", systemImage: "text.append") { submit(nil) }
+                        Button { submit(nil) } label: { WorkspaceIconLabel("Queue", .fileText) }
                             .help("Send when this task ends")
                     }
                 }
                 Button { submit(running) } label: {
-                    Image(systemName: "arrow.up").font(.body.bold()).frame(width: 22, height: 24)
+                    DotIcon.arrowUp.view(size: 18).frame(width: 22, height: 24)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 9))
                 .disabled(!draft.ready).keyboardShortcut(.return, modifiers: .command)
@@ -140,7 +141,7 @@ struct Composer: View {
             Divider()
             Toggle("Plan first", isOn: $draft.planFirst)
         } label: {
-            Label(modeName(draft.mode), systemImage: draft.planFirst ? "checklist" : "slider.horizontal.3")
+            WorkspaceIconLabel(modeName(draft.mode), draft.planFirst ? .listChecks : .settings)
         }
         .menuStyle(.borderlessButton).fixedSize()
         Button { choosingModel = true } label: {
@@ -165,9 +166,9 @@ struct Composer: View {
             HStack {
                 ForEach(draft.files, id: \.self) { url in
                     HStack {
-                        Image(systemName: "doc")
-                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).frame(maxWidth: 165)
-                        Button("Remove", systemImage: "xmark") { draft.files.removeAll { $0 == url } }
+                        DotIcon.fileText.view(size: 16)
+                        Text(url.lastPathComponent).dotType(.rowSubtitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: 165)
+                        Button { draft.files.removeAll { $0 == url } } label: { WorkspaceIconLabel("Remove", .x) }
                             .labelStyle(.iconOnly).buttonStyle(.plain)
                     }
                     .padding(7).background(.quaternary, in: .rect(cornerRadius: 7))
@@ -225,7 +226,7 @@ private struct ModelPicker: View {
             HStack {
                 title
                 Spacer()
-                if selected == value { Image(systemName: "checkmark") }
+                if selected == value { DotIcon.check.view(size: 16) }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
