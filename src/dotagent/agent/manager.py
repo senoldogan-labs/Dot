@@ -1019,9 +1019,21 @@ class RunManager:
         (:meth:`recover`). Returns the number of ends stored."""
         stored: int = 0
         for left in list(self._left_ends.values()):
-            ended: EventRecord | None = await self._runtime.store.end_run_as(
-                left.run.id, left.status, left.result, left.data, left.reason
-            )
+            # Each end on its own (item 3070): one the store refuses again waits for the next try, and the ends after
+            # it are still stored.
+            try:
+                ended: EventRecord | None = await self._runtime.store.end_run_as(
+                    left.run.id, left.status, left.result, left.data, left.reason
+                )
+            except (DotError, sqlite3.Error, OSError) as exc:
+                log.warning(
+                    "left_end_not_stored",
+                    run_id=left.run.id,
+                    status=left.status,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
+                continue
             del self._left_ends[left.run.id]
             if ended is None:
                 # Closed meanwhile (the daemon's start, a dead command's close): that end was told and followed.
@@ -2892,23 +2904,42 @@ class RunManager:
         )
         return target.run_id
 
-    async def _task_run_started(self, run: RunRecord) -> None:
+    async def _task_run_started(self, run: RunRecord, resumed_from: str | None = None) -> None:
         """A run of the owner's started in a chat (item 2759): it reads the results of the tasks that wait for this
         chat's next run, and, when it is a lane of a chat whose own run works, its end hands its result to that chat.
-        What goes wrong is logged: the run is under way, and the results stay for the chat's next run."""
+        A task the owner's request started that was cut off and resumed (a restart, a failure, their Resume) goes on
+        with its result handed on as the first run's was, whether it is a lane or a chat of its own the main model's
+        split started (item 3070): the follower lives in memory and is made again here (``resumed_from`` is the run it
+        goes on from). What goes wrong is logged: the run is under way, and the results stay for the chat's next run."""
         try:
             await self._hand_task_results(run.thread_id, run.id)
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
-            if thread.lane_of is not None and self._top_run_on(thread.lane_of) is not None:
+            if run.source == RESUME_SOURCE and resumed_from is not None:
+                await self._follow_resumed_task(run, thread, resumed_from)
+            elif thread.lane_of is not None and self._top_run_on(thread.lane_of) is not None:
                 self._follow_task_run(run, thread.lane_of)
         except Exception:
             log.exception("task_results_not_handed", thread_id=run.thread_id, run_id=run.id)
 
-    def _follow_task_run(self, run: RunRecord, chat_id: str) -> None:
+    async def _follow_resumed_task(self, run: RunRecord, thread: ThreadRecord, resumed_from: str) -> None:
+        """Follow ``run``, which resumes the run ``resumed_from`` (its ``resumed`` event is not stored yet), when it is
+        the task of a request of the owner's handled beside another chat's run: a lane, or a chat that run started
+        (:data:`STARTED_BESIDE_EVENT`), whatever has become of that run, since a result its chat has no run to read
+        waits for its next run (:meth:`_hand_task_result`)."""
+        store: Store = self._runtime.store
+        chat_id: str | None = (
+            thread.lane_of if thread.lane_of is not None else await store.started_from(thread.id, STARTED_BESIDE_EVENT)
+        )
+        if chat_id is not None:
+            self._follow_task_run(run, chat_id, await stored_origin_source(self._runtime, resumed_from))
+
+    def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None = None) -> None:
         """Hand the result of ``run``, a request of the owner's that started beside the run at work in the chat
         ``chat_id`` (a chat of its own, or a lane of it), to that chat when it ends done (item 2759). Only the owner's
-        own message is followed, once: a helper's, a review's or a run of Dot's own hands nothing."""
-        if run.source not in APP_MESSAGE_SOURCES or run.parent_run_id is not None or run.id in self._task_runs_followed:
+        own message is followed, once: a helper's, a review's or a run of Dot's own hands nothing. ``source`` is the
+        source of the request when ``run`` is the resumption of the run that handled it (:func:`origin_source`)."""
+        origin: str = run.source if source is None else source
+        if origin not in APP_MESSAGE_SOURCES or run.parent_run_id is not None or run.id in self._task_runs_followed:
             return
         handle: RunHandle | None = self._handles.get(run.id)
         if handle is None:
@@ -4030,7 +4061,8 @@ class RunManager:
         return thread_id if thread.lane_of is None else thread.lane_of
 
     async def edit_queued(self, message_id: str, text: str) -> str:
-        """Change the text of a queued message; returns its chat. One starting as the chat's next run is refused."""
+        """Change the text of a queued message; returns its chat. One starting as the chat's next run, and the answer to
+        a card, are refused."""
         store: Store = self._runtime.store
         await store.edit_queued(message_id, text)
         thread_id: str = (await store.get_queued(message_id)).thread_id
@@ -4039,7 +4071,7 @@ class RunManager:
 
     async def edit_queued_with_files(self, message_id: str, text: str, files: Sequence[StoredAttachment]) -> str:
         """Change the text of a queued message and the files it carries (item 376); returns its chat. One starting as
-        the chat's next run is refused."""
+        the chat's next run, and the answer to a card, are refused."""
         store: Store = self._runtime.store
         await store.edit_queued_with_files(message_id, text, [file.id for file in files])
         thread_id: str = (await store.get_queued(message_id)).thread_id
@@ -4047,7 +4079,8 @@ class RunManager:
         return thread_id
 
     async def remove_queued(self, message_id: str) -> str:
-        """Take a message out of its chat's queue; returns its chat. One starting as the chat's next run is refused."""
+        """Take a message out of its chat's queue; returns its chat. One starting as the chat's next run is refused, and
+        so is the answer to a card: its card reads answered, so that deleting it would lose the answer (item 3070)."""
         store: Store = self._runtime.store
         thread_id: str = (await store.get_queued(message_id)).thread_id
         await store.delete_queued(message_id)
@@ -5970,7 +6003,7 @@ class RunManager:
             if parent_run_id is None and self._untold.get(thread_id):
                 await self._hand_reports_to_new_run(thread_id, run.id)
             if parent_run_id is None:
-                await self._task_run_started(run)
+                await self._task_run_started(run, opening.from_run_id)
             return run, handle
         finally:
             try:
@@ -6295,24 +6328,32 @@ class RunManager:
                 assessment,
             )
         # The steps after the end are not the queue's business (item 2716): whatever one of them raises is logged with
-        # its run, and the chat's queue moves on all the same, once the run no longer holds the chat.
+        # its run, and the chat's queue moves on all the same, once the run no longer holds the chat. Each step has its
+        # own try (item 3070): one that fails (a store read of the trace of notes) no longer skips the cleanup after it.
         try:
             if recorded:
-                await self._after_recorded_end(run, status, result)
+                await self._tail_step(
+                    run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, result)
+                )
             if not self._stopping:
                 # The tabs the run left (items 696 and 2152) close, unless it ended needing the owner in one of them.
                 # Before the queue moves on, so that the chat's next run starts tidy, and never in another chat's tabs.
-                await runtime.browsers.end_of_run(
-                    run.thread_id, tab_kept_after_run_s(run, needs, runtime.config.browser)
+                await self._tail_step(
+                    run,
+                    status,
+                    "browsers",
+                    lambda: runtime.browsers.end_of_run(
+                        run.thread_id, tab_kept_after_run_s(run, needs, runtime.config.browser)
+                    ),
                 )
                 # And the front of the Mac goes back to the application the run took it from (item 702).
-                await runtime.desktop.end_of_run(run.thread_id)
-            runtime.browsers.unattended(run.thread_id, False)
+                await self._tail_step(run, status, "desktop", lambda: runtime.desktop.end_of_run(run.thread_id))
+            await self._tail_step(run, status, "unattended", lambda: self._end_unattended(run.thread_id))
             if recorded and status == "done" and not self._stopping:
                 # A schedule's run that ended done records its browser steps for the next firings (item 2742).
-                await record_job(runtime, run, trail, gate.ever_tainted)
-        except Exception:
-            log.exception("run_tail_failed", run_id=run.id, thread_id=run.thread_id, status=status)
+                await self._tail_step(
+                    run, status, "record_job", lambda: record_job(runtime, run, trail, gate.ever_tainted)
+                )
         finally:
             if recorded and not self._stopping:
                 # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
@@ -6320,6 +6361,20 @@ class RunManager:
                     await self._follow_queue(run, "cancelled" if cancel.is_set() else status)
                 except Exception:
                     log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+
+    async def _tail_step(
+        self, run: RunRecord, status: RunStatus, step: str, work: Callable[[], Awaitable[object]]
+    ) -> None:
+        """One of the steps after a run's end (:meth:`_drive`): what it raises is logged with the run and the step's
+        name, and the steps after it still run."""
+        try:
+            await work()
+        except Exception:
+            log.exception("run_tail_failed", run_id=run.id, thread_id=run.thread_id, status=status, step=step)
+
+    async def _end_unattended(self, thread_id: str) -> None:
+        """The chat's browser is watched again: its run, which nobody watched, is over."""
+        self._runtime.browsers.unattended(thread_id, False)
 
     async def _nobody_watches(self, run: RunRecord) -> bool:
         """Whether nobody watches ``run`` (item 699): a schedule's, a watcher's, or a helper of one."""
@@ -6463,14 +6518,16 @@ class RunManager:
         try:
             try:
                 await self._keep_answers(run, status, [inbox.get_nowait() for _ in range(inbox.qsize())])
-            except DotError:
+            except (DotError, sqlite3.Error, OSError):
                 # The end is recorded whatever keeping what the run read too late came to: what could not be kept is
-                # logged with its message, and the chat's queue still moves on (item 2737).
+                # logged with its message, and the chat's queue still moves on (item 2737). The store's reads raise
+                # sqlite's own errors, as its writes do not (item 3070): one of them there left the run at work
+                # until the daemon's next start.
                 log.exception("late_messages_not_kept", run_id=run.id, status=status)
             # Before the end itself: if that write is refused, the row is already ``ending``, not running.
             await runtime.store.mark_run_ending(run.id)
             ended: EventRecord | None = await runtime.store.end_run_as(run.id, status, clean, data, ending)
-        except DotError:
+        except (DotError, sqlite3.Error, OSError):
             self._left_ends[run.id] = _LeftEnd(
                 run=run, status=status, result=clean, needs=needed, data=data, reason=ending
             )

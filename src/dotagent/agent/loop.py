@@ -2648,7 +2648,9 @@ async def check_goal(
             "evidence": list(asked.evidence),
             "check": sent_back + 1,
             "patience": patience,
-            "final": isinstance(settled, RunOutcome),
+            # The end stands unless the owner wrote while the check was asked: the run reads it before it ends
+            # (``run_agent``, ``asks(at_end=True)``), so that such a check is not the last (item 3070).
+            "final": isinstance(settled, RunOutcome) and not agent.inbox.asks(at_end=True),
         },
         True,
     )
@@ -4141,11 +4143,16 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # asked to do the parts it would (item 2201).
     refusal_moved: bool = False if restored is None else restored.refusal_moved
     refusal_narrowed: bool = False if restored is None else restored.refusal_narrowed
-    sent_back: int = 0 if restored is None else restored.sent_back
+    # The rounds of the goal check and the plan's reminders are counted afresh by a run the owner resumed by hand (item
+    # 3070): one that failed with "the goal is still not reached after 4 rounds" restored them spent, and its first
+    # finish failed again at once. A run the daemon resumes on its own keeps them, so that a goal that brings it down
+    # is still given up.
+    by_hand: bool = opening.resumed is not None and not opening.resumed.automatic
+    sent_back: int = 0 if restored is None or by_hand else restored.sent_back
     # How many times a finish was sent back because the plan still had open steps. It is not one reminder: the finish
     # does not end the run while steps are open, until stall_limit reminders, and then the goal check or the progress
     # stop does.
-    plan_reminders: int = 0 if restored is None else restored.plan_reminders
+    plan_reminders: int = 0 if restored is None or by_hand else restored.plan_reminders
     # How many looks at the run's proof checks it took (item 1853), which tell their calls apart.
     proof_looks: int = 0
     plan_handed: bool = False if restored is None else restored.plan_handed
