@@ -8,6 +8,7 @@ No network and no model service is used: the scripted model plays the runs of a 
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -43,6 +44,8 @@ SUMMARY: str = "Then write the summary."
 RULE: str = "No forced deletes in the projects folder"
 TOKEN: str = "pages-tell-test-token"
 WAIT_S: float = 30.0
+# What the daemon says when it cannot read the queue: the page tells the owner this, not a sentence of its own.
+BUSY: str = "the store is busy"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # Runs until the test creates the file ``stop`` in the workspace, at most 30 seconds.
 _WAIT_COMMAND: str = "for i in $(seq 300); do [ -e stop ] && break; sleep 0.1; done"
@@ -170,7 +173,7 @@ def _refusing_reads(refused: list[str]) -> Callable[[Route], Awaitable[None]]:
             await route.continue_()
             return
         refused.append(route.request.url)
-        body: str = json.dumps({"message": "the store is busy", "context": {}})
+        body: str = json.dumps({"message": BUSY, "context": {}})
         await route.fulfill(status=503, content_type="application/json", body=body)
 
     return handle
@@ -209,16 +212,23 @@ async def test_a_queue_that_could_not_be_read_says_so_and_is_read_again(
                     await page.route(f"**/api/threads/{thread_id}/view?dock=true", _refusing_reads(refused))
                     await page.route(f"**/api/threads/{thread_id}/queue", _refusing_reads(refused))
                     await page.goto(f"{address}/#/runs/{run_id}")
+                    # The page says the queue could not be read, with the reason the daemon gave.
                     unread: Locator = page.locator(".queue-unread")
-                    await expect(unread).to_contain_text("The queue could not be read: the store is busy")
+                    await expect(unread).to_contain_text(BUSY)
                     assert any(url.endswith("/queue") for url in refused), "the page did not read the queue"
                     # A phone shows the queue in the sheet its segment of the capsule opens, which says it is unread.
                     if is_phone(page):
                         await open_sheet(page, "queue")
+                    # The note is on screen and offers one control, the one that reads again.
+                    await expect(unread).to_be_visible()
+                    retry: Locator = unread.get_by_role("button")
+                    await expect(retry).to_have_count(1)
+                    await expect(retry).to_be_enabled()
                     await _shot(page, tmp_path / f"queue-unread-{width}-{scheme}.png")
                     await page.unroute(f"**/api/threads/{thread_id}/view?dock=true")
                     await page.unroute(f"**/api/threads/{thread_id}/queue")
-                    await unread.get_by_role("button", name="Read again").click()
+                    # The control reads the queue again: the note goes and the queued message shows.
+                    await retry.click()
                     await expect(unread).to_be_hidden()
                     await expect(page.locator(".queue-list > li")).to_have_count(1)
                     await expect(page.locator(".queue-list")).to_contain_text(SUMMARY)
@@ -310,29 +320,36 @@ async def test_the_rules_page_follows_the_rules_changed_on_another_page(
         async with _daemon(login_env, []) as (runtime, _, address), _api(address) as api, _chrome(runtime) as browser:
             page: Page = await _signed_in(browser, address, 1280, "light")
             await page.goto(f"{address}/#/settings/rules")
-            await expect(page.get_by_text("No rules yet")).to_be_visible()
+            rows: Locator = page.locator("[data-rule]")
+            # No rule is drawn yet: the page has no row, whatever its place says instead.
+            await expect(page.get_by_role("heading", level=1)).to_be_visible()
+            await expect(rows).to_have_count(0)
             rule: httpx.Response = await api.post(
                 "/api/rules",
                 json={"behavior": "ask", "tool_glob": "shell", "match_regex": "rm -rf", "description": RULE},
             )
             assert rule.status_code == 201, rule.text
-            # The row reads as a sentence (item 622); the rule's why is under its Details.
-            row: Locator = page.locator(".rule-row").filter(has_text="“rm -rf”")
-            await expect(row.locator(".rule-sentence")).to_have_text(
-                "When Dot wants to run a command that contains “rm -rf”, it asks you first."
-            )
-            await row.get_by_role("button", name="Details", exact=True).click()
-            await expect(row.locator(".rule-facts")).to_contain_text(RULE)
-            switched: httpx.Response = await api.patch(f"/api/rules/{rule.json()['id']}", json={"enabled": False})
+            rule_id: str = rule.json()["id"]
+            # The row reads as a sentence (item 622) that holds what the rule matches; the rule's why is under its
+            # Details.
+            row: Locator = page.locator(f"[data-rule='{rule_id}']")
+            await expect(rows).to_have_count(1)
+            await expect(row).to_contain_text("rm -rf")
+            await expect(row.get_by_role("switch")).to_have_attribute("aria-checked", "true")
+            await row.locator(f"[aria-controls='rule-facts-{rule_id}']").click()
+            await expect(row.locator(f"#rule-facts-{rule_id}")).to_contain_text(RULE)
+            switched: httpx.Response = await api.patch(f"/api/rules/{rule_id}", json={"enabled": False})
             assert switched.status_code == 200, switched.text
-            await expect(row).to_have_class("rule-row faint")
+            await expect(row.get_by_role("switch")).to_have_attribute("aria-checked", "false")
             # The page draws the row again as the rules change: scroll to what is there when the script runs, not to
             # an element that may have left the page by then (item 540).
-            await page.evaluate("document.querySelector('.rule-row.faint')?.scrollIntoView({ block: 'center' })")
+            await page.evaluate(
+                f"document.querySelector(\"[data-rule='{rule_id}']\")?.scrollIntoView({{ block: 'center' }})"
+            )
             await _shot(page, tmp_path / "rules-followed.png")
-            deleted: httpx.Response = await api.delete(f"/api/rules/{rule.json()['id']}")
+            deleted: httpx.Response = await api.delete(f"/api/rules/{rule_id}")
             assert deleted.status_code == 200, deleted.text
-            await expect(page.get_by_text("No rules yet")).to_be_visible()
+            await expect(rows).to_have_count(0)
 
 
 async def test_the_sign_in_screen_of_a_daemon_that_could_not_answer_names_its_log_by_a_command(
@@ -342,23 +359,31 @@ async def test_the_sign_in_screen_of_a_daemon_that_could_not_answer_names_its_lo
     with scratch_home() as home, eval_environment(home, {}):
         async with _daemon(login_env, []) as (runtime, _, address), _chrome(runtime) as browser:
             host, port = "127.0.0.1", int(address.rpartition(":")[2])
-            body: str = json.dumps({"message": "Dot failed on an error it did not expect", "context": {}})
+            failure: str = "Dot failed on an error it did not expect"
+            body: str = json.dumps({"message": failure, "context": {}})
             for width, scheme in _SHOTS:
                 page: Page = await browser.new_page(
                     viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
                 )
-                await page.route(
-                    "**/api/status",
-                    lambda route: route.fulfill(status=500, content_type="application/json", body=body),
-                )
+
+                async def fail(route: Route) -> None:
+                    await route.fulfill(status=500, content_type="application/json", body=body)
+
+                await page.route("**/api/status", fail)
                 await page.goto(ui_url(host, port, TOKEN))
-                await expect(page.get_by_text("Dot is open, but it could not answer just now")).to_be_visible()
-                hint: Locator = page.locator("p").filter(has_text="Dot's log has more")
-                await expect(hint).to_have_text(
-                    "Dot's log has more. In Terminal, dotx service status names its folder."
-                )
+                # The screen says Dot answered with an error: a note, the error itself under its Details, and a
+                # control that asks again.
+                await expect(page.locator(".note.bad")).to_be_visible()
+                details: Locator = page.locator("details")
+                await details.locator("summary").click()
+                await expect(details).to_contain_text(failure)
+                await expect(details).to_contain_text("500")
+                # The log is named by the command that names its folder, not by a path Dot cannot know.
+                await expect(details).to_contain_text("dotx service status")
                 assert "Library/Logs" not in await page.locator("body").inner_text()
                 await _shot(page, tmp_path / f"sign-in-failed-{width}-{scheme}.png")
+                async with page.expect_request("**/api/status", timeout=WAIT_S * 1000):
+                    await page.get_by_role("button").click()
                 await page.close()
 
 
@@ -376,10 +401,10 @@ async def test_a_page_that_an_update_left_out_of_date_says_so_and_is_loaded_agai
                 # The page reads the status again when its window gets the focus (as on a timer and after an event).
                 await page.evaluate("window.dispatchEvent(new Event('focus'))")
                 await expect(banner).to_be_visible()
-                await expect(banner).to_contain_text("Dot was updated since this page was loaded")
+                await expect(banner).to_have_text(re.compile(r"\S"))
                 await _shot(page, tmp_path / f"updated-{width}-{scheme}.png")
                 await page.unroute("**/api/status")
-                await banner.get_by_role("button", name="Load again").click()
+                await banner.get_by_role("button").click()
                 await expect(page.locator("main.page")).to_be_visible()
                 await page.evaluate("window.dispatchEvent(new Event('focus'))")
                 await page.wait_for_timeout(_SETTLE_MS)

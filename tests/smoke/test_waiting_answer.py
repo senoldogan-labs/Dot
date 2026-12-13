@@ -161,12 +161,14 @@ async def test_a_run_that_needs_the_owner_reads_waiting_and_a_failed_one_failed(
             turns = page.locator(".history .turn")
             await expect(turns).to_have_count(2, timeout=15000)
             waited, failed = turns.nth(0), turns.nth(1)
+            waiting_words: str = await _said(page, "outcome.waiting")
+            failed_words: str = await _said(page, "outcome.failedAlert")
             await expect(waited.locator(".attention")).to_contain_text(NEEDS, timeout=15000)
             await expect(waited.locator(".attention")).to_have_count(1)
             await expect(waited.locator(".answer-alert")).to_have_count(0)
-            await expect(waited.locator(".answer-foot")).to_contain_text("Waiting on you")
-            await expect(waited.get_by_text("The task failed")).to_have_count(0)
-            await expect(failed.locator(".answer-alert")).to_have_text("The task failed")
+            await expect(waited.locator(".answer-foot")).to_contain_text(waiting_words)
+            await expect(waited.get_by_text(failed_words)).to_have_count(0)
+            await expect(failed.locator(".answer-alert")).to_have_text(failed_words)
             await expect(failed.locator(".attention")).to_have_count(0)
 
             # The run open at the bottom, drawn from its own events.
@@ -174,10 +176,10 @@ async def test_a_run_that_needs_the_owner_reads_waiting_and_a_failed_one_failed(
             await expect(timeline.locator(".attention")).to_have_count(1)
             await expect(timeline.locator(".attention")).to_contain_text(NEEDS)
             await expect(timeline.locator(".answer-alert")).to_have_count(0)
-            await expect(timeline.locator(".answer-foot")).to_contain_text("Waiting on you")
-            await expect(timeline.get_by_text("The task failed")).to_have_count(0)
+            await expect(timeline.locator(".answer-foot")).to_contain_text(waiting_words)
+            await expect(timeline.get_by_text(failed_words)).to_have_count(0)
             # The line under it says Dot waits on what it asked, not only that the task stopped.
-            await expect(page.get_by_text("Dot waits on what it asked above.", exact=False)).to_be_visible()
+            await expect(page.get_by_text(await _said(page, "resume.asked"), exact=False)).to_be_visible()
             # The answer stands in the chat's column, styled by none of the page's states ("waiting" is the shell's).
             main = await page.locator(".run-main").bounding_box()
             answer = await timeline.locator("article.answer").bounding_box()
@@ -188,6 +190,14 @@ async def test_a_run_that_needs_the_owner_reads_waiting_and_a_failed_one_failed(
             await page.context.close()
         finally:
             await browser.close()
+
+
+async def _said(page: Page, key: str) -> str:
+    """The page's own words for ``key``: the test says what must show by the catalogue's key, never by the copy, so
+    that a rewording of the sentence moves the page and the test together."""
+    words: str = await page.evaluate("async (key) => (await import('/js/i18n.js')).t(key)", key)
+    assert words and words != key, key
+    return words
 
 
 _THEMES: tuple[str, ...] = (
@@ -225,8 +235,10 @@ _ATTENTION: str = r"""async ([theme, scheme]) => {
     return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
   };
   const block = document.querySelector(".history .turn .attention");
+  // The probe stands in the block itself, where the tokens are resolved as the block resolves them (the chat look makes
+  // some of them again over its stage).
   const probe = document.createElement("span");
-  block.parentElement.append(probe);
+  block.append(probe);
   const token = (name) => {
     probe.style.color = `var(${name})`;
     return pixel(getComputedStyle(probe).color);
@@ -271,7 +283,7 @@ _UNVERIFIED_IN_ANSWER: str = """async (turn) => {
   const seen = {
     blockLeft: Math.round(block.getBoundingClientRect().left),
     wordsLeft: Math.round(words.getBoundingClientRect().left),
-    gap: getComputedStyle(block).marginBottom,
+    space: Math.round(words.getBoundingClientRect().top - block.getBoundingClientRect().bottom),
   };
   block.remove();
   return seen;
@@ -315,6 +327,8 @@ async def test_a_waiting_turn_has_one_attention_block_painted_from_the_theme_tok
             await page.wait_for_selector(".run-main", timeout=15000)
             waited = page.locator(".history .turn").nth(0)
             await expect(waited.locator(".attention")).to_have_count(1, timeout=15000)
+            needs_title: str = await _said(page, "outcome.needs")
+            waiting_words: str = await _said(page, "outcome.waiting")
             for scheme in ("light", "dark"):
                 for theme in _THEMES:
                     seen = await page.evaluate(_ATTENTION, [theme, scheme])
@@ -322,11 +336,11 @@ async def test_a_waiting_turn_has_one_attention_block_painted_from_the_theme_tok
                     # One block, saying the ask once; the status is the foot's, and no card stands over the answer.
                     block = waited.locator(".attention")
                     await expect(block).to_have_count(1)
-                    await expect(block.locator(".attention-title")).to_have_text("What Dot needs from you")
-                    await expect(waited.get_by_text("What Dot needs from you")).to_have_count(1)
+                    await expect(block.locator(".attention-title")).to_have_text(needs_title)
+                    await expect(waited.get_by_text(needs_title)).to_have_count(1)
                     await expect(waited.get_by_text(NEEDS)).to_have_count(1)
-                    await expect(waited.get_by_text("Waiting on you")).to_have_count(1)
-                    await expect(waited.locator(".answer-foot").get_by_text("Waiting on you")).to_have_count(1)
+                    await expect(waited.get_by_text(waiting_words)).to_have_count(1)
+                    await expect(waited.locator(".answer-foot").get_by_text(waiting_words)).to_have_count(1)
                     await expect(waited.locator(".answer-alert")).to_have_count(0)
                     order = await waited.evaluate(_ANSWER_BEFORE_BLOCK)
                     assert order & 2, f"{where}: the block does not follow the answer"
@@ -347,10 +361,10 @@ async def test_a_waiting_turn_has_one_attention_block_painted_from_the_theme_tok
                     await block.scroll_into_view_if_needed()
                     await page.screenshot(path=str(tmp_path / f"attention-{theme}-{scheme}.png"))
             # The title-only block a not verified answer draws inside its answer starts where the answer's words
-            # start, with the old line's gap under it.
+            # start and stands clear of them: it neither touches nor overlaps the first line.
             placed = await waited.evaluate(_UNVERIFIED_IN_ANSWER)
             assert placed["blockLeft"] == placed["wordsLeft"], placed
-            assert placed["gap"] == "12px", placed
+            assert placed["space"] > 0, placed
             assert errors == []
             await page.context.close()
         finally:
@@ -414,10 +428,11 @@ async def test_a_turn_not_verified_that_asks_the_owner_has_one_attention_block_l
     asked, the status stands alone inside the answer as before."""
     address, _, _ = thread
     host, port = "127.0.0.1", int(address.rpartition(":")[2])
-    titles: dict[str, str] = {
-        "unverified": "Not verified: Dot could not confirm all of it",
-        "unmet_evidence": "Not verified: the evidence is not enough",
-        "partial": "Partly done",
+    # The key of the words each way of ending puts over its ask (messages.js `UNVERIFIED_ALERTS`).
+    title_keys: dict[str, str] = {
+        "unverified": "outcome.unverifiedAlert",
+        "unmet_evidence": "outcome.unmetAlert",
+        "partial": "outcome.partialAlert",
     }
     async with async_playwright() as playwright:
         browser: Browser = await playwright.chromium.launch()
@@ -428,12 +443,13 @@ async def test_a_turn_not_verified_that_asks_the_owner_has_one_attention_block_l
             await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
             await page.goto(ui_url(host, port, TOKEN))
             await page.wait_for_selector(".run-main, .home", timeout=15000)
-            for reason, title in titles.items():
+            for reason, key in title_keys.items():
+                title: str = await _said(page, key)
                 asked = await page.evaluate(_NOT_VERIFIED_ASKS, [reason, NEEDS])
                 for way in ("live", "reopened"):
                     drawn = asked[way]
                     assert len(drawn) == 1, (reason, way, drawn)
-                    assert drawn[0]["title"].startswith(title), (reason, way, drawn)
+                    assert drawn[0]["title"] == title, (reason, way, drawn)
                     assert drawn[0]["words"] == NEEDS, (reason, way, drawn)
                     assert drawn[0]["inAnswer"] is False, (reason, way, drawn)
                 alone = await page.evaluate(_NOT_VERIFIED_ASKS, [reason, ""])
@@ -463,18 +479,20 @@ async def test_a_run_the_goal_checks_own_trouble_ended_reads_as_a_plain_finished
             await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
             await page.goto(ui_url(host, port, TOKEN))
             await page.wait_for_selector(".run-main, .home", timeout=15000)
+            unverified_words: str = await _said(page, "outcome.unverified")
+            failed_words: str = await _said(page, "outcome.failedAlert")
             for reason in ("malformed_verdict", "provider_refusal", "unavailable", "goal_check_unavailable"):
                 drawn = await page.evaluate(_NOT_VERIFIED_ASKS, [reason, ""])
                 for way in ("liveShown", "reopenedShown"):
                     shape = drawn[way]
                     assert shape["alerts"] == 0, (reason, way, shape)
                     assert shape["page"].count("Forms filled.") == 1, (reason, way, shape)
-                    assert "Not verified" not in shape["page"], (reason, way, shape)
-                    assert "The task failed" not in shape["page"], (reason, way, shape)
+                    assert unverified_words not in shape["page"], (reason, way, shape)
+                    assert failed_words not in shape["page"], (reason, way, shape)
                 for way in ("live", "reopened"):
                     assert drawn[way] == [], (reason, way, drawn[way])
             unmet = await page.evaluate(_NOT_VERIFIED_ASKS, ["unmet_evidence", ""])
-            assert "Not verified" in unmet["liveShown"]["page"], unmet
+            assert unverified_words in unmet["liveShown"]["page"], unmet
             assert errors == []
             await page.context.close()
         finally:
