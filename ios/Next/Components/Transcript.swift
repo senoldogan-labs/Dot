@@ -156,7 +156,7 @@ struct CodeBlock: View {
                     copied += 1
                     showsCopied = true
                 } label: {
-                    Label(showsCopied ? String(localized: "Copied", comment: "Code block header after a copy") : String(localized: "Copy", comment: "Code block header button that copies the code"), systemImage: showsCopied ? "checkmark" : "doc.on.doc")
+                    AppLabel(showsCopied ? String(localized: "Copied", comment: "Code block header after a copy") : String(localized: "Copy", comment: "Code block header button that copies the code"), systemImage: showsCopied ? "checkmark" : "doc.on.doc", textStyle: .caption)
                         .textRole(.caption).fontWeight(.medium)
                         .foregroundStyle(Tone.secondary)
                         .frame(minWidth: Metric.hit, minHeight: Metric.hit)
@@ -339,9 +339,9 @@ struct ToolCallRow: View {
             .disabled(call.detail == nil)
             .haptic(.selection, trigger: isExpanded)
             .contextMenu {
-                Button(String(localized: "Copy", comment: "Context menu of a tool call: copies its line and detail"), systemImage: "doc.on.doc") {
+                Button {
                     UIPasteboard.general.string = [call.label, call.detail].compactMap { $0 }.joined(separator: "\n")
-                }
+                } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu of a tool call: copies its line and detail"), systemImage: "doc.on.doc") }
             }
             .accessibilityLabel(accessibilityWords)
             .accessibilityValue(call.detail == nil ? "" : (isExpanded ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure")))

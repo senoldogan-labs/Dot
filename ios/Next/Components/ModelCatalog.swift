@@ -178,7 +178,7 @@ struct ModelCatalog<Options: View>: View {
             .accessibilityAction(named: favourite) { marks = marks.togglingFavourite(row.option.ref) }
             .accessibilityIdentifier("modelCatalog.model")
             .contextMenu {
-                Button(favourite, systemImage: row.isFavourite ? "star.slash" : "star") { marks = marks.togglingFavourite(row.option.ref) }
+                Button { marks = marks.togglingFavourite(row.option.ref) } label: { AppMenuLabel(favourite, systemImage: row.isFavourite ? "star.slash" : "star") }
                     .accessibilityIdentifier("modelCatalog.star")
             }
             if managesHidden {

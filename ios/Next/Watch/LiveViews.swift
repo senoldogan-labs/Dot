@@ -201,7 +201,7 @@ struct LiveViewer<Foot: View>: View {
                         Button {
                             item.action()
                         } label: {
-                            if item.chosen { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
+                            if item.chosen { AppMenuLabel(item.title, systemImage: "checkmark") } else { Text(item.title) }
                         }
                     }
                 } label: {

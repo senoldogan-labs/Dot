@@ -53,10 +53,10 @@ struct VoicePage: View {
                     micRow(slot)
                         .swipeActions(edge: .trailing) {
                             if let uid = slot.namedUID {
-                                Button(String(localized: "Forget", comment: "Settings › Voice: removes a named microphone from the list"), systemImage: "trash", role: .destructive) {
+                                Button(role: .destructive) {
                                     order = forgetting(uid, in: order)
                                     MicSlot.write(order, .standard)
-                                }
+                                } label: { AppMenuLabel(String(localized: "Forget", comment: "Settings › Voice: removes a named microphone from the list"), systemImage: "trash") }
                             }
                         }
                 }

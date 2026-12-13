@@ -36,13 +36,13 @@ struct ChangeSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
                     }
                     if case .newFile(_, .markdown) = layout {
                         ToolbarItem(placement: .principal) { markdownPicker }
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button(String(localized: "Copy", comment: "Change sheet: copies the change's text"), systemImage: "doc.on.doc") { UIPasteboard.general.string = copiedText }
+                        Button { UIPasteboard.general.string = copiedText } label: { AppLabel(String(localized: "Copy", comment: "Change sheet: copies the change's text"), systemImage: "doc.on.doc") }
                             .accessibilityIdentifier("change.copy")
                     }
                 }

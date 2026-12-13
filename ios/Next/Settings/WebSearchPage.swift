@@ -81,25 +81,25 @@ struct WebSearchPage: View {
     private func engineMenu(_ engine: SearchEngineView, order: [String]) -> some View {
         Menu {
             if engine.on {
-                Button(String(localized: "Move up", comment: "Web search: asks this engine earlier"), systemImage: "arrow.up") {
+                Button {
                     saveOrder(movedOrder(order, engine: engine.engine, offset: -1))
-                }
+                } label: { AppMenuLabel(String(localized: "Move up", comment: "Web search: asks this engine earlier"), systemImage: "arrow.up") }
                 .disabled(order.first == engine.engine)
-                Button(String(localized: "Move down", comment: "Web search: asks this engine later"), systemImage: "arrow.down") {
+                Button {
                     saveOrder(movedOrder(order, engine: engine.engine, offset: 1))
-                }
+                } label: { AppMenuLabel(String(localized: "Move down", comment: "Web search: asks this engine later"), systemImage: "arrow.down") }
                 .disabled(order.last == engine.engine)
-                Button(String(localized: "Turn off", comment: "Web search: stops asking this engine"), systemImage: "minus.circle") {
+                Button {
                     saveOrder(order.filter { $0 != engine.engine })
-                }
+                } label: { AppMenuLabel(String(localized: "Turn off", comment: "Web search: stops asking this engine"), systemImage: "minus.circle") }
                 .disabled(order.count == 1)
             } else {
-                Button(String(localized: "Turn on", comment: "Web search: asks this engine, last"), systemImage: "plus.circle") { saveOrder(order + [engine.engine]) }
+                Button { saveOrder(order + [engine.engine]) } label: { AppMenuLabel(String(localized: "Turn on", comment: "Web search: asks this engine, last"), systemImage: "plus.circle") }
             }
             if engine.engine != "browser" {
-                Button(String(localized: "Try a search", comment: "Web search: one search with this engine"), systemImage: "magnifyingglass") {
+                Button {
                     Task { await tryEngine(engine) }
-                }
+                } label: { AppMenuLabel(String(localized: "Try a search", comment: "Web search: one search with this engine"), systemImage: "magnifyingglass") }
             }
         } label: {
             ListRow(

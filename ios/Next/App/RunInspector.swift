@@ -91,7 +91,7 @@ struct RunInspector: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(InspectorPart.listTitle, systemImage: "slider.horizontal.3") { customizing = true }
+                Button { customizing = true } label: { AppLabel(InspectorPart.listTitle, systemImage: "slider.horizontal.3") }
                     .accessibilityIdentifier("inspector.customize")
             }
         }

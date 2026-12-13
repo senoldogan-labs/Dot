@@ -236,7 +236,7 @@ struct AgentProfilePage: View {
                     Notice(tone: .warn, message: String(localized: "Paused: its schedules start nothing by themselves.", comment: "Agents: a paused agent"), dismiss: nil)
                 }
                 Button { Task { await openChat(detail) } } label: {
-                    Label(String(localized: "Chat with \(record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"), systemImage: "bubble.left.and.bubble.right")
+                    AppLabel(String(localized: "Chat with \(record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"), systemImage: "bubble.left.and.bubble.right")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())

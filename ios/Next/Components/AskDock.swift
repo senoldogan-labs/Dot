@@ -92,7 +92,7 @@ struct AskDock: View {
             }
             if let stop = actions.stop, !folded {
                 Button(action: stop) {
-                    Label(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill").frame(maxWidth: .infinity)
+                    AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(DestructiveButtonStyle())
                     .accessibilityHint(String(localized: "Stops the task that waits for this answer", comment: "VoiceOver hint of Stop in the ask dock"))
@@ -471,7 +471,7 @@ struct AskCard: View {
                 Button {
                     choosingFile = field.name
                 } label: {
-                    Label(String(localized: "Choose a file", comment: "Ask dock: picks the key file a card of secrets asks for"), systemImage: "doc.badge.plus")
+                    AppLabel(String(localized: "Choose a file", comment: "Ask dock: picks the key file a card of secrets asks for"), systemImage: "doc.badge.plus")
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("secret.file." + field.name)
@@ -531,18 +531,18 @@ struct AskCard: View {
                 Rectangle().fill(Tone.onAction.opacity(0.3)).frame(width: 1, height: 20).accessibilityHidden(true)
                 Menu {
                     Button { actions.decide(ask, true, "", false) } label: {
-                        Label(String(localized: "Allow once", comment: "Ask dock: allows this step once"), systemImage: "checkmark")
+                        AppMenuLabel(String(localized: "Allow once", comment: "Ask dock: allows this step once"), systemImage: "checkmark")
                         Text(String(localized: "Asks again next time", comment: "Ask dock menu: what Allow once does"))
                     }
                     Button { actions.decide(ask, true, "", true) } label: {
-                        Label(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"), systemImage: "shield")
+                        AppMenuLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"), systemImage: "shield")
                         Text(String(localized: "Steps of this kind go without asking in this chat", comment: "Ask dock menu: what Always allow in this chat does"))
                     }
                     if !allowAll.isEmpty {
                         Button {
                             for each in allowAll { actions.decide(each, true, "", false) }
                         } label: {
-                            Label(String(localized: "Allow all", comment: "Ask dock menu: allows every waiting step of the run that may hold"), systemImage: "checkmark.circle")
+                            AppMenuLabel(String(localized: "Allow all", comment: "Ask dock menu: allows every waiting step of the run that may hold"), systemImage: "checkmark.circle")
                             Text(String(localized: "Approve \(allowAll.count) actions", comment: "Ask dock menu: how many steps Allow all approves; the argument is the count"))
                         }
                         // The subtitle is drawn but iOS 26 leaves a menu item's subtitle out of the accessibility tree:

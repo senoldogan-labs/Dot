@@ -60,7 +60,7 @@ struct ConnectAppsSheet: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close) { dismiss() }
+                        Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
                     }
                     if let apps = sources.value.map(directory) {
                         ToolbarItem(placement: .primaryAction) { connectedPill(apps.filter(\.isConnected).count) }
@@ -786,7 +786,7 @@ struct LogoTile: View {
         if let asset = logoAsset(logo) {
             Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.52, height: size * 0.52)
         } else if let symbol = glyphSymbol(glyph) {
-            Image(systemName: symbol).font(.system(size: size * 0.42, weight: .regular))
+            AppGlyph(name: symbol, size: size * 0.42, font: .system(size: size * 0.42, weight: .regular))
         } else {
             Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.42, weight: .semibold))
         }

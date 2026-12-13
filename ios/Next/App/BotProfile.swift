@@ -67,10 +67,10 @@ struct BotProfile: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if bot.record.pausedAt == nil {
-                            Button(String(localized: "Pause bot", comment: "Bot profile menu: its routines stop starting by themselves"), systemImage: "pause.circle") { setPaused(bot, true) }
+                            Button { setPaused(bot, true) } label: { AppMenuLabel(String(localized: "Pause bot", comment: "Bot profile menu: its routines stop starting by themselves"), systemImage: "pause.circle") }
                                 .accessibilityIdentifier("profile.pause")
                         } else {
-                            Button(String(localized: "Resume bot", comment: "Bot profile menu: its routines start again"), systemImage: "play.circle") { setPaused(bot, false) }
+                            Button { setPaused(bot, false) } label: { AppMenuLabel(String(localized: "Resume bot", comment: "Bot profile menu: its routines start again"), systemImage: "play.circle") }
                                 .accessibilityIdentifier("profile.resume")
                         }
                     } label: {

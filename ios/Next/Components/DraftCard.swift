@@ -125,7 +125,7 @@ struct DraftCard: View {
             // A line of its own, so the row of buttons stays three wide on the narrowest phone.
             if let mailbox = draft?.mailbox, let place = URL(string: mailbox.link), place.scheme == "https" {
                 Link(destination: place) {
-                    Label(mailbox.provider == "google" ? String(localized: "Open in Gmail", comment: "Draft card: opens the draft in the owner's Gmail") : String(localized: "Open in Outlook", comment: "Draft card: opens the draft in the owner's Outlook"), systemImage: "arrow.up.right.square")
+                    AppLabel(mailbox.provider == "google" ? String(localized: "Open in Gmail", comment: "Draft card: opens the draft in the owner's Gmail") : String(localized: "Open in Outlook", comment: "Draft card: opens the draft in the owner's Outlook"), systemImage: "arrow.up.right.square", textStyle: .footnote)
                         .textRole(.footnote)
                 }
                 .accessibilityIdentifier("draft.open")

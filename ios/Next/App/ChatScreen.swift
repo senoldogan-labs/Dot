@@ -1212,16 +1212,16 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder private var header: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") { panel = .inspector }
-            Button(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") { panel = .agents }
+            Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
+            Button { panel = .agents } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") }
             Menu {
-                Button(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") { panel = .gallery }
+                Button { panel = .gallery } label: { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
                 if let call {
-                    Button(String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"), systemImage: "phone", action: call)
+                    Button(action: call) { AppMenuLabel(String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"), systemImage: "phone") }
                         .accessibilityIdentifier("chat.call")
                 }
                 if let sendResult {
-                    Button(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left", action: sendResult)
+                    Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
                         .accessibilityIdentifier("chat.sendResult")
                 }
             } label: {

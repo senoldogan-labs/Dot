@@ -404,14 +404,14 @@ struct ChatListView: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 let allPinned: Bool = !pickedRows.isEmpty && pickedRows.allSatisfy { $0.summary.pinnedAt != nil }
-                Button(allPinned ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: allPinned ? "pin.slash" : "pin") { pinPicked() }
+                Button { pinPicked() } label: { AppLabel(allPinned ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: allPinned ? "pin.slash" : "pin") }
                     .disabled(pickedRows.isEmpty)
                     .accessibilityIdentifier("chats.pinPicked")
                 Spacer()
                 Text(String(localized: "\(pickedRows.count) selected", comment: "Chat list select mode: how many chats are checked")).textRole(.footnote).foregroundStyle(Tone.secondary)
                     .accessibilityIdentifier("chats.pickedCount")
                 Spacer()
-                Button(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", role: .destructive) { deletingPicked = true }
+                Button(role: .destructive) { deletingPicked = true } label: { AppLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
                     .tint(Tone.failure)
                     .disabled(pickedRows.allSatisfy(isWorking))
                     .accessibilityIdentifier("chats.deletePicked")
@@ -479,31 +479,31 @@ struct ChatListView: View {
                         // In select mode a row only takes its check: no swipe, no menu.
                         .swipeActions(edge: .leading) {
                             if !selecting {
-                                Button(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") {
+                                Button {
                                     model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
-                                }
+                                } label: { AppMenuLabel(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") }
                                 .tint(Tone.glyph)
                             }
                         }
                         // A swipe hides the chat (item 2465): Delete stays in the menu, with its confirmation.
                         .swipeActions(edge: .trailing) {
                             if !selecting {
-                                Button(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") { hide(row) }
+                                Button { hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
                                     .tint(Tone.glyph)
                             }
                         }
                         .contextMenu {
                             if !selecting {
-                                Button(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") {
+                                Button {
                                     newTitle = row.summary.title
                                     renaming = row
-                                }
-                                Button(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") {
+                                } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") }
+                                Button {
                                     model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
-                                }
-                                Button(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several"), systemImage: "checkmark.circle") { beginSelecting(with: row) }
-                                Button(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") { hide(row) }
-                                Button(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", role: .destructive) { askOrDelete(row) }
+                                } label: { AppMenuLabel(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") }
+                                Button { beginSelecting(with: row) } label: { AppMenuLabel(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several"), systemImage: "checkmark.circle") }
+                                Button { hide(row) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
+                                Button(role: .destructive) { askOrDelete(row) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
                             }
                         }
                 }
@@ -560,11 +560,11 @@ struct HiddenChatsList: View {
                 .listRowSeparatorTint(Tone.separator)
                 .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
                 .swipeActions(edge: .trailing) {
-                    Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") { unhide(row) }
+                    Button { unhide(row) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                         .tint(Tone.glyph)
                 }
                 .contextMenu {
-                    Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") { unhide(row) }
+                    Button { unhide(row) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                 }
                 .accessibilityIdentifier("hidden.row")
             }
@@ -1039,7 +1039,7 @@ struct HelperChatSheet: View {
                 .environment(\.helperHop, HelperHop(parent: parent, current: current, select: { current = $0 }, back: { close() }))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
                             .accessibilityIdentifier("helperChat.close")
                     }
                 }

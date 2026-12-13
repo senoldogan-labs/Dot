@@ -74,7 +74,7 @@ struct PairingView: View {
     /// The two ways: scan (primary) and type (secondary, which opens the fields).
     @ViewBuilder private var ways: some View {
         VStack(spacing: Space.s) {
-            Button(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder") { scanning = true }
+            Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder") }
                 .buttonStyle(PrimaryButtonStyle())
                 .frame(maxWidth: .infinity)
             if !typing {

@@ -49,9 +49,9 @@ struct OwnerLinesSection: View {
                         .buttonStyle(RowPressStyle())
                         .accessibilityIdentifier("memory.ownerLine")
                         .contextMenu {
-                            Button(String(localized: "Delete", comment: "Browser: delete the profile"), systemImage: "trash", role: .destructive) {
+                            Button(role: .destructive) {
                                 Task { await save(section.ownerLines.enumerated().filter { $0.offset != index }.map(\.element)) }
-                            }
+                            } label: { AppMenuLabel(String(localized: "Delete", comment: "Browser: delete the profile"), systemImage: "trash") }
                         }
                     }
                     Button {

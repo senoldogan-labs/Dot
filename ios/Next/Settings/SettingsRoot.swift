@@ -39,7 +39,7 @@ struct SettingsSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search settings", comment: "Settings: the search field's placeholder"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
                         .accessibilityIdentifier("settings.close")
                 }
             }
@@ -148,7 +148,7 @@ struct SettingsSheet: View {
         if failsafe.value?.engaged == true {
             VStack(alignment: .leading, spacing: Space.s) {
                 Notice(tone: .warn, message: String(localized: "Everything is stopped: no task starts, and schedules wait until you start tasks again.", comment: "Settings: the emergency stop holds"), dismiss: nil)
-                Button(String(localized: "Release the stop", comment: "Settings: lets Dot work again after the emergency stop"), systemImage: "play.circle") {
+                Button {
                     Task {
                         releasing = true
                         switch await model.write({ api throws(DaemonRequestError) in try await api.releaseFailsafe() }) {
@@ -157,7 +157,7 @@ struct SettingsSheet: View {
                         }
                         releasing = false
                     }
-                }
+                } label: { AppLabel(String(localized: "Release the stop", comment: "Settings: lets Dot work again after the emergency stop"), systemImage: "play.circle") }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(releasing)
             }

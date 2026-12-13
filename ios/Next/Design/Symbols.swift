@@ -144,6 +144,55 @@ struct AppGlyph: View {
     }
 }
 
+/// A button's words with their glyph before them (item 3067): what `Button` and `Label` drew from a
+/// `systemImage:` name, drawn through `AppSymbol` instead, so a row, a pill and a toolbar button carry Dot's icon
+/// where the table maps the name and the system symbol where it keeps it. The glyph is 20 pt at the body size and
+/// grows with it, as the system symbol beside the words did; a site whose words are set smaller passes the text
+/// style they are set in, and the glyph starts smaller and grows with that style instead. Inside a `Menu`, a
+/// `.contextMenu` or `.swipeActions` this label's composed glyph would be dropped (see `AppMenuLabel`), so those
+/// sites use that label, not this one.
+struct AppLabel: View {
+    let title: String
+    let systemImage: String
+    @ScaledMetric private var size: CGFloat
+
+    init(_ title: String, systemImage: String, textStyle: Font.TextStyle = .body) {
+        self.title = title
+        self.systemImage = systemImage
+        let base: CGFloat =
+            switch textStyle {
+            case .caption, .caption2: 14
+            case .footnote, .subheadline: 16
+            default: 20
+            }
+        _size = ScaledMetric(wrappedValue: base, relativeTo: textStyle)
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: { AppGlyph(name: systemImage, size: size) }
+    }
+}
+
+/// A menu item's words with their glyph before them (item 3067): `AppLabel` for the sites SwiftUI turns into a
+/// native menu or swipe item — inside a `Menu`, a `.contextMenu` or `.swipeActions`, and in `ChoiceMenuRow`.
+/// Those items take their image only from a plain `Image`; `AppGlyph`'s composed view (resizable, framed, rotated,
+/// badged) is not carried over, so the item would show its title alone. The icon here is therefore the plain
+/// template `DotIcon.image` where `AppSymbol.menuImage` maps the name to one, and the plain system symbol where
+/// it does not.
+struct AppMenuLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: { AppSymbol.menuImage(systemImage) }
+    }
+}
+
 /// What a system symbol name the app uses draws as (item 3067): Dot's own icon, or the system symbol kept by
 /// design. The table is item 3066's mapping (`roadmap/3066.md`) for every name the iPhone interface uses, plus
 /// `checklist.checked`, `graduationcap` and `macwindow`, which that table missed. It is explicit, not a silent
@@ -156,6 +205,21 @@ enum AppSymbol: Equatable, Sendable {
     case keepSF
 
     static func of(_ name: String) -> AppSymbol? { table[name] }
+
+    /// The Dot icon a native menu or swipe item can draw for `name`, or `nil` where the item keeps the system
+    /// symbol: a mapping that needs a rotation (`arrow.down`, `arrow.up.right`, `chevron.up`) or the badge dot
+    /// (`bell.badge`) cannot be carried by the plain `Image` those items take, so it keeps its system symbol in
+    /// menus, as does every name the table keeps or does not list.
+    static func menuIcon(_ name: String) -> DotIcon? {
+        if case .icon(let icon, 0, false) = table[name] { icon } else { nil }
+    }
+
+    /// The plain image a native menu or swipe item draws for `name`: Dot's template icon where `menuIcon` maps
+    /// the name to one, the system symbol otherwise. No frame, rotation or overlay: those are what the native
+    /// item drops.
+    static func menuImage(_ name: String) -> Image {
+        menuIcon(name)?.image ?? Image(systemName: name)
+    }
 
     static let table: [String: AppSymbol] = [
         "apple.terminal": .keepSF,
@@ -219,10 +283,12 @@ enum AppSymbol: Equatable, Sendable {
         "cup.and.saucer": .keepSF,
         "cursorarrow.click": .keepSF,
         "desktopcomputer": .icon(.monitor, rotation: 0, badge: false),
+        "doc": .icon(.fileText, rotation: 0, badge: false),
         "doc.badge.plus": .icon(.fileText, rotation: 0, badge: false),
         "doc.on.clipboard": .icon(.fileText, rotation: 0, badge: false),
         "doc.on.doc": .icon(.fileText, rotation: 0, badge: false),
         "doc.questionmark": .icon(.fileText, rotation: 0, badge: false),
+        "doc.richtext": .icon(.fileText, rotation: 0, badge: false),
         "doc.text": .icon(.fileText, rotation: 0, badge: false),
         "doc.viewfinder": .keepSF,
         "dot.radiowaves.left.and.right": .icon(.vibrate, rotation: 0, badge: false),
@@ -323,6 +389,7 @@ enum AppSymbol: Equatable, Sendable {
         "shield": .icon(.shieldCheck, rotation: 0, badge: false),
         "shippingbox": .keepSF,
         "slider.horizontal.3": .icon(.settings, rotation: 0, badge: false),
+        "sparkle": .keepSF,
         "sparkles": .icon(.zap, rotation: 0, badge: false),
         "speaker.wave.2": .keepSF,
         "square": .keepSF,
@@ -340,6 +407,7 @@ enum AppSymbol: Equatable, Sendable {
         "stop.circle.fill": .keepSF,
         "stop.fill": .keepSF,
         "sun.max": .icon(.sun, rotation: 0, badge: false),
+        "target": .keepSF,
         "tablecells": .keepSF,
         "terminal": .keepSF,
         "text.alignleft": .icon(.list, rotation: 0, badge: false),

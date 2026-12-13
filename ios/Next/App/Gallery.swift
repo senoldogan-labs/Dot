@@ -386,17 +386,11 @@ struct SampleChatScreen: View {
         .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button(
-                    String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"),
-                    systemImage: "folder"
-                ) { panel = .files }
-                Button(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") {
+                Button { panel = .files } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
+                Button {
                     panel = .agents
-                }
-                Button(
-                    String(localized: "The Mac's screen", comment: "Chat header quick panel: the Mac's live screen"),
-                    systemImage: "desktopcomputer"
-                ) { panel = .screen }
+                } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") }
+                Button { panel = .screen } label: { AppLabel(String(localized: "The Mac's screen", comment: "Chat header quick panel: the Mac's live screen"), systemImage: "desktopcomputer") }
             }
         }
         .sheet(item: $panel) { panel in
