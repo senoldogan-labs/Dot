@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Watching from the phone (items 1837-1839): the Mac's screen, a run's browser cast, and the takeover of a run's page.
 
@@ -90,16 +91,20 @@ extension DaemonAPI {
 }
 
 /// Hands a data task's chunks to a stream, and its end or failure. The delegate of one session, called on its queue.
-final class ChunkReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class ChunkReceiver: NSObject, URLSessionDataDelegate, Sendable {
     private let path: String
     private let opened: @Sendable (HTTPURLResponse) -> Void
     private let chunk: @Sendable (Data) -> Void
     private let finish: @Sendable ((any Error)?) -> Void
     /// What a transfer that got no answer is to the reader, once the connection's proof was dropped (`DaemonAPI.lost`).
     private let lost: @Sendable (URLError) async -> DaemonRequestError
-    // Set on the session's serial delegate queue only.
-    private var refusedCode: Int?
-    private var refusedBody: Data = Data()
+    // The refused answer's code and body, set on the session's serial delegate queue only.
+    private struct Held {
+        var refusedCode: Int?
+        var refusedBody: Data = Data()
+    }
+
+    private let held: Mutex<Held> = Mutex(Held(refusedCode: nil))
 
     init(
         path: String, opened: @escaping @Sendable (HTTPURLResponse) -> Void,
@@ -123,7 +128,7 @@ final class ChunkReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable
             return
         }
         if !(200..<300).contains(http.statusCode) {
-            refusedCode = http.statusCode
+            held.withLock { $0.refusedCode = http.statusCode }
         } else {
             opened(http)
         }
@@ -131,16 +136,19 @@ final class ChunkReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        if refusedCode != nil {
-            if refusedBody.count < 2000 { refusedBody.append(data.prefix(2000 - refusedBody.count)) }
-            return
+        let refused: Bool = held.withLock { held in
+            guard held.refusedCode != nil else { return false }
+            if held.refusedBody.count < 2000 { held.refusedBody.append(data.prefix(2000 - held.refusedBody.count)) }
+            return true
         }
+        if refused { return }
         chunk(data)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        if let refusedCode {
-            finish(DaemonRequestError.status(path: path, code: refusedCode, body: String(decoding: refusedBody, as: UTF8.self)))
+        let refused: (Int, Data)? = held.withLock { held in held.refusedCode.map { ($0, held.refusedBody) } }
+        if let (code, body) = refused {
+            finish(DaemonRequestError.status(path: path, code: code, body: String(decoding: body, as: UTF8.self)))
         } else if let error = error as? URLError, error.code == .cancelled {
             finish(nil)
         } else if let error {

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 import os
 
 /// What the device knows of its link: whether it reaches anything, and over what (a change of interface, Wi-Fi to
@@ -19,15 +20,18 @@ public struct LinkState: Sendable, Equatable {
 
 /// The device's link, watched. `report` is what the
 /// system's path monitor calls and what a test calls to play a link that goes, comes back or changes interface.
-public final class LinkWatcher: @unchecked Sendable {
-    private let lock: NSLock = NSLock()
-    private var current: LinkState
-    private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
-    private var monitor: NWPathMonitor?
+public final class LinkWatcher: Sendable {
+    private struct Held {
+        var current: LinkState
+        var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
+        var monitor: NWPathMonitor?
+    }
+
+    private let held: Mutex<Held>
 
     /// A watcher told by `report` alone (tests).
     public init(initial: LinkState) {
-        current = initial
+        held = Mutex(Held(current: initial))
     }
 
     /// A watcher that listens to the system's path.
@@ -41,35 +45,42 @@ public final class LinkWatcher: @unchecked Sendable {
             watcher?.report(LinkState(online: path.status == .satisfied, interface: path.status == .satisfied ? interface : "none"))
         }
         monitor.start(queue: DispatchQueue(label: "dev.dotagent.phone.next.link", qos: .utility))
-        watcher.monitor = monitor
+        watcher.held.withLock { $0.monitor = monitor }
         return watcher
     }
 
-    deinit { monitor?.cancel() }
+    deinit {
+        let monitor: NWPathMonitor? = held.withLock { held in
+            let taken: NWPathMonitor? = held.monitor
+            held.monitor = nil
+            return taken
+        }
+        monitor?.cancel()
+    }
 
-    public var state: LinkState { lock.withLock { current } }
+    public var state: LinkState { held.withLock { $0.current } }
 
     /// Changes of the link, the present state first.
     public func updates() -> AsyncStream<LinkState> {
         let (stream, continuation): (AsyncStream<LinkState>, AsyncStream<LinkState>.Continuation) = AsyncStream.makeStream(
             of: LinkState.self, bufferingPolicy: .bufferingNewest(8))
         let id: UUID = UUID()
-        let now: LinkState = lock.withLock {
-            watchers[id] = continuation
-            return current
+        let now: LinkState = held.withLock { held in
+            held.watchers[id] = continuation
+            return held.current
         }
         continuation.yield(now)
         continuation.onTermination = { [weak self] _ in
-            self?.lock.withLock { self?.watchers[id] = nil }
+            self?.held.withLock { $0.watchers[id] = nil }
         }
         return stream
     }
 
     public func report(_ next: LinkState) {
-        let tell: [AsyncStream<LinkState>.Continuation] = lock.withLock {
-            guard next != current else { return [] }
-            current = next
-            return Array(watchers.values)
+        let tell: [AsyncStream<LinkState>.Continuation] = held.withLock { held in
+            guard next != held.current else { return [] }
+            held.current = next
+            return Array(held.watchers.values)
         }
         for watcher in tell { watcher.yield(next) }
     }

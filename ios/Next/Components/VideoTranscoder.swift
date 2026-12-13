@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import Synchronization
 
 /// What a video sent to Dot is made into (item 1933): H.264 at a target bitrate, not one of the system's presets, whose
 /// size follows the picture (a 720p preset made 26 MB per 30 s: 7 Mbps). 1.8 Mbps of video and 80 kbps of AAC make a
@@ -237,15 +238,23 @@ private final class TranscodeJob: @unchecked Sendable {
 }
 
 /// Which of an export's inputs have no more samples; touched on the export's queue alone.
-private final class PendingInputs: @unchecked Sendable {
-    private var open: Int
-    private var closedInputs: Set<ObjectIdentifier> = []
+private final class PendingInputs: Sendable {
+    private struct Held {
+        var open: Int
+        var closedInputs: Set<ObjectIdentifier> = []
+    }
 
-    init(count: Int) { open = count }
+    private let held: Mutex<Held>
 
-    var allClosed: Bool { open == 0 }
-    func closed(_ input: AVAssetWriterInput) -> Bool { closedInputs.contains(ObjectIdentifier(input)) }
+    init(count: Int) { held = Mutex(Held(open: count)) }
+
+    var allClosed: Bool { held.withLock { $0.open == 0 } }
+    func closed(_ input: AVAssetWriterInput) -> Bool {
+        held.withLock { $0.closedInputs.contains(ObjectIdentifier(input)) }
+    }
     func close(_ input: AVAssetWriterInput) {
-        if closedInputs.insert(ObjectIdentifier(input)).inserted { open -= 1 }
+        held.withLock { held in
+            if held.closedInputs.insert(ObjectIdentifier(input)).inserted { held.open -= 1 }
+        }
     }
 }

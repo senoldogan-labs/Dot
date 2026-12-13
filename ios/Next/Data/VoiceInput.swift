@@ -3,6 +3,7 @@ import DotEngine
 import Foundation
 import Observation
 import Speech
+import Synchronization
 import os
 
 /// Voice typing in the composer (PLAN §24, owner-refs/ref-voice-recording.png): the microphone turns the composer into a
@@ -473,11 +474,10 @@ final class VoiceTap: @unchecked Sendable {
         let given: GivenOnce = GivenOnce()
         var error: NSError?
         converter.convert(to: out, error: &error) { _, status in
-            if given.done {
+            guard given.take() else {
                 status.pointee = .noDataNow
                 return nil
             }
-            given.done = true
             status.pointee = .haveData
             return buffer
         }
@@ -485,7 +485,19 @@ final class VoiceTap: @unchecked Sendable {
         return Data(bytes: samples, count: Int(out.frameLength) * 2)
     }
 
-    private final class GivenOnce: @unchecked Sendable { var done: Bool = false }
+    /// Hands its buffer once: the converter's input block may call from its own thread, so the flag is a lock.
+    private final class GivenOnce: Sendable {
+        private let done: Mutex<Bool> = Mutex(false)
+
+        /// True the first time, false after.
+        func take() -> Bool {
+            done.withLock { done in
+                let first: Bool = !done
+                done = true
+                return first
+            }
+        }
+    }
 }
 
 /// The Mac's stream of one go: opened at once, fed the pieces in the order they were recorded (one sender, so the
