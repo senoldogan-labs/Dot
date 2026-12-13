@@ -605,7 +605,7 @@ final class OutboxTests: XCTestCase {
     /// The actor is open while `quiesce` waits for the sending: a `start()` or a `retry()` in that wait cleared the
     /// suspension or started a drain, after which the outbox was not quiet when `quiesce` returned.
     func testAStartInTheWaitOfAQuiesceDoesNotStartTheOutboxAgain() async throws {
-        let gate: Gate = Gate()
+        let gate: StuckGate = StuckGate()
         let outbox: Outbox = Outbox(
             directory: folder, api: daemon.api(), link: LinkWatcher(initial: .up), clock: clock, policy: quick, jitter: { 0 },
             maySend: { _ in
@@ -836,7 +836,7 @@ final class OutboxTests: XCTestCase {
 }
 
 /// Holds callers until it is opened, and cannot be cancelled out of the wait (a drain stuck where a quiesce cannot reach it).
-actor Gate {
+actor StuckGate {
     private var isOpen: Bool = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
