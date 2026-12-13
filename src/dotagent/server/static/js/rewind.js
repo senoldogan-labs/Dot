@@ -92,6 +92,8 @@ export async function rewindChat(runId, files) {
     return cut;
   } catch (error) {
     releaseRewind(runId);
+    // No request is in flight now. A reload has a different tab id and can recover the note immediately.
+    keepNotes(notes().map((note) => (note.runId === runId && note.tab === TAB ? { ...note, beat: 0 } : note)));
     throw error;
   }
 }

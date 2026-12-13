@@ -145,3 +145,26 @@ test("a tab looks again at the note of a tab it left alone, when that tab has sa
   assert.deepEqual(browser.drafts.get("run_1"), { text: "the message", files: [] }, "with no event to bring the tab back");
   assert.deepEqual(notes(browser), []);
 });
+
+test("a retry after a lost response leaves no second note for another tab to recover", async () => {
+  const browser = new Browser();
+  const a = await browser.openRewinds("lost");
+  const b = await browser.openRewinds("observer");
+  a.state.request = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(a.rewind.rewindChat("run_2", "keep"), /offline/);
+  const held = holdsRewind(a);
+  const retry = a.rewind.rewindChat("run_2", "keep");
+  hasAnswer(b);
+  try {
+    await b.rewind.recoverRewinds();
+    assert.deepEqual(b.state.requests, []);
+    assert.equal(notes(browser).length, 1);
+  } finally {
+    held.answer(CUT);
+    await retry;
+    a.rewind.endRewind("run_2");
+    await b.close();
+  }
+});
