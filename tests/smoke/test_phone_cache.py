@@ -249,11 +249,17 @@ async def test_a_chat_the_phone_keeps_only_the_newest_events_of_says_that_steps_
             assert await page.locator(".steps-not-shown").count() == 0
             await until_kept(page, chats=1, lists=2)
             await keep_shell(page)
+            # A warm shell is not yet a drawn chat. See the saved run in the controlled page and wait for its module.
+            await expect(page.locator(".steps-not-shown")).to_contain_text(
+                "this phone keeps only the newest part of it", timeout=20_000
+            )
+            await until_true(page, "async () => (await caches.match('/js/views/run.js')) !== undefined")
             await page.close()
 
             await context.set_offline(True)
             again: Page = await context.new_page()
-            await again.goto(f"{working.address}/#/runs/{working.run.id}")
+            response = await again.goto(f"{working.address}/#/runs/{working.run.id}")
+            assert response is not None and response.from_service_worker
             note = again.locator(".steps-not-shown")
             await expect(note).to_be_visible(timeout=20_000)
             await expect(note).to_contain_text("this phone keeps only the newest part of it")
