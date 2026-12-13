@@ -102,6 +102,7 @@ def not_yet_taken_back(plan: UndoPlan) -> tuple[UndoStep, ...]:
         if step.state in ("conflict", "cannot")
         else step.model_copy(update={"state": "cannot", "reason": FILES_NOT_DONE})
         for step in plan.steps
+        if step.state != "as_before"
     )
 
 

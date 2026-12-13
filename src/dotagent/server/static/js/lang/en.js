@@ -212,6 +212,7 @@ const CORE = {
   "run.retryKeep": "Retry",
   "run.wentBack": "The chat went back to before your message.",
   "rewind.recovered": "The chat went back to before your message, but the answer did not reach this page. Your message is back in its box.",
+  "rewind.busy": "This message is already being edited or retried.",
   "rewind.open": "Open",
   "run.wentBackFilesOne": "The chat went back to before your message, and {count} file is as it was.",
   "run.wentBackFilesMany": "The chat went back to before your message, and {count} files are as they were.",

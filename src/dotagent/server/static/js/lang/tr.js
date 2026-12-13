@@ -206,6 +206,7 @@ const CORE = {
   "run.retryKeep": "Yeniden dene",
   "run.wentBack": "Sohbet mesajınızdan öncesine döndü.",
   "rewind.recovered": "Sohbet mesajından önceye döndü ama yanıt bu sayfaya ulaşmadı. Mesajın kutusuna geri kondu.",
+  "rewind.busy": "Bu mesaj zaten düzenleniyor veya yeniden gönderiliyor.",
   "rewind.open": "Aç",
   "run.wentBackFilesOne": "Sohbet mesajınızdan öncesine döndü ve {count} dosya eski hâline geldi.",
   "run.wentBackFilesMany": "Sohbet mesajınızdan öncesine döndü ve {count} dosya eski hâline geldi.",

@@ -77,7 +77,9 @@ async def test_a_revert_whose_files_step_fails_leaves_a_receipt_that_names_the_f
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    plan: UndoPlan = UndoPlan(steps=(_step("/w/a.txt", "ready"), _step("/w/b.txt", "conflict")), folders=())
+    plan: UndoPlan = UndoPlan(
+        steps=(_step("/w/a.txt", "ready"), _step("/w/b.txt", "conflict"), _step("/w/c.txt", "as_before")), folders=()
+    )
 
     async def planned(runtime: object, runs: object) -> UndoPlan:
         return plan

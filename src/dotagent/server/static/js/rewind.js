@@ -32,6 +32,7 @@ function keepNotes(next) {
 
 /** Let go of the notes of the rewind of `runId`: its message is in a box for good. */
 export function endRewind(runId) {
+  releaseRewind(runId);
   keepNotes(ended(notes(), runId));
 }
 
@@ -60,9 +61,15 @@ async function receiptOf(runId) {
   }
 }
 
-// The rewinds this page is asking for now: their notes are not recovered under them.
-/** @type {Set<string>} */
-const asking = new Set();
+// Retry still owns the note while sending the message again, even after the rewind answered.
+/** @type {Map<string, number>} */
+const asking = new Map();
+
+/** Stop telling the other tabs this page owns the rewind. On a lost answer the note stays for recovery. */
+function releaseRewind(runId) {
+  clearInterval(asking.get(runId));
+  asking.delete(runId);
+}
 
 /**
  * Rewind the chat to before the message of the run `runId` (Edit from here, Retry) and give the daemon's answer: the message
@@ -74,14 +81,24 @@ const asking = new Set();
  * @returns {Promise<import("./rewindrules.js").Cut>}
  */
 export async function rewindChat(runId, files) {
+  if (asking.has(runId)) {
+    throw new Error(t("rewind.busy"));
+  }
   keepNotes(begun(notes(), runId, Date.now(), TAB));
-  asking.add(runId);
-  // The other tabs of the browser read the note: it says, while the answer is awaited, that this tab is still at it.
-  const beating = setInterval(() => keepNotes(beaten(notes(), runId, Date.now(), TAB)), BEAT_MS);
+  asking.set(runId, setInterval(() => keepNotes(beaten(notes(), runId, Date.now(), TAB)), BEAT_MS));
   try {
-    const cut = await api.post(`/runs/${runId}/rewind`, { files });
+    const cut = await requestRewind(runId, files);
     noteRewound(runId, cut);
     return cut;
+  } catch (error) {
+    releaseRewind(runId);
+    throw error;
+  }
+}
+
+async function requestRewind(runId, files) {
+  try {
+    return await api.post(`/runs/${runId}/rewind`, { files });
   } catch (error) {
     // The daemon's refusal (a 409: the chat was rewound already, by another page or an earlier try) is its word that it made
     // nothing now, and is told as it is: the receipt of that earlier rewind is not this page's to take, or its message would
@@ -93,13 +110,9 @@ export async function rewindChat(runId, files) {
     }
     const made = await receiptOf(runId);
     if ("cut" in made) {
-      noteRewound(runId, made.cut);
       return made.cut;
     }
     throw error;
-  } finally {
-    clearInterval(beating);
-    asking.delete(runId);
   }
 }
 
@@ -124,7 +137,7 @@ export async function recoverRewinds() {
   const now = Date.now();
   // What this tab asks for now is its own, and a note of another tab that is at its rewind is that tab's: it is looked at
   // again when that tab has said nothing for a while, in case it was put away or killed (item 3073).
-  const due = notes().filter((held) => !(held.tab === TAB && asking.has(held.runId)) && !heldElsewhere(held, TAB, now));
+  const due = notes().filter((held) => !asking.has(held.runId) && !heldElsewhere(held, TAB, now));
   const wake = lookAgainAt(notes(), TAB, now);
   if (wake !== null) {
     lookAgain = setTimeout(() => recoverRewinds().catch((error) => console.warn("a rewound message could not be given back", error)), wake - now);

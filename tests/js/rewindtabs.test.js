@@ -51,6 +51,26 @@ test("a tab does not turn the message of a rewind another tab is at into a draft
   assert.deepEqual(await asking, CUT);
   assert.equal(notes(browser).length, 1);
   assert.deepEqual(notes(browser)[0].cut, CUT);
+  a.rewind.endRewind("run_2");
+});
+
+test("reconnecting during Retry does not draft the message that is still being sent", async () => {
+  const browser = new Browser();
+  const a = await browser.openRewinds("retry");
+  const b = await browser.openRewinds("watch");
+  hasAnswer(a);
+  hasAnswer(b);
+  await a.rewind.rewindChat("run_2", "keep");
+  try {
+    await a.rewind.recoverRewinds();
+    await b.rewind.recoverRewinds();
+    assert.deepEqual([...browser.drafts], []);
+    assert.deepEqual(notes(browser).map((note) => note.cut), [CUT]);
+  } finally {
+    a.rewind.endRewind("run_2");
+    await b.close();
+  }
+  assert.deepEqual(notes(browser), []);
 });
 
 test("a daemon's refusal in a stale tab does not let go of the note the first tab needs", async () => {
@@ -70,6 +90,7 @@ test("a daemon's refusal in a stale tab does not let go of the note the first ta
   held.answer(CUT);
   await first;
   assert.deepEqual(notes(browser).map((note) => note.cut), [CUT], "and holds the answer");
+  a.rewind.endRewind("run_2");
 });
 
 test("a tab that asks for a rewind another tab has the answer of does not drop the answer from its note", async () => {
@@ -86,6 +107,7 @@ test("a tab that asks for a rewind another tab has the answer of does not drop t
   await assert.rejects(b.rewind.rewindChat("run_2", "keep"), { status: 409 });
 
   assert.deepEqual(notes(browser).map((note) => note.cut), [CUT]);
+  a.rewind.endRewind("run_2");
 });
 
 test("the note of a tab that was killed is recovered by another tab: the message becomes a draft", async () => {
