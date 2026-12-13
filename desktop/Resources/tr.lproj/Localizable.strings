@@ -158,3 +158,5 @@
 "mascot.state.completed" = "Görev tamamlandı";
 "mascot.state.goal_achieved" = "Hedefe ulaşıldı";
 "mascot.state.blocked" = "İlerleyemiyor";
+
+"Show Dot in chats" = "Dot’u sohbetlerde göster";

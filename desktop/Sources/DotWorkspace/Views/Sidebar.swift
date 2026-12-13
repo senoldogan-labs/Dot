@@ -23,7 +23,7 @@ struct ChatGroups: Equatable {
 
 struct Sidebar: View {
     @Bindable var model: Workspace
-    let mascot: WorkspaceMascotSpace
+    let mascot: WorkspaceMascotSpace?
     @State private var editing: ThreadSummary?
     @State private var proposed = ""
     @State private var removing: ThreadSummary?

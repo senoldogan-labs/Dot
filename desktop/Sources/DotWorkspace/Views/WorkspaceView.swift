@@ -4,11 +4,13 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Bindable var model: Workspace
+    @AppStorage("showMascot") private var showsMascot: Bool = true
     @State private var visibility = NavigationSplitViewVisibility.all
     @State private var mascotInput = WorkspaceMascotInput()
 
     private var mascotPlace: WorkspaceMascotPlacement? {
-        WorkspaceMascotPlacement.place(sidebarOpen: visibility != .detailOnly, destination: model.destination)
+        WorkspaceMascotPlacement.place(
+            sidebarOpen: visibility != .detailOnly, destination: model.destination, showsMascot: showsMascot)
     }
 
     var body: some View {
@@ -30,6 +32,7 @@ struct WorkspaceView: View {
                             Button { model.present("") } label: { WorkspaceIconLabel("Open full interface", .appWindow) }
                                 .keyboardShortcut("o", modifiers: [.command, .shift])
                             Divider()
+                            Toggle("Show Dot in chats", isOn: $showsMascot)
                             Button { model.present("#/settings/connectors") } label: { WorkspaceIconLabel("Connect apps", .plug) }
                             Button("Memory", systemImage: "brain") { model.present("#/settings/memory") }
                             Button { model.present("#/settings/general") } label: { WorkspaceIconLabel("Settings…", .settings) }
@@ -44,7 +47,7 @@ struct WorkspaceView: View {
         .navigationSplitViewStyle(.balanced)
         .overlay {
             GeometryReader { _ in
-                WorkspaceMascotLayer(place: mascotPlace, input: mascotInput, connected: model.transport == .up)
+                WorkspaceMascotLayer(place: mascotPlace, input: mascotInput, transport: model.transport)
             }
             .background { WorkspaceMascotFrameProbe(frame: .overlay, input: mascotInput) }
             .clipped()
@@ -70,8 +73,8 @@ struct WorkspaceView: View {
         }
     }
 
-    private func mascotSpace(_ place: WorkspaceMascotPlacement) -> WorkspaceMascotSpace {
-        WorkspaceMascotSpace(place: place, input: mascotInput)
+    private func mascotSpace(_ place: WorkspaceMascotPlacement) -> WorkspaceMascotSpace? {
+        showsMascot ? WorkspaceMascotSpace(place: place, input: mascotInput) : nil
     }
 
     @ViewBuilder private var detail: some View {

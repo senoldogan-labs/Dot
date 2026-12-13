@@ -8,12 +8,12 @@ import Testing
 @Test func workspaceMascotUsesOneAnchorWithTheSidebarFirst() {
     let places: [Destination] = [.compose(.dot), .pending("draft"), .thread("thread"), .activity, .routines, .agents]
     for destination in places {
-        #expect(WorkspaceMascotPlacement.place(sidebarOpen: true, destination: destination) == .sidebar)
+        #expect(WorkspaceMascotPlacement.place(sidebarOpen: true, destination: destination, showsMascot: true) == .sidebar)
     }
-    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .compose(.dot)) == .emptyChat)
-    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .pending("draft")) == .activeChat)
-    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .thread("thread")) == .activeChat)
-    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .activity) == nil)
+    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .compose(.dot), showsMascot: true) == .emptyChat)
+    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .pending("draft"), showsMascot: true) == .activeChat)
+    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .thread("thread"), showsMascot: true) == .activeChat)
+    #expect(WorkspaceMascotPlacement.place(sidebarOpen: false, destination: .activity, showsMascot: true) == nil)
 }
 
 @Test func workspaceMascotClipsMatchTheEngine() {
@@ -91,4 +91,96 @@ private func cue(_ thread: String, _ run: String, _ status: String, live: Bool) 
         #expect(translated != state.accessibilityLabelKey)
         #expect(translated != workspaceMascotAccessibilityValue(state, in: english, bundle: bundle))
     }
+}
+
+@Test func workspaceMascotHidesEveryPlacementWhenTurnedOff() {
+    for sidebarOpen in [false, true] {
+        for destination: Destination in [.compose(.dot), .pending("draft"), .thread("thread"), .activity, .routines, .agents] {
+            #expect(WorkspaceMascotPlacement.place(
+                sidebarOpen: sidebarOpen, destination: destination, showsMascot: false) == nil)
+        }
+    }
+}
+
+@Test func workspaceMascotDoesNotSayOfflineWhileConnecting() {
+    for transport: Transport in [.connecting, .reconnecting(attempt: 1), .up] {
+        #expect(!workspaceMascotIsOffline(transport))
+    }
+    #expect(workspaceMascotIsOffline(.offline))
+    #expect(!workspaceMascotIsOffline(.keyRefused))
+    #expect(!workspaceMascotIsOffline(.daemonTooOld))
+    #expect(!workspaceMascotIsOffline(.notYourDot))
+}
+
+private func mascotRun(source: String) -> RunRecord {
+    RunRecord(id: "run", threadId: "thread", goal: "Task", mode: "task", model: "fixture", status: "running",
+              createdAt: 1, finishedAt: nil, result: "", parentRunId: nil, source: source, effort: nil,
+              inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+}
+
+private func mascotChat(run: RunRecord, events: [EventRecord]) throws -> ChatProjection {
+    let thread = try JSONDecoder().decode(ThreadRecord.self, from: Data(
+        #"{"id":"thread","title":"Chat","source":"ui","created_at":1,"updated_at":1}"#.utf8))
+    let queue = QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil)
+    let view = ThreadView(
+        revision: 1, thread: thread, summary: nil, runs: [run], older: false, newest: nil, newestEvents: [],
+        newestEventsCut: false, queue: queue, asks: [], helpers: [], background: [], reactions: [], drafts: [])
+    return ChatProjection.drawn(view: view, events: events, freshness: .live)
+}
+
+@Test func workspaceMascotCueUsesAnAnswerableApprovalAndScheduledWork() {
+    let run = mascotRun(source: "schedule")
+    let chat = ChatProjection(threadId: run.threadId)
+    let approval = ApprovalRecord(
+        id: "approval", runId: run.id, createdAt: 1, status: "pending", tool: "calendar",
+        summary: "Change an event", severity: "medium", args: nil, note: nil, keptUntil: nil, decidedBy: nil)
+    let entries = dockEntries(
+        asks: [approval], chatRuns: [run.id], outbox: [], online: true, local: [:], shown: [], decided: [:],
+        answeredHere: [])
+    let cue = workspaceMascotCue(chat, run: run, work: .thinking, entries: entries)
+    #expect(cue.approval)
+    #expect(cue.hasScheduledRun)
+    #expect(cue.interactiveWork == nil)
+    #expect(cue.scheduledWork == .thinking)
+
+    let ordinary = workspaceMascotCue(chat, run: mascotRun(source: "ui"), work: .thinking, entries: [])
+    #expect(!ordinary.approval)
+    #expect(!ordinary.hasScheduledRun)
+    #expect(ordinary.interactiveWork == .thinking)
+    #expect(ordinary.scheduledWork == nil)
+}
+
+@Test func workspaceMascotCueUsesMemoryActionAndOnlyASuccessfulGoalResult() throws {
+    let run = mascotRun(source: "ui")
+    let memory = EventRecord(id: 1, runId: run.id, ts: 1, kind: "tool_call", data: [
+        "tool": .string("memory"), "args": .object(["action": .string("save")])])
+    let goal = EventRecord(id: 2, runId: run.id, ts: 2, kind: "tool_call", data: [
+        "tool": .string("objective_update"), "args": .object(["status": .string("done")]), "call_id": .string("goal")])
+    let work = WorkNow.tool(HelperStep(tool: "memory", target: "", line: "", at: 1))
+    let wrong = EventRecord(id: 3, runId: run.id, ts: 3, kind: "tool_result", data: [
+        "call_id": .string("unrelated"), "ok": .bool(true)])
+    let failed = EventRecord(id: 4, runId: run.id, ts: 4, kind: "tool_result", data: [
+        "call_id": .string("goal"), "ok": .bool(false)])
+    let success = EventRecord(id: 5, runId: run.id, ts: 5, kind: "tool_result", data: [
+        "call_id": .string("goal"), "ok": .bool(true)])
+    let pending = try mascotChat(run: run, events: [memory, goal, wrong, failed])
+    let completed = try mascotChat(run: run, events: [memory, goal, success])
+    let cue = workspaceMascotCue(pending, run: run, work: work, entries: [])
+    #expect(cue.memoryAction == "save")
+    #expect(!cue.reachedGoal)
+    let finished = workspaceMascotCue(completed, run: run, work: .thinking, entries: [])
+    #expect(finished.reachedGoal)
+    #expect(finished.memoryAction == nil)
+}
+
+@Test func workspaceMascotCueUsesOnlyUnsettledVoiceForTheSelectedRun() {
+    let run = mascotRun(source: "ui")
+    let chat = ChatProjection(threadId: run.threadId)
+    let heard = EventRecord(id: 0, runId: run.id, ts: 1, kind: "heard", data: ["text": .string("Hello")])
+    let (speaking, _) = ChatReducer.frame(chat, .live(heard), connection: chat.marks.connection)
+    #expect(workspaceMascotCue(speaking, run: run, work: nil, entries: []).voice)
+    let settled = EventRecord(id: 0, runId: run.id, ts: 2, kind: "heard",
+                              data: ["text": .string("Hello"), "final": .bool(true)])
+    let (ready, _) = ChatReducer.frame(speaking, .live(settled), connection: speaking.marks.connection)
+    #expect(!workspaceMascotCue(ready, run: run, work: nil, entries: []).voice)
 }

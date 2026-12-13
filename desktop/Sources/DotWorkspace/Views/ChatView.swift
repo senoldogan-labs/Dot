@@ -5,7 +5,7 @@ import SwiftUI
 struct ChatView: View {
     @Bindable var model: Workspace
     let thread: String
-    let mascot: WorkspaceMascotSpace
+    let mascot: WorkspaceMascotSpace?
     let onMascotCue: (WorkspaceMascotCue?) -> Void
     @State private var chat = Conversation()
     @AppStorage("workspace.log") private var mode: ToolCallMode = .hideAll

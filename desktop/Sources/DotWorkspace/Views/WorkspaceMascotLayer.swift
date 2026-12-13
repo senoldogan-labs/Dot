@@ -62,7 +62,7 @@ private struct WorkspaceMascotPlay: Equatable {
 struct WorkspaceMascotLayer: View {
     let place: WorkspaceMascotPlacement?
     let input: WorkspaceMascotInput
-    let connected: Bool
+    let transport: Transport
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -75,7 +75,8 @@ struct WorkspaceMascotLayer: View {
         let reaction = playback.reactions.next
         let cue = input.cue
         let state = mascotState(for: MascotSignal(
-            isConnected: connected, isVoiceActive: cue?.voice == true, hasPendingApproval: cue?.approval == true,
+            isConnected: !workspaceMascotIsOffline(transport), isVoiceActive: cue?.voice == true,
+            hasPendingApproval: cue?.approval == true,
             interactiveWork: cue?.interactiveWork, hasScheduledRun: cue?.hasScheduledRun == true,
             scheduledWork: cue?.scheduledWork, streamedCharacters: cue?.written ?? 0, reaction: reaction))
         return WorkspaceMascotPlay(state: state, id: mascotPlayID(state: state, reaction: reaction))
@@ -85,25 +86,42 @@ struct WorkspaceMascotLayer: View {
         let pose = input.pose(for: place)
         // Keep the previous pose visible during a column handoff until the new host reports.
         let displayed = pose ?? lastPose
-        let visible = place != nil && displayed != nil
-        let displayedPlace = displayed?.place ?? .sidebar
         let requested = target
-        MascotView(
-            state: workspaceMascotClip(shown.state), playID: shown.id, size: displayedPlace.size,
-            safeInset: displayedPlace.safeInset, onClipEnd: { playback.ended($0) })
-            .position(displayed?.center ?? .zero)
-            .opacity(visible ? 1 : 0)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "Dot"))
-            .accessibilityValue(Text(verbatim: workspaceMascotAccessibilityValue(shown.state, in: locale, bundle: .main)))
-            .accessibilityRespondsToUserInteraction(false)
-            .accessibilityHidden(!visible)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: displayed?.place)
-            .onChange(of: pose, initial: true) { _, next in
-                if let next { lastPose = next }
+        Group {
+            if place != nil, let displayed {
+                // Leaving the window's visible layout releases the layer's player lease. DotLook pauses on
+                // the last release and keeps the player's position for the same play when it appears again.
+                MascotView(
+                    state: workspaceMascotClip(shown.state), playID: shown.id, size: displayed.place.size,
+                    safeInset: displayed.place.safeInset, onClipEnd: { playback.ended($0) })
+                    .position(displayed.center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "Dot"))
+                    .accessibilityValue(Text(verbatim: workspaceMascotAccessibilityValue(
+                        shown.state, in: locale, bundle: .main)))
+                    .accessibilityRespondsToUserInteraction(false)
+                    .transition(.identity)
             }
-            .onChange(of: input.cue, initial: true) { _, next in playback.observe(next) }
-            .task(id: requested) { await display(requested) }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: displayed?.place)
+        .onChange(of: pose, initial: true) { _, next in
+            if let next { lastPose = next }
+        }
+        // A hidden mascot ends no clip, so it observes nothing: its reactions would queue and play late once it is
+        // shown again. Hiding leaves the thread (dropping what was queued); showing observes the cue afresh, so the
+        // run it sees then is the starting point and not a reaction.
+        .onChange(of: place) { _, next in
+            if next == nil {
+                lastPose = nil
+                playback.observe(nil)
+            } else {
+                playback.observe(input.cue)
+            }
+        }
+        .onChange(of: input.cue, initial: true) { _, next in
+            if place != nil { playback.observe(next) }
+        }
+        .task(id: requested) { await display(requested) }
     }
 
     private func display(_ next: WorkspaceMascotPlay) async {

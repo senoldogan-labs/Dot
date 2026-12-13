@@ -5,13 +5,23 @@ import Observation
 enum WorkspaceMascotPlacement: Hashable {
     case sidebar, emptyChat, activeChat
 
-    static func place(sidebarOpen: Bool, destination: Destination) -> Self? {
+    static func place(sidebarOpen: Bool, destination: Destination, showsMascot: Bool) -> Self? {
+        guard showsMascot else { return nil }
         if sidebarOpen { return .sidebar }
         switch destination {
         case .compose: return .emptyChat
         case .pending, .thread: return .activeChat
         case .activity, .routines, .agents: return nil
         }
+    }
+}
+
+/// The mascot announces "Offline" only when the device has no link to the Mac; handshake progress and refused keys
+/// do not.
+func workspaceMascotIsOffline(_ transport: Transport) -> Bool {
+    switch transport {
+    case .offline: true
+    case .connecting, .up, .reconnecting, .keyRefused, .daemonTooOld, .notYourDot: false
     }
 }
 
