@@ -98,7 +98,7 @@ from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
-from dotagent.server.routes_runs import runs_router
+from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
 from dotagent.server.routes_snapshots import snapshots_router
 from dotagent.server.routes_system import (
@@ -273,6 +273,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(mac_stats_router())
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
+    app.include_router(rewind_router(ctx))
     app.include_router(queue_router(ctx))
     app.include_router(reactions_router(ctx))
     app.include_router(tells_router(ctx))
