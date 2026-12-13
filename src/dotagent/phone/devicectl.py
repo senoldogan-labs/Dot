@@ -2,10 +2,13 @@
 
 The daemon asks it only two things: is the phone listed as available to this Mac, and launch the runner app (opening
 it starts the server). Both go through :class:`DeviceControl`, so that a test supplies its own and no process starts.
-The output of ``devicectl list devices`` is read as the JSON it writes with ``--json-output``.
+The output of ``devicectl list devices`` is read as the JSON it writes with ``--json-output``. The phone install
+script asks the same listing which phone to install on (:func:`pick_phone`, run as a module), instead of reading
+the human table, whose first available row could be an iPad and whose identifier a pattern could miss (item 3078).
 """
 
 import asyncio
+import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -49,12 +52,21 @@ class _Connection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tunnelState: str
+    pairingState: str | None = None
 
 
 class _Hardware(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     udid: str
+    deviceType: str | None = None
+    reality: str | None = None
+
+
+class _DeviceProperties(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = None
 
 
 class _Device(BaseModel):
@@ -63,6 +75,7 @@ class _Device(BaseModel):
     identifier: str
     hardwareProperties: _Hardware
     connectionProperties: _Connection
+    deviceProperties: _DeviceProperties | None = None
 
 
 class _Result(BaseModel):
@@ -77,21 +90,69 @@ class _Listing(BaseModel):
     result: _Result
 
 
-def device_available(listing: str, udid: str) -> bool:
-    """Whether the JSON ``listing`` of ``devicectl list devices`` has the device ``udid`` and says it is not
-    unavailable (a phone that is plugged in, or on the network and awake, is). Raises :class:`PhoneError` for a listing
-    that is not what devicectl writes."""
+def _parse(listing: str) -> _Listing:
     try:
-        parsed: _Listing = _Listing.model_validate_json(listing)
+        return _Listing.model_validate_json(listing)
     except ValueError as error:
         raise PhoneError(
             "the list of devices devicectl wrote is not JSON of the shape known", {"head": listing[:_OUTPUT_CHARS]}
         ) from error
+
+
+def device_available(listing: str, udid: str) -> bool:
+    """Whether the JSON ``listing`` of ``devicectl list devices`` has the device ``udid`` and says it is not
+    unavailable (a phone that is plugged in, or on the network and awake, is). Raises :class:`PhoneError` for a listing
+    that is not what devicectl writes."""
+    parsed: _Listing = _parse(listing)
     return any(
         udid in (device.identifier, device.hardwareProperties.udid)
         and device.connectionProperties.tunnelState != _UNAVAILABLE
         for device in parsed.result.devices
     )
+
+
+def _is_installable(device: _Device) -> bool:
+    """A paired physical iPhone in reach: not an iPad or a watch, not a simulator, not unpaired, and not
+    unavailable (a disconnected tunnel on the local network is in reach, as :func:`device_available` reads it)."""
+    return (
+        device.hardwareProperties.deviceType == "iPhone"
+        and device.hardwareProperties.reality == "physical"
+        and device.connectionProperties.pairingState == "paired"
+        and device.connectionProperties.tunnelState != _UNAVAILABLE
+    )
+
+
+def _named(device: _Device) -> str:
+    name: str | None = device.deviceProperties.name if device.deviceProperties is not None else None
+    return f"{name} ({device.identifier})" if name else device.identifier
+
+
+def pick_phone(listing: str, wanted: str | None = None) -> str:
+    """The identifier of the iPhone ``ios/Next/scripts/install_phone.sh`` installs on, from the JSON ``listing``:
+    the one paired physical iPhone in reach, or ``wanted`` (an identifier or a udid) when the owner names it.
+    Refuses, saying why, when there is none, when more than one matches and none was named, or when the named
+    device is not such a phone: installing on the wrong device is worse than not installing (item 3078)."""
+    devices: list[_Device] = _parse(listing).result.devices
+    if wanted is not None:
+        named: list[_Device] = [d for d in devices if wanted in (d.identifier, d.hardwareProperties.udid)]
+        if not named:
+            raise PhoneError(f"no device {wanted} is in devicectl's list of devices", {"wanted": wanted})
+        if not _is_installable(named[0]):
+            raise PhoneError(f"{_named(named[0])} is not a paired physical iPhone in reach", {"wanted": wanted})
+        return named[0].identifier
+    phones: list[_Device] = [device for device in devices if _is_installable(device)]
+    if not phones:
+        raise PhoneError(
+            "no paired iPhone is available: connect it by cable or put it on this Mac's Wi-Fi, unlocked", {}
+        )
+    if len(phones) > 1:
+        raise PhoneError(
+            "more than one paired iPhone is available: "
+            + ", ".join(_named(phone) for phone in phones)
+            + "; name one by its identifier",
+            {"devices": [phone.identifier for phone in phones]},
+        )
+    return phones[0].identifier
 
 
 def launch_argv(udid: str, bundle: str) -> tuple[str, ...]:
@@ -162,3 +223,27 @@ class XcrunDevicectl:
                     "stderr": result.stderr[:_OUTPUT_CHARS],
                 },
             )
+
+
+def main(argv: Sequence[str]) -> int:
+    """``python -m dotagent.phone.devicectl <listing.json> [device-id]``: print the identifier
+    :func:`pick_phone` chooses from the listing devicectl wrote, for ``install_phone.sh``. A refusal is the
+    message alone on stderr, so the script shows the owner why and installs nothing."""
+    if len(argv) not in (1, 2):
+        print("usage: python -m dotagent.phone.devicectl <listing.json> [device-id]", file=sys.stderr)
+        return 2
+    try:
+        listing: str = Path(argv[0]).read_text(encoding="utf-8")
+    except OSError as error:
+        print(f"devicectl's list of devices could not be read: {error}", file=sys.stderr)
+        return 1
+    try:
+        print(pick_phone(listing, argv[1] if len(argv) == 2 else None))
+    except PhoneError as error:
+        print(error.message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
