@@ -79,7 +79,7 @@ export function recapSection({ runId, earlierRunId = null, signal }) {
     }
     shown = true;
     text.replaceChildren(...view.recap.text.split("\n").map((line) => el("p", null, line)));
-    const behind = view.steps > view.recap.steps ? ` of ${view.steps}` : "";
+    const behind = view.steps > view.recap.steps ? t("recap.stepsBehind", { steps: view.steps }) : "";
     meta.textContent = t("recap.asOfStepStepsBehind", { steps: view.recap.steps, behind, modelName: modelName(view.recap.model), hourMinute: hourMinute(view.recap.written_at) });
   }
 
