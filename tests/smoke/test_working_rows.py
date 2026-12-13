@@ -154,6 +154,16 @@ async def _pending_question(runtime: Runtime, run_id: str) -> ApprovalRecord:
     raise AssertionError(f"run {run_id} asked nothing in {_STEP_WAIT_S} s")
 
 
+async def _words(page: Page, key: str, **values: str | int) -> str:
+    """What the page itself says for ``key``: the test looks for a row's name as the page words it, so a change of
+    wording moves both."""
+    words: str = await page.evaluate(
+        "([key, values]) => import('/js/i18n.js').then((i18n) => i18n.t(key, values))", [key, values]
+    )
+    assert words, key
+    return words
+
+
 async def _open_sidebar(browser: Browser, address: str, width: int, scheme: Literal["light", "dark"]) -> Page:
     page: Page = await browser.new_page(
         viewport={"width": width, "height": 900}, color_scheme=scheme, reduced_motion="reduce"
@@ -197,11 +207,13 @@ async def test_a_working_chat_and_the_working_runs_say_working_and_how_long_wide
                 # The one that waits stands first, out of its day, under Needs you (item 836).
                 busy: Locator = section.locator(f".side-chat a.side-run[href='#/runs/{working.id}']")
                 # Its name says what it waits for (item 2010); the row has no line of words, only its time (item 2905).
-                await expect(busy).to_have_attribute("aria-label", re.compile("Waiting for 1 helper…"))
+                helper: str = await _words(page, "side.waitingOnHelper", count=1)
+                await expect(busy).to_have_attribute("aria-label", re.compile(re.escape(helper)))
                 await expect(busy.locator(".side-chat-working")).to_have_count(0)
                 await expect(busy.locator(".side-age")).to_have_count(1)
                 waiting: Locator = sidebar.locator(f"[data-section=waiting] a.side-run[href='#/runs/{asking.id}']")
-                await expect(waiting).to_have_attribute("aria-label", re.compile("needs you"))
+                needs: re.Pattern[str] = re.compile(re.escape(await _words(page, "side.needsYou")), re.IGNORECASE)
+                await expect(waiting).to_have_attribute("aria-label", needs)
                 await expect(waiting.locator(".side-chat-waits, .side-live")).to_have_count(0)
                 await expect(waiting.locator(".side-age")).to_have_count(1)
                 await expect(
@@ -243,29 +255,35 @@ async def test_a_working_chat_and_the_working_runs_say_working_and_how_long_wide
             rows: Locator = sidebar.locator(f"a.side-run[href='#/runs/{working.id}']")
             await expect(rows).to_have_count(1)
             held: Locator = sidebar.locator(f"[data-section=waiting] a.side-run[href='#/runs/{working.id}']")
-            await expect(held).to_have_attribute("aria-label", re.compile("needs you"))
+            needs = re.compile(re.escape(await _words(page, "side.needsYou")), re.IGNORECASE)
+            helper = await _words(page, "side.waitingOnHelper", count=1)
+            await expect(held).to_have_attribute("aria-label", needs)
             # It wears no living face, though its run goes on: what waits for the owner comes first.
             await expect(held.locator(".avatar[data-living]")).to_have_count(0)
             await expect(
                 sidebar.locator(f"[data-section=working] a.side-run[href='#/runs/{working.id}']")
             ).to_have_count(0)
             await page.evaluate(_SIDEBAR_STILL, _STILL_MS)
-            await page.get_by_role("button", name="More for Count the files").click()
-            await page.get_by_role("menuitem", name="Pin").click()
+            await sidebar.locator(f"[data-chat='{working.thread_id}'] button[aria-haspopup='menu']").click()
+            await (
+                page.get_by_role("menu")
+                .get_by_role("menuitem", name=await _words(page, "sidebar.pin"), exact=True)
+                .click()
+            )
             pinned: Locator = sidebar.locator(".side-runs > .side-group").first.locator(
                 f"a.side-run[href='#/runs/{working.id}']"
             )
-            await expect(pinned).to_have_attribute("aria-label", re.compile("needs you"))
+            await expect(pinned).to_have_attribute("aria-label", needs)
             await expect(rows).to_have_count(1)
             await page.evaluate(
                 "async (id) => { const { api } = await import('/js/api.js');"
                 " await api.post(`/approvals/${id}/decision`, { approve: false }); }",
                 kept.id,
             )
-            await expect(pinned).not_to_have_attribute("aria-label", re.compile("needs you"))
+            await expect(pinned).not_to_have_attribute("aria-label", needs)
             await expect(pinned.locator(".avatar[data-living]")).to_have_count(1)
             # It works again, and its helper still does: its name says it waits on a helper.
-            await expect(pinned).to_have_attribute("aria-label", re.compile("Waiting for 1 helper…"))
+            await expect(pinned).to_have_attribute("aria-label", re.compile(re.escape(helper)))
             await expect(rows).to_have_count(1)
             await page.close()
             for run in (delegated, working, asking):

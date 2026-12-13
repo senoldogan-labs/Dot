@@ -53,6 +53,7 @@ import {
 import { voiceLanguage } from "../readaloud.js";
 import { approvalLabel } from "../runmodes.js";
 import { statusWord } from "../statuswords.js";
+import { attachStanding, daemonTile, desktopWord, doctorSummary, notificationsWord, onOffWord, permissionsTile, remoteDebuggingWord, schedulerWord } from "../systemwords.js";
 import { t, UI_LANGUAGE_KEY, UI_LANGUAGES, uiLanguage, tCount } from "../i18n.js";
 import { removePref, writePref } from "../prefs.js";
 import { getSnapshot, onChange, refresh } from "../state.js";
@@ -74,13 +75,6 @@ function entry(label, value) {
 /** An entry that takes a whole row of the grid, for a value too long for one cell, such as a path. */
 function wideEntry(label, value) {
   return el("div", { class: "kv-wide" }, el("dt", null, label), el("dd", null, value));
-}
-
-function desktopText(status) {
-  if (status.failsafe_engaged) {
-    return t("views.system.blockedByTheEmergencyStop");
-  }
-  return status.desktop_enabled ? "enabled" : "disabled";
 }
 
 /** Item 1310: a restart of Dot that waits for it to be idle, in one short line of the status; empty when none waits. */
@@ -127,18 +121,18 @@ function statusGroups(status) {
       rows: [
         entry(t("views.system.safetyLevel"), status.preset),
         entry(t("views.system.approvals"), approvalLabel(status.approvals)),
-        entry(t("views.system.goalMode"), status.goal_mode ? "on" : "off"),
+        entry(t("views.system.goalMode"), onOffWord(status.goal_mode)),
       ],
     },
     {
       title: t("views.system.whatItWorksWith"),
       rows: [
-        entry(t("views.system.scheduler"), status.scheduler_running ? statusWord("running") : "stopped"),
+        entry(t("views.system.scheduler"), schedulerWord(status.scheduler_running)),
         entry(
           t("views.system.phoneNotifications"),
-          status.notifications === "down" ? "stopped" : status.notifications === "ok" ? "watching" : "off",
+          notificationsWord(status.notifications),
         ),
-        entry(t("views.system.desktopControl"), desktopText(status)),
+        entry(t("views.system.desktopControl"), desktopWord(status)),
         entry(t("views.system.actionsFromConnectedApps"), String(status.mcp_tools)),
         entry(t("views.system.tasksWorking"), String(status.active_runs.length)),
         entry(t("views.system.waitingForYou"), tCount(status.pending_approvals, "views.system.countApproval", "views.system.countApprovals")),
@@ -833,20 +827,6 @@ function healthRow(check) {
   );
 }
 
-/** What the Health tile says of the checks: how many passed, and what is left to look at. */
-function doctorSummary(checks) {
-  const failing = checks.filter((check) => !check.ok && check.required).length;
-  const optional = checks.filter((check) => !check.ok && !check.required).length;
-  const passed = checks.filter((check) => check.ok).length;
-  const line =
-    failing > 0
-      ? t("views.system.partFailing", { part: tCount(failing, "views.system.countCheck", "views.system.countChecks") })
-      : optional > 0
-        ? t("views.system.partToLookAt", { part: tCount(optional, "views.system.countOptionalCheck", "views.system.countOptionalChecks") })
-        : t("views.system.everyCheckPassed");
-  return { tone: failing > 0 ? "bad" : optional > 0 ? "warn" : "ok", word: `${passed} of ${checks.length} ok`, line };
-}
-
 /** The Health checks (item 564): what needs a look first, then the checks that passed in their groups; the filter keeps the
  * first alone. They fold as the cards under them do (item 576), their head saying how they stand. `onChecks(checks)`
  * says what the checks found once they ran, or gets null when they could not run. */
@@ -1011,30 +991,6 @@ const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
  */
 // How often the browser card reads again how the Chrome of the user stands, while it is open (item 341).
 const BROWSER_POLL_MS = 3000;
-
-/** How Dot stands with the Chrome of the user (item 341): what the card's connection says, and the one line that says
- * what to do, with its tone; null in Dot's own Chrome. */
-function attachStanding(view) {
-  if (view.mode !== "attach") {
-    return null;
-  }
-  if (view.connected) {
-    return { word: "connected", line: t("views.system.dotIsConnectedToYour"), tone: "ok" };
-  }
-  if (view.waiting_allow) {
-    return { word: t("views.system.waitingForAllow"), line: t("views.system.chromeAsksWhetherDotMay"), tone: "warn" };
-  }
-  if (!view.chrome_running) {
-    return { word: t("views.system.notConnected"), line: t("views.system.chromeIsClosedOpenIt"), tone: "warn" };
-  }
-  if (!view.remote_debugging) {
-    return { word: t("views.system.notConnected"), line: t("views.system.remoteDebuggingIsOffIn", { inspect_page: view.inspect_page }), tone: "warn" };
-  }
-  if (view.lost) {
-    return { word: t("views.system.chromeRestarted"), line: t("views.system.chromeWasClosedOrRestarted"), tone: "warn" };
-  }
-  return { word: t("views.system.notConnected"), line: t("views.system.dotConnectsOnTheNext"), tone: "" };
-}
 
 function buildBrowser(isDisposed, head) {
   let view = null;
@@ -1601,12 +1557,11 @@ function buildBrowser(isDisposed, head) {
       toast("ok", t("views.system.chromeClosedTheSignIns"));
     }
     signing = view.signing_in;
-    const portLabel = view.port === null ? "" : t("views.system.portPort", { port: view.port });
     const stands = attachStanding(view);
     facts.replaceChildren(
       entry("Chrome", view.chrome_running ? statusWord("running") : t("views.system.notRunning")),
-      entry(t("views.system.remoteDebugging"), view.remote_debugging ? `on${portLabel}` : "off"),
-      entry(t("views.system.dotSConnection"), stands === null ? (view.connected ? "connected" : t("views.system.notConnected")) : stands.word),
+      entry(t("views.system.remoteDebugging"), remoteDebuggingWord(view)),
+      entry(t("views.system.dotSConnection"), stands === null ? (view.connected ? t("views.system.browserConnected") : t("views.system.notConnected")) : stands.word),
       entry(t("views.system.connectTimeout"), `${view.attach_timeout_s} s`),
     );
     standing.hidden = stands === null;
@@ -1932,25 +1887,18 @@ export function mountSystem(root, ctx) {
     icon("refresh"),
   );
   const tiles = { daemon: systemTile("Dot", refreshButton), permissions: systemTile(t("views.system.permissions"), null), health: systemTile(t("views.system.health"), null) };
-  tiles.daemon.set("", "Reading", "");
-  tiles.permissions.set("", "Reading", "");
-  tiles.health.set("", "Checking", "");
+  tiles.daemon.set("", t("views.system.tileReading"), "");
+  tiles.permissions.set("", t("views.system.tileReading"), "");
+  tiles.health.set("", t("views.system.tileChecking"), "");
   const daemon = buildDaemon();
   const permissions = buildPermissions((lacking) => {
-    if (lacking === null) {
-      tiles.permissions.set("bad", "Could not read", "Read them again below");
-      return;
-    }
-    tiles.permissions.set(lacking.length === 0 ? "ok" : "warn", lacking.length === 0 ? "All granted" : "Missing", lacking.length === 0 ? "Accessibility, input, screen capture" : lacking.join(", "));
+    const stands = permissionsTile(lacking);
+    tiles.permissions.set(stands.tone, stands.word, stands.line);
   });
   const failsafe = buildFailsafe();
   const doctor = buildDoctor(
     () => disposed,
     (checks) => {
-      if (checks === null) {
-        tiles.health.set("bad", "Could not run", "Run them again below");
-        return;
-      }
       const summary = doctorSummary(checks);
       tiles.health.set(summary.tone, summary.word, summary.line);
     },
@@ -1959,12 +1907,8 @@ export function mountSystem(root, ctx) {
   function paint(snapshot) {
     daemon.paint(snapshot);
     failsafe.paint(snapshot);
-    const status = snapshot.status;
-    if (status === null || snapshot.stream !== "live") {
-      tiles.daemon.set("warn", snapshot.stream === "live" ? "Reading" : "Not answering", "");
-    } else {
-      tiles.daemon.set("ok", t("timeline.rowRunning"), `For ${duration(Math.max(0, Date.now() / 1000 - status.started_at))}`);
-    }
+    const stands = daemonTile(snapshot, Date.now() / 1000);
+    tiles.daemon.set(stands.tone, stands.word, stands.line);
   }
 
   ctx.head.setLead(t("views.system.whetherDotIsRunningWell"));

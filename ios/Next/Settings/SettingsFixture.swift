@@ -28,6 +28,8 @@
         /// Access over a vault of 200 items: the UI test opens the page from its Passwords row and measures the open.
         case vaultMany = "settings-vault-many"
         case agents = "settings-agents"
+        case agentsOrdersReadFailure = "settings-agents-orders-read-failure"
+        case agentsOrdersWriteFailure = "settings-agents-orders-write-failure"
         case keys = "settings-keys"
         case key = "settings-key"
         case channels = "settings-channels"
@@ -64,6 +66,8 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
+            case .agentsOrdersReadFailure: .ordersReadFailure
+            case .agentsOrdersWriteFailure: .ordersWriteFailure
             default: .normal
             }
         }
@@ -85,7 +89,7 @@
             case .memory: .memory
             case .memoryTrash: .memoryTrash
             case .vault, .vaultEmpty: .vault
-            case .agents: .agents
+            case .agents, .agentsOrdersReadFailure, .agentsOrdersWriteFailure: .agents
             case .keys: .keys
             case .key: .key("OPENROUTER_API_KEY")
             case .channels: .channels
@@ -140,6 +144,8 @@
         case unreachable
         case keyRefused
         case stopped
+        case ordersReadFailure
+        case ordersWriteFailure
         /// A read of a page never ends: its answer trickles a space every two seconds, so it never times out either (the
         /// health and proof checks are answered).
         case silent
@@ -326,10 +332,16 @@
                 let left: String = Self.deskFresh ? "null" : #""thr_desk1""#
                 Self.deskFresh = true
                 return (200, #"{"team_id":"team_desk","left":\#(left)}"#)
+            case ("POST", "/api/work-orders/wo_1/answer") where behaviour == .ordersWriteFailure:
+                return (422, #"{"message":"This work order is no longer waiting for you.","context":{}}"#)
             case ("GET", "/api/work-orders"):
+                if behaviour == .ordersReadFailure {
+                    return (503, #"{"message":"The work orders could not be read.","context":{}}"#)
+                }
+                let status: String = behaviour == .ordersWriteFailure ? "escalated" : "assigned"
                 return (
                     200,
-                    #"[{"order":{"id":"wo_1","agent_id":"ag_scout","title":"Check the twelve leads","brief":"Check each lead's site.","acceptance":"A line per lead.","objective_id":"obj_1","status":"assigned","attempts":0,"run_ids":[],"run_id":"run_lead","thread_id":"thr_desk1","lead_run_id":"run_lead","due_at":null,"tainted":false,"note":"","created_at":\#(now - 3600),"updated_at":\#(now - 3600)},"agent_name":"Scout","objective_title":"Ten clients in Oulu"}]"#
+                    #"[{"order":{"id":"wo_1","agent_id":"ag_scout","title":"Check the twelve leads","brief":"Check each lead's site.","acceptance":"A line per lead.","objective_id":"obj_1","status":"\#(status)","attempts":0,"run_ids":[],"run_id":"run_lead","thread_id":"thr_desk1","lead_run_id":"run_lead","due_at":null,"tainted":false,"note":"","created_at":\#(now - 3600),"updated_at":\#(now - 3600)},"agent_name":"Scout","objective_title":"Ten clients in Oulu"}]"#
                 )
             case ("GET", "/api/objectives"):
                 return (

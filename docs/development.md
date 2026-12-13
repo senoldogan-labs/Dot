@@ -82,13 +82,19 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `uv run python .github/check_complexity.py --base origin/main` locally. When simplifying or deleting a listed
   function, lower its score or remove its entry from `scripts/complexity_baseline.tsv`. To see the current scores,
   add `--snapshot`; the guard refuses new entries and higher scores even if the snapshot contains them.
+- `scripts/check_function_size.py` (run by `scripts/check.sh` and the gate) holds every Python function under `src/` at
+  150 lines and 100 statements, and every JavaScript one at Biome's cognitive complexity of 50; a function already over
+  is on `scripts/function_size_baseline.json` and can only shrink. When one is under every limit, delete its entry, or
+  write the baseline again with `--write-baseline` (item 3081).
 - Tests prefer real calls to mocks; unit tests cover pure functions. A scripted or fixture pass proves the harness, not
   a model: only `live` runs and the model evaluations of [Measuring the agent](operations.md#measuring-the-agent) do.
 - A browser test makes what it needs, as the browser suite runs on several workers and a file runs alone on one; one that saves a note sets
   `[memory] embed_enabled = false`, as no Ollama server runs there. One that waits on an async function of the page
   polls it with `page.evaluate`: `wait_for_function` takes the promise it returns for true at once (item 359).
 - On your Mac, rustup's `cargo` goes first in `PATH`: Homebrew's ignores `desktop/src-tauri/rust-toolchain.toml`. Any
-  build of `desktop/src-tauri` also compiles the native window (`desktop/Package.swift`), which needs Xcode 26.
+  build of `desktop/src-tauri` (`desktop/package.json`'s `build` and `dev` scripts, `cargo test`, `cargo clippy`)
+  also compiles the native window (`desktop/Package.swift`), which needs Xcode 26 and Swift tools 6.2, though the
+  app it makes still runs on macOS 13.
 
 ## Browser tests on the Mac
 
