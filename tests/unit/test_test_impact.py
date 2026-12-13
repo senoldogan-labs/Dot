@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 _SCRIPT: Path = Path(__file__).resolve().parents[2] / "scripts" / "test_impact.py"
 
 
@@ -215,6 +217,11 @@ def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_r
     stale.write_text('{"version": 1}', encoding="utf-8")
     assert impact._read_map(str(stale)) is None
     assert impact._read_map(str(tmp_path / "absent.json")) is None
+    # A map of this version that does not read is a fault to fix, not a missing map.
+    broken: Path = tmp_path / "broken.json"
+    broken.write_text(f'{{"version": {impact.MAP_VERSION}}}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        impact._read_map(str(broken))
 
 
 def test_the_shards_are_dealt_by_time_one_suite_each_and_capped() -> None:

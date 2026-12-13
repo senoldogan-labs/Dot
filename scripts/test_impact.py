@@ -200,9 +200,13 @@ def map_to_json(impact: ImpactMap) -> dict[str, object]:
     }
 
 
+class MapVersionError(ValueError):
+    """A map written by another version of this module: read as no map, so everything runs (item 3076)."""
+
+
 def map_from_json(raw: dict[str, object]) -> ImpactMap:
     if raw.get("version") != MAP_VERSION:
-        raise ValueError(f"the map is version {raw.get('version')!r}, not {MAP_VERSION}")
+        raise MapVersionError(f"the map is version {raw.get('version')!r}, not {MAP_VERSION}")
     commit: object = raw.get("commit")
     made_at: object = raw.get("made_at")
     tree: object = raw.get("tree")
@@ -639,8 +643,10 @@ def _read_map(path: str) -> ImpactMap | None:
         return None
     try:
         return map_from_json(json.loads(Path(path).read_text(encoding="utf-8")))
-    except (ValueError, OSError):
-        # A map of another version, or one half written: no map, so everything runs (item 3076).
+    except MapVersionError as error:
+        # A map of another version is no map, so everything runs (item 3076). Any other fault of a map (half
+        # written, a field missing) raises: running everything would hide a broken map behind "no map was found".
+        print(f"test_impact: {error}: running every test", file=sys.stderr)
         return None
 
 
