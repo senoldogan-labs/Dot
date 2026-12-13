@@ -599,8 +599,9 @@ its own page ends its order in review, for the lead to judge.
 lost with a daemon that stopped, the ones whose run never started and the ones past their due time (their run may still
 work) go to `in_review` with a note that says so, and the lead is told as above. One that then waits in review for
 `[agent] work_order_review_timeout_hours` (24 by default; 0 waits however long) goes to you instead, escalated as
-above, so it does not wait for a lead that never judges it (item 3047). Up to 24 orders are open at once and a
-run hands out 10.
+above, so it does not wait for a lead that never judges it (item 3047). An order that the lead or you moved or wrote to
+after the tick read it (one escalated to you included) is left as it was moved: a tick never takes an order back from you
+(item 3074). Up to 24 orders are open at once and a run hands out 10.
 
 **Words from outside.** A bot's answer is a report to check, not your word. A try that read content third parties can
 author (a page, a mail) marks the order and its note: the note's answer is in a fence and the lead's run that reads it

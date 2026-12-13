@@ -1010,6 +1010,62 @@ async def test_a_schedule_left_starting_or_running_is_marked_interrupted_and_log
     assert sorted(map(str, told)) == sorted(map(str, [(running.id, "running"), (starting.id, "starting")]))
 
 
+async def _fired_then_the_process_is_gone(
+    runtime: Runtime, name: str, failed_before: int
+) -> tuple[ScheduleRecord, str]:
+    """A recurring schedule with ``failed_before`` failed runs in a row, fired by a scheduler whose watcher then goes
+    with its process before the run ends (the run never ends while the watcher waits); the schedule says ``running``
+    and the id of the run that its firing started."""
+    recurring: ScheduleRecord = await _schedule(runtime, _cron(name, "*/5 * * * *"))
+    for _ in range(failed_before):
+        await runtime.store.record_schedule_outcome(recurring.id, "failed")
+    manager: _StartsAndEnds = _StartsAndEnds(runtime)
+    scheduler: Scheduler = Scheduler(runtime, manager)
+    await scheduler.tick(_planned(recurring) + 5)
+    watchers: list[asyncio.Task[None]] = list(scheduler._watchers)
+    for watcher in watchers:
+        watcher.cancel()
+    await asyncio.wait(watchers)
+    fired: ScheduleRecord = await runtime.store.get_schedule(recurring.id)
+    assert fired.last_status == "running"
+    runs: list[RunRecord] = await _runs_in(runtime, fired)
+    assert len(runs) == 1
+    return fired, runs[0].id
+
+
+async def test_a_restart_settles_a_firing_whose_run_ended_done_instead_of_interrupting_it(runtime: Runtime) -> None:
+    """Item 3074: a schedule whose last run is durably done but whose watcher went with the process before it wrote the
+    end is settled from that run, as the watcher would have: done, its row of failures cleared. Before, the restart
+    recorded an interruption first, and a schedule with one failure in a row was switched off for a run that worked."""
+    fired, run_id = await _fired_then_the_process_is_gone(runtime, "Worked", failed_before=1)
+    await runtime.store.finish_run(run_id, "done", "pong")
+    scheduler: Scheduler = Scheduler(runtime, RunManager(runtime))
+    await scheduler.start()
+    await scheduler.stop()
+    after: ScheduleRecord = await runtime.store.get_schedule(fired.id)
+    assert (after.enabled, after.last_status, after.runs_failed_in_row) == (True, "done", 0), after
+    assert after.next_run_at == fired.next_run_at
+
+
+async def test_a_restart_counts_a_failed_firing_once_and_a_cut_one_as_interrupted(runtime: Runtime) -> None:
+    """Item 3074: a run that failed on its own is counted as failed, once, however many times the scheduler starts; one
+    the daemon's end cut (closed as ``daemon_restarted`` before the scheduler starts) is the interruption it was."""
+    failed, failed_run = await _fired_then_the_process_is_gone(runtime, "Failed", failed_before=0)
+    cut, _ = await _fired_then_the_process_is_gone(runtime, "Cut", failed_before=0)
+    await runtime.store.finish_run(failed_run, "failed", "the tool broke")
+    await runtime.store.mark_interrupted_runs(["gone"])
+    for _ in range(2):
+        scheduler: Scheduler = Scheduler(runtime, RunManager(runtime))
+        await scheduler.start()
+        await scheduler.stop()
+    failed_after: ScheduleRecord = await runtime.store.get_schedule(failed.id)
+    cut_after: ScheduleRecord = await runtime.store.get_schedule(cut.id)
+    assert (failed_after.last_status, failed_after.runs_failed_in_row) == ("failed", 1), failed_after
+    # An interruption counts once, and the task is queued to be tried again (item 1206), as it was.
+    assert cut_after.last_status.startswith("retrying at"), cut_after
+    assert cut_after.runs_failed_in_row == 1, cut_after
+
+
 async def test_a_one_time_firing_a_crash_cut_before_its_run_is_due_again_unless_its_run_was_made(
     runtime: Runtime,
 ) -> None:

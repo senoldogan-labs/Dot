@@ -56,3 +56,32 @@ async def test_running_is_said_only_while_the_run_works(tmp_path: Path) -> None:
         assert (await store.get_schedule(schedule.id)).last_status == "done"
     finally:
         await store.close()
+
+
+async def test_the_last_firing_is_tied_to_its_run_and_its_end_is_settled_once(tmp_path: Path) -> None:
+    """Item 3074: the run of the last firing is kept, and an end written for it counts only while the schedule says
+    ``running`` for that run: written twice it counts once, and a later firing's run is left alone."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        schedule: ScheduleRecord = await _schedule(store)
+        assert await store.schedule_last_run_id(schedule.id) is None
+        thread: ThreadRecord = await store.create_thread("Digest", "scheduler")
+        first: RunRecord = await store.create_run(
+            thread.id, "Digest.", "task", "ollama:a", None, "scheduler", "medium", "standard", None, "ask", False,
+            None, None,
+        )  # fmt: skip
+        assert await store.mark_schedule_running(schedule.id, first.id)
+        assert await store.schedule_last_run_id(schedule.id) == first.id
+        await store.end_run(first.id, "failed", "broke", {"status": "failed"})
+        assert await store.record_schedule_outcome(schedule.id, "failed", "run_other") is None
+        assert (await store.get_schedule(schedule.id)).last_status == "running"
+        assert await store.record_schedule_outcome(schedule.id, "failed", first.id) == 1
+        assert await store.record_schedule_outcome(schedule.id, "failed", first.id) is None
+        settled: ScheduleRecord = await store.get_schedule(schedule.id)
+        assert (settled.last_status, settled.runs_failed_in_row) == ("failed", 1)
+        # A run that ended before the write is still the firing's, though "running" is not said for it.
+        assert not await store.mark_schedule_running(schedule.id, first.id)
+        assert await store.schedule_last_run_id(schedule.id) == first.id
+        assert (await store.get_schedule(schedule.id)).last_status == "failed"
+    finally:
+        await store.close()
