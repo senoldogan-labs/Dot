@@ -1,10 +1,22 @@
-"""A native PR compiles early without spending a night or touching its release verdict."""
+"""A native PR compiles early, and runs the UI parts its files reach (item 3039), without touching its release verdict,
+holding a secret or a privileged token."""
 
+import importlib.util
 import re
-from fnmatch import fnmatchcase
 from pathlib import Path
+from types import ModuleType
 
 import yaml
+
+_ROOT: Path = Path(__file__).resolve().parents[2]
+
+
+def _ui_ci() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ui_ci", _ROOT / "scripts" / "ui_ci.py")
+    assert spec is not None and spec.loader is not None
+    module: ModuleType = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _workflow() -> dict:
@@ -12,21 +24,17 @@ def _workflow() -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def test_a_native_pull_request_is_selected_without_waking_other_pulls() -> None:
+def test_a_native_pull_request_is_selected_by_the_script_and_no_pull_request_target_exists() -> None:
     workflow = _workflow()
     # PyYAML's YAML 1.1 parser treats the unquoted event key as a boolean.
     event = workflow[True]["pull_request"]
     assert event["branches"] == ["main"]
     assert set(event["types"]) == {"opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"}
     assert "pull_request_target" not in workflow[True]
-
-    def selected(path: str) -> bool:
-        included = False
-        for pattern in event["paths"]:
-            if fnmatchcase(path, pattern.removeprefix("!")):
-                included = not pattern.startswith("!")
-        return included
-
+    # Every pull request starts the workflow, so that a merge has a run to wait for; the `select` job reads the files
+    # (scripts/ui_ci.py) and no path filter says it a second time.
+    assert "paths" not in event
+    ui_ci = _ui_ci()
     for native in (
         "ios/Next/Components/ChatHero.swift",
         "ios/DotEngine/Package.swift",
@@ -37,17 +45,17 @@ def test_a_native_pull_request_is_selected_without_waking_other_pulls() -> None:
         "scripts/ios_chat_shards.py",
         ".github/workflows/ios.yml",
     ):
-        assert selected(native), native
+        assert ui_ci.ios_build([native]), native
     for other in (
         "ios/README.md",
         "ios/Next/README.md",
         "docs/development.md",
         "src/dotagent/server/static/js/main.js",
     ):
-        assert not selected(other), other
+        assert not ui_ci.ios_build([other]), other
 
 
-def test_a_native_pull_request_is_compile_only_and_has_no_privileged_steps() -> None:
+def test_a_native_pull_request_has_no_privileged_steps() -> None:
     workflow = _workflow()
     jobs = workflow["jobs"]
     assert workflow["permissions"] == {"contents": "read"}
@@ -73,7 +81,19 @@ def test_a_native_pull_request_is_compile_only_and_has_no_privileged_steps() -> 
         if step.get("name") == "Keep the build for the tests" or "upload-artifact" in step.get("uses", "")
     ]
     assert len(artifact_steps) == 2
-    assert all(step["if"] == "${{ github.event_name != 'pull_request' }}" for step in artifact_steps)
+    # The build is kept for the parts that run from it: only when `select` named one on a pull request.
+    assert all(
+        step["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.parts != '0' }}"
+        for step in artifact_steps
+    )
+    # No job of a pull request holds a secret or more than the read-only token; the compile runs for the files that
+    # `select` says and for no draft or fork.
+    for name in ("select", "tests"):
+        job = jobs[name]
+        assert not ({"permissions", "environment", "secrets"} & set(job)), name
+        assert "secrets." not in str(job), name
+    assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
+    assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
         "${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}"
     )

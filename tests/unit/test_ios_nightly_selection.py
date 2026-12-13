@@ -1,5 +1,6 @@
 """The night selects the UI classes from audit #1962, with a localhost-only daemon for the live walk."""
 
+import json
 import re
 from pathlib import Path
 
@@ -18,13 +19,20 @@ _FIXTURE_CLASSES = {
 }
 
 
+def _night_parts(workflow: dict) -> list[str]:
+    """The parts the night's run holds: the matrix the `select` job echoes when no pull request asked (item 3039)."""
+    whole = next(step for step in workflow["jobs"]["select"]["steps"] if step.get("id") == "whole")
+    line = next(row for row in whole["run"].splitlines() if row.startswith("echo 'matrix="))
+    return [entry["part"] for entry in json.loads(line.removeprefix("echo 'matrix=").split("' >>")[0])["include"]]
+
+
 def test_the_fixture_shards_exist_and_select_the_covered_classes() -> None:
     workflow = yaml.safe_load((_ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8"))
     tests = workflow["jobs"]["tests"]
     steps = tests["steps"]
     command = next(step["run"] for step in steps if step.get("name") == "Test")
     for shard, expected in _FIXTURE_CLASSES.items():
-        assert shard in tests["strategy"]["matrix"]["part"]
+        assert shard in _night_parts(workflow)
         line = next(line for line in command.splitlines() if line.strip().startswith(f"{shard})"))
         assert set(re.findall(r"-only-testing:DotNextUITests/(\w+)", line)) == expected
         for test_class in expected:

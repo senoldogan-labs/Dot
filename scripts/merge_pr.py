@@ -5,11 +5,25 @@ other open one back to run its checks again. What that costs is two pull request
 `main` together. Most such breaks are in a file both changed; this script merges at once when `main` has moved since
 the pull request's checks began under none of its files, and otherwise brings the branch up to `main`
 (`gh pr update-branch`) and stops, so that the checks run again on what the merge would make. A pull request's checks
-are its Linux jobs (item 1886), plus one iPhone compile on one macOS runner when it touches `ios/` (ios.yml, item 3013;
-no merge waits for it): what only macOS shows, and a break across files that neither shares, shows after
-the merge, in `main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can
-affect; item 2714) and of ios.yml (`engine` and `build`); the browser and iPhone UI suites and the macOS smoke tests
-run only at night (item 2723), and no merge waits for them. The issue "main is red on macOS" says so (item 1899).
+are its Linux jobs (item 1886) and, since items 3039 and 3040, the parts of the long UI suites its files can affect: the
+browser test files they reach, run on the owner's Mac right before the merge (below), and on GitHub the iPhone compile
+and UI test parts (ios.yml, items 3013 and 3039) and the smoke test files the gate chose, on macOS (smoke-macos.yml).
+What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
+`main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
+and of ios.yml (`engine` and `build`), and in the night's whole runs of the three workflows (item 2723). The issue "main
+is red on macOS" says so (item 1899).
+
+The two UI workflows on GitHub hold a merge as the gate does (the owner's decision of 2026-12-09, replacing the
+night-only rule of 2026-12-06): the latest run of each of ios.yml and smoke-macos.yml for the pull request's head
+(:func:`ui_refusal`) must have completed and succeeded. A workflow starts for every pull request and runs its macOS
+jobs for the files its selection names (scripts/ui_ci.py), so a pull request that touches no iPhone or macOS-facing
+file has a run that is one Linux job, and a docs-only one is not held. browser.yml is not one of them: it runs at night
+and by hand, and the browser tests of a pull request are the Mac's, as the next paragraphs say; both must hold, the
+Mac's browser tests passing and the GitHub runs of the head succeeding. A run that is still going, red or cancelled
+refuses the merge; so does a head with no run of a workflow its files can reach (:func:`ui_ci.touches`; a head with
+none of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes
+to `tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged
+by this script (a fork's is never this automation's).
 
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
@@ -62,7 +76,8 @@ not there (`scripts/browser_affected.py` picks the files: the map of the last fu
 or read each changed file, and with no map a guess that errs toward more; what nothing places runs the whole suite).
 The time it took is printed. A pull request whose files no browser test can see (prose, item records, the iPhone app)
 skips it. A failing test refuses the merge: nothing is merged and the failed tests are named. The iPhone UI tests are
-not part of this: they stay on GitHub, on a pull request that touches `ios/` (ios.yml). `main`'s whole browser suite is
+not part of this, nor are the smoke tests on macOS: they stay on GitHub (ios.yml, smoke-macos.yml), and the merge waits
+for those runs first (above), so the Mac's time is spent only on a head GitHub passed. `main`'s whole browser suite is
 `uv run python scripts/browser_local.py full`, at night.
 
 Usage: uv run python scripts/merge_pr.py <number> <rebase|squash>
@@ -102,6 +117,7 @@ main_macos_green: ModuleType = _sibling("main_macos_green")
 fast_lane: ModuleType = _sibling("fast_lane")
 prose_ci: ModuleType = _sibling("prose_ci")
 browser_local: ModuleType = _sibling("browser_local")
+ui_ci: ModuleType = _sibling("ui_ci")
 
 
 @dataclass(frozen=True)
@@ -113,6 +129,17 @@ class GateRun:
     created_at: str
     status: str
     conclusion: str
+
+
+@dataclass(frozen=True)
+class UiRun:
+    """The latest run of one of the UI workflows (:data:`ui_ci.UI_WORKFLOWS`) for a pull request's head."""
+
+    workflow: str
+    run_id: int
+    status: str
+    conclusion: str
+    url: str
 
 
 class MergeRefused(Exception):
@@ -160,6 +187,31 @@ def latest_gate_run(runs: list[GateRun], head: str) -> GateRun:
 def declared_fixes(body: str) -> frozenset[int]:
     """The runs a pull request's ``body`` says it fixes: each ``Fixes-main-red:`` line's run ids or run links."""
     return fast_lane.declared_fixes(body)
+
+
+def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, failed: str) -> str | None:
+    """Why a pull request may not be merged for the UI workflow ``workflow``, given its ``runs`` for ``head`` (newest
+    first, as `gh run list` gives them): its latest run is going, red or cancelled; or it has none and the change can
+    reach the workflow (``reachable``, :func:`ui_ci.touches`). ``failed`` names the jobs that failed (empty when
+    the run is not red).
+    ``None`` when the latest run succeeded, or there is none and the change reaches nothing there."""
+    if not runs:
+        if not reachable:
+            return None
+        return (
+            f"{workflow} has no run for {head} and the change can reach it: wait for its run to start (a pull request "
+            "starts it), or push the branch again"
+        )
+    run: UiRun = runs[0]
+    if run.status != "completed":
+        return f"{workflow}'s run {run.run_id} for {head} is {run.status}: merge once it passed ({run.url})"
+    if run.conclusion == "success":
+        return None
+    named: str = f" ({failed})" if failed else ""
+    return (
+        f"{workflow}'s run {run.run_id} for {head} ended {run.conclusion or 'without a conclusion'}{named}: fix it, or "
+        f"quarantine a flaky test (scripts/quarantine.py), and merge again once it passed ({run.url})"
+    )
 
 
 def red_main_refusal(red: frozenset[int], declared: frozenset[int]) -> str | None:
@@ -211,6 +263,59 @@ def _checks_skipped(run: GateRun) -> bool:
     if not found:
         raise MergeRefused(f"the gate's run {run.run_id} has no `{CHECKS_JOB}` job: {raw[:400]}")
     return found[0] == "skipped"
+
+
+def _ui_runs(workflow: str, head: str) -> list[UiRun]:
+    """The runs of ``workflow`` for the pull request's ``head``, newest first, read from GitHub."""
+    raw: str = _run(
+        [
+            "gh", "run", "list", "--workflow", workflow, "--commit", head, "--event", "pull_request",
+            "--json", "databaseId,status,conclusion,url", "--limit", "5",
+        ]
+    )  # fmt: skip
+    loaded: object = json.loads(raw)
+    if not isinstance(loaded, list):
+        raise MergeRefused(f"gh run list for {workflow} gave no list: {raw[:400]}")
+    runs: list[UiRun] = []
+    for item in loaded:
+        if not isinstance(item, dict) or not isinstance(item.get("databaseId"), int):
+            raise MergeRefused(f"gh run list for {workflow} gave a run with no id: {raw[:400]}")
+        runs.append(
+            UiRun(
+                workflow=workflow,
+                run_id=item["databaseId"],
+                status=str(item.get("status", "")),
+                conclusion=str(item.get("conclusion", "")),
+                url=str(item.get("url", "")),
+            )
+        )
+    return runs
+
+
+def _failed_jobs(run_id: int) -> str:
+    """The names of the jobs of the run ``run_id`` that did not pass, for a refusal, read from GitHub."""
+    raw: str = _run(
+        [
+            "gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100",
+            "--jq", '[.jobs[] | select(.conclusion | IN("failure", "cancelled")) | .name] | join(", ")',
+        ]
+    )  # fmt: skip
+    return raw.strip()
+
+
+def _ui_refusals(head: str, changed: list[str]) -> list[str]:
+    """Why each UI workflow holds the merge of the pull request whose head is ``head`` and which changes ``changed``;
+    empty when none does."""
+    refusals: list[str] = []
+    for workflow in ui_ci.UI_WORKFLOWS:
+        runs: list[UiRun] = _ui_runs(workflow, head)
+        red: bool = bool(runs) and runs[0].status == "completed" and runs[0].conclusion != "success"
+        refusal: str | None = ui_refusal(
+            workflow, runs, head, ui_ci.touches(workflow, changed), _failed_jobs(runs[0].run_id) if red else ""
+        )
+        if refusal is not None:
+            refusals.append(refusal)
+    return refusals
 
 
 def _lane_refusal(number: int) -> str | None:
@@ -399,6 +504,9 @@ def merge(number: int, method: str) -> int:
         raise MergeRefused(
             f"the gate's run {run.run_id} for {head} is {run.status}/{run.conclusion or 'none'}: merge once it passed"
         )
+    held: list[str] = _ui_refusals(head, changed)
+    if held:
+        raise MergeRefused("; ".join(held))
     _run(["git", "fetch", "--quiet", "origin", "main", head])
     # Prose alone, or a fast-lane fix of a red main, skips the gate's `checks`: either must still hold.
     if _checks_skipped(run) and not prose_ci.prose_only(changed):
