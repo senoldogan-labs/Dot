@@ -86,7 +86,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `[memory] embed_enabled = false`, as no Ollama server runs there. One that waits on an async function of the page
   polls it with `page.evaluate`: `wait_for_function` takes the promise it returns for true at once (item 359).
 - On your Mac, rustup's `cargo` goes first in `PATH`: Homebrew's ignores `desktop/src-tauri/rust-toolchain.toml`. Any
-  build of `desktop/src-tauri` also compiles the native window (`desktop/Package.swift`), which needs Xcode 26.
+  build of `desktop/src-tauri` (`npm run build`, `npm run dev`, `cargo test`, `cargo clippy`) also compiles the
+  native window (`desktop/Package.swift`), which needs Xcode 26 and Swift tools 6.2, though the app it makes
+  still runs on macOS 13.
 
 ## Browser tests on the Mac
 
