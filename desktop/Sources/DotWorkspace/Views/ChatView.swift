@@ -5,7 +5,7 @@ import SwiftUI
 struct ChatView: View {
     @Bindable var model: Workspace
     let thread: String
-    let showsMascot: Bool
+    let mascot: WorkspaceMascotSpace
     let onMascotCue: (WorkspaceMascotCue?) -> Void
     @State private var chat = Conversation()
     @AppStorage("workspace.log") private var mode: ToolCallMode = .hideAll
@@ -14,7 +14,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsMascot { WorkspaceMascotSpace(place: .activeChat) }
+            mascot
             if chat.view == nil {
                 if model.transport == .up || model.transport == .connecting {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)

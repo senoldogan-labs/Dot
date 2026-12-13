@@ -1,4 +1,5 @@
 import DotEngine
+import Foundation
 import Observation
 
 enum WorkspaceMascotPlacement: Hashable {
@@ -14,14 +15,47 @@ enum WorkspaceMascotPlacement: Hashable {
     }
 }
 
-/// Keep streamed mascot cues out of the split view's observation so the sidebar does not repaint for them.
+/// The shared coordinate space is the AppKit window, in points with its origin at the bottom left.
+enum WorkspaceMascotFrame: Hashable {
+    case overlay
+    case place(WorkspaceMascotPlacement)
+}
+
+struct WorkspaceMascotPose: Equatable {
+    let place: WorkspaceMascotPlacement
+    let center: CGPoint
+}
+
 @MainActor @Observable
 final class WorkspaceMascotInput {
     var cue: WorkspaceMascotCue?
+
+    private struct Sample: Equatable {
+        let window: ObjectIdentifier
+        let probe: UUID
+        let rect: CGRect
+    }
+    private var frames: [WorkspaceMascotFrame: Sample] = [:]
+
+    func report(_ rect: CGRect, frame: WorkspaceMascotFrame, window: ObjectIdentifier, probe: UUID) {
+        let sample = Sample(window: window, probe: probe, rect: rect)
+        if frames[frame] != sample { frames[frame] = sample }
+    }
+
+    func retire(_ frame: WorkspaceMascotFrame, probe: UUID) {
+        if frames[frame]?.probe == probe { frames.removeValue(forKey: frame) }
+    }
+
+    func pose(for place: WorkspaceMascotPlacement?) -> WorkspaceMascotPose? {
+        guard let place, let target = frames[.place(place)], let overlay = frames[.overlay],
+              target.window == overlay.window, !target.rect.isEmpty, !overlay.rect.isEmpty
+        else { return nil }
+        return WorkspaceMascotPose(
+            place: place,
+            center: CGPoint(x: target.rect.midX - overlay.rect.minX, y: overlay.rect.maxY - target.rect.midY))
+    }
 }
 
-/// A small projection from the existing thread watch. It carries no transcript or tool arguments besides the
-/// action needed by the memory reaction.
 struct WorkspaceMascotCue: Equatable, Sendable {
     let threadID: String
     let live: Bool
@@ -38,8 +72,7 @@ struct WorkspaceMascotCue: Equatable, Sendable {
     let reachedGoal: Bool
 }
 
-func workspaceMascotCue(_ chat: ChatProjection, run: RunRecord, entries: [DockEntry]) -> WorkspaceMascotCue {
-    let work = run.isActive ? workNowBesideMessages(of: chat, run: run.id, stopping: false) : nil
+func workspaceMascotCue(_ chat: ChatProjection, run: RunRecord, work: WorkNow?, entries: [DockEntry]) -> WorkspaceMascotCue {
     let events = chat.runs[run.id]?.events.suffix(64) ?? []
     let memoryAction: String?
     if case .tool(let step)? = work, step.tool == "memory" {

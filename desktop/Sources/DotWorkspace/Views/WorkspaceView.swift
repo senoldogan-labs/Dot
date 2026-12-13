@@ -13,7 +13,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
-            Sidebar(model: model, showsMascot: mascotPlace == .sidebar)
+            Sidebar(model: model, mascot: mascotSpace(.sidebar))
                 .navigationSplitViewColumnWidth(min: 205, ideal: 257, max: 365)
         } detail: {
             detail
@@ -42,14 +42,11 @@ struct WorkspaceView: View {
                 }
         }
         .navigationSplitViewStyle(.balanced)
-        .overlayPreferenceValue(WorkspaceMascotAnchors.self) { anchors in
-            GeometryReader { geometry in
-                if let place = mascotPlace {
-                    WorkspaceMascotLayer(
-                        place: place, rect: anchors[place].map { geometry[$0] },
-                        input: mascotInput, connected: model.transport == .up)
-                }
+        .overlay {
+            GeometryReader { _ in
+                WorkspaceMascotLayer(place: mascotPlace, input: mascotInput, connected: model.transport == .up)
             }
+            .background { WorkspaceMascotFrameProbe(frame: .overlay, input: mascotInput) }
             .clipped()
             .allowsHitTesting(false)
         }
@@ -73,13 +70,17 @@ struct WorkspaceView: View {
         }
     }
 
+    private func mascotSpace(_ place: WorkspaceMascotPlacement) -> WorkspaceMascotSpace {
+        WorkspaceMascotSpace(place: place, input: mascotInput)
+    }
+
     @ViewBuilder private var detail: some View {
         switch model.destination {
         case .compose(let recipient):
-            NewChat(model: model, recipient: recipient, showsMascot: mascotPlace == .emptyChat).id(recipient)
+            NewChat(model: model, recipient: recipient, mascot: mascotPlace == .emptyChat ? mascotSpace(.emptyChat) : nil).id(recipient)
         case .pending(let key):
             VStack(spacing: 16) {
-                if mascotPlace == .activeChat { WorkspaceMascotSpace(place: .activeChat) }
+                mascotSpace(.activeChat)
                 if let message = model.pending.first(where: { $0.key == key }) {
                     Text(message.text).lineLimit(5).textSelection(.enabled).frame(maxWidth: 480)
                 }
@@ -90,7 +91,7 @@ struct WorkspaceView: View {
                 }
             }.localTitle("New chat")
         case .thread(let id):
-            ChatView(model: model, thread: id, showsMascot: mascotPlace == .activeChat) { cue in
+            ChatView(model: model, thread: id, mascot: mascotSpace(.activeChat)) { cue in
                 if model.destination.thread == id { mascotInput.cue = cue }
             }.id(id)
         case .activity: ActivityPage(model: model)

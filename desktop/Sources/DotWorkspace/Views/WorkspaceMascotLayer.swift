@@ -2,23 +2,13 @@ import DotEngine
 import DotLook
 import SwiftUI
 
-struct WorkspaceMascotAnchors: PreferenceKey {
-    static var defaultValue: [WorkspaceMascotPlacement: Anchor<CGRect>] { [:] }
-
-    static func reduce(
-        value: inout [WorkspaceMascotPlacement: Anchor<CGRect>],
-        nextValue: () -> [WorkspaceMascotPlacement: Anchor<CGRect>]
-    ) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
 struct WorkspaceMascotSpace: View {
     let place: WorkspaceMascotPlacement
+    let input: WorkspaceMascotInput
 
     var body: some View {
         Color.clear.frame(height: place.reservedHeight)
-            .anchorPreference(key: WorkspaceMascotAnchors.self, value: .bounds) { [place: $0] }
+            .background { WorkspaceMascotFrameProbe(frame: .place(place), input: input) }
             .accessibilityHidden(true)
     }
 }
@@ -43,9 +33,24 @@ extension WorkspaceMascotPlacement {
     var safeInset: CGFloat { self == .sidebar ? 14 : 0 }
 }
 
-private struct WorkspaceMascotAnchor: Equatable {
-    let place: WorkspaceMascotPlacement
-    let center: CGPoint
+func workspaceMascotClip(_ state: DotEngine.MascotState) -> MascotClip {
+    switch state {
+    case .idle: .idle
+    case .thinking: .thinking
+    case .searching: .searching
+    case .browserUse: .browserUse
+    case .desktopAct: .desktopAct
+    case .writing: .writing
+    case .creating: .creating
+    case .voiceLive: .voiceLive
+    case .askRisky: .askRisky
+    case .scheduleRun: .scheduleRun
+    case .sleeping: .sleeping
+    case .memorySaving: .memorySaving
+    case .completed: .completed
+    case .goalAchieved: .goalAchieved
+    case .blocked: .blocked
+    }
 }
 
 private struct WorkspaceMascotPlay: Equatable {
@@ -55,20 +60,15 @@ private struct WorkspaceMascotPlay: Equatable {
 
 /// This overlay never moves a player between subtrees. Only its measured center and size change.
 struct WorkspaceMascotLayer: View {
-    let place: WorkspaceMascotPlacement
-    let rect: CGRect?
+    let place: WorkspaceMascotPlacement?
     let input: WorkspaceMascotInput
     let connected: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var anchor: WorkspaceMascotAnchor?
+    @State private var lastPose: WorkspaceMascotPose?
     @State private var playback = WorkspaceMascotPlayback()
     @State private var shown = WorkspaceMascotPlay(state: .idle, id: "idle")
     @State private var shownSince = Date.now
-
-    private var nextAnchor: WorkspaceMascotAnchor? {
-        rect.map { WorkspaceMascotAnchor(place: place, center: CGPoint(x: $0.midX, y: $0.midY)) }
-    }
 
     private var target: WorkspaceMascotPlay {
         let reaction = playback.reactions.next
@@ -81,22 +81,21 @@ struct WorkspaceMascotLayer: View {
     }
 
     var body: some View {
-        let displayedAnchor = anchor ?? nextAnchor
-        let displayedPlace = displayedAnchor?.place ?? place
+        let pose = input.pose(for: place)
+        // Keep the previous pose visible during a column handoff until the new host reports.
+        let displayed = pose ?? lastPose
+        let visible = place != nil && displayed != nil
+        let displayedPlace = displayed?.place ?? .sidebar
         let requested = target
         MascotView(
-            state: MascotClip(rawValue: shown.state.rawValue) ?? .idle, playID: shown.id, size: displayedPlace.size,
+            state: workspaceMascotClip(shown.state), playID: shown.id, size: displayedPlace.size,
             safeInset: displayedPlace.safeInset, onClipEnd: { playback.ended($0) })
-            .position(displayedAnchor?.center ?? .zero)
-            .opacity(displayedAnchor == nil ? 0 : 1)
-            .accessibilityHidden(displayedAnchor == nil)
-            .onChange(of: nextAnchor, initial: true) { _, next in
-                guard let next else { return }
-                if let anchor, anchor.place != next.place, !reduceMotion {
-                    withAnimation(.easeInOut(duration: 0.22)) { self.anchor = next }
-                } else {
-                    anchor = next
-                }
+            .position(displayed?.center ?? .zero)
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: displayed?.place)
+            .onChange(of: pose, initial: true) { _, next in
+                if let next { lastPose = next }
             }
             .onChange(of: input.cue, initial: true) { _, next in playback.observe(next) }
             .task(id: requested) { await display(requested) }

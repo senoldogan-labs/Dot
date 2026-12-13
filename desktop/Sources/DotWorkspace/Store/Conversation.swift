@@ -49,14 +49,15 @@ struct ChatUpdate: Sendable {
         live = chat.freshness == .live
         unreadable = chat.unreadable
         let run = chat.view.flatMap { ownRuns(of: $0).last }
-        work = run.flatMap { $0.isActive ? workNow(of: chat, run: $0.id, stopping: false) : nil }
+        let currentWork = run.flatMap { $0.isActive ? workNowBesideMessages(of: chat, run: $0.id, stopping: false) : nil }
+        work = currentWork
         items = transcript(of: chat, pending: state.pending(in: chat.threadId), mode: mode,
                            streaming: true, context: .none, memo: memo)
         let currentEntries = dockEntries(
             asks: chat.view?.asks ?? [], chatRuns: Set(chat.heldRuns.map(\.id)), outbox: state.outbox,
             online: state.online, local: [:], shown: [], decided: [:], answeredHere: [])
         entries = currentEntries
-        mascotCue = run.map { workspaceMascotCue(chat, run: $0, entries: currentEntries) }
+        mascotCue = run.map { workspaceMascotCue(chat, run: $0, work: currentWork, entries: currentEntries) }
     }
 }
 

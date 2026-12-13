@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct NewChat: View {
     let model: Workspace
     let recipient: Recipient
-    let showsMascot: Bool
+    let mascot: WorkspaceMascotSpace?
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -14,7 +14,7 @@ struct NewChat: View {
         let draft = model.draft(for: target)
         ScrollView {
             VStack(spacing: 24) {
-                if showsMascot { WorkspaceMascotSpace(place: .emptyChat) }
+                mascot
                 Text(recipient == .dot ? "What can I help with?" : "Message \(recipient.name)")
                     .dotType(.screenTitle)
                     .multilineTextAlignment(.center)
