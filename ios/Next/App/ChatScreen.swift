@@ -277,6 +277,8 @@ struct ChatScreen: View {
     private var mascotFeed: MascotFeed {
         let routine: Bool = activeRun.map { $0.source == "schedule" || $0.source == "watcher" } ?? false
         let ownIds: Set<String> = Set(ownRuns.map(\.id))
+        let latest = ownRuns.last
+        let recent = [activeRun, latest?.id == activeRun?.id ? nil : latest].compactMap { $0 }
         return MascotFeed(
             loaded: view != nil,
             connected: model.transport == .up,
@@ -287,7 +289,7 @@ struct ChatScreen: View {
             hasScheduledRun: activeRun?.source == "schedule",
             streamedCharacters: activeRun.flatMap { chat?.writing[$0.id]?.count } ?? 0,
             runEnds: ownRuns.map { MascotFeed.RunEnd(runId: $0.id, status: $0.status, endReason: $0.endReason) },
-            memoryCalls: [activeRun, ownRuns.last].compactMap { $0 }.flatMap { run in
+            memoryCalls: recent.flatMap { run in
                 (chat?.runs[run.id]?.events ?? []).compactMap { event in
                     event.kind == "tool_call" && (event.data["tool"]?.string == "memory"
                         || (event.data["tool"]?.string?.hasSuffix("__memory") ?? false))
