@@ -820,7 +820,10 @@ on the same Mac when the browser reports that the network is down.
   it is). A page that cannot use IndexedDB (a private window, a store that is full) goes on as it was, reading from Dot, and so
   does one whose IndexedDB does not answer: what the page waits for from it (a copy of a chat or a list, the claim of
   the cache, the outbox it sends by) is a copy that is not there after two seconds, so that a chat opens and a message
-  goes on a browser whose database hangs.
+  goes on a browser whose database hangs. A chat is kept as the page draws it (item 3086), not only once its events
+  pause, so a phone that goes at once (a locked screen, another app) still finds it offline; the service worker hands
+  each copy it writes to the fetch event (`event.waitUntil`) and keeps a file fetched for a page answered from its copy
+  with that page, when it is of the same build.
 - **What it draws first.** A chat read before is drawn from its copy at once, before Dot is asked anything, with its
   queue; the page then asks only for what changed: the stream goes on after the last event the copy holds, and the run's
   record and its questions are read again. The lists answer from their copy while Dot cannot be reached, so
