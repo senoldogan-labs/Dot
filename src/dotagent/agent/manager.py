@@ -2904,7 +2904,7 @@ class RunManager:
         )
         return target.run_id
 
-    async def _task_run_started(self, run: RunRecord, resumed_from: str | None = None) -> None:
+    async def _task_run_started(self, run: RunRecord, resumed_from: str | None) -> None:
         """A run of the owner's started in a chat (item 2759): it reads the results of the tasks that wait for this
         chat's next run, and, when it is a lane of a chat whose own run works, its end hands its result to that chat.
         A task the owner's request started that was cut off and resumed (a restart, a failure, their Resume) goes on
@@ -2917,7 +2917,7 @@ class RunManager:
             if run.source == RESUME_SOURCE and resumed_from is not None:
                 await self._follow_resumed_task(run, thread, resumed_from)
             elif thread.lane_of is not None and self._top_run_on(thread.lane_of) is not None:
-                self._follow_task_run(run, thread.lane_of)
+                self._follow_task_run(run, thread.lane_of, None)
         except Exception:
             log.exception("task_results_not_handed", thread_id=run.thread_id, run_id=run.id)
 
@@ -2933,7 +2933,7 @@ class RunManager:
         if chat_id is not None:
             self._follow_task_run(run, chat_id, await stored_origin_source(self._runtime, resumed_from))
 
-    def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None = None) -> None:
+    def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None) -> None:
         """Hand the result of ``run``, a request of the owner's that started beside the run at work in the chat
         ``chat_id`` (a chat of its own, or a lane of it), to that chat when it ends done (item 2759). Only the owner's
         own message is followed, once: a helper's, a review's or a run of Dot's own hands nothing. ``source`` is the
@@ -3306,7 +3306,7 @@ class RunManager:
             )
             # The chat of its own hands its result to this chat when it ends (item 2759); a lane is followed as it
             # starts (:meth:`_task_run_started`).
-            self._follow_task_run(run, thread_id)
+            self._follow_task_run(run, thread_id, None)
         await self._runtime.bus.emit(
             holder.run_id,
             STARTED_BESIDE_EVENT,
