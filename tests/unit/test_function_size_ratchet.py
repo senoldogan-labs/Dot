@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 _SCRIPTS: Path = Path(__file__).resolve().parents[2] / "scripts"
 
@@ -126,3 +129,22 @@ class TestJavascript:
         baseline = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)] * 2
         failures, _ = ratchet.compare_javascript([], baseline)
         assert "more than once" in failures[0]
+
+
+def test_a_second_function_of_one_name_is_measured_on_its_own(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "sample.py").write_text(
+        "class A:\n    @property\n    def x(self) -> int:\n        return 1\n\n"
+        "    @x.setter\n    def x(self, value: int) -> None:\n        pass\n"
+    )
+    names = sorted(function.name for function in ratchet.measure(tmp_path))
+    assert names == ["A.x", "A.x#2"]
+
+
+def test_the_bar_of_biome_json_must_be_the_scripts(tmp_path: Path) -> None:
+    rule = {"level": "warn", "options": {"maxAllowedComplexity": ratchet.JS_MAX_COMPLEXITY - 1}}
+    (tmp_path / "biome.json").write_text(
+        json.dumps({"linter": {"rules": {"complexity": {"noExcessiveCognitiveComplexity": rule}}}})
+    )
+    with pytest.raises(SystemExit):
+        ratchet.biome_bar(tmp_path)

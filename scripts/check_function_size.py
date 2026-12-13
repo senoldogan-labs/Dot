@@ -91,8 +91,15 @@ def _walk(body: list[ast.stmt], prefix: str) -> dict[str, ast.FunctionDef | ast.
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            found[prefix + node.name] = node
-            found.update(_walk([inner for inner in node.body if isinstance(inner, ast.stmt)], prefix + node.name + "."))
+            # A second function of one name (a property's setter, an overload) is measured as ``name#2``, not over the
+            # first one: the first would go unmeasured.
+            name = prefix + node.name
+            count = 2
+            while name in found:
+                name = f"{prefix}{node.name}#{count}"
+                count += 1
+            found[name] = node
+            found.update(_walk([inner for inner in node.body if isinstance(inner, ast.stmt)], name + "."))
         elif isinstance(node, ast.ClassDef):
             found.update(_walk(node.body, prefix + node.name + "."))
     return found
@@ -124,7 +131,7 @@ def complex_functions(src: Path) -> set[tuple[str, str]]:
     if result.returncode not in (0, 1):
         raise SystemExit(f"ruff could not measure the complexity: {result.stderr.strip()}")
     try:
-        findings = json.loads(result.stdout or "[]")
+        findings = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise SystemExit(f"ruff's answer did not read: {error}") from error
     found: set[tuple[str, str]] = set()
@@ -156,6 +163,22 @@ def measure(root: Path) -> list[Function]:
                 )
             )
     return functions
+
+
+def biome_bar(root: Path) -> int:
+    """The bar ``biome.json`` sets for the complexity rule; it must be the script's own, or the two read different
+    limits (with the rule off, Biome falls back to its own default of 15 and its findings would not be the ones over
+    :data:`JS_MAX_COMPLEXITY`)."""
+    rules = json.loads((root / "biome.json").read_text())["linter"]["rules"]
+    rule = rules.get("complexity", {}).get("noExcessiveCognitiveComplexity")
+    if not isinstance(rule, dict) or rule.get("level") in (None, "off"):
+        raise SystemExit("biome.json does not turn on complexity/noExcessiveCognitiveComplexity: the check needs it")
+    bar = rule.get("options", {}).get("maxAllowedComplexity")
+    if not isinstance(bar, int) or bar != JS_MAX_COMPLEXITY:
+        raise SystemExit(
+            f"biome.json's maxAllowedComplexity is {bar}, the check's bar is {JS_MAX_COMPLEXITY}: make them one"
+        )
+    return bar
 
 
 def javascript(root: Path) -> list[JsFunction]:
@@ -333,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     root: Path = arguments.root.resolve()
     functions = measure(root)
+    biome_bar(root)
     js = javascript(root)
     if arguments.write_baseline:
         write_baseline(BASELINE, functions, js)
@@ -341,6 +365,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     baseline, js_baseline = read_baseline(BASELINE)
+    if js_baseline and not js:
+        # Every baselined function under the bar at once is a Biome that measured nothing (a file list or a rule
+        # changed), not a tree that got simpler: it fails rather than passing on notes.
+        print(
+            "error: Biome reported no function over the bar, though the baseline holds some: it measured nothing",
+            file=sys.stderr,
+        )
+        return 1
     failures, notes = compare(functions, baseline)
     js_failures, js_notes = compare_javascript(js, js_baseline)
     for note in notes + js_notes:
