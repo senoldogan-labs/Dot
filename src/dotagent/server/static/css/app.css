@@ -2250,10 +2250,6 @@ input[type="radio"] {
     border-top: 1px solid var(--border);
   }
 
-  .plugin-grid .plugin-does {
-    -webkit-line-clamp: 1;
-  }
-
   /* What kind of service it is, its chip, is in its section's words (item 1266); where it stands, connected or waiting
      for a sign-in, stays on its row: a row that lost its button must still say why. */
   .plugin-grid .plugin-meta > .chip {
