@@ -627,6 +627,9 @@ jobs:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
+      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       # The runner's /etc/localtime is not a link into the zone database, so the zone is named here.
       TZ: UTC
       # On main's push the smoke tests that run on Linux in a pull request (item 2703) are not run again here: only the
@@ -634,15 +637,15 @@ jobs:
       # push too). A run by hand and the night's (smoke-macos.yml) run all of them.
       SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
     steps:
+      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
+      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
+          browsers: true
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py).
-      - name: Playwright's Chromium
-        run: uv run playwright install chromium
       # Only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos): `tests`
       # runs every other one, so each runs once.
       - name: Unit tests that need macOS
@@ -671,18 +674,21 @@ jobs:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
+      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       TZ: UTC
       SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
     steps:
+      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
+      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
+          browsers: true
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py).
-      - name: Playwright's Chromium
-        run: uv run playwright install chromium
       - name: Eval references
         run: uv run dotx eval check
       - name: Offline smoke tests, part 2

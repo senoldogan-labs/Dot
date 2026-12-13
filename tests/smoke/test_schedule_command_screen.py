@@ -90,7 +90,7 @@ async def _failed_firing(runtime: Runtime, record: ScheduleRecord) -> RunRecord:
         None, None,
     )  # fmt: skip
     await store.finish_run(run.id, "failed", RESULT)
-    await store.record_schedule_outcome(record.id, "failed")
+    await store.record_schedule_outcome(record.id, "failed", None)
     return run
 
 
