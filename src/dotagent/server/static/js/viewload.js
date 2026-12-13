@@ -11,7 +11,7 @@
  */
 
 /** @type {Link} */
-const BROWSER = {
+export const BROWSER = {
   online: () => navigator.onLine,
   place: () => location.hash,
   whenOnline: (then) => window.addEventListener("online", then, { once: true }),
@@ -25,10 +25,10 @@ const BROWSER = {
  * take away (a page left in the meantime is not loaded again). A failure with a link is the page's own and is thrown.
  * @template T
  * @param {() => Promise<T>} load
- * @param {Link} [link]
+ * @param {Link} link
  * @returns {Promise<T>}
  */
-export async function loadView(load, link = BROWSER) {
+export async function loadView(load, link) {
   try {
     return await load();
   } catch (error) {

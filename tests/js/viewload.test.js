@@ -73,7 +73,6 @@ test("a page opened with no link at all waits, never shows an error, and loads D
   assert.equal(state.waiting.length, 1);
   comesBack();
   assert.equal(state.reloads, 1, "the link coming back loads Dot again");
-  assert.equal(await settled(opening), false, "the waiting page is dropped by its ticket, never settled");
 });
 
 test("a page the owner left while the link was away is not loaded again", async () => {

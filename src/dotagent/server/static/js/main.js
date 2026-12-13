@@ -32,7 +32,7 @@ import { listedAs } from "./settingstabs.js";
 import { LAST_CHAT_KEY, openedAtLastChat, readPref, writePref } from "./prefs.js";
 import { applyStoredScheme, applyStoredTheme, followBarColour } from "./theme.js";
 import { attempt, detailsFold, toast, toastError } from "./ui.js";
-import { loadView } from "./viewload.js";
+import { BROWSER, loadView } from "./viewload.js";
 import { openingCurtain, PAGE_READY_EVENT } from "./waiting.js";
 import * as runs from "./views/runs.js";
 
@@ -717,7 +717,7 @@ function beginSession() {
       onBeforeLeave: (hook) => leaving.onBeforeLeave(hook),
     };
     try {
-      const view = found.route.view ?? (await loadView(found.route.load));
+      const view = found.route.view ?? (await loadView(found.route.load, BROWSER));
       if (ticket !== asked) {
         return;
       }
