@@ -1,11 +1,12 @@
 """The ratchet that holds Dot's functions at today's sizes (item 3081, the code-health audit's finding 5).
 
 A function that has more lines or more statements than the limits fails, unless it is in the baseline with a value at
-least as large as it is now. A function whose complexity ``ruff``'s C901 (Python) or Biome's
-``complexity/noExcessiveCognitiveComplexity`` (JavaScript) reports at the bar also fails unless the baseline holds it,
-and it may not grow more complex than the number the baseline records. A baselined function may shrink but never
-grow; once it is under the limits, its entry can be deleted. Nothing here changes a function: the script reads the
-tree and runs ``ruff`` and ``biome`` as the gate does.
+least as large as it is now. A JavaScript function whose complexity Biome's
+``complexity/noExcessiveCognitiveComplexity`` reports at the bar also fails unless the baseline holds it, and it may
+not grow more complex than the number the baseline records. A baselined function may shrink but never grow; once it is
+under the limits, its entry can be deleted. Nothing here changes a function: the script reads the tree and runs
+``biome`` as the gate does. The complexity of Python functions is not measured here: ``.github/check_complexity.py``
+already holds it, with Ruff's C901 at 10 and its own baseline.
 
 The baseline (``scripts/function_size_baseline.json``) is written from the tree: ``--write-baseline`` measures every
 function and records the ones over a limit. To remove an entry, delete its object, or write the baseline again once
@@ -28,22 +29,18 @@ REPO: Path = Path(__file__).resolve().parent.parent
 BASELINE: Path = REPO / "scripts" / "function_size_baseline.json"
 MAX_LINES: int = 150
 MAX_STATEMENTS: int = 100
-MAX_COMPLEXITY: int = 30
 JS_MAX_COMPLEXITY: int = 50
 _COMPLEXITY: re.Pattern[str] = re.compile(r"complexity of (\d+)")
-_RUFF_COMPLEXITY: re.Pattern[str] = re.compile(r"\((\d+) > \d+\)")
 
 
 @dataclass(frozen=True)
 class Function:
-    """One Python function: where it is, how long it is, how many statements it has, and the complexity C901 reports
-    for it (``None`` when it is under the bar, where C901 reports no number)."""
+    """One Python function: where it is, how long it is, and how many statements it has."""
 
     file: str
     name: str
     lines: int
     statements: int
-    complexity: int | None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -56,8 +53,6 @@ class Function:
             over.append("lines")
         if self.statements > MAX_STATEMENTS:
             over.append("statements")
-        if self.complexity is not None:
-            over.append("complexity")
         return over
 
 
@@ -127,54 +122,9 @@ def _walk(body: list[ast.stmt], prefix: str) -> dict[str, ast.FunctionDef | ast.
     return found
 
 
-def complex_functions(src: Path) -> dict[tuple[str, str], int]:
-    """The functions of ``src`` whose complexity ``ruff``'s C901 reports at the limit, by file and dotted name, each
-    with the complexity it reports."""
-    ruff = shutil.which("ruff")
-    command = [ruff] if ruff else [sys.executable, "-m", "ruff"]
-    result = subprocess.run(
-        [
-            *command,
-            "check",
-            "src",
-            "--select",
-            "C901",
-            # A noqa comment for C901 must not take a function out of the measure.
-            "--ignore-noqa",
-            "--config",
-            f"lint.mccabe.max-complexity={MAX_COMPLEXITY}",
-            "--output-format",
-            "json",
-        ],
-        cwd=src.parent,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode not in (0, 1):
-        raise SystemExit(f"ruff could not measure the complexity: {result.stderr.strip()}")
-    try:
-        findings = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise SystemExit(f"ruff's answer did not read: {error}") from error
-    found: dict[tuple[str, str], int] = {}
-    for finding in findings:
-        path = Path(finding["filename"]).resolve().relative_to(src.parent.resolve()).as_posix()
-        reported = _RUFF_COMPLEXITY.search(finding["message"])
-        if reported is None:
-            raise SystemExit(f"ruff's finding in {path} names no complexity: {finding['message']!r}")
-        tree = ast.parse((src.parent / path).read_text(), filename=path)
-        row = int(finding["location"]["row"])
-        for name, node in _walk(tree.body, "").items():
-            if node.lineno == row:
-                found[(path, name)] = int(reported.group(1))
-    return found
-
-
 def measure(root: Path) -> list[Function]:
-    """Every Python function under ``root``'s ``src``, with its length in lines, its statements, and its complexity."""
+    """Every Python function under ``root``'s ``src``, with its length in lines and its statements."""
     src = root / "src"
-    complex_keys = complex_functions(src)
     functions: list[Function] = []
     for path in sorted(src.rglob("*.py")):
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -185,7 +135,6 @@ def measure(root: Path) -> list[Function]:
                     name=name,
                     lines=(node.end_lineno or node.lineno) - node.lineno + 1,
                     statements=_statements(node),
-                    complexity=complex_keys.get((path.relative_to(root).as_posix(), name)),
                 )
             )
     return functions
@@ -293,7 +242,6 @@ def write_baseline(path: Path, functions: list[Function], js: list[JsFunction]) 
                 "limits": {
                     "lines": MAX_LINES,
                     "statements": MAX_STATEMENTS,
-                    "complexity": MAX_COMPLEXITY,
                     "javascript_complexity": JS_MAX_COMPLEXITY,
                 },
                 "functions": [
@@ -302,7 +250,6 @@ def write_baseline(path: Path, functions: list[Function], js: list[JsFunction]) 
                         "name": entry.name,
                         "lines": entry.lines,
                         "statements": entry.statements,
-                        "complexity": entry.complexity,
                     }
                     for entry in entries
                 ],
@@ -336,8 +283,6 @@ def compare(functions: list[Function], baseline: list[Function]) -> tuple[list[s
             grew.append(f"lines {function.lines} > {entry.lines}")
         if function.statements > entry.statements:
             grew.append(f"statements {function.statements} > {entry.statements}")
-        if function.complexity is not None and (entry.complexity is None or function.complexity > entry.complexity):
-            grew.append(f"complexity {function.complexity} > {entry.complexity or MAX_COMPLEXITY}")
         if grew:
             failures.append(f"{function.file}: {function.name} grew ({', '.join(grew)})")
     notes = [

@@ -63,25 +63,6 @@ class TestRatchet:
         assert failures == []
         assert "delete its entry" in notes[0]
 
-    def test_a_function_more_complex_than_the_limit_fails(self, tmp_path: Path) -> None:
-        nested = "".join(f"{'    ' * (index + 1)}if x{index}:\n" for index in range(ratchet.MAX_COMPLEXITY + 2))
-        root = _tree(tmp_path, nested + f"{'    ' * (ratchet.MAX_COMPLEXITY + 3)}return\n")
-        (function,) = ratchet.measure(root)
-        assert function.complexity is not None and function.complexity > ratchet.MAX_COMPLEXITY
-        failures, _ = ratchet.compare([function], [])
-        assert "complexity" in failures[0]
-
-    def test_a_baselined_complex_function_may_not_grow_more_complex(self) -> None:
-        same, simpler, grown = (
-            ratchet.Function(file="src/a.py", name="run", lines=40, statements=30, complexity=complexity)
-            for complexity in (40, 35, 41)
-        )
-        baseline = [same]
-        assert ratchet.compare([same], baseline)[0] == []
-        assert ratchet.compare([simpler], baseline)[0] == []
-        (failure,) = ratchet.compare([grown], baseline)[0]
-        assert "complexity 41 > 40" in failure
-
     def test_a_function_under_a_compound_statement_is_measured(self, tmp_path: Path) -> None:
         (tmp_path / "src").mkdir()
         (tmp_path / "src" / "sample.py").write_text(
