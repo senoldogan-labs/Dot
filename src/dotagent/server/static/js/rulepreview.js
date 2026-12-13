@@ -52,7 +52,7 @@ export function outcomeLabel(was, ok, recorded) {
     if (recorded) {
       return t("rulepreview.didNotRun");
     }
-    return ok ? "ran" : "failed";
+    return ok ? t("rulepreview.ran") : t("timeline.statusFailed");
   }
   switch (was.answered_by) {
     case "user":
@@ -62,7 +62,7 @@ export function outcomeLabel(was, ok, recorded) {
     case "yolo":
       return t("rulepreview.ranWithoutAsking");
     default:
-      return ok ? "ran" : "failed";
+      return ok ? t("rulepreview.ran") : t("timeline.statusFailed");
   }
 }
 
