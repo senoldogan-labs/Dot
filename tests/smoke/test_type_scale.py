@@ -97,11 +97,16 @@ async def test_the_same_role_is_the_same_size_in_the_chat_the_sidebar_and_the_de
             answer: str = await page.evaluate(_TOKEN_SIZE, "--answer-size")
             assert seen[".prose p"] == answer, (seen, answer)
             assert seen[".composer textarea"] == seen[".prose p"], seen
-            # ... on a line that leaves room for the letters without a gap that breaks the paragraph apart.
+            # ... on the line the design system's `--answer-leading-ratio` gives that size (1.6 since item 2920): a rule
+            # that sets the paragraph's line by hand, or a ratio the page does not use, fails here.
             leading: float = await page.evaluate(
                 "() => parseFloat(getComputedStyle(document.querySelector('.prose p')).lineHeight)"
             )
-            assert 1.3 <= leading / _px(answer) <= 1.9, (leading, answer)
+            ratio: float = await page.evaluate(
+                "() => parseFloat(getComputedStyle(document.documentElement)"
+                ".getPropertyValue('--answer-leading-ratio'))"
+            )
+            assert abs(leading - _px(answer) * ratio) < 0.5, (leading, answer, ratio)
             # The first line of a row is the same size in the details panel's two kinds of rows, and a row's second
             # line (the agent's name under a chat, the age and the lines of the panel) is one size in both areas, below
             # the first line it belongs to.

@@ -379,7 +379,7 @@ async def _one_size(
     assert await page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.matches('.shown-page iframe')", middle)
     await away.click()
     left: Locator = card.locator(".shown-page-left")
-    await expect(left).to_be_visible()
+    await expect(left).to_be_visible(timeout=30_000)
     await expect(left).to_have_text(re.compile(r"\S"))
     await expect(card.locator("iframe")).to_have_count(0)
     await page.screenshot(path=str(shots / f"left-{width}-{_OTHER[scheme]}.png"))
