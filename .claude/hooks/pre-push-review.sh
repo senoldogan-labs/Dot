@@ -360,20 +360,30 @@ then review this diff; do not repeat a finding that was fixed."
     echo "claude-review: could not be reviewed: the tests the change edits could not be read: $tests_brief" >&2
     exit 1
   fi
-  # The change itself goes in the goal of a branch's first review while it fits the daemon's 50,000 characters, so that
-  # the review starts from it rather than spending steps to read it; a larger one, and a later round's in the same
-  # chat, are read from the file (the chat's earlier goals reach its judges as instructions: a diff in each would be
-  # carried by every one of them).
-  {
-    printf '%s\n' "$prompt"
-    if [[ -n "$tests_brief" ]]; then
-      printf '\n%s\n' "$tests_brief"
+  # The goal has to fit the daemon's 50,000 characters, with 4,000 left for the budget lines below: 46,000 here. The
+  # brief of the edited tests goes in it while it fits, and is read from its file when it does not (a change that edits
+  # dozens of tests has a brief longer than the limit). The change itself goes in the goal of a branch's first review
+  # while the whole goal still fits, so that the review starts from it rather than spending steps to read it; a larger
+  # one, and a later round's in the same chat, are read from the file (the chat's earlier goals reach its judges as
+  # instructions: a diff in each would be carried by every one of them).
+  goal_limit=46000
+  brief_file="$review_dir/$local_sha.tests-brief.md"
+  printf '%s\n' "$prompt" >"$prompt_file"
+  if [[ -n "$tests_brief" ]]; then
+    if (($(wc -c <"$prompt_file") + ${#tests_brief} + 1 <= goal_limit)); then
+      printf '\n%s\n' "$tests_brief" >>"$prompt_file"
+    else
+      printf '%s\n' "$tests_brief" >"$brief_file"
+      printf '\nThe tests the change edits, which you answer for (REVIEW.md, "Test changes"), are listed in %s: read it.\n' \
+        "$brief_file" >>"$prompt_file"
     fi
-    if [[ ! -s "$thread_file" ]] && (($(wc -c <"$diff_file") <= 40000)); then
+  fi
+  if [[ ! -s "$thread_file" ]] && (($(wc -c <"$prompt_file") + $(wc -c <"$diff_file") + 64 <= goal_limit)); then
+    {
       printf '\nThe change (the same as %s):\n\n' "$diff_file"
       cat "$diff_file"
-    fi
-  } >"$prompt_file"
+    } >>"$prompt_file"
+  fi
 
   # Which models review this change, in order, and for how long in all: `[code_review]` of Dot's config, as `dotx review
   # plan` reads it for a change of this many changed lines and these paths. A plan that cannot be read stops the push.
