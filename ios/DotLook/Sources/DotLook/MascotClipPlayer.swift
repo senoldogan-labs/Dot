@@ -5,13 +5,23 @@ import SwiftUI
 import AppKit
 #endif
 
+/// One play of a clip: the state it shows and the identity the caller gave this play, so a second play of the
+/// same state is told apart from the one before it.
+struct MascotPlay: Equatable, Sendable {
+    let state: MascotClip
+    let playID: String
+}
+
 /// Plays one state's clip: looped for continuous states, once for reactions.
 @MainActor
 final class MascotClipPlayer {
     let player: AVQueuePlayer
     /// The item whose end marks a reaction as finished; nil for looping clips.
     let oneShotItem: AVPlayerItem?
+    /// Whether a reaction has played to its end, so a surface that takes it after the end still finishes it.
+    private(set) var hasEnded = false
     private let looper: AVPlayerLooper?
+    private var endObserver: NSObjectProtocol?
 
     /// Nil (and a log line) when the clip cannot be found in DotLook's bundle, so a bundle shipped without its
     /// resources shows in the log and the still stays up instead of the process stopping.
@@ -38,61 +48,133 @@ final class MascotClipPlayer {
             oneShotItem = item
         }
         self.player = player
+        if !clip.loops {
+            endObserver = NotificationCenter.default.addObserver(
+                forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hasEnded = true }
+            }
+        }
     }
 }
 
-/// The looping clips the mascots on screen share: one player per state.
+/// The clips the mascots on screen share: one player per looping state, and one per reaction play.
 ///
 /// A mascot moves between places (the Mac sidebar opening and closing, a tab switch on the phone) and one surface
 /// disappears as the next appears. Sharing the player means the move only pauses and resumes it, keeping its play
 /// time, instead of building a new player and loading its clip each time; one player can feed every layer that
-/// shows it, and each visible surface still has its own layer. The last view to stop showing a loop pauses it and
-/// keeps it for the next view; it is dropped once another state starts. A reaction plays once for the view that
-/// asked for it, so it is never shared: each view gets its own and drops it when it goes.
+/// shows it, and each visible surface still has its own layer. The last view to stop showing a clip pauses it and
+/// keeps it for the next view; it is dropped once another clip of its kind starts. A reaction is shared by its
+/// `playID`, so moving mid-reaction resumes that play instead of restarting it, while a second reaction of the
+/// same state under a new `playID` gets its own player and plays from its start.
 @MainActor
 final class MascotClipPlayers {
     static let shared = MascotClipPlayers()
 
     private struct Entry {
+        let state: MascotClip
         let clip: MascotClipPlayer
         var viewers: Int
     }
 
     private var loops: [MascotClip: Entry] = [:]
+    private var reactions: [String: Entry] = [:]
 
-    /// The clip for one more view showing `state`, playing; nil when its file cannot be found.
-    func acquire(_ state: MascotClip) -> MascotClipPlayer? {
-        guard state.loops else {
-            guard let clip = MascotClipPlayer(clip: state) else { return nil }
-            clip.player.play()
-            return clip
+    /// The clip for one more view showing this play, playing; nil when its file cannot be found.
+    func acquire(_ state: MascotClip, playID: String) -> MascotClipPlayer? {
+        if state.loops {
+            return acquireLoop(state)
         }
+        if let kept = reactions[playID] {
+            if kept.state == state {
+                if kept.viewers == 0 {
+                    reactions = reactions.filter { $0.key == playID || $0.value.viewers > 0 }
+                }
+                reactions[playID] = Entry(state: state, clip: kept.clip, viewers: kept.viewers + 1)
+                kept.clip.player.play()
+                return kept.clip
+            }
+            if kept.viewers > 0 {
+                // One playID naming another clip while it shows: that play keeps its player, this one is unshared.
+                guard let clip = MascotClipPlayer(clip: state) else { return nil }
+                clip.player.play()
+                return clip
+            }
+        }
+        guard let clip = MascotClipPlayer(clip: state) else { return nil }
+        reactions = reactions.filter { $0.value.viewers > 0 }
+        reactions[playID] = Entry(state: state, clip: clip, viewers: 1)
+        clip.player.play()
+        return clip
+    }
+
+    private func acquireLoop(_ state: MascotClip) -> MascotClipPlayer? {
         let entry: Entry
         if let kept = loops[state] {
             entry = kept
         } else {
             guard let clip = MascotClipPlayer(clip: state) else { return nil }
-            entry = Entry(clip: clip, viewers: 0)
+            entry = Entry(state: state, clip: clip, viewers: 0)
         }
         if entry.viewers == 0 {
             loops = loops.filter { $0.key == state || $0.value.viewers > 0 }
         }
-        loops[state] = Entry(clip: entry.clip, viewers: entry.viewers + 1)
+        loops[state] = Entry(state: state, clip: entry.clip, viewers: entry.viewers + 1)
         entry.clip.player.play()
         return entry.clip
     }
 
-    /// One view stopped showing `state`'s clip.
-    func release(_ clip: MascotClipPlayer, state: MascotClip) {
-        guard state.loops, let entry = loops[state], entry.clip === clip else {
+    /// One view stopped showing this play's clip.
+    func release(_ clip: MascotClipPlayer, state: MascotClip, playID: String) {
+        if state.loops {
+            guard let entry = loops[state], entry.clip === clip else {
+                clip.player.pause()
+                return
+            }
+            let viewers = max(0, entry.viewers - 1)
+            loops[state] = Entry(state: state, clip: entry.clip, viewers: viewers)
+            if viewers == 0 {
+                clip.player.pause()
+            }
+            return
+        }
+        guard let entry = reactions[playID], entry.clip === clip else {
             clip.player.pause()
             return
         }
         let viewers = max(0, entry.viewers - 1)
-        loops[state] = Entry(clip: entry.clip, viewers: viewers)
+        reactions[playID] = Entry(state: entry.state, clip: entry.clip, viewers: viewers)
         if viewers == 0 {
             clip.player.pause()
         }
+    }
+}
+
+/// The clip one surface holds. Taking the same play twice counts one viewer, so a surface that appears twice
+/// cannot leak a viewer and keep a loop playing after it goes; taking another play hands the held one back.
+struct MascotClipHolding {
+    private var held: MascotPlay?
+    private(set) var clip: MascotClipPlayer?
+
+    @MainActor
+    mutating func acquire(state: MascotClip, playID: String, players: MascotClipPlayers) -> MascotClipPlayer? {
+        let play = MascotPlay(state: state, playID: playID)
+        if held == play {
+            return clip
+        }
+        release(players: players)
+        held = play
+        clip = players.acquire(state, playID: playID)
+        return clip
+    }
+
+    @MainActor
+    mutating func release(players: MascotClipPlayers) {
+        if let held, let clip {
+            players.release(clip, state: held.state, playID: held.playID)
+        }
+        held = nil
+        clip = nil
     }
 }
 

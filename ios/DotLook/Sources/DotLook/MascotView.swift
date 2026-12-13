@@ -10,52 +10,65 @@ import AppKit
 
 /// The mascot playing the transparent clip for its state.
 ///
-/// The view takes `size` square in layout, but the clip frame is larger (`MascotFraming`) and is never clipped, so
-/// a jump, a ring or a sparkle draws past the square instead of being cut; the resting character is 80 % of the
-/// square tall. Clips cross-fade over about 200 ms. The still shows until a clip's first frame is on screen, and
-/// in place of the clip under Reduce Motion, in Low Power, in a hidden window and in the background; the still
-/// never stays under a playing clip, so two characters never show at once. Loop states loop; a reaction (a clip
-/// that does not loop) calls `onClipEnd` once it has played, or, shown as the still, after a short hold, so the
-/// caller can hand back to the underlying state either way. Nothing here runs a repeating timer: a loop is the
-/// player's, and the still hold is one sleep.
+/// `playID` names one play of `state`: a new play of the same state (a second reaction in a row) gets a new
+/// `playID`, and `onClipEnd` hands back the `playID` that ended, so the caller can tell which play finished. The
+/// view takes `size` square in layout, but the clip frame is larger (`MascotFraming`) and is never clipped, so a
+/// jump, a ring or a sparkle draws past the square instead of being cut; the resting character is 80 % of the
+/// square tall. Clips cross-fade over about 200 ms: the outgoing clip stays on screen until the incoming clip's
+/// first frame is ready, and the still stands in until any clip has a frame, and in place of the clip under Reduce
+/// Motion, in Low Power, in a hidden window and in the background; the still never stays under a playing clip, so
+/// two characters never show at once. Loop states loop; a reaction (a clip that does not loop) calls `onClipEnd`
+/// once it has played, or, shown as the still, after a short hold, so the caller can hand back to the underlying
+/// state either way. Nothing here runs a repeating timer: a loop is the player's, and the still hold is one sleep.
 public struct MascotView: View {
     private let state: MascotClip
+    private let playID: String
     private let size: CGFloat
     private let safeInset: CGFloat
-    private let onClipEnd: (MascotClip) -> Void
+    private let onClipEnd: (String) -> Void
 
-    /// Whether a clip has had its first frame on screen; the still shows until one has, and stays away across
-    /// later crossfades.
-    @State private var hasShownFrame = false
-    /// The state whose clip file could not be found; the still stands in for it.
-    @State private var failedClip: MascotClip?
-    /// The reaction `onClipEnd` already fired for, so it fires once.
-    @State private var endedClip: MascotClip?
+    @State private var playback = MascotPlayback()
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var windowVisible = true
+    #if !os(macOS)
     @Environment(\.scenePhase) private var scenePhase
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(state: MascotClip, size: CGFloat, onClipEnd: @escaping (MascotClip) -> Void) {
-        self.init(state: state, size: size, safeInset: 0, onClipEnd: onClipEnd)
+    public init(state: MascotClip, playID: String, size: CGFloat, onClipEnd: @escaping (String) -> Void) {
+        self.init(state: state, playID: playID, size: size, safeInset: 0, onClipEnd: onClipEnd)
     }
 
     /// `safeInset` keeps the top of the square clear of the resting character, for the Mac window buttons; the
     /// character is 80 % of what is left under it and centered there.
-    public init(state: MascotClip, size: CGFloat, safeInset: CGFloat, onClipEnd: @escaping (MascotClip) -> Void) {
+    public init(
+        state: MascotClip, playID: String, size: CGFloat, safeInset: CGFloat,
+        onClipEnd: @escaping (String) -> Void
+    ) {
         self.state = state
+        self.playID = playID
         self.size = size
         self.safeInset = safeInset
         self.onClipEnd = onClipEnd
     }
 
+    private var play: MascotPlay { MascotPlay(state: state, playID: playID) }
+
     private var playsVideo: Bool {
-        scenePhase == .active && !reduceMotion && !lowPower && windowVisible
+        // On the Mac the window's occlusion alone decides: a visible window that is not frontmost still plays,
+        // where its scene phase would say inactive. On the phone the scene phase says when the app backgrounds.
+        #if os(macOS)
+        let scenePlays = true
+        #else
+        let scenePlays = scenePhase == .active
+        #endif
+        return scenePlays && !reduceMotion && !lowPower && windowVisible
     }
 
-    /// Whether the still stands in for the clip right now.
+    /// Whether the still stands in for the clip right now: nothing may move, no clip has a frame yet, or this
+    /// play's clip file could not be found. While an incoming clip loads, the outgoing clip shows instead.
     private var showsStill: Bool {
-        !playsVideo || !hasShownFrame || failedClip == state
+        !playsVideo || playback.shown == nil || playback.failedPlayID == playID
     }
 
     public var body: some View {
@@ -67,65 +80,72 @@ public struct MascotView: View {
             // Nothing clips the mascot: the clip frame overhangs this square on purpose.
             .frame(width: size, height: size)
             .background { MascotWindowVisibilityView(onWindowVisible: { windowVisible = $0 }) }
-            .onChange(of: state) { _, _ in
-                endedClip = nil
-                if failedClip != state { failedClip = nil }
-            }
             .onChange(of: playsVideo) { _, playing in
                 // Coming back from the still, the still stays until the clip's first frame is on screen again.
-                if !playing { hasShownFrame = false }
+                if !playing { playback.resetShown() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            .onReceive(
+                NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+                    .receive(on: DispatchQueue.main)
+            ) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
-            .task(id: StillHold(state: state, showsStill: showsStill)) { await finishStillReaction() }
+            .task(id: StillHold(playID: playID, showsStill: showsStill)) { await finishStillReaction() }
             .accessibilityElement()
             .accessibilityLabel(Text("Dot", comment: "The mascot's accessibility label"))
     }
 
-    /// The state's clip, with the still in its place until a clip has a frame to show. The clips are transparent,
-    /// so the still never stays under a playing clip: it would show through as a second character.
+    /// The current play's clip, over the outgoing clip until its first frame is ready, with the still in place of
+    /// both until any clip has a frame to show. The clips are transparent, so the still never stays under a
+    /// playing clip: it would show through as a second character.
     private var mascot: some View {
         ZStack {
             if showsStill {
                 if let image = Self.still {
-                    image.resizable().scaledToFit()
+                    image.resizable().scaledToFit().transition(.opacity)
                 } else {
                     Color.clear
                 }
             }
             if playsVideo {
-                MascotClipView(
-                    state: state,
-                    onFinished: { finish($0) },
-                    onReady: { _, ready in
-                        if ready { hasShownFrame = true }
-                    },
-                    onFailed: { failedClip = $0 }
-                )
-                .id(state)
-                .transition(.opacity)
+                if let outgoing = playback.outgoing(current: play), playback.failedPlayID != playID {
+                    clipView(outgoing)
+                        .id(outgoing.playID)
+                        .transition(.opacity)
+                }
+                clipView(play)
+                    .id(playID)
+                    .opacity(playback.shown == play ? 1 : 0)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: state)
+        .animation(.easeInOut(duration: 0.2), value: playback.shown)
+    }
+
+    private func clipView(_ clipPlay: MascotPlay) -> MascotClipView {
+        MascotClipView(
+            state: clipPlay.state,
+            playID: clipPlay.playID,
+            onFinished: { finish($0) },
+            onReady: { playback.markReady($0, current: play) },
+            onFailed: { playback.markFailed($0, current: play) }
+        )
     }
 
     /// A reaction shown as the still has no clip end, so it finishes after a short hold.
     private func finishStillReaction() async {
         guard showsStill, !state.loops else { return }
-        let clip = state
+        let endedPlayID = playID
         do {
             try await Task.sleep(for: .seconds(1.2))
         } catch {
-            return  // Cancelled because the state or playback changed.
+            return  // Cancelled because the play or playback changed.
         }
-        finish(clip)
+        finish(endedPlayID)
     }
 
-    private func finish(_ clip: MascotClip) {
-        guard endedClip != clip else { return }
-        endedClip = clip
-        onClipEnd(clip)
+    private func finish(_ endedPlayID: String) {
+        guard playback.finish(playID: endedPlayID, current: play) else { return }
+        onClipEnd(endedPlayID)
     }
 
     /// The still, read once; `nil` (and a log line) when it cannot be read.
@@ -155,48 +175,103 @@ public struct MascotView: View {
     }
 }
 
+/// Which play is on screen, and which play ended or failed, keyed by `playID` so a second play of the same state
+/// is a new play and not the one before it. Readiness, failure and the end count only from the current play: a
+/// late report from the outgoing clip changes nothing.
+struct MascotPlayback: Equatable {
+    /// The play whose first frame is on screen; while it is not the current play it is the outgoing clip, kept
+    /// until the incoming clip is ready so the character never vanishes between states.
+    private(set) var shown: MascotPlay?
+    /// The play whose clip file could not be found; the still stands in for it.
+    private(set) var failedPlayID: String?
+    /// The play `onClipEnd` already fired for, so it fires once.
+    private var endedPlayID: String?
+
+    init() {}
+
+    /// The clip kept on screen while the current play's first frame loads, if it is another play.
+    func outgoing(current: MascotPlay) -> MascotPlay? {
+        guard let shown, shown != current else { return nil }
+        return shown
+    }
+
+    mutating func markReady(_ ready: MascotPlay, current: MascotPlay) {
+        guard ready == current else { return }
+        shown = ready
+    }
+
+    mutating func markFailed(_ failed: MascotPlay, current: MascotPlay) {
+        guard failed == current else { return }
+        failedPlayID = failed.playID
+    }
+
+    /// Playback stopped and the still stands in; the next clip shows only once its first frame is ready.
+    mutating func resetShown() {
+        shown = nil
+    }
+
+    /// Whether this end is the current play's first, and so `onClipEnd` fires for it.
+    mutating func finish(playID: String, current: MascotPlay) -> Bool {
+        guard playID == current.playID, endedPlayID != playID else { return false }
+        endedPlayID = playID
+        return true
+    }
+}
+
 /// The identity of the still-reaction hold.
 private struct StillHold: Equatable {
-    let state: MascotClip
+    let playID: String
     let showsStill: Bool
 }
 
-/// One state's clip, taken from the shared players when it appears and handed back when it goes, so a move between
-/// places pauses and resumes a looping clip instead of rebuilding its player.
+/// One play's clip, taken from the shared players when it appears and handed back when it goes, so a move between
+/// places pauses and resumes the play instead of rebuilding its player.
 private struct MascotClipView: View {
     let state: MascotClip
-    let onFinished: (MascotClip) -> Void
-    /// Whether this state's clip has a frame on screen.
-    let onReady: (MascotClip, Bool) -> Void
-    /// This state's clip file could not be found.
-    let onFailed: (MascotClip) -> Void
+    let playID: String
+    /// This play's clip played to its end.
+    let onFinished: (String) -> Void
+    /// This play's clip has a frame on screen.
+    let onReady: (MascotPlay) -> Void
+    /// This play's clip file could not be found.
+    let onFailed: (MascotPlay) -> Void
 
-    @State private var clip: MascotClipPlayer?
+    @State private var holding = MascotClipHolding()
 
     var body: some View {
         ZStack {
-            if let clip {
-                MascotPlayerLayerView(player: clip.player, onReady: { ready in onReady(state, ready) })
+            if let clip = holding.clip {
+                MascotPlayerLayerView(
+                    player: clip.player,
+                    onReady: { ready in
+                        if ready { onReady(MascotPlay(state: state, playID: playID)) }
+                    }
+                )
                 if let item = clip.oneShotItem {
                     Color.clear
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: AVPlayerItem.didPlayToEndTimeNotification, object: item
                             )
-                        ) { _ in onFinished(state) }
+                            .receive(on: DispatchQueue.main)
+                        ) { _ in onFinished(playID) }
                 }
             }
         }
-        .onAppear {
-            clip = MascotClipPlayers.shared.acquire(state)
-            if clip == nil { onFailed(state) }
-        }
-        .onDisappear {
-            if let clip {
-                MascotClipPlayers.shared.release(clip, state: state)
-            }
-            clip = nil
-            onReady(state, false)
+        .onAppear { start() }
+        .onChange(of: MascotPlay(state: state, playID: playID)) { _, _ in start() }
+        .onDisappear { holding.release(players: .shared) }
+    }
+
+    /// Taking the clip is idempotent, so a second `onAppear` for the same play counts no second viewer. A
+    /// reaction that already ended before this surface took it (it moved after the end) finishes at once.
+    @MainActor
+    private func start() {
+        let clip = holding.acquire(state: state, playID: playID, players: .shared)
+        if let clip {
+            if clip.hasEnded { onFinished(playID) }
+        } else {
+            onFailed(MascotPlay(state: state, playID: playID))
         }
     }
 }

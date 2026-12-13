@@ -57,26 +57,100 @@ struct MascotTests {
         #expect(format?.uint32Value == kCVPixelFormatType_32BGRA)
     }
 
-    /// Two surfaces showing one loop share its player; the last one to leave pauses it. A reaction is never
-    /// shared: each surface gets its own, with the item whose end marks it finished.
+    /// Two surfaces showing one loop share its player; the last one to leave pauses it. A reaction is shared by
+    /// its play, so a move mid-reaction resumes it, while a second reaction of the same state under a new play
+    /// gets its own player, with the item whose end marks it finished.
     @MainActor
-    @Test func loopsAreSharedAndReactionsAreNot() throws {
+    @Test func loopsShareByStateAndReactionsByPlay() throws {
         let players = MascotClipPlayers()
-        let first = try #require(players.acquire(.idle))
-        let second = try #require(players.acquire(.idle))
+        let first = try #require(players.acquire(.idle, playID: "idle-1"))
+        let second = try #require(players.acquire(.idle, playID: "idle-2"))
         #expect(first === second)
         #expect(first.oneShotItem == nil)
-        players.release(first, state: .idle)
-        players.release(second, state: .idle)
+        players.release(first, state: .idle, playID: "idle-1")
+        players.release(second, state: .idle, playID: "idle-2")
         #expect(first.player.rate == 0)
 
-        let reaction = try #require(players.acquire(.completed))
-        let again = try #require(players.acquire(.completed))
-        #expect(reaction !== again)
+        let reaction = try #require(players.acquire(.completed, playID: "done-1"))
+        let moved = try #require(players.acquire(.completed, playID: "done-1"))
+        #expect(reaction === moved)
         #expect(reaction.oneShotItem != nil)
-        players.release(reaction, state: .completed)
-        players.release(again, state: .completed)
+        players.release(reaction, state: .completed, playID: "done-1")
+        #expect(reaction.player.rate != 0)
+        players.release(moved, state: .completed, playID: "done-1")
         #expect(reaction.player.rate == 0)
-        #expect(again.player.rate == 0)
+
+        // The mascot moves back to the same play: the kept player resumes instead of restarting.
+        let resumed = try #require(players.acquire(.completed, playID: "done-1"))
+        #expect(resumed === reaction)
+        players.release(resumed, state: .completed, playID: "done-1")
+
+        let next = try #require(players.acquire(.completed, playID: "done-2"))
+        #expect(next !== reaction)
+        players.release(next, state: .completed, playID: "done-2")
+        #expect(next.player.rate == 0)
+    }
+
+    /// One surface taking the same play twice counts one viewer, so it cannot leak a viewer and keep the loop
+    /// playing after it goes; taking another play hands the held one back.
+    @MainActor
+    @Test func acquiringTwiceCountsOneViewer() throws {
+        let players = MascotClipPlayers()
+        var holding = MascotClipHolding()
+        let acquired = holding.acquire(state: .idle, playID: "idle-1", players: players)
+        let first = try #require(acquired)
+        let reacquired = holding.acquire(state: .idle, playID: "idle-1", players: players)
+        let again = try #require(reacquired)
+        #expect(first === again)
+        holding.release(players: players)
+        #expect(first.player.rate == 0)
+        holding.release(players: players)
+        #expect(first.player.rate == 0)
+        #expect(holding.clip == nil)
+
+        _ = holding.acquire(state: .idle, playID: "idle-2", players: players)
+        let switched = holding.acquire(state: .thinking, playID: "thinking-1", players: players)
+        let thinking = try #require(switched)
+        #expect(first.player.rate == 0)
+        holding.release(players: players)
+        #expect(thinking.player.rate == 0)
+    }
+
+    /// Two reactions of the same state in a row each finish once: the end is keyed by the play, not the state,
+    /// and a superseded play cannot finish the play that replaced it.
+    @Test func twoReactionsOfTheSameStateBothFinish() {
+        var playback = MascotPlayback()
+        let first = MascotPlay(state: .completed, playID: "done-1")
+        let second = MascotPlay(state: .completed, playID: "done-2")
+
+        #expect(playback.finish(playID: first.playID, current: first))
+        #expect(!playback.finish(playID: first.playID, current: first))
+        #expect(playback.finish(playID: second.playID, current: second))
+        #expect(!playback.finish(playID: first.playID, current: second))
+    }
+
+    /// Readiness is per play: until the incoming clip's first frame is ready the outgoing clip stays on screen,
+    /// and a late readiness report from the outgoing play changes nothing.
+    @Test func readinessIsPerPlayAndTheOutgoingClipStaysUntilTheIncomingIsReady() {
+        var playback = MascotPlayback()
+        let idle = MascotPlay(state: .idle, playID: "idle-1")
+        let thinking = MascotPlay(state: .thinking, playID: "thinking-1")
+
+        #expect(playback.shown == nil)
+        playback.markReady(thinking, current: idle)
+        #expect(playback.shown == nil)
+        playback.markReady(idle, current: idle)
+        #expect(playback.shown == idle)
+        #expect(playback.outgoing(current: idle) == nil)
+        #expect(playback.outgoing(current: thinking) == idle)
+        playback.markReady(idle, current: thinking)
+        #expect(playback.shown == idle)
+        playback.markFailed(idle, current: thinking)
+        #expect(playback.failedPlayID == nil)
+        playback.markReady(thinking, current: thinking)
+        #expect(playback.shown == thinking)
+        #expect(playback.outgoing(current: thinking) == nil)
+        playback.resetShown()
+        #expect(playback.shown == nil)
     }
 }
