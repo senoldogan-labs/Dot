@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -5,8 +6,9 @@ import UIKit
 import AppKit
 #endif
 
-/// The mascot: for now the still alone, until the clip player lands (item 3065). A missing still draws nothing and
-/// says why in the accessibility label, so a bundle shipped without its resources is seen, not hidden.
+/// The mascot: for now the still alone, until the clip player lands (item 3065). The still is read from disk once per
+/// process. A still that cannot be read draws nothing and is logged, so a bundle shipped without its resources shows
+/// in the log rather than in what VoiceOver reads.
 public struct MascotView: View {
     let size: CGFloat
 
@@ -15,21 +17,24 @@ public struct MascotView: View {
     }
 
     public var body: some View {
-        switch Self.still() {
-        case let .success(image):
-            image
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityLabel(Text("Dot", comment: "The mascot's accessibility label"))
-        case let .failure(error):
-            Color.clear
-                .frame(width: size, height: size)
-                .accessibilityLabel(Text(verbatim: error.description))
+        Group {
+            if let image = Self.still { image.resizable().scaledToFit() } else { Color.clear }
         }
+        .frame(width: size, height: size)
+        .accessibilityLabel(Text("Dot", comment: "The mascot's accessibility label"))
     }
 
-    static func still() -> Result<Image, LookResourcesError> {
+    /// The still, read once; `nil` (and a log line) when it cannot be read.
+    static let still: Image? = {
+        switch readStill() {
+        case let .success(image): return image
+        case let .failure(error):
+            Logger(subsystem: "dev.dot.look", category: "mascot").error("mascot still unavailable: \(error.description, privacy: .public)")
+            return nil
+        }
+    }()
+
+    static func readStill() -> Result<Image, LookResourcesError> {
         do {
             let url = try LookResources.file(MascotClip.stillPath)
             #if canImport(UIKit)

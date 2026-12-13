@@ -15,6 +15,9 @@ struct LookResourcesTests {
     @Test func theIconLicenceShips() throws {
         let text = try String(contentsOf: LookResources.file("LICENSE-lucide.txt"), encoding: .utf8)
         #expect(text.contains("ISC License"))
+        // Some icons derive from an MIT-licensed set; its notice ships too.
+        #expect(text.contains("The MIT License"))
+        #expect(text.contains("Cole Bemis"))
     }
 
     /// A re-encoded clip must not grow the apps unseen: each clip stays under 3 MB, all under 20 MB.
@@ -33,11 +36,13 @@ struct LookResourcesTests {
         let found = LookResources.candidates(
             mainResources: URL(filePath: "/A.app/Contents/Resources"),
             mainBundle: URL(filePath: "/A.app"),
+            binaryResources: URL(filePath: "/build/Products/Debug/DotLookTests.xctest/Contents/Resources"),
             binaryFolder: URL(filePath: "/A.app/Contents/Frameworks")
         )
         #expect(found.map(\.path) == [
             "/A.app/Contents/Resources/DotLook_DotLook.bundle",
             "/A.app/DotLook_DotLook.bundle",
+            "/build/Products/Debug/DotLookTests.xctest/Contents/Resources/DotLook_DotLook.bundle",
             "/A.app/Contents/Frameworks/DotLook_DotLook.bundle",
             "/A.app/Contents/Resources/DotLook_DotLook.bundle",
         ])
