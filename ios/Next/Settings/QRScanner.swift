@@ -64,7 +64,7 @@ struct QRScanSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes the sheet"), systemImage: "xmark") { dismiss() }
+                    Button { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes the sheet"), systemImage: "xmark", textStyle: .body) }
                 }
             }
         }

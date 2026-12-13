@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 import XCTest
@@ -177,6 +178,40 @@ final class TypographyTests: XCTestCase {
         XCTAssertEqual(TypeRole.body.points.size, 16)
         XCTAssertEqual(TypeRole.body.points.lineHeight, 23)
         XCTAssertEqual(TypeRole.code.design, .monospaced)
+    }
+
+    /// Item 3067: DotType's scale on the phone keeps today's sizes (body 16/23, headline 18/23), and every
+    /// `TypeRole` that matches a DotType role takes its size and line height from that role, so body text is drawn
+    /// at the same size as before the swap.
+    func testTypeRoleSizesComeFromTheDotTypeScaleAtTodaysPoints() {
+        XCTAssertEqual(DotType.body.points.size, 16)
+        XCTAssertEqual(DotType.body.points.lineHeight, 23)
+        XCTAssertEqual(DotType.rowTitle.points.size, 18)
+        XCTAssertEqual(DotType.sheetTitle.points.size, 18)
+        let today: [TypeRole: (CGFloat, CGFloat)] = [
+            .micro: (11, 14), .caption: (12, 16), .label: (13, 17), .footnote: (14, 19), .body: (16, 23),
+            .headline: (18, 23), .title: (21, 28), .largeTitle: (26, 32), .code: (13, 19),
+        ]
+        for role in TypeRole.allCases {
+            XCTAssertEqual(role.points.size, today[role]?.0, "\(role)")
+            XCTAssertEqual(role.points.lineHeight, today[role]?.1, "\(role)")
+            if let dotType: DotType = role.dotType {
+                XCTAssertEqual(role.points.size, dotType.points.size, "\(role)")
+                XCTAssertEqual(role.points.lineHeight, dotType.points.lineHeight, "\(role)")
+            }
+        }
+    }
+
+    /// Item 3067: the owner's per-area face (item 2779) wins over DotType's default design on both kinds of site —
+    /// a semantic role and a `TypeRole` site — and `code` and `cardMeta` stay monospaced whatever the face.
+    func testTheAreaFaceOverridesDotTypesDesignOnBothKindsOfSite() {
+        XCTAssertEqual(dotRoleDesign(.screenTitle, face: .serif), .serif)
+        XCTAssertEqual(dotRoleDesign(.sectionHeader, face: .rounded), .rounded)
+        XCTAssertEqual(dotRoleDesign(.code, face: .serif), .monospaced)
+        XCTAssertEqual(dotRoleDesign(.cardMeta, face: .serif), .monospaced)
+        XCTAssertEqual(typeRoleDesign(.body, face: .serif), .serif)
+        XCTAssertEqual(typeRoleDesign(.headline, face: .rounded), .rounded)
+        XCTAssertEqual(typeRoleDesign(.code, face: .serif), .monospaced)
     }
 
     /// The reading column holds 60 to 75 characters per line of real prose, counted by TextKit's own line breaking.

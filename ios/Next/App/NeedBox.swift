@@ -249,12 +249,12 @@ private struct NeedAnswersSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Continue", comment: "The one-job bot's questions: goes on to the new bot's form"), systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         continued(answers)
-                    }
+                    } label: { AppLabel(String(localized: "Continue", comment: "The one-job bot's questions: goes on to the new bot's form"), systemImage: "checkmark", textStyle: .body) }
                     .accessibilityIdentifier("needJob.continue")
                 }
             }

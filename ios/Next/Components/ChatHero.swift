@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// The head of a chat with one speaker (item 2997, the owner's ask of 2026-12-09): the face of whom the chat is with, round and
@@ -8,13 +9,19 @@ struct ChatHero: View {
     let id: String
     let look: AgentLook?
     let name: String
+    /// Dot's mascot in place of the face (item 3067), in a truly empty chat with Dot alone; `nil` for every other
+    /// chat, whose face stands as before. While it shows, the header's small mascot stands down.
+    var mascot: (session: MascotSession, feed: MascotFeed)?
 
     var body: some View {
         VStack(spacing: Space.xs) {
-            BotFace(id: id, look: look, size: Metric.heroFace)
+            if let mascot {
+                DotMascot(session: mascot.session, feed: mascot.feed, size: Metric.heroFace)
+            } else {
+                BotFace(id: id, look: look, size: Metric.heroFace)
+            }
             Text(name)
-                .textRole(.headline)
-                .fontWeight(.semibold)
+                .dotRole(.profileHeaderName)
                 .foregroundStyle(Tone.text)
                 .lineLimit(1)
         }
@@ -23,6 +30,9 @@ struct ChatHero: View {
         .padding(.bottom, Space.xs)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
+        // The player itself is hidden from VoiceOver; the hero's value says the mascot's state instead, so the
+        // state is heard where the clip is seen. A face has no state and keeps no value.
+        .accessibilityValue(mascot.map { mascotStateWords($0.session.state) } ?? "")
         .accessibilityIdentifier("chat.hero")
     }
 }

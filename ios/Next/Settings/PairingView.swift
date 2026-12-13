@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -27,7 +28,7 @@ struct PairingView: View {
                 VStack(spacing: Space.xl) {
                     VStack(spacing: Space.m) {
                         DotFace(size: 72)
-                        Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).textRole(.title).foregroundStyle(Tone.text)
+                        Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).dotRole(.screenTitle).foregroundStyle(Tone.text)
                             .multilineTextAlignment(.center)
                         Text(String(localized: "Dot Next talks to Dot on your Mac over Tailscale. On the Mac, open Dot › Settings › Devices and show a code.", comment: "Pairing screen: the one line under the title"))
                             .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
@@ -74,7 +75,7 @@ struct PairingView: View {
     /// The two ways: scan (primary) and type (secondary, which opens the fields).
     @ViewBuilder private var ways: some View {
         VStack(spacing: Space.s) {
-            Button(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder") { scanning = true }
+            Button { scanning = true } label: { AppLabel(String(localized: "Scan the code on your Mac", comment: "Pairing screen: the primary way, the camera on the Mac's code"), systemImage: "qrcode.viewfinder", textStyle: .body) }
                 .buttonStyle(PrimaryButtonStyle())
                 .frame(maxWidth: .infinity)
             if !typing {

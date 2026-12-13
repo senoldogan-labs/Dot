@@ -187,7 +187,7 @@ private struct ProductPage: View {
                         .textRole(.headline).monospacedDigit().foregroundStyle(Tone.text)
                         .padding(.top, Space.s)
                     Button(action: open) {
-                        Label(String(localized: "Open in store", comment: "Product sheet: opens the product's page in the browser; buys nothing"), systemImage: "arrow.up.right")
+                        AppLabel(String(localized: "Open in store", comment: "Product sheet: opens the product's page in the browser; buys nothing"), systemImage: "arrow.up.right", textStyle: .body)
                             .labelStyle(TrailingIconLabel())
                             .textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.onAction)
                             .frame(maxWidth: .infinity, minHeight: Metric.hit + 6)

@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// The run's plan in its sheet (the owner's report of 2026-11-28): a head with how far it came ("2 of 6 done"), where the
@@ -29,7 +30,7 @@ struct PlanSheet: View {
     @ViewBuilder private var head: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(String(localized: "\(done) of \(steps.count) done", comment: "Plan sheet head; the arguments are the steps done and all steps"))
-                .textRole(.headline).foregroundStyle(Tone.text).tabularNumbers()
+                .dotRole(.sheetTitle).foregroundStyle(Tone.text).tabularNumbers()
                 .accessibilityIdentifier("plan.count")
             Text(stateWords).textRole(.footnote).foregroundStyle(end == .failed ? Tone.failure : Tone.secondary)
                 .accessibilityIdentifier("plan.state")
@@ -177,7 +178,7 @@ struct FittedSheetChrome: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
             }
         }

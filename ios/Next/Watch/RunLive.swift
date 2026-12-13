@@ -145,9 +145,9 @@ struct LiveFollowModifier: ViewModifier {
             .toolbar {
                 if current != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(String(localized: "Watch live", comment: "Chat header: opens the live picture of what the run does"), systemImage: "play.display") {
+                        Button {
                             fullScreen = true
-                        }
+                        } label: { AppLabel(String(localized: "Watch live", comment: "Chat header: opens the live picture of what the run does"), systemImage: "play.display", textStyle: .body) }
                         .accessibilityIdentifier("chat.watchLive")
                     }
                 }
@@ -499,7 +499,7 @@ struct RunLiveScreen: View {
                     guard let api = model.settingsAPI else { return }
                     Task { await follow.control.takeOver(api: api) }
                 } label: {
-                    Label(String(localized: "Take over", comment: "Live viewer: hold the run and use its page from the phone (web computer.js)"), systemImage: "hand.raised")
+                    AppLabel(String(localized: "Take over", comment: "Live viewer: hold the run and use its page from the phone (web computer.js)"), systemImage: "hand.raised", textStyle: .body)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -526,7 +526,7 @@ struct RunLiveScreen: View {
                     typing = false
                     Task { await follow.control.handBack(api: api) }
                 } label: {
-                    Label(String(localized: "Hand back", comment: "Live viewer: let the run go on with its page (web computer.js Return control)"), systemImage: "arrow.uturn.backward")
+                    AppLabel(String(localized: "Hand back", comment: "Live viewer: let the run go on with its page (web computer.js Return control)"), systemImage: "arrow.uturn.backward", textStyle: .body)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())

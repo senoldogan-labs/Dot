@@ -585,10 +585,14 @@ Hide successful keeps failed steps visible. Once a task ended, Hide all draws no
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
 under that line, drawn open when one failed. If the task itself fails, its end line still says so.
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): a round picture
-of the plush character with the bot's name under it and, while a task works, a word of what it does ("🔎 Searching",
-"✍️ Writing"); it thinks, works, listens while you write, waits for you and is done as the task is, and a tap opens
-Dot's profile as the pill did. While Dot works, its side of the transcript ends in a bubble of typing dots. Settings ›
+In an empty chat with Dot, the mascot appears above the composer. After the first message it moves to the
+header. Tap the header to open Dot's profile. The profile and call screen also show the mascot (item 3067).
+The fifteen clips follow the connection, live microphone, approvals, scheduled work and current task. Typing
+keeps an idle mascot at rest. A question can leave Dot thinking while the status word asks for your answer.
+Saving a memory, finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat
+does not replay its history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state
+in the empty chat and the name and status in the header. While Dot works, the transcript shows typing dots.
+Settings ›
 Chat › **Show Dot in chats** turns off the mascot and that extra typing bubble, brings the pill back, and leaves the
 ordinary live work line in place.
 

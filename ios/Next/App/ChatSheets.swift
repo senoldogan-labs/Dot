@@ -49,7 +49,7 @@ struct QueueSheet: View {
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.xs, trailing: Space.l))
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(String(localized: "Remove", comment: "Queue sheet: removes a queued message"), systemImage: "trash", role: .destructive) { remove(message) }
+                            Button(role: .destructive) { remove(message) } label: { AppMenuLabel(String(localized: "Remove", comment: "Queue sheet: removes a queued message"), systemImage: "trash") }
                                 .tint(Tone.failure)
                         }
                     }
@@ -80,7 +80,7 @@ struct QueueSheet: View {
             .accessibilityIdentifier("queue.row")
             .accessibilityHint(String(localized: "Edits it in the composer", comment: "VoiceOver hint of a queued message"))
             Button { model.perform(.sendQueuedNow(thread: thread, message: message.id)) } label: {
-                Label(String(localized: "Send now", comment: "Queue sheet: stops the running task and starts a queued message now"), systemImage: "arrow.up")
+                AppLabel(String(localized: "Send now", comment: "Queue sheet: stops the running task and starts a queued message now"), systemImage: "arrow.up", textStyle: .footnote)
                     .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.onAction)
                     .padding(.horizontal, Space.m).frame(minHeight: 34).background(Tone.action, in: Capsule())
                     .frame(minHeight: Metric.hit).contentShape(Rectangle())
@@ -109,7 +109,7 @@ struct QueueSheet: View {
     /// **Run separately** (item 2131): under the message's words, quiet, as a link is; the ink pill stays Send now's.
     private func apartButton(_ message: QueuedMessageView) -> some View {
         Button { runApart(message) } label: {
-            Label(String(localized: "Start as a separate task", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), systemImage: "arrow.triangle.branch")
+            AppLabel(String(localized: "Start as a separate task", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), systemImage: "arrow.triangle.branch", textStyle: .footnote)
                 .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action)
                 .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }

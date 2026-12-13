@@ -22,6 +22,9 @@ struct BotProfile: View {
     /// The manager review's settings (item 2068), for its row's detail; `nil` until read or when the read failed.
     @State private var review: TeamReviewView?
     @State private var problem: SettingsFailure?
+    /// Dot's mascot session for its profile (item 3067); other bots keep their faces.
+    @State private var mascot: MascotSession = MascotSession()
+    @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
 
     private var bot: Bot? { model.bots.first { $0.id == botId } }
 
@@ -43,7 +46,15 @@ struct BotProfile: View {
                     botStatus: BotProfileStatus(connected: model.transport == .up, state: botState(bot)),
                     botAbilities: BotProfileAbilities(bot: bot.id, tools: bot.record.tools),
                     openRecentChat: open,
-                    face: { LivingBotFace(id: bot.id, look: bot.record.look, size: profileFaceSize, alive: botState(bot).isLive) },
+                    face: {
+                        if bot.isDot && showsMascot {
+                            DotMascot(
+                                session: mascot, feed: MascotFeed(connected: model.transport == .up),
+                                size: profileFaceSize)
+                        } else {
+                            LivingBotFace(id: bot.id, look: bot.record.look, size: profileFaceSize, alive: botState(bot).isLive)
+                        }
+                    },
                     notices: { notices(bot) },
                     configure: { configure(bot) },
                     chatsList: { BotChatsPage(scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id), open: open).environment(\.botChat, botChat) },
@@ -56,10 +67,10 @@ struct BotProfile: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if bot.record.pausedAt == nil {
-                            Button(String(localized: "Pause bot", comment: "Bot profile menu: its routines stop starting by themselves"), systemImage: "pause.circle") { setPaused(bot, true) }
+                            Button { setPaused(bot, true) } label: { AppMenuLabel(String(localized: "Pause bot", comment: "Bot profile menu: its routines stop starting by themselves"), systemImage: "pause.circle") }
                                 .accessibilityIdentifier("profile.pause")
                         } else {
-                            Button(String(localized: "Resume bot", comment: "Bot profile menu: its routines start again"), systemImage: "play.circle") { setPaused(bot, false) }
+                            Button { setPaused(bot, false) } label: { AppMenuLabel(String(localized: "Resume bot", comment: "Bot profile menu: its routines start again"), systemImage: "play.circle") }
                                 .accessibilityIdentifier("profile.resume")
                         }
                     } label: {

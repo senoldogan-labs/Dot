@@ -141,9 +141,9 @@ private struct PostCard: View {
 
     private var menu: some View {
         Menu {
-            Button(String(localized: "Use this draft", comment: "Post card menu: puts the draft's words in the composer"), systemImage: "pencil") {
+            Button {
                 use(post.text)
-            }
+            } label: { AppMenuLabel(String(localized: "Use this draft", comment: "Post card menu: puts the draft's words in the composer"), systemImage: "pencil") }
             .accessibilityIdentifier("postUse")
         } label: {
             Image(systemName: "ellipsis").font(.body).foregroundStyle(Tone.glyph)

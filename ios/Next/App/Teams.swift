@@ -228,7 +228,7 @@ struct TeamEditPage: View {
                 if saving {
                     ProgressView()
                 } else {
-                    Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", role: .confirm) { save() }
+                    Button(role: .confirm) { save() } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(edit == nil)
                         .accessibilityIdentifier("teamEdit.save")
                 }
@@ -297,13 +297,13 @@ struct NewTeamSheet: View {
             .disabled(making)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if making {
                         ProgressView()
                     } else {
-                        Button(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark", role: .confirm) { create() }
+                        Button(role: .confirm) { create() } label: { AppLabel(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark", textStyle: .body) }
                             .disabled(edit == nil)
                             .accessibilityIdentifier("newTeam.create")
                     }
