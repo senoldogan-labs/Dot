@@ -79,7 +79,9 @@ class TestRatchet:
         assert javascript == []
 
     def test_dot_itself_is_at_or_under_the_limits(self) -> None:
-        assert ratchet.main([]) == 0
+        # The Python half only: the JavaScript half needs Biome, which the gate's `checks` job runs with Node.
+        failures, _ = ratchet.compare(ratchet.measure(ratchet.REPO), ratchet.read_baseline(ratchet.BASELINE)[0])
+        assert failures == []
 
 
 class TestJavascript:
@@ -108,3 +110,19 @@ class TestJavascript:
         failures, notes = ratchet.compare_javascript([], baseline)
         assert failures == []
         assert "delete its entry" in notes[0]
+
+    def test_functions_of_one_name_in_a_file_are_numbered(self) -> None:
+        found = ratchet.numbered([("src/a.js", "=>", 60), ("src/a.js", "=>", 70), ("src/b.js", "=>", 55)])
+        assert [function.key for function in found] == [("src/a.js", "=>"), ("src/a.js", "=>#2"), ("src/b.js", "=>")]
+
+    def test_a_new_function_of_a_baselined_name_fails(self) -> None:
+        baseline = [ratchet.JsFunction(file="src/a.js", name="=>", complexity=202)]
+        found = ratchet.numbered([("src/a.js", "=>", 202), ("src/a.js", "=>", 60)])
+        failures, _ = ratchet.compare_javascript(found, baseline)
+        assert len(failures) == 1
+        assert failures[0].startswith(f"src/a.js: =>#2 has a complexity of 60, over {ratchet.JS_MAX_COMPLEXITY}")
+
+    def test_a_name_twice_on_the_baseline_fails(self) -> None:
+        baseline = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)] * 2
+        failures, _ = ratchet.compare_javascript([], baseline)
+        assert "more than once" in failures[0]

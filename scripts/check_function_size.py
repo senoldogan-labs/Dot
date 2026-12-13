@@ -109,6 +109,8 @@ def complex_functions(src: Path) -> set[tuple[str, str]]:
             "src",
             "--select",
             "C901",
+            # A noqa comment for C901 must not take a function out of the measure.
+            "--ignore-noqa",
             "--config",
             f"lint.mccabe.max-complexity={MAX_COMPLEXITY}",
             "--output-format",
@@ -185,8 +187,15 @@ def javascript(root: Path) -> list[JsFunction]:
         raise SystemExit(f"Biome's answer did not read: {error}: {result.stderr.strip()}") from error
     if not isinstance(answer, dict) or not isinstance(answer.get("diagnostics"), list):
         raise SystemExit(f"Biome's answer has no diagnostics list: {result.stdout[:200]}")
-    findings = answer["diagnostics"]
-    found: list[JsFunction] = []
+    findings = sorted(
+        answer["diagnostics"],
+        key=lambda finding: (
+            finding["location"]["path"],
+            finding["location"]["start"]["line"],
+            finding["location"]["start"]["column"],
+        ),
+    )
+    reports: list[tuple[str, str, int]] = []
     for finding in findings:
         location = finding["location"]
         path = location["path"]
@@ -195,9 +204,22 @@ def javascript(root: Path) -> list[JsFunction]:
         line = (root / path).read_text().splitlines()[start["line"] - 1]
         name = line[start["column"] - 1 : end["column"] - 1] or line.strip()
         reported = _COMPLEXITY.search(finding["message"])
-        found.append(
-            JsFunction(file=path, name=name, complexity=int(reported.group(1)) if reported else JS_MAX_COMPLEXITY + 1)
-        )
+        if reported is None:
+            raise SystemExit(f"Biome's finding in {path} names no complexity: {finding['message']!r}")
+        reports.append((path, name, int(reported.group(1))))
+    return numbered(reports)
+
+
+def numbered(reports: list[tuple[str, str, int]]) -> list[JsFunction]:
+    """The reported functions, in the file's order, each with a name of its own in its file: the first of a name keeps
+    it, the next ones take ``#2``, ``#3``. Many functions share a name (every anonymous arrow reads ``=>``), and two
+    under one key would let a new one stand on an old one's baseline."""
+    seen: dict[tuple[str, str], int] = {}
+    found: list[JsFunction] = []
+    for path, name, complexity in reports:
+        count = seen.get((path, name), 0) + 1
+        seen[(path, name)] = count
+        found.append(JsFunction(file=path, name=name if count == 1 else f"{name}#{count}", complexity=complexity))
     return found
 
 
@@ -280,7 +302,11 @@ def compare_javascript(found: list[JsFunction], baseline: list[JsFunction]) -> t
     """The failures and the notes for the JavaScript: what is new or grew more complex, and what may leave."""
     known = {entry.key: entry for entry in baseline}
     current = {function.key: function for function in found}
-    failures: list[str] = []
+    failures: list[str] = [
+        f"{file}: {name} is on the JavaScript baseline more than once; keep one entry"
+        for file, name in sorted(known)
+        if sum(entry.key == (file, name) for entry in baseline) > 1
+    ]
     for function in found:
         entry = known.get(function.key)
         if entry is None:
