@@ -40,7 +40,7 @@ _TREE: frozenset[str] = frozenset(
 )
 
 
-def _record(code: list[str], reads: list[str], lists: list[str], seconds: float) -> object:
+def _record(code: list[str], reads: list[str], lists: list[str], seconds: float, ran: bool = True) -> object:
     return impact.TestRecord(
         code=frozenset(code),
         reads=frozenset(reads),
@@ -48,6 +48,7 @@ def _record(code: list[str], reads: list[str], lists: list[str], seconds: float)
         python_child=False,
         git_child=False,
         seconds=seconds,
+        ran=ran,
     )
 
 
@@ -149,6 +150,71 @@ def test_a_test_file_the_map_does_not_know_always_runs_and_a_changed_one_runs_wh
         frozenset(),
     )
     assert chosen.files == {broken}
+
+
+def test_a_file_no_test_of_which_ran_is_selected_by_what_it_imports_not_by_its_empty_record() -> None:
+    """Item 3076: a collection-only record (the file needs macOS, or its tests were left out on Linux) traces no
+    test body, so it cannot prove a change cannot reach the file. The same change with a traced body picked the
+    file; from the empty record it picked none. What the file imports, through every module between, decides."""
+    helpers: str = "src/dotagent/tools/helpers.py"
+    shell_test: str = "tests/unit/test_shell.py"
+    # The record collection alone left: no code, and no test ran.
+    tests = dict(_map(_NOW).tests)
+    tests[shell_test] = _record([], [], [], 0.0, ran=False)
+    chosen = impact.select_tests(
+        impact.ImpactMap(commit="a" * 40, made_at=_NOW, tree=_TREE, global_reads=frozenset(), tests=tests),
+        _NOW,
+        [helpers],
+        _TREE,
+        _SOURCES,
+        frozenset({helpers}),  # inside a function alone: a traced record would decide, and this one traces nothing
+    )
+    assert chosen.files == {shell_test}
+    # A change nothing the file imports can reach still runs none of it.
+    assert _select(["ios/App/Chat.swift"]).files == frozenset()
+    # No record at all (macOS-only files are not even collected on Linux) is the same: imports decide.
+    del tests[shell_test]
+    chosen = impact.select_tests(
+        impact.ImpactMap(commit="a" * 40, made_at=_NOW, tree=_TREE, global_reads=frozenset(), tests=tests),
+        _NOW,
+        [helpers],
+        _TREE,
+        _SOURCES,
+        frozenset({helpers}),
+    )
+    assert chosen.files == {shell_test}
+
+
+def test_a_mac_only_file_is_selected_by_what_it_imports_even_when_some_of_it_ran() -> None:
+    """Item 3076: a file whose macOS tests Linux leaves out has a record of only the tests that ran there, so a
+    change only its macOS tests reach is missed unless what it imports selects it too."""
+    helpers: str = "src/dotagent/tools/helpers.py"
+    sources: dict[str, str] = {
+        **_SOURCES,
+        "tests/unit/conftest.py": 'MACOS_ONLY: tuple[str, ...] = ("test_shell.py",)\n',
+        "tests/smoke/linux_smoke.py": 'MACOS_IMPORTS: dict[str, str] = {"test_phone.py": "AppKit"}\n',
+        "tests/smoke/linux_macos_only.tsv": "test_phone.py::test_it_rings\tneeds macOS\n",
+    }
+    # The smoke file the lists name imports the shell too; its record traces only the routes its Linux tests ran.
+    sources["tests/smoke/test_phone.py"] = "from dotagent.tools.shell import run\n"
+    tree: frozenset[str] = _TREE | frozenset(sources)
+    chosen = impact.select_tests(_map(_NOW), _NOW, [helpers], tree, sources, frozenset({helpers}))
+    assert chosen.files == {"tests/unit/test_shell.py", "tests/smoke/test_phone.py"}
+
+
+def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_runs_everything(
+    tmp_path: Path,
+) -> None:
+    """Item 3076: a failed main test matrix still published its map, whose records of the tests that never ran
+    then left those tests out of pull requests."""
+    gate: str = (_SCRIPT.parents[1] / ".github/workflows/gate.yml").read_text(encoding="utf-8")
+    job: str = gate.split("\n  impact-map:\n", 1)[1].split("\n  changes:\n", 1)[0]
+    assert "needs.tests.result == 'success'" in job
+    # A map of another version, or no map, is no map: everything runs, the plan does not fail.
+    stale: Path = tmp_path / "impact-map.json"
+    stale.write_text('{"version": 1}', encoding="utf-8")
+    assert impact._read_map(str(stale)) is None
+    assert impact._read_map(str(tmp_path / "absent.json")) is None
 
 
 def test_the_shards_are_dealt_by_time_one_suite_each_and_capped() -> None:
