@@ -715,20 +715,20 @@ class WorkDesk:
             following: bool = self.following(order.id)
             if order.status in ("assigned", "returned"):
                 if not following and now - order.updated_at >= _START_GRACE_S:
-                    await self._to_review(order, "its run never started", False)
+                    await self._to_review(order, "its run never started", False, None)
                 continue
             run: RunRecord | None = await self._last_run(order)
             if run is None:
-                await self._to_review(order, "its run is not found", False)
+                await self._to_review(order, "its run is not found", False, None)
             elif run.status in WORKING_STATUSES:
                 if order.due_at is not None and now > order.due_at:
-                    await self._to_review(order, "it is past its due time and its run still works", False)
+                    await self._to_review(order, "it is past its due time and its run still works", False, None)
             elif not following:
                 tainted: bool = await self._manager.ended_tainted(run.id)
                 said: str = "" if tainted else f": {one_line(run.result, _NOTE_CHARS)}"
-                await self._to_review(order, f"its run {ended_as(run)}{said}", tainted)
+                await self._to_review(order, f"its run {ended_as(run)}{said}", tainted, None)
 
-    async def _to_review(self, order: WorkOrderRecord, why: str, tainted: bool, attempt: str | None = None) -> None:
+    async def _to_review(self, order: WorkOrderRecord, why: str, tainted: bool, attempt: str | None) -> None:
         """Move ``order``, as the caller read it, to review for ``why`` and tell the lead. The move is made only while
         the order stands as it was read, its status and its revision (``updated_at``), and, with ``attempt``, while that
         run is its newest attempt's (item 3074): an order the lead or the owner moved meanwhile (escalated, accepted,

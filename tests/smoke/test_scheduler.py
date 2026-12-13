@@ -1018,7 +1018,7 @@ async def _fired_then_the_process_is_gone(
     and the id of the run that its firing started."""
     recurring: ScheduleRecord = await _schedule(runtime, _cron(name, "*/5 * * * *"))
     for _ in range(failed_before):
-        await runtime.store.record_schedule_outcome(recurring.id, "failed")
+        await runtime.store.record_schedule_outcome(recurring.id, "failed", None)
     manager: _StartsAndEnds = _StartsAndEnds(runtime)
     scheduler: Scheduler = Scheduler(runtime, manager)
     await scheduler.tick(_planned(recurring) + 5)

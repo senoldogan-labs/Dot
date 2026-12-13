@@ -707,7 +707,7 @@ async def test_the_follow_up_never_takes_an_escalated_order_back_to_review(desk:
         order.id, "escalated", ("working",), note="the lead's turn"
     )
     assert escalated is not None
-    await desk.desk._to_review(escalated, "its run is not found", False)
+    await desk.desk._to_review(escalated, "its run is not found", False, None)
     assert (await desk.store.get_work_order(order.id)).status == "escalated"
     assert not desk.runs.told
 

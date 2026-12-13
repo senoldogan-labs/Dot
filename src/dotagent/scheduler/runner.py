@@ -357,7 +357,7 @@ class Scheduler:
         store: Store = self._runtime.store
         ended: RunRecord | None = await self._ended_firing(record)
         if ended is None:
-            failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted")
+            failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted", None)
             if failed_in_row is not None:
                 await self._stop_if_failing(record.id, failed_in_row)
             await self._recover_cut(record)
@@ -381,6 +381,7 @@ class Scheduler:
         try:
             run: RunRecord = await store.get_run(run_id)
         except NotFoundError:
+            log.warning("schedule_firing_run_missing", schedule_id=record.id, run_id=run_id)
             return None
         if run.status in WORKING_STATUSES or cut_off_by(run) is not None:
             return None
@@ -1823,7 +1824,7 @@ class Scheduler:
             failed_in_row: int | None = None
             try:
                 failed_in_row = await self._runtime.store.record_schedule_outcome(
-                    schedule_id, PARTIAL if partial else finished.status
+                    schedule_id, PARTIAL if partial else finished.status, None
                 )
                 if finished.status == "done" and not by_hand:
                     # What its firing's look read is the schedule's once its run ended done (item 2138).

@@ -8907,9 +8907,7 @@ class Store:
         await self._db.commit()
 
     @_writing
-    async def record_schedule_outcome(
-        self, schedule_id: str, status: str, unsettled_run: str | None = None
-    ) -> int | None:
+    async def record_schedule_outcome(self, schedule_id: str, status: str, unsettled_run: str | None) -> int | None:
         """How a run of the schedule ``schedule_id`` ended, as its last status, and its row of failed runs with it
         (item 458): ``done`` sets it to 0, ``failed`` adds one, and so does ``interrupted``, a run the daemon's stop
         cut off (item 1105: a run that took the daemon down was never counted); anything else (``cancelled``) leaves

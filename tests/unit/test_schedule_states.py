@@ -50,7 +50,7 @@ async def test_running_is_said_only_while_the_run_works(tmp_path: Path) -> None:
         assert await store.mark_schedule_running(schedule.id, run.id)
         # The run ends, and its watch writes the outcome before a late "running".
         await store.end_run(run.id, "done", "ok", {"status": "done"})
-        await store.record_schedule_outcome(schedule.id, "done")
+        await store.record_schedule_outcome(schedule.id, "done", None)
         assert not await store.mark_schedule_running(schedule.id, run.id)
         await store.record_schedule_hand_run(schedule.id, time.time(), thread.id, run.id)
         assert (await store.get_schedule(schedule.id)).last_status == "done"
