@@ -1,13 +1,21 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 struct WorkspaceView: View {
     @Bindable var model: Workspace
+    @AppStorage("showMascot") private var showsMascot: Bool = true
     @State private var visibility = NavigationSplitViewVisibility.all
+    @State private var mascotInput = WorkspaceMascotInput()
+
+    private var mascotPlace: WorkspaceMascotPlacement? {
+        WorkspaceMascotPlacement.place(
+            sidebarOpen: visibility != .detailOnly, destination: model.destination, showsMascot: showsMascot)
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
-            Sidebar(model: model)
+            Sidebar(model: model, mascot: mascotSpace(.sidebar))
                 .navigationSplitViewColumnWidth(min: 205, ideal: 257, max: 365)
         } detail: {
             detail
@@ -15,29 +23,42 @@ struct WorkspaceView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { DeliveryBar(model: model) }
                 .toolbar {
                     ToolbarItem {
-                        Button("New chat", systemImage: "square.and.pencil") { model.compose(.dot) }
+                        Button { model.compose(.dot) } label: { WorkspaceIconLabel("New chat", .squarePen) }
                             .keyboardShortcut("n")
                             .help("New chat (⌘N)")
                     }
                     ToolbarItem {
-                        Menu("More", systemImage: "ellipsis") {
-                            Button("Open full interface", systemImage: "macwindow.on.rectangle") { model.present("") }
+                        Menu {
+                            Button { model.present("") } label: { WorkspaceIconLabel("Open full interface", .appWindow) }
                                 .keyboardShortcut("o", modifiers: [.command, .shift])
                             Divider()
-                            Button("Connect apps", systemImage: "puzzlepiece.extension") { model.present("#/settings/connectors") }
+                            Toggle("Show Dot in chats", isOn: $showsMascot)
+                            Button { model.present("#/settings/connectors") } label: { WorkspaceIconLabel("Connect apps", .plug) }
                             Button("Memory", systemImage: "brain") { model.present("#/settings/memory") }
-                            Button("Settings…", systemImage: "gearshape") { model.present("#/settings/general") }
+                            Button { model.present("#/settings/general") } label: { WorkspaceIconLabel("Settings…", .settings) }
                                 .keyboardShortcut(",")
+                        } label: {
+                            WorkspaceIconLabel("More", .ellipsis)
                         }
                         .help("Full interface and settings")
                     }
                 }
         }
         .navigationSplitViewStyle(.balanced)
+        .overlay {
+            GeometryReader { _ in
+                WorkspaceMascotLayer(place: mascotPlace, input: mascotInput, transport: model.transport)
+            }
+            .background { WorkspaceMascotFrameProbe(frame: .overlay, input: mascotInput) }
+            .clipped()
+            .allowsHitTesting(false)
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button("Toggle sidebar", systemImage: "sidebar.leading") {
+                Button {
                     withAnimation { visibility = visibility == .detailOnly ? .all : .detailOnly }
+                } label: {
+                    Label { Text("Toggle sidebar") } icon: { DotIcon.panelRight.view(size: 16).scaleEffect(x: -1, y: 1) }
                 }
                 .keyboardShortcut("s", modifiers: [.command, .control])
                 .help("Show or hide the sidebar (⌃⌘S)")
@@ -46,25 +67,36 @@ struct WorkspaceView: View {
         .alert("Dot", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button("OK") { model.notice = nil }
         } message: { Text(model.notice ?? "") }
-        .onChange(of: model.destination) { _, _ in model.focusRequest += 1 }
+        .onChange(of: model.destination) { _, destination in
+            if mascotInput.cue?.threadID != destination.thread { mascotInput.cue = nil }
+            model.focusRequest += 1
+        }
+    }
+
+    private func mascotSpace(_ place: WorkspaceMascotPlacement) -> WorkspaceMascotSpace? {
+        showsMascot ? WorkspaceMascotSpace(place: place, input: mascotInput) : nil
     }
 
     @ViewBuilder private var detail: some View {
         switch model.destination {
         case .compose(let recipient):
-            NewChat(model: model, recipient: recipient).id(recipient)
+            NewChat(model: model, recipient: recipient, mascot: mascotPlace == .emptyChat ? mascotSpace(.emptyChat) : nil).id(recipient)
         case .pending(let key):
             VStack(spacing: 16) {
+                mascotSpace(.activeChat)
                 if let message = model.pending.first(where: { $0.key == key }) {
                     Text(message.text).lineLimit(5).textSelection(.enabled).frame(maxWidth: 480)
                 }
                 if model.failed.contains(where: { $0.id == key }) {
-                    Label("Message not sent", systemImage: "exclamationmark.triangle")
+                    WorkspaceIconLabel("Message not sent", .circleAlert)
                 } else {
                     ProgressView("Sending…")
                 }
             }.localTitle("New chat")
-        case .thread(let id): ChatView(model: model, thread: id).id(id)
+        case .thread(let id):
+            ChatView(model: model, thread: id, mascot: mascotSpace(.activeChat)) { cue in
+                if model.destination.thread == id { mascotInput.cue = cue }
+            }.id(id)
         case .activity: ActivityPage(model: model)
         case .routines: RoutinesPage(model: model)
         case .agents: AgentsPage(model: model)
@@ -79,7 +111,7 @@ private struct DeliveryBar: View {
         VStack(spacing: 8) {
             if let reset = model.reset {
                 HStack {
-                    Label("Dot’s data was reset. Recover unsent text in a new chat.", systemImage: "arrow.counterclockwise")
+                    WorkspaceIconLabel("Dot’s data was reset. Recover unsent text in a new chat.", .refreshCw)
                     if reset.photosLeft { Text("Reattach any files.") }
                     Spacer()
                     Button("Recover") { Task { await model.recover(reset) } }
@@ -87,9 +119,9 @@ private struct DeliveryBar: View {
             }
             ForEach(model.failed) { item in
                 HStack {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    DotIcon.circleAlert.view(size: 16).foregroundStyle(.orange)
                     VStack(alignment: .leading) {
-                        Text(item.text ?? "Action failed").fontWeight(.medium).lineLimit(1)
+                        Text(item.text ?? "Action failed").dotType(.rowTitle).lineLimit(1)
                         failureMessage(item.failure).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     Spacer()

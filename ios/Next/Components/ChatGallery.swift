@@ -400,8 +400,19 @@ private struct GalleryShare: Identifiable {
     var id: URL { url }
 }
 
+/// Only the chat identity and its toast destination travel down the transcript.
+struct GalleryBubbleSave {
+    let model: AppModel
+    let thread: String
+    let toast: Binding<ToastMessage?>
+
+    @MainActor func callAsFunction(_ source: GalleryItem.Source, _ ref: String, _ run: String?) {
+        Task { toast.wrappedValue = await saveGalleryBubble(model, thread: thread, source: source, ref: ref, run: run) }
+    }
+}
+
 extension EnvironmentValues {
-    @Entry var galleryBubbleSave: (@MainActor (GalleryItem.Source, String, String?) -> Void)? = nil
+    @Entry var galleryBubbleSave: GalleryBubbleSave? = nil
 }
 
 /// Save a file directly from an attachment tile or a generated image in the transcript.

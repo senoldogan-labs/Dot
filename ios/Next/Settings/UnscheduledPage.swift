@@ -34,7 +34,7 @@ func unscheduledLine(_ item: UnscheduledItem) -> String {
     [unscheduledKindWords(item.kind), unscheduledWriterWords(item.writtenBy), unscheduledStatusWords(item.status)].joined(separator: " · ")
 }
 
-/// Settings › Unscheduled: what Dot keeps for you that no time or event starts, its own list and your objectives, each
+/// Settings › Scheduled tasks › Unscheduled: what Dot keeps for you that no time or event starts, its own list and your objectives, each
 /// saying who wrote it, as the web's section at the top of Scheduled tasks. Read-only: nothing here can be given a trigger.
 struct UnscheduledPage: View {
     @Environment(AppModel.self) private var model: AppModel

@@ -68,7 +68,13 @@ every setting and where it stands is in [roadmap/2205.md](https://github.com/sen
 is shown read only, with the place on the Mac where it is set. Developer mode (item 3020, Settings › General, the
 same setting as the web's; [The Dot interface](dot-ui.md) says what it shows) leaves the technical pages and rows out
 until it is on. Until the last of them is there the Settings list ends
-with "More settings are on your Mac"; its pages are native (item 1791). **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
+with "More settings are on your Mac"; its pages are native (item 1791).
+
+On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
+Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
+still show only its tasks.
+
+**Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
 it is the former **Connectors** page; existing bookmarks still open it. In Dot Next it is available from Settings, the
 home and the composer. It brings the service catalogue and custom connections together with a **Manage plugins**
 link and an **iPhone apps** section. Calendar, Contacts and Location still use iOS permissions. The web shows the

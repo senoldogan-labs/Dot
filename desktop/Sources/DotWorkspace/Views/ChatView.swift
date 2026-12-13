@@ -1,9 +1,12 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 struct ChatView: View {
     @Bindable var model: Workspace
     let thread: String
+    let mascot: WorkspaceMascotSpace?
+    let onMascotCue: (WorkspaceMascotCue?) -> Void
     @State private var chat = Conversation()
     @AppStorage("workspace.log") private var mode: ToolCallMode = .hideAll
     @State private var loading = false
@@ -11,6 +14,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            mascot
             if chat.view == nil {
                 if model.transport == .up || model.transport == .connecting {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,7 +42,7 @@ struct ChatView: View {
                         Text(Date(timeIntervalSince1970: latest.createdAt), style: .timer).monospacedDigit()
                         Spacer()
                         Button("Show steps") { model.present("#/runs/\(run)") }
-                    }.font(.callout).foregroundStyle(.secondary)
+                    }.dotType(.caption).foregroundStyle(.secondary)
                 }
                 if let queue = chat.view?.queue, !queue.messages.isEmpty {
                     QueueActions(model: model, thread: thread, queue: queue)
@@ -51,7 +55,7 @@ struct ChatView: View {
         .navigationTitle(Text(verbatim: chat.view?.thread.title ?? model.rows.first { $0.summary.id == thread }?.summary.title ?? localized("Chat", in: locale)))
         .toolbar {
             ToolbarItem {
-                Menu("Show work", systemImage: "list.bullet.indent") {
+                Menu {
                     Picker("Work log", selection: $mode) {
                         Text("All steps").tag(ToolCallMode.showAll)
                         Text("Hide successful steps").tag(ToolCallMode.hideSuccessful)
@@ -60,10 +64,12 @@ struct ChatView: View {
                     }
                     Divider()
                     Button("Open full chat", action: openChat)
+                } label: {
+                    WorkspaceIconLabel("Show work", .list)
                 }.help("Work log and full chat")
             }
             ToolbarItem {
-                Button("Chat details", systemImage: "sidebar.right") { model.inspector.toggle() }
+                Button { model.inspector.toggle() } label: { WorkspaceIconLabel("Chat details", .panelRight) }
                     .keyboardShortcut("i", modifiers: [.command, .option]).help("Chat details (⌥⌘I)")
             }
         }
@@ -71,6 +77,7 @@ struct ChatView: View {
             ChatInspector(chat: chat, model: model)
                 .inspectorColumnWidth(min: 235, ideal: 280, max: 380)
         }
+        .onChange(of: chat.mascotCue, initial: true) { _, cue in onMascotCue(cue) }
         .task(id: model.visible ? mode : nil) {
             guard model.visible else { return }
             await watchChat(thread, engine: model.engine, mode: mode, target: chat)
@@ -137,11 +144,13 @@ private struct Timeline<Header: View>: View {
             }
             .overlay(alignment: .bottom) {
                 if !following {
-                    Button("Latest message", systemImage: "arrow.down") {
+                    Button {
                         following = true
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                             reader.scrollTo("end", anchor: .bottom)
                         }
+                    } label: {
+                        Label { Text("Latest message") } icon: { DotIcon.arrowUp.view(size: 16).rotationEffect(.degrees(180)) }
                     }.buttonStyle(.glass).padding(.bottom, 8)
                 }
             }
@@ -163,7 +172,7 @@ private struct QueueActions: View {
                     Button("Remove", role: .destructive) { act(.removeQueued(thread: thread, message: message.id)) }
                 }
             }
-        } label: { Label("Queued · \(queue.messages.count)", systemImage: "text.append") }
+        } label: { WorkspaceIconLabel("Queued · \(queue.messages.count)", .fileText) }
         .menuStyle(.borderlessButton).fixedSize()
     }
 
@@ -184,7 +193,7 @@ private struct ChatInspector: View {
                     if let input = run.inputTokens, let output = run.outputTokens {
                         LabeledContent("Tokens", value: (input + output).formatted())
                     }
-                    Button("Open full chat", systemImage: "macwindow") { model.present("#/runs/\(run.id)") }
+                    Button { model.present("#/runs/\(run.id)") } label: { WorkspaceIconLabel("Open full chat", .appWindow) }
                 }
             }
             if let tasks = chat.view?.tasks, !tasks.tasks.isEmpty {
