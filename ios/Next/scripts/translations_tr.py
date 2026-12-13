@@ -2082,6 +2082,13 @@ TR.update({"Model: %@": "Model: %@"})
 # New chat as a pushed chat (item 1916).
 TR.update({"The message could not be saved on this phone. Try again.": "Mesaj bu telefona kaydedilemedi. Tekrar dene."})
 
+# Edit under a refused message that cannot be brought back whole (item 3075).
+TR.update(
+    {
+        "Edit could not bring back every file of this message, so nothing was moved. It stays here as it was: Try again sends it.": "Düzenle bu mesajın her dosyasını geri getiremedi, bu yüzden hiçbir şey taşınmadı. Mesaj olduğu gibi burada duruyor: Yeniden dene onu gönderir."
+    }
+)
+
 # Links and files under an answer (backlog LF1).
 TR.update(
     {

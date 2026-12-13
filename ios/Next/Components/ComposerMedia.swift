@@ -83,7 +83,8 @@ struct ComposerAttachment: Identifiable, Equatable {
 
     /// A file taken back from a message that was not sent (Edit), as the composer holds it again (item 3075): a photo or a
     /// document with the bytes it was kept with, a video or a sound copied out of the outbox's folder (which lets go of its
-    /// own copy next). `nil` when the copy cannot be made: the file is then left in the outbox, not lost.
+    /// own copy next). `nil` when the copy cannot be made, with the file and the error logged: the caller must then not
+    /// release the message, so the file stays in the outbox, not lost.
     static func restored(_ file: OutgoingAttachment) -> ComposerAttachment? {
         switch file.content {
         case .bytes(let data):
@@ -93,11 +94,18 @@ struct ComposerAttachment: Identifiable, Equatable {
             let icon: String = isImage ? "photo" : type?.conforms(to: .pdf) == true ? "doc.richtext" : "doc"
             return ComposerAttachment(id: UUID(), content: .ready(file), preview: preview, duration: nil, icon: icon)
         case .file(let url):
-            guard let copy: MovieFile = try? MovieFile.copy(url) else { return nil }
+            let copy: MovieFile
+            do {
+                copy = try MovieFile.copy(url)
+            } catch {
+                composerLogger.warning("A file could not be copied back for Edit name=\(file.name, privacy: .public) error=\(String(describing: error), privacy: .public)")
+                return nil
+            }
             let again: OutgoingAttachment = OutgoingAttachment(name: file.name, mediaType: file.mediaType, file: copy.url, byteCount: file.byteCount)
             let icon: String = file.mediaType.hasPrefix("video/") ? "film" : "waveform"
             return ComposerAttachment(id: UUID(), content: .ready(again), preview: nil, duration: nil, icon: icon, holds: copy)
         case .kept:
+            composerLogger.warning("A kept file was not resolved for Edit name=\(file.name, privacy: .public)")
             return nil
         }
     }

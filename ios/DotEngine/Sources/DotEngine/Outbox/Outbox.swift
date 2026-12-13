@@ -42,9 +42,13 @@ public actor Outbox {
     private static let heldWait: Double = 30
     private var receiptCheck: (id: String, at: Double)?
     private var draining: Task<Void, Never>?
-    private var suspended: Bool = false
-    /// While ``quiesce()`` waits for the sending to stop: a request cancelled is not a failure of its doing.
-    private var quieting: Bool = false
+    /// Not private: the tests read it, to see that a start refused during ``quiesce()`` left it set.
+    private(set) var suspended: Bool = false
+    /// How many ``quiesce()`` calls wait for the sending to stop. While any does, a request cancelled is not a failure of
+    /// its doing, and ``start()`` starts nothing (not private: the tests look at it to stop inside the wait).
+    private(set) var quieting: Int = 0
+    /// The messages Edit has claimed (``claim(_:)``): the composer is taking them, so nothing else may send or take them.
+    private var claimed: Set<String> = []
     private var changeWatchers: [UUID: AsyncStream<[OutboxItem]>.Continuation] = [:]
     private var outcomeWatchers: [UUID: AsyncStream<OutboxOutcome>.Continuation] = [:]
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "outbox")
@@ -209,38 +213,67 @@ public actor Outbox {
     ///
     /// A photo kept by a build before typed attachments comes back as a JPEG of its own, and a kept video or sound as a
     /// file in the outbox's folder: copy it before ``release(_:)``, which removes it. A file that cannot be read any more
-    /// (the refusal "photo missing" says so already) is left out, never the words.
+    /// is never dropped in silence: it is logged and named in ``RecoveredMessage/skipped``, and the message is then not
+    /// ``RecoveredMessage/isComplete``.
     public func recover(_ id: String) -> RecoveredMessage? {
         guard let item: OutboxItem = items.first(where: { $0.id == id }) else { return nil }
         var found: [OutgoingAttachment] = []
+        var skipped: [String] = []
         for name in item.images {
-            guard let data: Data = try? Data(contentsOf: imageFolder.appending(path: name)) else {
-                logger.warning("a kept file could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
-                continue
+            if let file: OutgoingAttachment = recovered(name, of: id) {
+                found.append(file)
+            } else {
+                skipped.append(name)
             }
-            guard name.hasSuffix(Self.recordSuffix) else {
-                found.append(OutgoingAttachment(name: "Photo.jpg", mediaType: "image/jpeg", data: data))
-                continue
-            }
-            guard let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data) else {
-                logger.warning("a kept record could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
-                continue
-            }
-            guard case .kept(let kept) = stored.content else {
-                found.append(stored)
-                continue
-            }
-            let media: URL = imageFolder.appending(path: kept)
-            guard FileManager.default.isReadableFile(atPath: media.path) else { continue }
-            found.append(OutgoingAttachment(name: stored.name, mediaType: stored.mediaType, file: media, byteCount: stored.byteCount))
         }
-        return RecoveredMessage(item: item, attachments: found)
+        return RecoveredMessage(item: item, attachments: found, skipped: skipped)
     }
 
-    /// Lets a message go once the composer holds what ``recover(_:)`` gave it: the item, its records and its files. Only a
+    /// One kept file as the composer takes it, or `nil` (logged) when it cannot be read.
+    private func recovered(_ name: String, of id: String) -> OutgoingAttachment? {
+        guard let data: Data = try? Data(contentsOf: imageFolder.appending(path: name)) else {
+            logger.warning("a kept file could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
+            return nil
+        }
+        guard name.hasSuffix(Self.recordSuffix) else { return OutgoingAttachment(name: "Photo.jpg", mediaType: "image/jpeg", data: data) }
+        guard let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data) else {
+            logger.warning("a kept record could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
+            return nil
+        }
+        guard case .kept(let kept) = stored.content else { return stored }
+        let media: URL = imageFolder.appending(path: kept)
+        guard FileManager.default.isReadableFile(atPath: media.path) else {
+            logger.warning("a kept media file could not be read for Edit id=\(id, privacy: .public) name=\(kept, privacy: .public)")
+            return nil
+        }
+        return OutgoingAttachment(name: stored.name, mediaType: stored.mediaType, file: media, byteCount: stored.byteCount)
+    }
+
+    /// Edit's one step to take a message that was not sent: reads it (``recover(_:)``) and reserves it in the same turn of
+    /// the actor, so of two taps on Edit only the first gets it and the second gets `nil`. While it is claimed, Try again
+    /// and Send as a new message do nothing on it: the composer is about to hold what this returned, and a copy in the
+    /// composer beside the queued original would be sent twice.
+    ///
+    /// The message stays in the outbox, and on disk, whole. The caller then either puts all of it in the composer and
+    /// ``release(_:)``s it, or gives it up with ``unclaim(_:)``. A message with a file that could not be read comes back
+    /// with it in ``RecoveredMessage/skipped`` and is *not* claimed: put none of it in the composer, say so, and leave it
+    /// where it is.
+    public func claim(_ id: String) -> RecoveredMessage? {
+        guard !claimed.contains(id), items.contains(where: { $0.id == id && $0.phase == .failed }),
+            let back: RecoveredMessage = recover(id)
+        else { return nil }
+        if back.isComplete { claimed.insert(id) }
+        return back
+    }
+
+    /// Gives a claimed message up: the composer could not take all of it, so it is the outbox's again, whole.
+    public func unclaim(_ id: String) { claimed.remove(id) }
+
+    /// Lets a message go once the composer holds what ``claim(_:)`` gave it: the item, its records and its files. Only a
     /// message that is still not sent goes; one the owner tried again meanwhile is on its way and stays.
     @discardableResult
     public func release(_ id: String) -> Bool {
+        claimed.remove(id)
         guard let at: Int = items.firstIndex(where: { $0.id == id && $0.phase == .failed }) else { return false }
         let removed: OutboxItem = items.remove(at: at)
         removePhotos(of: removed)
@@ -276,7 +309,7 @@ public actor Outbox {
     /// Tries now: the wait is cut short, and a doing that failed for good is tried again (a message too old to be sent as
     /// it was is sent as a new one with a new key: the owner chose it). The kind stays the item's own.
     public func retry(_ id: String) {
-        guard let at: Int = items.firstIndex(where: { $0.id == id }) else { return }
+        guard !claimed.contains(id), let at: Int = items.firstIndex(where: { $0.id == id }) else { return }
         if items[at].phase == .failed {
             if items[at].isMessage, clock.now() - items[at].createdAt > OutboxItem.keyKept {
                 items[at] = renewed(items[at], action: items[at].action)
@@ -297,7 +330,7 @@ public actor Outbox {
     /// `queue`, made only once the owner saw the refusal, plan §11). `nil` when the item is not such a steer.
     @discardableResult
     public func sendAsMessage(_ id: String) -> String? {
-        guard let at: Int = items.firstIndex(where: { $0.id == id }), items[at].phase == .failed,
+        guard !claimed.contains(id), let at: Int = items.firstIndex(where: { $0.id == id }), items[at].phase == .failed,
             case .steer(_, let thread, let text, let images, _) = items[at].action
         else { return nil }
         let old: OutboxItem = items.remove(at: at)
@@ -329,6 +362,11 @@ public actor Outbox {
 
     /// Starts sending, or goes on: the app is in front, the link is back.
     public func start() {
+        // Not while ``quiesce()`` waits: the actor is open at that wait, and a drain started now would outlive it.
+        guard quieting == 0 else {
+            logger.notice("the outbox was asked to start while it is being quieted; it stays quiet")
+            return
+        }
         suspended = false
         do {
             try takeInDisk()
@@ -363,13 +401,16 @@ public actor Outbox {
     /// makes the new owner's sending the daemon's one message (`send_once`; "being sent already" waits for the receipt).
     public func quiesce() async {
         suspended = true
+        quieting += 1
+        defer { quieting -= 1 }
         activeUpload?.task.cancel()
-        guard let running: Task<Void, Never> = draining else { return }
-        quieting = true
-        running.cancel()
-        await waker.wake()
-        await running.value
-        quieting = false
+        // The actor is open at every wait, so look again after each: `start()` is refused while `quieting` is above zero,
+        // and the loop leaves only when no sending is left, never on the strength of the one first seen.
+        while let running: Task<Void, Never> = draining {
+            running.cancel()
+            await waker.wake()
+            await running.value
+        }
     }
 
     public var isBusy: Bool { draining != nil }
@@ -431,7 +472,7 @@ public actor Outbox {
                 if case .transport(_, let error) = failure, error.code == .cancelled,
                     !items.contains(where: { $0.id == item.id && $0.phase == .sending })
                 { continue }
-                if quieting {
+                if quieting > 0 {
                     // The wait for a quiet outbox cancelled the request: the doing waits again, uncounted, for whoever
                     // owns the file next, and nothing is written after this.
                     if let back: Int = items.firstIndex(where: { $0.id == item.id && $0.phase == .sending }) {
@@ -796,6 +837,7 @@ public actor Outbox {
     public func clear() {
         activeUpload?.task.cancel()
         items = []
+        claimed = []
         unread = nil
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: imageFolder)
@@ -803,9 +845,20 @@ public actor Outbox {
     }
 }
 
-/// A message that was not sent, as Edit takes it back (``Outbox/recover(_:)``): the item, and each file it holds as the
-/// composer takes it again.
+/// A message that was not sent, as Edit takes it back (``Outbox/recover(_:)``): the item, each file it holds as the
+/// composer takes it again, and the files it could not read, which are never dropped in silence.
 public struct RecoveredMessage: Sendable, Equatable {
     public let item: OutboxItem
     public let attachments: [OutgoingAttachment]
+    /// The kept files (their names in the outbox's folder) that could not be read, so are not in ``attachments``.
+    public let skipped: [String]
+
+    public init(item: OutboxItem, attachments: [OutgoingAttachment], skipped: [String] = []) {
+        self.item = item
+        self.attachments = attachments
+        self.skipped = skipped
+    }
+
+    /// Every file the message holds is in ``attachments``. Without it the message must stay where it is.
+    public var isComplete: Bool { skipped.isEmpty }
 }

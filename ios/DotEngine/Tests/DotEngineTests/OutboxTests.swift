@@ -505,7 +505,145 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(left.map(\.id), [key])
     }
 
+    /// Two quick taps on Edit both read the message before either released it, so the composer got it twice.
+    func testTwoTapsOnEditClaimTheMessageOnceAndTryAgainWaitsForTheComposer() async throws {
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let key: String = newMessageKey()
+        try await outbox.enqueue(
+            message("words"), id: key, attachments: [OutgoingAttachment(name: "Notes.txt", mediaType: "text/plain", data: Data("notes".utf8))])
+        try await items(outbox, "the message is refused") { $0.first?.phase == .failed }
+
+        async let first: RecoveredMessage? = outbox.claim(key)
+        async let second: RecoveredMessage? = outbox.claim(key)
+        let taps: [RecoveredMessage?] = await [first, second]
+        XCTAssertEqual(taps.compactMap { $0 }.count, 1, "of two taps only one gets the message")
+        let won: RecoveredMessage = try XCTUnwrap(taps.compactMap { $0 }.first)
+        XCTAssertTrue(won.isComplete)
+        XCTAssertEqual(won.item.text, "words")
+        XCTAssertEqual(won.attachments.map(\.name), ["Notes.txt"])
+
+        // Until the composer holds it, the original is still whole, and nothing sends it.
+        let posts: Int = daemon.count("POST", "/queue")
+        await outbox.retry(key)
+        let held: [OutboxItem] = await outbox.current
+        XCTAssertEqual(held.map(\.phase), [.failed], "Try again does nothing on a message the composer is taking")
+        XCTAssertEqual(try onDisk().map(\.id), [key])
+        let again: RecoveredMessage? = await outbox.claim(key)
+        XCTAssertNil(again)
+
+        // The composer could not take all of it: the message is the outbox's again, whole, and can be claimed again.
+        await outbox.unclaim(key)
+        let retaken: RecoveredMessage? = await outbox.claim(key)
+        XCTAssertNotNil(retaken)
+
+        let released: Bool = await outbox.release(key)
+        XCTAssertTrue(released)
+        XCTAssertEqual(try onDisk(), [])
+        let gone: RecoveredMessage? = await outbox.claim(key)
+        XCTAssertNil(gone, "a released message cannot be claimed again")
+        XCTAssertEqual(daemon.count("POST", "/queue"), posts, "nothing was sent while the composer held it")
+    }
+
+    /// A file that cannot be read was skipped with a log line and nothing else: the message looked whole, was released, and
+    /// the file was lost.
+    func testAFileThatCannotBeReadMakesTheRecoveryIncompleteAndTheMessageIsNotClaimed() async throws {
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let video: Data = Data((0..<2_000).map { UInt8($0 % 251) })
+        let source: URL = folder.appending(path: "composer-movie.mp4")
+        try video.write(to: source)
+        let gone: String = newMessageKey()
+        try await outbox.enqueue(
+            message("a file is gone"), id: gone,
+            attachments: [
+                OutgoingAttachment(name: "Notes.txt", mediaType: "text/plain", data: Data("notes".utf8)),
+                OutgoingAttachment(name: "Walk.mp4", mediaType: "video/mp4", file: source, byteCount: video.count),
+            ])
+        try await items(outbox, "the first is refused") { $0.first?.phase == .failed }
+        let broken: String = newMessageKey()
+        try await outbox.enqueue(
+            message("a record is unreadable"), id: broken,
+            attachments: [OutgoingAttachment(name: "Notes.txt", mediaType: "text/plain", data: Data("notes".utf8))])
+        try await items(outbox, "both are refused") { $0.count == 2 && $0.allSatisfy { $0.phase == .failed } }
+
+        let images: URL = folder.appending(path: "outbox-images")
+        try FileManager.default.removeItem(at: images.appending(path: "\(gone)-1.media"))
+        try Data("not a record".utf8).write(to: images.appending(path: "\(broken)-0.attachment"))
+
+        let recoveredMedia: RecoveredMessage? = await outbox.recover(gone)
+        let lostMedia: RecoveredMessage = try XCTUnwrap(recoveredMedia)
+        XCTAssertEqual(lostMedia.attachments.map(\.name), ["Notes.txt"], "the readable file still comes back")
+        XCTAssertEqual(lostMedia.skipped, ["\(gone)-1.attachment"], "the file that could not be read is named, not dropped in silence")
+        XCTAssertFalse(lostMedia.isComplete)
+        let recoveredRecord: RecoveredMessage? = await outbox.recover(broken)
+        let lostRecord: RecoveredMessage = try XCTUnwrap(recoveredRecord)
+        XCTAssertEqual(lostRecord.skipped, ["\(broken)-0.attachment"])
+        XCTAssertFalse(lostRecord.isComplete)
+
+        // Not complete: not claimed (the tap is told, and can be made again), and nothing leaves the outbox.
+        let tapped: RecoveredMessage? = await outbox.claim(gone)
+        XCTAssertEqual(tapped?.isComplete, false)
+        let tappedAgain: RecoveredMessage? = await outbox.claim(gone)
+        XCTAssertEqual(tappedAgain?.isComplete, false, "an incomplete message is never held by a claim")
+        let left: [OutboxItem] = await outbox.current
+        XCTAssertEqual(left.map(\.id), [gone, broken])
+        XCTAssertEqual(try onDisk().map(\.id), [gone, broken])
+    }
+
     // MARK: A replaced outbox is quiet before its file is taken over (item 3075)
+
+    private func settleAsync(until holds: () async -> Bool) async throws {
+        for _ in 0..<200 {
+            if await holds() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("timed out waiting")
+    }
+
+    /// The actor is open while `quiesce` waits for the sending: a `start()` or a `retry()` in that wait cleared the
+    /// suspension or started a drain, after which the outbox was not quiet when `quiesce` returned.
+    func testAStartInTheWaitOfAQuiesceDoesNotStartTheOutboxAgain() async throws {
+        let gate: Gate = Gate()
+        let outbox: Outbox = Outbox(
+            directory: folder, api: daemon.api(), link: LinkWatcher(initial: .up), clock: clock, policy: quick, jitter: { 0 },
+            maySend: { _ in
+                await gate.pass()
+                return true
+            })
+        let key: String = newMessageKey()
+        try await outbox.enqueue(message("held"), id: key, images: [])
+        try await settleAsync { await gate.waiting == 1 }
+        let busyBefore: Bool = await outbox.isBusy
+        XCTAssertTrue(busyBefore, "the drain is held inside the check that lets a doing go")
+
+        let quiet: Task<Void, Never> = Task { await outbox.quiesce() }
+        try await settleAsync { await outbox.quieting > 0 }
+        await outbox.start()
+        await outbox.retry(key)
+        try await outbox.enqueue(message("meanwhile"), id: newMessageKey(), images: [])
+        let stillSuspended: Bool = await outbox.suspended
+        XCTAssertTrue(stillSuspended, "a start in the wait does not lift the suspension")
+
+        await gate.open()
+        await quiet.value
+        let busy: Bool = await outbox.isBusy
+        let suspended: Bool = await outbox.suspended
+        let quieting: Int = await outbox.quieting
+        XCTAssertFalse(busy, "nothing of the outbox runs once quiesce has returned")
+        XCTAssertTrue(suspended)
+        XCTAssertEqual(quieting, 0)
+        XCTAssertEqual(daemon.count("POST", "/queue"), 0, "nothing was sent after the quiet began")
+        let left: [OutboxItem] = await outbox.current
+        XCTAssertEqual(left.map(\.text), ["held", "meanwhile"], "both messages are kept, waiting, for the next owner")
+        XCTAssertEqual(left.map(\.phase), [.waiting, .waiting])
+
+        // The next start is the next owner's, and it sends.
+        await outbox.start()
+        try await settleAsync { daemon.count("POST", "/queue") == 2 }
+        XCTAssertEqual(daemon.count("POST", "/queue"), 2)
+    }
 
     private func settleDisk(until holds: () throws -> Bool) async throws {
         for _ in 0..<50 {
@@ -694,6 +832,25 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(daemon.count("POST", "/api/runs"), 0, "not sent onto a list that is not live")
         let kind: SendingKind? = await outbox.current.first?.kind
         XCTAssertEqual(kind, .run)
+    }
+}
+
+/// Holds callers until it is opened, and cannot be cancelled out of the wait (a drain stuck where a quiesce cannot reach it).
+actor Gate {
+    private var isOpen: Bool = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    var waiting: Int { held.count }
+
+    func pass() async {
+        if isOpen { return }
+        await withCheckedContinuation { held.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for continuation in held { continuation.resume() }
+        held = []
     }
 }
 

@@ -151,8 +151,6 @@ struct ChatScreen: View {
     @State private var quoted: String?
     @State private var attachments: [ComposerAttachment] = []
     @State private var keepingMessage: Bool = false
-    /// The `/loop` command whose loop was made while its first send could not be kept: the retry only sends (item 3075).
-    @State private var madeLoop: String?
     @State private var panel: ChatPanel?
     @State private var galleryFocus: GalleryItem?
     @State private var dockFolded: Bool = false
@@ -823,11 +821,19 @@ struct ChatScreen: View {
                 } else {
                     Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) {
                         // The newer draft is kept: the refused words go after it, never over it (plan §13 B3).
-                        // The message leaves the outbox only once the composer holds its words and files (item 3075).
+                        // The message leaves the outbox only once the composer holds its words and files, and a message
+                        // that cannot be brought back whole stays whole in the outbox, with nothing of it in the composer:
+                        // half in each would be sent twice (item 3075).
                         Task {
-                            guard let back = await model.takeBack(key) else { return }
-                            restoreToComposer(back)
-                            if back.complete { await model.release(key) }
+                            switch await model.takeBack(key) {
+                            case .nothing:
+                                break
+                            case .kept:
+                                toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not bring back every file of this message, so nothing was moved. It stays here as it was: Try again sends it.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                            case .ready(let words, let files):
+                                restoreToComposer(words: words, files: files)
+                                await model.release(key)
+                            }
                         }
                     }
                     .textRole(.label)
@@ -960,24 +966,26 @@ struct ChatScreen: View {
                 guard let run = ownRuns.last else { break }
                 // The draft and its files stay in the composer until the first send is kept (item 3075): a loop that is
                 // not made, or a first send the outbox could not keep, leaves them where they are, whatever came in
-                // meanwhile. A loop that was made is remembered, so that the retry sends and does not make a second one.
-                let command: String = "\(run.id)\n\(every)\n\(text)"
+                // meanwhile. A loop that was made is remembered by the model, which outlives this screen, so that the retry
+                // sends and does not make a second one; it is forgotten once the composer no longer holds the command.
+                let made: AppModel.MadeLoop = AppModel.MadeLoop(run: run.id, typed: typed)
                 let sentFiles: [ComposerAttachment] = attachments
                 keepingMessage = true
                 Task {
                     defer { keepingMessage = false }
-                    if madeLoop != command {
+                    if model.madeLoop(in: thread) != made {
                         if let problem = await model.loop(run: run.id, every: every, text: text) {
                             toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
                             return
                         }
-                        madeLoop = command
+                        // Only while the composer still holds the command: it was open to typing during the wait.
+                        if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed { model.rememberLoop(made, in: thread) }
                     }
                     guard let key = await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none) else {
                         toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                         return
                     }
-                    madeLoop = nil
+                    model.forgetLoop(in: thread)
                     model.keepSentFiles(key, sentFiles)
                     // Only what was sent goes: words typed since, and files attached since, are the owner's still.
                     if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
@@ -1100,9 +1108,9 @@ struct ChatScreen: View {
 
     /// A refused message's words and files (Edit): the words as ``toComposer(_:)`` puts them, the files joining those already
     /// attached.
-    private func restoreToComposer(_ back: TakenBack) {
-        toComposer(back.words)
-        attachments += back.files
+    private func restoreToComposer(words: String, files: [ComposerAttachment]) {
+        if !words.isEmpty { toComposer(words) }
+        attachments += files
     }
 
     // MARK: The queue's edit (§20)
@@ -1542,6 +1550,10 @@ private struct ChatComposerBar: View {
             suggestions: suggestions
         )
         .disabled(disabled)
-        .onChange(of: composer.text) { _, typed in if composer.edit == nil { model.keep(draft: typed, of: thread) } }
+        .onChange(of: composer.text) { _, typed in
+            if composer.edit == nil { model.keep(draft: typed, of: thread) }
+            // A loop made for a command the composer no longer holds is not the next identical command's (item 3075).
+            model.forgetLoop(in: thread, unlessComposerHolds: typed.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 }
