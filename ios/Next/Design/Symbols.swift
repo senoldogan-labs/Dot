@@ -297,6 +297,7 @@ enum AppSymbol: Equatable, Sendable {
         "envelope": .keepSF,
         "exclamationmark.bubble": .icon(.messageSquareWarning, rotation: 0, badge: false),
         "exclamationmark.circle": .icon(.circleAlert, rotation: 0, badge: false),
+        "exclamationmark.circle.fill": .icon(.circleAlert, rotation: 0, badge: false),
         "exclamationmark.triangle": .icon(.circleAlert, rotation: 0, badge: false),
         "eye": .keepSF,
         "eye.slash": .keepSF,
