@@ -108,17 +108,24 @@ public struct MascotView: View {
                 }
             }
             if playsVideo {
-                if let outgoing = playback.outgoing(current: play), playback.failedPlayID != playID {
-                    clipView(outgoing)
-                        .id(outgoing.playID)
+                // One ForEach keyed by playID, so the clip that turns from current into outgoing keeps its view (and
+                // its layer's frame) instead of being rebuilt in another slot, which would blank it for a frame.
+                ForEach(clipPlays, id: \.playID) { clipPlay in
+                    clipView(clipPlay)
+                        .opacity(clipPlay == play && playback.shown != play ? 0 : 1)
                         .transition(.opacity)
                 }
-                clipView(play)
-                    .id(playID)
-                    .opacity(playback.shown == play ? 1 : 0)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: playback.shown)
+    }
+
+    /// The outgoing play (kept until the current one has a frame) and the current play, in drawing order.
+    private var clipPlays: [MascotPlay] {
+        guard let outgoing = playback.outgoing(current: play), outgoing.playID != playID,
+            playback.failedPlayID != playID
+        else { return [play] }
+        return [outgoing, play]
     }
 
     private func clipView(_ clipPlay: MascotPlay) -> MascotClipView {

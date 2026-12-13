@@ -56,6 +56,13 @@ final class MascotClipPlayer {
             }
         }
     }
+
+    /// The end observer goes with the player, so a reaction's dropped player leaves nothing in the notification centre.
+    isolated deinit {
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+    }
 }
 
 /// The clips the mascots on screen share: one player per looping state, and one per reaction play.

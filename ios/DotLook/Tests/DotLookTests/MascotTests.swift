@@ -123,10 +123,14 @@ struct MascotTests {
         let first = MascotPlay(state: .completed, playID: "done-1")
         let second = MascotPlay(state: .completed, playID: "done-2")
 
-        #expect(playback.finish(playID: first.playID, current: first))
-        #expect(!playback.finish(playID: first.playID, current: first))
-        #expect(playback.finish(playID: second.playID, current: second))
-        #expect(!playback.finish(playID: first.playID, current: second))
+        let firstEnds = playback.finish(playID: first.playID, current: first)
+        let firstEndsAgain = playback.finish(playID: first.playID, current: first)
+        let secondEnds = playback.finish(playID: second.playID, current: second)
+        let supersededEnds = playback.finish(playID: first.playID, current: second)
+        #expect(firstEnds)
+        #expect(!firstEndsAgain)
+        #expect(secondEnds)
+        #expect(!supersededEnds)
     }
 
     /// Readiness is per play: until the incoming clip's first frame is ready the outgoing clip stays on screen,
