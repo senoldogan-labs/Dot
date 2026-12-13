@@ -108,11 +108,11 @@ final class MascotSession {
         }
         for end in feed.runEnds where seenEnds[end.runId] != end.status {
             seenEnds[end.runId] = end.status
-            reactions.observeRunEnd(status: end.status, endReason: end.endReason, runId: end.runId)
+            reactions.observeRunEnd(status: end.status, endReason: end.endReason, runID: end.runId)
         }
         for call in feed.memoryCalls where !seenCalls.contains(call.eventId) {
             seenCalls.insert(call.eventId)
-            reactions.observeToolCall(tool: "memory", action: call.action, runId: call.runId)
+            reactions.observeToolCall(tool: "memory", action: call.action, runID: call.runId)
         }
     }
 
