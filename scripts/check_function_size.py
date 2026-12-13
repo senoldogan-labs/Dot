@@ -2,10 +2,10 @@
 
 A function that has more lines or more statements than the limits fails, unless it is in the baseline with a value at
 least as large as it is now. A function whose complexity ``ruff``'s C901 (Python) or Biome's
-``complexity/noExcessiveCognitiveComplexity`` (JavaScript) reports at the bar also fails unless the baseline says it
-was already over, and it may not grow more complex. A baselined function may shrink but never grow; once it is under
-the limits, its entry can be deleted. Nothing here changes a function: the script reads the tree and runs ``ruff`` and
-``biome`` as the gate does.
+``complexity/noExcessiveCognitiveComplexity`` (JavaScript) reports at the bar also fails unless the baseline holds it,
+and it may not grow more complex than the number the baseline records. A baselined function may shrink but never
+grow; once it is under the limits, its entry can be deleted. Nothing here changes a function: the script reads the
+tree and runs ``ruff`` and ``biome`` as the gate does.
 
 The baseline (``scripts/function_size_baseline.json``) is written from the tree: ``--write-baseline`` measures every
 function and records the ones over a limit. To remove an entry, delete its object, or write the baseline again once
@@ -31,17 +31,19 @@ MAX_STATEMENTS: int = 100
 MAX_COMPLEXITY: int = 30
 JS_MAX_COMPLEXITY: int = 50
 _COMPLEXITY: re.Pattern[str] = re.compile(r"complexity of (\d+)")
+_RUFF_COMPLEXITY: re.Pattern[str] = re.compile(r"\((\d+) > \d+\)")
 
 
 @dataclass(frozen=True)
 class Function:
-    """One Python function: where it is, how long it is, how many statements it has, and whether C901 reports it."""
+    """One Python function: where it is, how long it is, how many statements it has, and the complexity C901 reports
+    for it (``None`` when it is under the bar, where C901 reports no number)."""
 
     file: str
     name: str
     lines: int
     statements: int
-    complex: bool = False
+    complexity: int | None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -54,7 +56,7 @@ class Function:
             over.append("lines")
         if self.statements > MAX_STATEMENTS:
             over.append("statements")
-        if self.complex:
+        if self.complexity is not None:
             over.append("complexity")
         return over
 
@@ -86,27 +88,48 @@ def _statements(node: ast.AST) -> int:
     return count
 
 
+def _nested(node: ast.stmt) -> list[ast.stmt]:
+    """The statements inside a compound statement that is not a function or a class, in the source's order: the bodies
+    of an ``if``, ``for``, ``while``, ``with``, ``try`` (its handlers too) and ``match`` (its cases too)."""
+    inner: list[ast.stmt] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.stmt):
+            inner.append(child)
+        elif isinstance(child, (ast.ExceptHandler, ast.match_case)):
+            inner.extend(child.body)
+    return inner
+
+
 def _walk(body: list[ast.stmt], prefix: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
-    """Every function of a body by its dotted name, classes and functions alike (``RunManager.start``)."""
+    """Every function of a body by its dotted name, classes and functions alike (``RunManager.start``). A function
+    under an ``if``, ``try``, ``with``, ``for`` or ``match`` is found too, under the name of the function or class it
+    is in: a ``def`` in a ``try:`` would otherwise go unmeasured."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for node in body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            # A second function of one name (a property's setter, an overload) is measured as ``name#2``, not over the
-            # first one: the first would go unmeasured.
-            name = prefix + node.name
-            count = 2
-            while name in found:
-                name = f"{prefix}{node.name}#{count}"
-                count += 1
-            found[name] = node
-            found.update(_walk([inner for inner in node.body if isinstance(inner, ast.stmt)], name + "."))
-        elif isinstance(node, ast.ClassDef):
-            found.update(_walk(node.body, prefix + node.name + "."))
+
+    def visit(statements: list[ast.stmt], prefix: str) -> None:
+        for node in statements:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # A second function of one name (a property's setter, an overload, the two arms of an ``if``) is
+                # measured as ``name#2``, not over the first one: the first would go unmeasured.
+                name = prefix + node.name
+                count = 2
+                while name in found:
+                    name = f"{prefix}{node.name}#{count}"
+                    count += 1
+                found[name] = node
+                visit(node.body, name + ".")
+            elif isinstance(node, ast.ClassDef):
+                visit(node.body, prefix + node.name + ".")
+            else:
+                visit(_nested(node), prefix)
+
+    visit(body, prefix)
     return found
 
 
-def complex_functions(src: Path) -> set[tuple[str, str]]:
-    """The functions of ``src`` whose complexity ``ruff``'s C901 reports at the limit, by file and dotted name."""
+def complex_functions(src: Path) -> dict[tuple[str, str], int]:
+    """The functions of ``src`` whose complexity ``ruff``'s C901 reports at the limit, by file and dotted name, each
+    with the complexity it reports."""
     ruff = shutil.which("ruff")
     command = [ruff] if ruff else [sys.executable, "-m", "ruff"]
     result = subprocess.run(
@@ -134,14 +157,17 @@ def complex_functions(src: Path) -> set[tuple[str, str]]:
         findings = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise SystemExit(f"ruff's answer did not read: {error}") from error
-    found: set[tuple[str, str]] = set()
+    found: dict[tuple[str, str], int] = {}
     for finding in findings:
         path = Path(finding["filename"]).resolve().relative_to(src.parent.resolve()).as_posix()
+        reported = _RUFF_COMPLEXITY.search(finding["message"])
+        if reported is None:
+            raise SystemExit(f"ruff's finding in {path} names no complexity: {finding['message']!r}")
         tree = ast.parse((src.parent / path).read_text(), filename=path)
         row = int(finding["location"]["row"])
         for name, node in _walk(tree.body, "").items():
             if node.lineno == row:
-                found.add((path, name))
+                found[(path, name)] = int(reported.group(1))
     return found
 
 
@@ -159,7 +185,7 @@ def measure(root: Path) -> list[Function]:
                     name=name,
                     lines=(node.end_lineno or node.lineno) - node.lineno + 1,
                     statements=_statements(node),
-                    complex=(path.relative_to(root).as_posix(), name) in complex_keys,
+                    complexity=complex_keys.get((path.relative_to(root).as_posix(), name)),
                 )
             )
     return functions
@@ -189,6 +215,8 @@ def javascript(root: Path) -> list[JsFunction]:
     result = subprocess.run(
         [
             node,
+            # The locked Biome of node_modules only: without it, npx would fetch whatever Biome the registry has.
+            "--no-install",
             "biome",
             "lint",
             "--only=complexity/noExcessiveCognitiveComplexity",
@@ -274,7 +302,7 @@ def write_baseline(path: Path, functions: list[Function], js: list[JsFunction]) 
                         "name": entry.name,
                         "lines": entry.lines,
                         "statements": entry.statements,
-                        "complex": entry.complex,
+                        "complexity": entry.complexity,
                     }
                     for entry in entries
                 ],
@@ -308,8 +336,8 @@ def compare(functions: list[Function], baseline: list[Function]) -> tuple[list[s
             grew.append(f"lines {function.lines} > {entry.lines}")
         if function.statements > entry.statements:
             grew.append(f"statements {function.statements} > {entry.statements}")
-        if function.complex and not entry.complex:
-            grew.append(f"complexity is over {MAX_COMPLEXITY} now")
+        if function.complexity is not None and (entry.complexity is None or function.complexity > entry.complexity):
+            grew.append(f"complexity {function.complexity} > {entry.complexity or MAX_COMPLEXITY}")
         if grew:
             failures.append(f"{function.file}: {function.name} grew ({', '.join(grew)})")
     notes = [
