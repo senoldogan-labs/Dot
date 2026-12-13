@@ -1,3 +1,4 @@
+"Untitled chat" = "Başlıksız sohbet";
 "New chat" = "Yeni sohbet";
 "Activity" = "Etkinlik";
 "Routines" = "Rutinler";
@@ -40,9 +41,6 @@
 "What can I help with?" = "Nasıl yardımcı olabilirim?";
 "Message %@" = "%@ ile sohbet et";
 "Message Dot" = "Dot’a yaz";
-"Summarize a document" = "Bir belgeyi özetle";
-"Plan my week" = "Haftamı planla";
-"Find a file on my Mac" = "Mac’imde bir dosya bul";
 "Add files" = "Dosya ekle";
 "Mode" = "Mod";
 "Automatic" = "Otomatik";

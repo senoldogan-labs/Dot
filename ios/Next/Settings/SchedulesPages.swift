@@ -163,6 +163,28 @@ enum ScheduleScope: Equatable, Sendable {
     }
 }
 
+/// The same titles, destinations and order in Scheduled tasks and in Settings search.
+struct ScheduleLink: Identifiable {
+    let id: String
+    let page: SettingsPage
+    let symbol: String
+    let title: String
+    let keywords: String
+
+    static var heading: String { String(localized: "Routines", comment: "Related views in Scheduled tasks") }
+
+    static var links: [ScheduleLink] {
+        [
+            ScheduleLink(id: "standing-orders", page: .standingOrders, symbol: "list.bullet.clipboard",
+                         title: String(localized: "Standing orders", comment: "Settings row and page: everything Dot does later or when something happens"), keywords: "standing orders"),
+            ScheduleLink(id: "routine-agenda", page: .routineAgenda, symbol: "calendar",
+                         title: String(localized: "Next 7 days", comment: "Settings row and page: the coming week's runs of the schedules"), keywords: "next 7 days agenda"),
+            ScheduleLink(id: "unscheduled", page: .unscheduled, symbol: "tray",
+                         title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts"), keywords: "unscheduled"),
+        ]
+    }
+}
+
 /// Settings › Agents › Scheduled tasks (the owner's reference shot): each with its rhythm, its next or last run and its
 /// switch on the row, so which run and which wait is seen at once; its menu edits it, runs it now, opens its history or
 /// deletes it; + makes a new one.
@@ -186,6 +208,13 @@ struct SchedulesPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Scheduled tasks", comment: "Settings row")) {
+            if case .all = scope {
+                GroupedSection(header: ScheduleLink.heading, footer: nil) {
+                    ForEach(ScheduleLink.links) { link in
+                        PageRow(page: link.page, systemImage: link.symbol, title: link.title, description: nil, detail: nil)
+                    }
+                }
+            }
             if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
             LoadedPage(state: state, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: { Task { await load() } }) { schedules in

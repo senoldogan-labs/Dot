@@ -3,18 +3,21 @@ import DotLook
 import SwiftUI
 
 struct ChatGroups: Equatable {
-    let waiting: [ThreadRow]
-    let pinned: [ThreadRow]
-    let recent: [ThreadRow]
+    private(set) var waiting: [ThreadRow] = []
+    private(set) var pinned: [ThreadRow] = []
+    private(set) var recent: [ThreadRow] = []
+    let searching: Bool
 
     init(rows: [ThreadRow], query: String) {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = rows.filter {
-            term.isEmpty || $0.summary.title.localizedStandardContains(term) || $0.summary.lastMessage.localizedStandardContains(term)
+        searching = !term.isEmpty
+        for row in rows {
+            let chat = row.summary
+            guard !searching || chat.title.localizedStandardContains(term) || chat.lastMessage.localizedStandardContains(term) else { continue }
+            if needsOwner(row) { waiting.append(row) }
+            else if chat.pinnedAt != nil { pinned.append(row) }
+            else { recent.append(row) }
         }
-        waiting = matches.filter(needsOwner)
-        pinned = matches.filter { !needsOwner($0) && $0.summary.pinnedAt != nil }
-        recent = matches.filter { !needsOwner($0) && $0.summary.pinnedAt == nil }
     }
 }
 
@@ -31,8 +34,7 @@ struct Sidebar: View {
             get: { model.destination },
             set: { if let next = $0 { model.destination = next } }
         )) {
-            if model.query.isEmpty {
-                WorkspaceIconLabel("New chat", .squarePen).tag(Destination.compose(.dot))
+            if !groups.searching {
                 Label("Activity", systemImage: "waveform.path.ecg").tag(Destination.activity)
                 WorkspaceIconLabel("Routines", .calendar).tag(Destination.routines)
                 WorkspaceIconLabel("Agents", .users).tag(Destination.agents)
@@ -43,7 +45,7 @@ struct Sidebar: View {
             chats("Needs you", groups.waiting)
             chats("Pinned", groups.pinned)
             chats("Chats", groups.recent)
-            if !model.query.isEmpty && groups.waiting.isEmpty && groups.pinned.isEmpty && groups.recent.isEmpty {
+            if groups.searching && groups.waiting.isEmpty && groups.pinned.isEmpty && groups.recent.isEmpty {
                 Text("No matching chats").foregroundStyle(.secondary)
             }
             if ChatListWindow.mayHaveMore(shown: model.rows.count, limit: model.limit) {
@@ -59,8 +61,6 @@ struct Sidebar: View {
                 Circle().fill(model.transport == .up ? Color.green : .orange).frame(width: 8, height: 8)
                 Text(connectionLabel).dotType(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button { model.present("") } label: { WorkspaceIconLabel("Open full interface", .appWindow) }
-                    .help("Open full interface")
                 Button { model.present("#/settings/general") } label: { WorkspaceIconLabel("Settings", .settings) }
                     .help("Settings (⌘,)")
             }
@@ -140,7 +140,8 @@ private struct SidebarRow: View {
                 }
             }.frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
-                Text(chat.title.isEmpty ? "Untitled chat" : chat.title).dotType(chat.hasUnread ? .rowTitle : .body)
+                (chat.title.isEmpty ? Text("Untitled chat") : Text(verbatim: chat.title))
+                    .dotType(chat.hasUnread ? .rowTitle : .body)
                 if !chat.lastMessage.isEmpty {
                     Text(chat.lastMessage.prefix(160)).dotType(.rowSubtitle).foregroundStyle(.secondary)
                 }

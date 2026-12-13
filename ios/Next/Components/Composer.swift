@@ -86,7 +86,7 @@ struct ComposerIconButton: View {
 
 /// What the composer's pickers offer for a trigger (PLAN §22): the sections of one panel.
 struct ComposerSuggestions: Sendable {
-    let sections: @Sendable (PickerTrigger) -> [PickerSection]
+    let sections: @MainActor @Sendable (PickerTrigger) -> [PickerSection]
 
     static let none: ComposerSuggestions = ComposerSuggestions(sections: { _ in [] })
 }
@@ -526,7 +526,8 @@ extension ComposerView {
 
     private var suggestionSections: [PickerSection] {
         guard dismissedSuggestionsFor != text else { return [] }
-        return pickerTrigger(in: text).map(suggestions.sections) ?? []
+        guard let trigger = pickerTrigger(in: text) else { return [] }
+        return suggestions.sections(trigger)
     }
 
     private func pickSuggestion(_ item: PickerItem) {

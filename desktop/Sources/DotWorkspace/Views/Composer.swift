@@ -7,56 +7,26 @@ struct NewChat: View {
     let model: Workspace
     let recipient: Recipient
     let mascot: WorkspaceMascotSpace?
-    @Environment(\.locale) private var locale
 
     var body: some View {
         let target = Destination.compose(recipient)
-        let draft = model.draft(for: target)
-        ScrollView {
-            VStack(spacing: 24) {
-                mascot
-                Text(recipient == .dot ? "What can I help with?" : "Message \(recipient.name)")
-                    .dotType(.screenTitle)
-                    .multilineTextAlignment(.center)
-                Composer(model: model, draft: draft, target: target, running: nil)
-                if recipient == .dot {
-                    // Kept in the layout while typing so the composer does not jump when they fade.
-                    let idle = draft.text.isEmpty && draft.files.isEmpty
-                    VStack(alignment: .leading, spacing: 2) {
-                        suggestion("Summarize a document", draft) { DotIcon.fileText.view(size: 16) }
-                        suggestion("Plan my week", draft) { DotIcon.calendar.view(size: 16) }
-                        suggestion("Find a file on my Mac", draft) { Image(systemName: "folder").accessibilityHidden(true) }
-                    }
-                    .frame(maxWidth: 420)
-                    .opacity(idle ? 1 : 0)
-                    .allowsHitTesting(idle)
-                    .accessibilityHidden(!idle)
-                    .animation(.easeOut(duration: 0.15), value: idle)
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: 20) {
+                    mascot
+                    Text(recipient == .dot ? "What can I help with?" : "Message \(recipient.name)")
+                        .dotType(.screenTitle)
+                        .multilineTextAlignment(.center)
+                    Composer(model: model, draft: model.draft(for: target), target: target, running: nil)
+                        .padding(.top, 8)
                 }
+                .padding(28)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
-            .padding(.horizontal, 28).padding(.vertical, 30)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical) { height, _ in max(430, height) }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .navigationTitle(Text(verbatim: recipient == .dot ? "Dot" : recipient.name))
-    }
-
-    private func suggestion<Icon: View>(_ prompt: String, _ draft: Draft, @ViewBuilder icon: () -> Icon) -> some View {
-        let label = localized(prompt, in: locale)
-        return Button {
-            draft.text = label + " "
-            model.focusRequest += 1
-        } label: {
-            HStack(spacing: 12) {
-                icon().foregroundStyle(.secondary).frame(width: 20)
-                Text(label).dotType(.body)
-                Spacer()
-                DotIcon.arrowUp.view(size: 14).rotationEffect(.degrees(-45)).foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 8).padding(.horizontal, 12).contentShape(Rectangle())
-        }.buttonStyle(.plain)
     }
 }
 

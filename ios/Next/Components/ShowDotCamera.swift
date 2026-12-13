@@ -1,4 +1,5 @@
-import AVFoundation
+// AVCaptureSession predates Sendable. Its blocking start and stop calls share one serial queue.
+@preconcurrency import AVFoundation
 import SwiftUI
 import os
 
@@ -11,6 +12,7 @@ import os
 @MainActor
 final class ShowDotCamera: NSObject, AVCapturePhotoCaptureDelegate {
     let session: AVCaptureSession = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "dev.dotagent.phone.next.camera", qos: .userInitiated)
     private let output: AVCapturePhotoOutput = AVCapturePhotoOutput()
     private var device: AVCaptureDevice?
     private var configured: Bool = false
@@ -29,19 +31,18 @@ final class ShowDotCamera: NSObject, AVCapturePhotoCaptureDelegate {
     func start() async -> Bool {
         guard configure() else { return false }
         let session: AVCaptureSession = session
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async {
+        return await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            sessionQueue.async {
                 if !session.isRunning { session.startRunning() }
-                done.resume()
+                done.resume(returning: session.isRunning)
             }
         }
-        return session.isRunning
     }
 
     /// Stops the session, and lets go of a photo that was being taken: it comes back as none.
     func stop() {
         let session: AVCaptureSession = session
-        DispatchQueue.global(qos: .userInitiated).async { if session.isRunning { session.stopRunning() } }
+        sessionQueue.async { if session.isRunning { session.stopRunning() } }
         finish(nil)
     }
 
