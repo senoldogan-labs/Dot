@@ -250,9 +250,42 @@ async def run_detail(ctx: ServerContext, run_id: str) -> RunDetail:
     )
 
 
-def rewind_receipt_route(router: APIRouter, store: Store) -> None:
-    """The route that tells what a rewind answered (item 3073). It stands apart from :func:`runs_router`, whose own
-    complexity may not grow."""
+def rewind_router(ctx: ServerContext) -> APIRouter:
+    """The rewind routes: rewinding a chat, and telling what a rewind answered (item 3073). They stand apart from
+    :func:`runs_router`, whose size may not grow (item 3081)."""
+    router: APIRouter = APIRouter(prefix="/api")
+    store: Store = ctx.runtime.store
+
+    @router.post("/runs/{run_id}/rewind")
+    async def rewind_run(run_id: str, request: RewindRequest) -> RewindView:
+        """Rewind the run's chat to before its first message (Edit from here, item 282, see ``agent.rewind``), and take
+        back the file changes of the runs taken out when ``files`` is ``revert``. Returns where the chat ends now and
+        what goes back to the composer; what it answers is kept (item 3073, ``GET`` below) for a page that never gets
+        the response. A chat rewound to before the message already is refused, as before."""
+        files: list[AttachedFile] = await opening_files(store, run_id)
+        taken_out: list[RunRecord] = await store.runs_from(run_id)
+        plan: UndoPlan = (
+            await plan_take_back(ctx.runtime, taken_out) if request.files == "revert" else NOTHING_TO_TAKE_BACK
+        )
+        cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
+        # The receipt is kept as soon as the chat is rewound, before any file is touched (item 3073): a file that cannot
+        # be put back, or a store that fails here, gives the page an error and must not take the message with it. It
+        # says that the files of the plan were not put back (``left``, with why), so that a rewind that stops while the
+        # files go back never reads as one that left none; the fuller one below replaces it when the files are done.
+        made: RewindView = RewindView(
+            thread_id=cut.thread_id,
+            back_to=cut.back_to,
+            text=cut.rewound[0].goal,
+            files=files,
+            reverted=[],
+            left=file_edits(not_yet_taken_back(plan)),
+        )
+        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
+        made = made.model_copy(update={"reverted": file_edits(taken.reverted), "left": file_edits(taken.left)})
+        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        await record_reverts(store, taken.reverted, "rewind")
+        return made
 
     @router.get("/runs/{run_id}/rewind")
     async def rewind_made(run_id: str) -> RewindView:
@@ -264,6 +297,8 @@ def rewind_receipt_route(router: APIRouter, store: Store) -> None:
         if kept is None:
             raise NotFoundError("the chat was not rewound to before this message", {"run_id": run_id})
         return RewindView.model_validate(kept)
+
+    return router
 
 
 def runs_router(ctx: ServerContext) -> APIRouter:
@@ -489,39 +524,6 @@ def runs_router(ctx: ServerContext) -> APIRouter:
         taken: UndoStep = await undo_path(ctx.runtime.undo_dir, runs, request.path)
         await record_reverts(store, [taken], "undo_file")
         return await actions(run_id)
-
-    @router.post("/runs/{run_id}/rewind")
-    async def rewind_run(run_id: str, request: RewindRequest) -> RewindView:
-        """Rewind the run's chat to before its first message (Edit from here, item 282, see ``agent.rewind``), and take
-        back the file changes of the runs taken out when ``files`` is ``revert``. Returns where the chat ends now and
-        what goes back to the composer; what it answers is kept (item 3073, ``GET`` below) for a page that never gets
-        the response. A chat rewound to before the message already is refused, as before."""
-        files: list[AttachedFile] = await opening_files(store, run_id)
-        taken_out: list[RunRecord] = await store.runs_from(run_id)
-        plan: UndoPlan = (
-            await plan_take_back(ctx.runtime, taken_out) if request.files == "revert" else NOTHING_TO_TAKE_BACK
-        )
-        cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
-        # The receipt is kept as soon as the chat is rewound, before any file is touched (item 3073): a file that cannot
-        # be put back, or a store that fails here, gives the page an error and must not take the message with it. It
-        # says that the files of the plan were not put back (``left``, with why), so that a rewind that stops while the
-        # files go back never reads as one that left none; the fuller one below replaces it when the files are done.
-        made: RewindView = RewindView(
-            thread_id=cut.thread_id,
-            back_to=cut.back_to,
-            text=cut.rewound[0].goal,
-            files=files,
-            reverted=[],
-            left=file_edits(not_yet_taken_back(plan)),
-        )
-        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
-        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
-        made = made.model_copy(update={"reverted": file_edits(taken.reverted), "left": file_edits(taken.left)})
-        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
-        await record_reverts(store, taken.reverted, "rewind")
-        return made
-
-    rewind_receipt_route(router, store)
 
     @router.get("/runs/{run_id}/events")
     async def run_events(run_id: str, query: Annotated[EventsQuery, Query()], response: Response) -> list[EventRecord]:

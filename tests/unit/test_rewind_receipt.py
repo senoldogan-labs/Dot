@@ -42,7 +42,7 @@ async def test_a_take_back_that_fails_after_the_rewind_leaves_the_receipt_and_th
     runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo")
     ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=SimpleNamespace()))
     app = FastAPI()
-    app.include_router(routes_runs.runs_router(ctx))
+    app.include_router(routes_runs.rewind_router(ctx))
     try:
         thread: ThreadRecord = await store.create_thread("a thread", "test")
         first: RunRecord = await _turn(store, thread.id, ("Name three rivers", "Kızılırmak, Fırat and Dicle."))
@@ -90,7 +90,7 @@ async def test_a_revert_whose_files_step_fails_leaves_a_receipt_that_names_the_f
     runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo")
     ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=SimpleNamespace()))
     app = FastAPI()
-    app.include_router(routes_runs.runs_router(ctx))
+    app.include_router(routes_runs.rewind_router(ctx))
     try:
         thread: ThreadRecord = await store.create_thread("a thread", "test")
         await _turn(store, thread.id, ("Name three rivers", "Kızılırmak, Fırat and Dicle."))
