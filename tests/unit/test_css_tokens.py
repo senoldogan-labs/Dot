@@ -741,6 +741,76 @@ def test_the_chats_rows_draw_their_marks_faces_and_words_on_one_scale() -> None:
     assert "line-height: var(--row-leading);" in step_rows
 
 
+# A selector that ends at the composer box: `.composer`, `.home-start .composer`, `.composer:focus-within`,
+# `.composer[data-boost]::after`, but not `.composer .mic-button` (a part inside) nor `.composer-pill` (another class).
+_COMPOSER_ITSELF: re.Pattern[str] = re.compile(r"\.composer(?![\w-])[^\s>+~]*$")
+
+
+def _selector_parts(selector: str) -> list[str]:
+    """The comma-separated selectors of a selector list, leaving the commas inside `:is(...)` and `:not(...)` alone."""
+    parts: list[str] = []
+    depth: int = 0
+    start: int = 0
+    for at, char in enumerate(selector):
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append(selector[start:at].strip())
+            start = at + 1
+    return [*parts, selector[start:].strip()]
+
+
+def _declaration_blocks(sheet: str) -> list[tuple[str, str]]:
+    """Every rule of a sheet that holds declarations, with its selector list, whatever `@media` or `@supports` it
+    stands in: the innermost prelude is the selector."""
+    text: str = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
+    blocks: list[tuple[str, str]] = []
+    preludes: list[str] = []
+    buffer: str = ""
+    nested: list[bool] = []
+    for char in text:
+        if char == "{":
+            if nested:
+                nested[-1] = True
+            preludes.append(buffer.strip())
+            nested.append(False)
+            buffer = ""
+        elif char == "}":
+            if not nested.pop() and buffer.strip():
+                blocks.append((preludes[-1], buffer))
+            preludes.pop()
+            buffer = ""
+        else:
+            buffer += char
+    return blocks
+
+
+def test_the_composer_draws_its_corner_from_the_composer_token_and_no_literal() -> None:
+    """The one place the composer's corner is guarded (the browser test of the box no longer reads a px, which flipped
+    with every redesign: 8, then 26): the `.composer` rule takes `--radius-composer` of the design system's shape scale
+    and writes no radius of its own, so a redesign moves the token and the box follows it on every screen."""
+    body: str = _rule((_CSS / "app.css").read_text(encoding="utf-8"), ".composer")
+    radii: list[str] = re.findall(r"border-(?:[a-z]+-)*radius:\s*([^;]+);", body)
+    assert radii == ["var(--radius-composer)"], radii
+    # No other rule of any sheet, inside a media query or not, that styles the box itself (`.home-start .composer`,
+    # `.composer:focus-within`, a phone's `@media` rule) may draw another corner: it takes the token, or on a
+    # pseudo-element (the boost ring) the box's own corner. A rule for a part inside the box (`.composer .mic-button`)
+    # is that part's own.
+    overrides: list[str] = []
+    for sheet in sorted(_CSS.glob("*.css")):
+        for selector, rule in _declaration_blocks(sheet.read_text(encoding="utf-8")):
+            for part in _selector_parts(selector):
+                if not _COMPOSER_ITSELF.search(part):
+                    continue
+                for corner in re.findall(r"border-(?:[a-z]+-)*radius:\s*([^;]+)", rule):
+                    value: str = corner.strip()
+                    if value != "var(--radius-composer)" and not (value == "inherit" and "::" in part):
+                        overrides.append(f"{sheet.name}: {part} {{ border-radius: {value} }}")
+    assert overrides == [], overrides
+
+
 _CHAT_GROUNDS: tuple[str, ...] = ("--chat-bg", "--chat-surface", "--chat-surface-2", "--chat-surface-3")
 
 

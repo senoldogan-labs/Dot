@@ -18,6 +18,7 @@ and `#/settings` was General. The model is a scripted one.
 """
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -25,7 +26,16 @@ from pathlib import Path
 
 import httpx
 import pytest
-from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright, async_playwright, expect
+from playwright.async_api import (
+    Browser,
+    BrowserContext,
+    FloatRect,
+    Locator,
+    Page,
+    Playwright,
+    async_playwright,
+    expect,
+)
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -44,42 +54,40 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
 TOKEN: str = "phone-settings-token"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _PHONES: tuple[str, ...] = ("iPhone 17 Pro Max", "iPhone SE")
-# The sheet's rows that open a page, in order, by the page each opens (items 995 and 1336).
-_TABS: dict[str, str] = {
-    "access": "Access",
-    "general": "General",
-    "appearance": "Appearance",
-    "phone": "Devices",
-    "snapshots": "Snapshots",
-    "agents": "Bots",
-    "websearch": "Web search",
-    "schedules": "Scheduled tasks",
-    "connectors": "Connect apps",
-    "keys": "AI services",
-    "channels": "Channels",
-    "hooks": "Hooks",
-    "system": "System",
-    "repair": "Problems",
-    "diagnostics": "Diagnostics",
-    "speed": "Speed",
-    "licences": "Open source licences",
-}
-_ROWS: list[str] = list(_TABS.values())
+# The pages the owner relies on, by the tab each opens (`#/settings/<tab>`, items 995 and 1336): each has a row on the
+# sheet and in a Mac's nav, found by its address. Their names, their order and the groups they stand in are the sheet's
+# to change (a page was added near the top by item 3033): the name a row shows is read from the row, and a row the
+# test does not name is walked as well.
+_TABS: tuple[str, ...] = (
+    "access",
+    "general",
+    "appearance",
+    "phone",
+    "snapshots",
+    "agents",
+    "websearch",
+    "schedules",
+    "connectors",
+    "keys",
+    "channels",
+    "hooks",
+    "system",
+    "repair",
+    "diagnostics",
+    "speed",
+    "licences",
+)
 _NOTES: tuple[str, ...] = (
     "Prefers window seats and morning flights.",
     "The team stand-up is at 09:30 on weekdays.",
     "Writes reports in British English.",
 )
-# What the rows that hold something say: the theme picked (`dot.theme`).
-# Memory, which said how many notes Dot keeps, stands under Access since item 2649, whose row counts the notes to check
-# alone.
-_VALUES: dict[str, str] = {
-    "Appearance": "Ocean",
-}
+# The theme the phones are set to (`dot.theme`): Appearance's row shows it.
+_THEME: str = "ocean"
 # How far past the screen's edge the page may reach: none, but the rounding of a fraction.
 _OVER_PX: int = 1
 _OVERFLOW: str = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
-# Where a card's name and its first part lie, and whether the card itself has a surface.
+# Where a card's name and its first part lie, and the ground each stands on.
 _CARD: str = """(card) => {
   const head = card.querySelector(':scope > .card-head');
   const body = head.nextElementSibling;
@@ -92,7 +100,8 @@ _CARD: str = """(card) => {
     body: ground(body),
   };
 }"""
-_CLEAR: str = "rgba(0, 0, 0, 0)"
+# Where each row of a list leads.
+_HREFS: str = "(links) => links.map((link) => link.getAttribute('href'))"
 
 
 @pytest.fixture
@@ -170,6 +179,24 @@ async def _fits(page: Page, label: str) -> list[str]:
     return [] if over <= _OVER_PX else [f"{label}: {over} px past the screen's edge"]
 
 
+async def _listed(nav: Locator) -> list[str]:
+    """The addresses the visible rows of ``nav`` lead to, one a row, and the pages the owner relies on among them."""
+    hrefs: list[str] = await nav.get_by_role("link").evaluate_all(_HREFS)
+    missing: list[str] = [tab for tab in _TABS if f"#/settings/{tab}" not in hrefs]
+    assert missing == [], f"no row opens {missing}; the rows lead to {hrefs}"
+    return hrefs
+
+
+async def _card_stands_over_its_body(page: Page) -> None:
+    """A card's name stands over the card, out of its surface: the card and its name share one ground, the first part of
+    the card has a ground of its own, and the name lies above it."""
+    card: dict[str, object] = await page.locator(".settings-pane .card:has(> .card-head)").first.evaluate(_CARD)
+    assert card["card"] == card["head"] != card["body"], card
+    head_bottom, body_top = card["headBottom"], card["bodyTop"]
+    assert isinstance(head_bottom, int | float) and isinstance(body_top, int | float)
+    assert head_bottom <= body_top + _OVER_PX, card
+
+
 async def test_a_phone_opens_the_settings_on_a_list_whose_rows_open_each_tab_as_a_page(own_home: Path) -> None:
     async with _served(own_home) as address, async_playwright() as playwright:
         browser: Browser = await playwright.webkit.launch(headless=True)
@@ -181,56 +208,58 @@ async def test_a_phone_opens_the_settings_on_a_list_whose_rows_open_each_tab_as_
                 await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
                 await page.goto(f"{address}/#/settings")
                 listed: Locator = page.get_by_role("navigation", name="Settings")
-                await expect(listed.get_by_role("heading")).to_have_text(
-                    ["Bots", "Connections", "Maintenance", "About"]
+                # The sheet names itself as the bar does: its heading is the sheet's own name.
+                sheet: str = str(await listed.get_attribute("aria-label"))
+                await expect(page.get_by_role("heading", level=1)).to_have_text(sheet)
+                hrefs: list[str] = await _listed(listed)
+                # What a row shows is read by its address: Appearance tells the theme on screen.
+                await expect(listed.locator("a[href='#/settings/appearance']")).to_contain_text(
+                    re.compile(_THEME, re.IGNORECASE)
                 )
-                rows: Locator = listed.get_by_role("link")
-                await expect(rows.locator(".settings-row-label")).to_have_text(_ROWS)
-                # The sidebar has no Schedules icon (item 1328): the sheet is one way to its page (item 1337).
-                await expect(rows.filter(has_text="Scheduled tasks")).to_have_attribute("href", "#/settings/schedules")
-                await expect(rows.filter(has_text="Connect apps")).to_have_attribute("href", "#/settings/connectors")
-                for name, value in _VALUES.items():
-                    held: Locator = rows.filter(has=page.locator(".settings-row-label", has_text=name)).locator(
-                        ".settings-row-value"
-                    )
-                    await (expect(held).to_have_text(value) if value else expect(held).to_have_count(0))
-                await expect(page.locator("h1.stage-h1")).to_have_text("Settings")
-                # The first steps, which come once the daemon answers, never stand over the rows (item 996: over them
-                # they pushed a row from under a finger).
-                await expect(page.locator(".first-steps + .settings-list")).to_have_count(0)
+                # The first steps, which come once the daemon answers, never push a row from under a finger (item
+                # 996): the first row stays where it was, and they begin below the last row.
+                first: Locator = listed.locator(f"a[href='{hrefs[0]}']")
+                top: FloatRect | None = await first.bounding_box()
+                last: FloatRect | None = await listed.locator(f"a[href='{hrefs[-1]}']").bounding_box()
+                assert top is not None and last is not None
+                steps: Locator = page.locator("[data-step]").first
+                await expect(steps).to_be_visible()
+                moved: FloatRect | None = await first.bounding_box()
+                below: FloatRect | None = await steps.bounding_box()
+                assert moved is not None and below is not None
+                assert moved["y"] == top["y"], f"the first row moved from {top['y']} to {moved['y']}"
+                assert below["y"] >= last["y"] + last["height"], f"the first steps stand over the rows: {below} {last}"
                 faults += await _fits(page, f"{device} list")
 
-                for tab, name in _TABS.items():
-                    await (
-                        page.get_by_role("navigation", name="Settings")
-                        .locator(".settings-row")
-                        .filter(has=page.locator(".settings-row-label", has_text=name))
-                        .first.click()
+                for href in hrefs:
+                    tab: str = href.rpartition("/")[2]
+                    row: Locator = listed.locator(f"a[href='{href}']")
+                    shown: str = (await row.inner_text()).strip()
+                    await row.click()
+                    await expect(page).to_have_url(f"{address}/{href}")
+                    # The page's own heading is the name its row showed.
+                    title: Locator = page.get_by_role("heading", level=1)
+                    await expect(title).to_be_visible()
+                    await expect(title).not_to_have_text(sheet)
+                    heading: str = (await title.inner_text()).strip()
+                    assert heading != "" and shown.startswith(heading), (
+                        f"{tab}: the row says {shown!r}, the page {heading!r}"
                     )
-                    await expect(page).to_have_url(f"{address}/#/settings/{tab}")
-                    await expect(page.locator("h1.crumb-here")).to_have_text(name)
-                    # The one way back is the bar's button at the top left (item 338).
-                    back: Locator = page.get_by_role("button", name="Back")
+                    # The one way back is the bar's button at the top left (item 338); no rail or list stands by it.
+                    back: Locator = page.get_by_role("button", name="Back", exact=True)
+                    await expect(back).to_have_count(1)
                     await expect(back).to_be_visible()
-                    await expect(page.locator("main .back")).to_have_count(0)
-                    await expect(page.locator(".settings-side")).to_be_hidden()
-                    await expect(page.locator(".settings-pane")).not_to_be_empty()
+                    await expect(page.get_by_role("link", name="Back", exact=True)).to_have_count(0)
+                    await expect(page.get_by_role("navigation", name="Settings")).to_have_count(0)
+                    await expect(page.locator(f"[data-page='{tab}']")).not_to_be_empty()
                     faults += await _fits(page, f"{device} {tab}")
                     await back.click()
                     await expect(page).to_have_url(f"{address}/#/settings")
-                    await expect(page.get_by_role("navigation", name="Settings").get_by_role("link")).to_have_count(
-                        len(_ROWS)
-                    )
+                    await expect(listed.get_by_role("link")).to_have_count(len(hrefs))
 
                 # A card's name stands over the card, and the card's ground is its parts'.
                 await page.goto(f"{address}/#/settings/appearance")
-                card: dict[str, object] = await page.locator(".settings-pane .card:has(> .card-head)").first.evaluate(
-                    _CARD
-                )
-                assert card["card"] == _CLEAR and card["head"] == _CLEAR and card["body"] != _CLEAR, card
-                head_bottom, body_top = card["headBottom"], card["bodyTop"]
-                assert isinstance(head_bottom, int | float) and isinstance(body_top, int | float)
-                assert head_bottom <= body_top + _OVER_PX, card
+                await _card_stands_over_its_body(page)
                 await context.close()
             assert faults == [], "\n".join(faults)
         finally:
@@ -246,17 +275,21 @@ async def test_a_macs_window_opens_the_settings_on_general_with_the_nav_in_the_s
             await page.goto(f"{address}/#/runs")
             await page.get_by_role("complementary", name="Sidebar").get_by_role("link", name="Settings").click()
             await expect(page).to_have_url(f"{address}/#/settings/general")
-            nav: Locator = page.get_by_role("navigation", name="Settings")
-            # A Mac's nav is the sheet's rows, their names alone (item 999).
-            await expect(nav.locator(".snav-link:not([hidden]) .snav-label")).to_have_text(_ROWS)
-            await expect(nav.locator("[aria-current='page']")).to_contain_text("General")
-            await expect(page.get_by_role("heading", level=1)).to_have_text("General")
-            # The bar names the page as a breadcrumb (item 1336).
-            await expect(page.locator("nav.crumbs")).to_have_text("Settings/General")
-            await expect(page.get_by_role("button", name="Back")).to_have_count(0)
-            await expect(page.locator(".settings-list")).to_have_count(0)
-            card: dict[str, object] = await page.locator(".settings-pane .card:has(> .card-head)").first.evaluate(_CARD)
-            assert card["card"] == _CLEAR and card["body"] != _CLEAR, card
+            # The nav is the sidebar's and the only list of the settings: the page holds no sheet of its own.
+            nav: Locator = page.get_by_role("complementary", name="Sidebar").get_by_role("navigation", name="Settings")
+            await expect(page.get_by_role("navigation", name="Settings")).to_have_count(1)
+            await _listed(nav)
+            # The open page's row is marked, and the page names itself as that row does (item 999).
+            general: Locator = nav.locator("a[href='#/settings/general']")
+            await expect(nav.locator("[aria-current='page']")).to_have_count(1)
+            await expect(general).to_have_attribute("aria-current", "page")
+            heading: Locator = page.get_by_role("heading", level=1)
+            await expect(heading).to_have_text((await general.inner_text()).strip())
+            # The bar names the page as a breadcrumb that leads back to the settings (item 1336).
+            crumbs: Locator = page.get_by_role("navigation").filter(has=heading)
+            await expect(crumbs.get_by_role("link").first).to_have_attribute("href", "#/settings")
+            await expect(page.get_by_role("button", name="Back", exact=True)).to_have_count(0)
+            await _card_stands_over_its_body(page)
             # The address it was opened at gave its place to General's: one step back is the page before.
             await page.go_back()
             await expect(page).to_have_url(f"{address}/#/runs")

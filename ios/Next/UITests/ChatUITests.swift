@@ -969,6 +969,8 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the Chats sheet")
         XCTAssertEqual(rows.count, 2, "the team's two chats")
         XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Working"), rows.element(boundBy: 0).label)
+        // The fixture's second chat is `unread: true` with a finished run, and `chatStatus` gives a finished run a word only
+        // while it is unread: "Done" here is the list's unread mark (a read chat has no word), so the label shows it.
         XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("The week's newsletter, Done"), rows.element(boundBy: 1).label)
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "group-chats-sheet"
