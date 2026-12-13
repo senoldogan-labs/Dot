@@ -20,6 +20,18 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    "Asleep": "Uyuyor",
+    "Blocked": "Engellendi",
+    "Browsing": "Tarayıcıda geziniyor",
+    "Creating": "Oluşturuyor",
+    "DotType roles": "DotType rolleri",
+    "Goal achieved": "Hedefe ulaşıldı",
+    "Named by meaning; today's points, body 16/23.": "Anlamlarıyla adlandırılır; bugünkü punto değerleri, gövde 16/23.",
+    "Remembering": "Hatırlıyor",
+    "Running a scheduled task": "Zamanlanmış görevi çalıştırıyor",
+    "Searching": "Arıyor",
+    "Using the Mac": "Mac'i kullanıyor",
+    "Waiting for your approval": "Onayını bekliyor",
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın.",
     "Task finished.": "Görev tamamlandı.",
     "Made an image.": "Bir görsel oluşturdu.",

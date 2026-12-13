@@ -193,6 +193,29 @@ func mascotToolWords(_ tool: String) -> String {
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
 }
 
+/// What VoiceOver hears of the mascot's state (pure): one plain word per engine state, so a hero that shows the
+/// clip says what Dot is doing and not only its name. The visible status word above keeps its emoji; these are
+/// spoken, so they carry none.
+func mascotStateWords(_ state: DotEngine.MascotState) -> String {
+    switch state {
+    case .idle: String(localized: "Idle", comment: "VoiceOver, the mascot's state: Dot is at rest")
+    case .thinking: String(localized: "Thinking", comment: "VoiceOver, the mascot's state: Dot's model is thinking")
+    case .searching: String(localized: "Searching", comment: "VoiceOver, the mascot's state: Dot searches or reads")
+    case .browserUse: String(localized: "Browsing", comment: "VoiceOver, the mascot's state: Dot works in the browser")
+    case .desktopAct: String(localized: "Using the Mac", comment: "VoiceOver, the mascot's state: Dot works on the Mac's screen")
+    case .writing: String(localized: "Writing", comment: "VoiceOver, the mascot's state: Dot writes a message or a file")
+    case .creating: String(localized: "Creating", comment: "VoiceOver, the mascot's state: Dot makes a picture or a file")
+    case .voiceLive: String(localized: "Listening", comment: "VoiceOver, the mascot's state: Talk is live and the microphone is open")
+    case .askRisky: String(localized: "Waiting for your approval", comment: "VoiceOver, the mascot's state: an approval ask waits on the owner")
+    case .scheduleRun: String(localized: "Running a scheduled task", comment: "VoiceOver, the mascot's state: a scheduled task runs")
+    case .sleeping: String(localized: "Asleep", comment: "VoiceOver, the mascot's state: the Mac is not reachable")
+    case .memorySaving: String(localized: "Remembering", comment: "VoiceOver, the mascot's state: Dot works on its notes")
+    case .completed: String(localized: "Done", comment: "VoiceOver, the mascot's state: a run just finished")
+    case .goalAchieved: String(localized: "Goal achieved", comment: "VoiceOver, the mascot's state: a goal was reached")
+    case .blocked: String(localized: "Blocked", comment: "VoiceOver, the mascot's state: a run ended blocked")
+    }
+}
+
 /// With the mascot on, its typing bubble shows while Dot works without showing its answer, waiting on you or stopping.
 func typingShown(_ now: WorkNow, showsMascot: Bool) -> Bool {
     guard showsMascot else { return false }

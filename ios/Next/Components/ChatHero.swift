@@ -30,6 +30,9 @@ struct ChatHero: View {
         .padding(.bottom, Space.xs)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
+        // The player itself is hidden from VoiceOver; the hero's value says the mascot's state instead, so the
+        // state is heard where the clip is seen. A face has no state and keeps no value.
+        .accessibilityValue(mascot.map { mascotStateWords($0.session.state) } ?? "")
         .accessibilityIdentifier("chat.hero")
     }
 }

@@ -27,6 +27,15 @@ final class MascotTests: XCTestCase {
         }
     }
 
+    func testEveryMascotStateHasItsOwnVoiceOverWord() {
+        let words: [String] = DotEngine.MascotState.allCases.map(mascotStateWords)
+        XCTAssertEqual(Set(words).count, words.count, "no two states sound the same")
+        XCTAssertTrue(words.allSatisfy { !$0.isEmpty })
+        XCTAssertEqual(mascotStateWords(.idle), "Idle")
+        XCTAssertEqual(mascotStateWords(.sleeping), "Asleep")
+        XCTAssertEqual(mascotStateWords(.askRisky), "Waiting for your approval")
+    }
+
     func testEveryEngineStateHasItsClipByRawValue() {
         for state in DotEngine.MascotState.allCases {
             XCTAssertEqual(mascotClip(for: state).rawValue, state.rawValue, state.rawValue)
