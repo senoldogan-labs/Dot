@@ -4,7 +4,7 @@
 // controller that reads the chats is botchats.js.
 
 import { t } from "./i18n.js";
-import { chatsAlike, ordinaryUnread, WORKING } from "./sidebotwords.js";
+import { chatsAlike, ledByTeam, ordinaryUnread, WORKING } from "./sidebotwords.js";
 
 // Dot's id among the agents (as sidebotwords.js has it).
 const DOT_ID = "dot";
@@ -62,7 +62,7 @@ export function botChatRows(rows, open, muted) {
   if (here === undefined) {
     return [];
   }
-  const group = here.summary.team != null && here.summary.team.id === here.summary.actor_id;
+  const group = ledByTeam(here.summary);
   const own = new Map(rows.map((row) => [row.summary.id, row]));
   return chatsAlike(
     here.summary,

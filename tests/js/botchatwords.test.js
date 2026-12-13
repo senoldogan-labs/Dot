@@ -126,6 +126,19 @@ test("the sheet counts unread as the phone's home does: muted, a group's work ch
   assert.equal(otherChatsAttention(botChatRows(led, "open", true)), 2);
 });
 
+test("a hidden chat that waits on the owner stays listed, a hidden work chat stays out even in a group (item 3084)", () => {
+  const team = { id: "team_1" };
+  const rows = [
+    row("open", { actor_id: "team_1", team }),
+    row("asks", { actor_id: "team_1", team, hidden_at: 2 }, 1),
+    row("blocked", { actor_id: "team_1", team, hidden_at: 3, latest_status: "blocked", source: "schedule" }),
+    row("work", { actor_id: "team_1", team, hidden_at: 4, source: "schedule", unread: true }),
+  ];
+  assert.deepEqual(botChatRows(rows, "open", false).map((chat) => chat.id), ["blocked", "asks", "open"]);
+  const notLed = [row("open", { actor_id: "agt_a", team }), row("work", { actor_id: "agt_a", team, source: "schedule", unread: true })];
+  assert.deepEqual(botChatRows(notLed, "open", false).map((chat) => chat.id), ["open"], "a bot in a team is not the group: its own work stays out");
+});
+
 test("the button counts the other chats that work, wait for the owner or are unread", () => {
   const rows = [row("open", { latest_status: "running" }), row("work", { latest_status: "running" }), row("unread", { unread: true }), row("rest")];
   assert.equal(otherChatsAttention(botChatRows(rows, "open", false)), 2);
