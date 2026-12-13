@@ -7,6 +7,7 @@ navigation, a service worker's copy included).
 """
 
 import asyncio
+import time
 from typing import Literal
 
 import pytest
@@ -21,6 +22,9 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
 _SIZES: tuple[tuple[int, int], ...] = ((390, 844), (320, 640))
 _ANSWER: str = "Done."
+# How long after a chat is drawn the phone's database may take to hold it: about 170 ms measured, and well inside the
+# 1.5 s the phone waited for a chat's last event before item 3086.
+_KEPT_S: float = 1.0
 Engine = Literal["webkit", "chromium"]
 
 # Whether the data cache holds the list ``key`` (the themes, the agents, the assistant: what the page reads beside
@@ -81,6 +85,51 @@ async def _lose_the_link(engine: Engine, context: BrowserContext, scene_: Scene)
     else:
         scene_.stop_serving()
         await asyncio.sleep(0.5)
+
+
+@pytest.mark.parametrize("engine", ["chromium"])
+async def test_a_chat_drawn_once_opens_offline_when_the_phone_goes_at_once(
+    login_env: dict[str, str], engine: Engine
+) -> None:
+    """Item 3086: the owner opens a chat and the phone goes as soon as it is drawn (a locked screen, another app).
+    Opened again with no link, the chat is there with its answer and its composer. The chat is on the phone as it is
+    drawn, so this test waits for that alone: another page of the same phone reads the database and must find the chat
+    well inside the 1.5 s the phone used to wait for its last event, and only then does this page go."""
+    async with scene(login_env, "rest") as resting, async_playwright() as playwright:
+        browser: Browser = await _launch(playwright, engine, resting)
+        try:
+            context: BrowserContext = await phone(browser, playwright, *_SIZES[0])
+            # A phone that opened Dot before: the worker is there and keeps the shell.
+            home: Page = await context.new_page()
+            await home.goto(ui_url("127.0.0.1", int(resting.address.rpartition(":")[2]), resting.token))
+            await keep_shell(home)
+            await home.close()
+            # A second page of the phone is open already, at Dot's home, so the database can be read the moment the
+            # chat is drawn (opening the page then would cost about a second, past the wait measured below).
+            probe: Page = await context.new_page()
+            await probe.goto(ui_url("127.0.0.1", int(resting.address.rpartition(":")[2]), resting.token))
+            # The chat opened once.
+            page: Page = await open_chat(context, resting.address, resting.token, resting.run.id)
+            await expect(_answer(page)).to_be_visible(timeout=15_000)
+            # The chat is kept as it is drawn, about 170 ms after it, and this page goes as soon as it is there. The
+            # phone's old wait, 1.5 s after the last event, is well out of this window, so a chat that is only kept
+            # that late fails here.
+            deadline: float = time.monotonic() + _KEPT_S
+            while (await kept(probe))["chats"] < 1:
+                assert time.monotonic() < deadline, "the chat is not on the phone as it is drawn"
+                await asyncio.sleep(0.05)
+            await probe.close()
+            await page.close()
+
+            await _lose_the_link(engine, context, resting)
+            again: Page = await context.new_page()
+            await again.goto(f"{resting.address}/#/runs/{resting.run.id}")
+            await expect(_answer(again)).to_be_visible(timeout=15_000)
+            await expect(again.get_by_role("heading", name=GOAL)).to_be_visible()
+            await expect(again.locator(".composer textarea").first).to_be_visible()
+            await context.close()
+        finally:
+            await browser.close()
 
 
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
