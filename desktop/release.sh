@@ -238,6 +238,16 @@ for tool in uv rg dot-launcher; do
   archs=$(lipo -archs "$program")
   [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || fail "$tool in the app is built for $archs only"
 done
+# The native window's library (item 3051): the hardened runtime loads only a library signed by the app's own team, so
+# one signed otherwise would leave the app on its web window with nothing said.
+library=$app/Contents/Frameworks/libDotWorkspace.dylib
+[ -f "$library" ] || fail "libDotWorkspace.dylib is not in the app's Frameworks: macOS 26 would get the web window"
+codesign --verify --strict "$library"
+signature=$(codesign --display --verbose=4 "$library" 2>&1)
+grep -qF "Authority=$identity" <<<"$signature" || fail "libDotWorkspace.dylib is not signed by $identity"
+grep -q '^Timestamp=' <<<"$signature" || fail "the signature of libDotWorkspace.dylib has no secure timestamp"
+archs=$(lipo -archs "$library")
+[[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || fail "libDotWorkspace.dylib is built for $archs only"
 
 # The requirements and the wheel in the app are the ones made above: a file in the app that is not that copy stops the
 # release. The wheel is not built again here (a second build need not be the same bytes); it is compared with the one

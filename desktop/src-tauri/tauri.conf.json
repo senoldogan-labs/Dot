@@ -35,6 +35,10 @@
       "resources/dotagent_macos-0.1.0-py3-none-any.whl": "dotagent_macos-0.1.0-py3-none-any.whl"
     },
     "macOS": {
+      "frameworks": ["../.build/bundle/libDotWorkspace.dylib"],
+      "files": {
+        "Resources/tr.lproj/Localizable.strings": "../Resources/tr.lproj/Localizable.strings"
+      },
       "minimumSystemVersion": "13.0",
       "hardenedRuntime": true,
       "entitlements": "Dot.entitlements"

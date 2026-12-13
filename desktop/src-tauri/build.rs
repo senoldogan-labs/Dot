@@ -15,6 +15,25 @@ const TOOLS: [&str; 3] = ["uv", "rg", "dot-launcher"];
 const REQUIREMENTS: &str = "requirements.txt";
 
 fn main() {
+    // tauri-build copies the configured libraries even for a plain cargo test.
+    // Keep this dependency in Cargo so both the CLI and direct builds see it.
+    for path in [
+        "../Sources",
+        "../Package.swift",
+        "../build-workspace.sh",
+        "../../ios/DotEngine/Sources",
+        "../../ios/DotEngine/Package.swift",
+        "../.build/bundle/libDotWorkspace.dylib",
+    ] {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    let profile = std::env::var("PROFILE").expect("Cargo build profile");
+    let built = std::process::Command::new("../build-workspace.sh")
+        .arg(profile)
+        .env_remove("MACOSX_DEPLOYMENT_TARGET")
+        .status()
+        .expect("run the Swift workspace build");
+    assert!(built.success(), "the Swift workspace failed to build");
     let resources = std::path::Path::new("resources");
     let requirements = resources.join(REQUIREMENTS);
     if requirements.symlink_metadata().is_err() {

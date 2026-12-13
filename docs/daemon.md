@@ -1874,10 +1874,17 @@ one for the pinned packages from the last check (it asks no registry); `dotx upd
 
 ## The desktop shell
 
-`desktop/` is a native Mac window around the web UI, built with Tauri 2: a few megabytes, the one web UI, and a
-menu bar item. The daemon stays owned by launchd (`dotx service install`); the shell connects to it and never runs
+`desktop/` is the Mac app, built with Tauri 2: a menu bar item, the web UI in a web view, and on macOS 26 and later a
+SwiftUI window in front of it (**The native window**, below). The daemon stays owned by launchd (`dotx service install`); the shell connects to it and never runs
 the agent itself. On a Mac that has no Dot, the shell installs one first (**Installing Dot**, below).
 
+- **The native window** (item 3051). On macOS 26 and later the shell loads
+  `Contents/Frameworks/libDotWorkspace.dylib` (`desktop/Sources/DotWorkspace`, a SwiftUI window on the iPhone app's
+  engine, `ios/DotEngine`) and shows it in place of the web view. The web view stays loaded, hidden, as the full
+  interface: settings, connectors, memory and a run's full steps open there (⇧⌘O). The window follows Dot's language
+  (`[desktop_app] language`). On older macOS, or when the library cannot be loaded, the shell shows the web UI as before.
+  `desktop/run-workspace.sh` builds and opens a development bundle, and `desktop/test-workspace.sh` runs the window's
+  tests against a throwaway `ios/Next/scripts/e2e_daemon.py`.
 - **Installing Dot** (item 575). With no Dot on the Mac, the app has no daemon to connect to, and it makes one. Its
   window is the page **Set up Dot** (`desktop/ui/installer.html`, bundled with the app, in the look of the down page),
   in a window of its own, and it is shown only when nothing of Dot is here: no launchd job of Dot's, no daemon that
@@ -2071,7 +2078,9 @@ the menu has Open Dot, Message Dot (New chat until item 2609), Check for Updates
   new version, is not ended by the quit: the app waits up to the same three seconds for it, and a restart that fails
   while the app quits is said in `installer.log`, not in a dialog.
 
-Build it on your Mac with the Rust toolchain and Node installed:
+Build it on your Mac with the Rust toolchain, Node and Xcode 26 (Swift tools 6.2) installed: the shell's build script
+(`desktop/src-tauri/build.rs`) compiles the native window with `desktop/build-workspace.sh`, so `npm run build`,
+`npm run dev`, `cargo test` and `cargo clippy` all need it, though the app it makes still runs on macOS 13:
 
 ```sh
 cd desktop

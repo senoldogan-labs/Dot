@@ -15,6 +15,7 @@ mod installer;
 mod login_item;
 mod window_place;
 mod words;
+mod workspace;
 
 use std::collections::HashSet;
 use std::env;
@@ -987,6 +988,9 @@ fn close_installer(app: &AppHandle) {
 }
 
 fn show(app: &AppHandle) {
+    if workspace::send(app, c"show") {
+        return;
+    }
     let window = app
         .get_webview_window(WINDOW)
         .or_else(|| app.get_webview_window(installer::WINDOW));
@@ -1005,6 +1009,9 @@ fn is_down_page(page: &url::Url) -> bool {
 /// Bring the window up on the new chat page; on the down page, bring it up as it is, as the address of a new chat would
 /// wipe what the page says (item 351). The UI opens once the daemon answers.
 fn new_chat(app: &AppHandle) {
+    if workspace::send(app, c"new") {
+        return;
+    }
     if let Some(window) = app.get_webview_window(WINDOW) {
         match window.url() {
             Ok(page) if is_down_page(&page) => {}
@@ -1043,16 +1050,20 @@ fn open_ui(app: &AppHandle, daemon: &Daemon) {
         return;
     }
     let target = ui_url(daemon);
-    if app.get_webview_window(WINDOW).is_some() {
+    if let Some(main) = app.get_webview_window(WINDOW) {
+        let visible = main.is_visible().unwrap_or_else(|error| {
+            eprintln!("dot-shell: cannot read the window visibility: {error}");
+            false
+        });
         open(app, &target);
+        workspace::connect(&main, daemon, visible);
         return;
     }
     match url::Url::parse(&target) {
-        Ok(page) => {
-            if let Err(error) = window(app, WebviewUrl::External(page), true) {
-                eprintln!("dot-shell: the window of the UI could not be made: {error}");
-            }
-        }
+        Ok(page) => match window(app, WebviewUrl::External(page), !workspace::available()) {
+            Ok(main) => workspace::connect(&main, daemon, true),
+            Err(error) => eprintln!("dot-shell: the window of the UI could not be made: {error}"),
+        },
         Err(error) => eprintln!("dot-shell: the daemon's address is not an address: {error}"),
     }
 }
@@ -1132,6 +1143,7 @@ fn watch(app: AppHandle, shown: Shown) {
                             "dot-shell: the menu could not be drawn in its new language: {error}"
                         );
                     }
+                    workspace::send(&app, c"language");
                 }
             }
             let lang = lang_of(&app);
@@ -1178,6 +1190,9 @@ fn watch(app: AppHandle, shown: Shown) {
                     Shown::Ui(ui_url(&daemon))
                 }
                 (shown, _) => {
+                    if matches!(shown, Shown::Ui(_)) {
+                        workspace::disconnect(&app);
+                    }
                     let page = down_url(&seen, lang);
                     if !matches!(&shown, Shown::Down(old) if *old == page) {
                         open(&app, &page);
@@ -1524,11 +1539,12 @@ pub fn run() {
                 match daemon {
                     Some(daemon) if matches!(seen, Seen::Counted(_)) => {
                         grant(&handle, &daemon)?;
-                        window(
+                        let main = window(
                             &handle,
                             WebviewUrl::External(url::Url::parse(&ui_url(&daemon))?),
-                            visible,
+                            visible && !workspace::available(),
                         )?;
+                        workspace::connect(&main, &daemon, visible);
                         Shown::Ui(ui_url(&daemon))
                     }
                     _ => {
