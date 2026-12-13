@@ -106,12 +106,19 @@ final class MascotSession {
             seenCalls = Set(feed.memoryCalls.map(\.eventId))
             return
         }
-        for end in feed.runEnds where seenEnds[end.runId] != end.status {
+        // A run the session never saw before the newest one it knows is older history ("Load earlier" put it in
+        // front): it is seeded, not replayed. A new run after the newest known one is live.
+        let before: [String: String] = seenEnds
+        let newestKnown: Int = feed.runEnds.lastIndex { before[$0.runId] != nil } ?? -1
+        for (index, end) in feed.runEnds.enumerated() where seenEnds[end.runId] != end.status {
             seenEnds[end.runId] = end.status
+            guard before[end.runId] != nil || index > newestKnown else { continue }
             reactions.observeRunEnd(status: end.status, endReason: end.endReason, runID: end.runId)
         }
+        // A memory call of a run already over when the session first saw it is history whose events came late.
         for call in feed.memoryCalls where !seenCalls.contains(call.eventId) {
             seenCalls.insert(call.eventId)
+            guard !(before[call.runId].map(mascotRunIsOver) ?? false) else { continue }
             reactions.observeToolCall(tool: "memory", action: call.action, runID: call.runId)
         }
     }
@@ -193,6 +200,11 @@ func mascotToolWords(_ tool: String) -> String {
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
 }
 
+/// Whether a run's status says it is over (pure): its memory calls are then history, not Dot at work now.
+func mascotRunIsOver(_ status: String) -> Bool {
+    ["done", "failed", "cancelled", "blocked"].contains(status)
+}
+
 /// What VoiceOver hears of the mascot's state (pure): one plain word per engine state, so a hero that shows the
 /// clip says what Dot is doing and not only its name. The visible status word above keeps its emoji; these are
 /// spoken, so they carry none.
@@ -253,7 +265,7 @@ struct MascotHead: View {
         .animation(.easeInOut(duration: 0.25), value: words)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(words ?? "")
+        .accessibilityValue(mascotStateWords(session.state))
     }
 }
 

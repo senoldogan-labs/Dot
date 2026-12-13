@@ -502,7 +502,8 @@ struct ChatScreen: View {
                     ChatHero(
                         id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look,
                         name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
-                        mascot: mascotHero ? (session: mascot, feed: mascotFeed) : nil)
+                        // While Talk covers the chat the call screen's mascot is the one player.
+                        mascot: mascotHero && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
                 }
                 // A chat started from an answer says where from, at its very top (item 2864).
                 if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {

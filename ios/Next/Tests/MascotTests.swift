@@ -99,6 +99,28 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(session.state, .idle, "no reaction was queued behind the seeding")
     }
 
+    func testEarlierRunsAndLateEventsOfAnEndedRunAreNotReplayed() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 1_800)
+        let latest: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-9", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: [latest]), now: start)
+        // "Load earlier" puts older ended runs in front of the ones the chat opened with.
+        let older: [MascotFeed.RunEnd] = [
+            MascotFeed.RunEnd(runId: "run-7", status: "done", endReason: nil),
+            MascotFeed.RunEnd(runId: "run-8", status: "failed", endReason: nil),
+        ]
+        session.apply(MascotFeed(runEnds: older + [latest]), now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .idle, "an earlier page of runs is history, not new ends")
+        // The ended latest run's events load after the chat: its memory save is history too.
+        let save: MascotFeed.MemoryCall = MascotFeed.MemoryCall(eventId: 40, runId: "run-9", action: "save")
+        session.apply(MascotFeed(runEnds: older + [latest], memoryCalls: [save]), now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .idle, "a late memory save of an ended run does not replay")
+        // A run started after them that ends is still shown.
+        let fresh: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-10", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: older + [latest, fresh]), now: start.addingTimeInterval(6))
+        XCTAssertEqual(session.state, .completed)
+    }
+
     func testAMemorySaveReactsAndAReadDoesNot() {
         let session: MascotSession = MascotSession()
         let start: Date = Date(timeIntervalSince1970: 2_000)
