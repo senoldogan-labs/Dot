@@ -524,7 +524,7 @@ lines (the agent's badge and name, the title, the last line; item 1327), and, at
 are the menu behind the first button, not rows of faces (until item 1328, the agents you worked with last stood as rows of
 44 px faces, item 1265): each its badge, its name and how many chats it has, to its conversation (its page while it has
 none), then All agents and New agent. A conversation with an agent is a row of the list like any chat
-(until item 1328 the agents' conversations were left out of it), and a search finds it there. A chat's bar is the Mac's (item 1329): 52 px, on the page's own ground, sticky, with a hairline under it only once the
+(until item 1328 the agents' conversations were left out of it), and a search finds it there. A chat's bar is the Mac's (item 1329): 52 px (76 px at least with Dot's mascot in the middle of it, item 3009), on the page's own ground, sticky, with a hairline under it only once the
 conversation has scrolled; at its left the way back (items 338, 1079 and 1321: the rules of Back and the edge swipe are
 unchanged), then the breadcrumb, the agent's badge and name, a slash and the chat's title (the model is in the panel's
 Details); at its right the panel's switch, Dot's computer once the run has had a page and the helpers with their count. The
@@ -786,7 +786,8 @@ answers, past 1 KiB; the event streams go as they are written, and the fonts and
 are. The packaged home asks for a small bundle and names its immediate parts so a phone can fetch them together.
 The selected language and views such as Chat, Settings and Agents load when needed. The browser does not open those
 views in the background. The service worker keeps the files fetched for each page by their build, so a view that
-was not loaded before going offline may need a connection (item 2992).
+was not loaded before going offline may need a connection (item 2992): opened with no link at all, the page waits for the
+link and loads that view then, unless you have left it meanwhile (item 3025).
 Each page of the settings loads its own script only when it is opened, and none is fetched ahead (item 2974): fetching
 them all at the first idle moment held the first settings page back several times over.
 

@@ -286,7 +286,7 @@ run's report, or until a message of yours reaches the run ([Delegation](#delegat
 wait for nothing open, they run at once as helpers of the run, at most `[agent] fan_out` (3; 0 or 1: none), as
 `delegate` runs them (the run's model and bounds, research for a research run), while the plan shows them in progress;
 each comes back marked done or failed with its report as the evidence, and the reports are in the plan's result, fenced
-and marking the run untrusted when a helper read content third parties can author. A single ready step is the run's own,
+and marking the run untrusted when a helper read content third parties can author. A message of yours ends the fan-out's wait as it ends a `delegate` call's (item 3070): the helpers go on in the background, their steps stay in progress, and their reports reach the chat when they end. A single ready step is the run's own,
 and a helper's own plan fans out nothing, nor does the plan of an agent whose role leaves `delegate` out. The DeepSeek Harness super-agent article measured that a model left to decide
 hands no work to helpers (5 tries of 5), and on the owner's Mac 4 runs of 127 were helpers; more helpers at once spend
 more tokens for less time. A run that calls `finish` with steps still open is asked once to close them; the conversation draws no line
@@ -629,7 +629,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   resumed run works, and opens when the resumed run ends done; a queue held because a run failed stays held until you
   resume it. So does the queue of a chat whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
-  end it done, so the daemon holds the queue as it starts and the page shows Resume (item 2716). A resumed run keeps the ledger and the progress ladder of the run it goes on from when those were stored,
+  end it done, so the daemon holds the queue as it starts and the page shows Resume (item 2716). A resumed run keeps the ledger and the progress ladder of the run it goes on from when those were stored, and one the daemon resumes on its own keeps the goal check's rounds and the plan's reminders too, while a run you resume by hand starts them again (item 3070: one that failed with "the goal is still not reached after 4 rounds" failed again at its first finish),
   and its note says so; when they were not, the note says they start again (see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A run stores them, masked as its events
   are, after the calls of each step and after a compaction, the newest alone kept (item 2272); a step that changed
@@ -710,7 +710,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   several questions, the first answer starts its continuation and the others, given while it works, reach it as
   answers at its next step instead of waiting behind it; the continuation is told which of its questions are still
   open, so that it does not ask them again; one that starts from the queue takes the other queued answers to the same
-  run with it; and Send now on a queued answer hands it to that run. The answer to a step a task kept for the owner ("I did it", "Allow once", the yes to a kept send)
+  run with it; and Send now on a queued answer hands it to that run. A queued answer is neither edited nor taken out of the queue (item 3070): its card reads answered, and nothing else would carry the answer on. The answer to a step a task kept for the owner ("I did it", "Allow once", the yes to a kept send)
   follows the same rule (item 2298): given while another task works on the thread, it waits in the queue as the
   owner's note and goes on with the task that kept the step, still as Dot's words that vouch for nothing. `POST /api/threads/{id}/stop` stops every task of the chat (a lane names its chat), each as its
   own Stop would, so each holds its queue, and a request the main model was still being asked about starts nothing.
@@ -793,8 +793,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   helper's report it starts no run (the store keeps it, `task_results_untold`, so a restart loses nothing). One that
   reached the run while its end was checked, too late for it to read, waits the same way for the chat's next run. Only the
   owner's own message counts (typed or spoken in the app): a helper's, a review's or a run of Dot's own hands nothing,
-  and a later run of the task, started while nothing worked in the chat, hands nothing by itself. A daemon that stops
-  while the task works forgets to follow it; **Send to the chat** still hands it. **Send to the chat** in the ⋯ menu
+  and a later run of the task, started while nothing worked in the chat, hands nothing by itself. A task that is cut off and
+  resumed (by the daemon when it starts again, or by your Resume) is followed again, its resumed run handing the result on when
+  it ends done (item 3070); one nothing resumes is not followed, and **Send to the chat** still hands it. **Send to the chat** in the ⋯ menu
   of a task of the chat (a lane; on the web and in Dot Next) hands the task's newest result on demand, and the toast
   says where it went. Its route, `POST /api/threads/{id}/send-result`, takes a chat the split started too, whose page
   has no such entry: nothing the pages read names the chat a split started it from. A result is handed once: its run keeps a
@@ -1719,7 +1720,7 @@ does: for it the tool writes to another agent of the group, whose run reads the 
 (`steer` event with `of_peer: true` and `reaction: "quiet"`, so that no model call gives way to it and a run about to
 end reads it first), starts no run, and is refused when the other does not work, when it says nothing (ok, ready,
 thanks), or past four messages a run, two to one agent, or twelve notes taken in. An agent that ends done says its
-answer to the agents of the chat still at work the same way. Calls of `fan_out` and the work orders keep waiting as before. The helper of a run of one of your agents carries the agent's id (item 553): its tools are those the
+answer to the agents of the chat still at work the same way. The work orders keep waiting as before (a plan's fan-out ends its wait on a message of yours, as a `delegate` call's does, item 3070). The helper of a run of one of your agents carries the agent's id (item 553): its tools are those the
 agent is bound to, as its parent's are, and its prompt holds the agent's instructions. A step it hands to you, or a
 question for your yes, that nobody answers in time is kept where its parent keeps them, with `[policy] unanswered =
 "park"` (item 485, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)): your answer goes to the

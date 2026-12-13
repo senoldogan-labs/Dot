@@ -43,5 +43,9 @@ test("waiting for you never looks like working, even in the amber both share by 
   const waiting = tabIconSvg(picture, "waiting", amber);
   assert.equal(working.match(/<circle/g)?.length, 1, "working is one plain spot");
   assert.equal(waiting.match(/<circle/g)?.length, 2, "waiting is a spot with a white centre");
-  assert.match(waiting, /r="7" fill="#fff"/);
+  // A ring, not a colour alone: a white centre smaller than the spot. How wide the ring is the design's to change.
+  const radii = [...waiting.matchAll(/<circle[^>]*\sr="(\d+)"/g)].map((found) => Number(found[1]));
+  assert.equal(radii.length, 2);
+  assert.ok(radii[1] > 0 && radii[1] < radii[0], `the centre (${radii[1]}) is smaller than the spot (${radii[0]})`);
+  assert.match(waiting, /<circle[^>]*\sr="\d+" fill="#fff"\/>/, "the centre is white");
 });

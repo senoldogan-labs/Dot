@@ -48,11 +48,11 @@ final class MascotTests: XCTestCase {
     }
 
     func testOnlyABusyStateBreathes() {
-        XCTAssertEqual(MascotState.allCases.filter(mascotBreathes), [.thinking, .working, .listening])
+        XCTAssertEqual(DotNext.MascotState.allCases.filter(mascotBreathes), [.thinking, .working, .listening])
     }
 
     func testEveryStateHasItsPicture() {
-        for state in MascotState.allCases {
+        for state in DotNext.MascotState.allCases {
             XCTAssertNotNil(UIImage(named: state.imageName), state.imageName)
         }
     }

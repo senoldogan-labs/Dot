@@ -191,7 +191,7 @@ export function listedAndHome(own, home) {
 }
 
 /** Whether a team leads the chat: it is the group chat's then, not Dot's (item 2256). */
-function ledByTeam(chat) {
+export function ledByTeam(chat) {
   return chat.team !== null && chat.team !== undefined && chat.team.id === chat.actor_id;
 }
 

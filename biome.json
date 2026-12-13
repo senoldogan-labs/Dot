@@ -30,7 +30,11 @@
         "useTemplate": "off"
       },
       "complexity": {
-        "useArrowFunction": "off"
+        "useArrowFunction": "off",
+        "noExcessiveCognitiveComplexity": {
+          "level": "warn",
+          "options": { "maxAllowedComplexity": 50 }
+        }
       }
     }
   },
