@@ -17,7 +17,8 @@ cleanup() {
   rm -rf "$temp"
 }
 trap cleanup EXIT
-for ((i = 0; i < 300; i++)); do
+# A cold runner takes about 50 seconds to start the daemon (uv sync, the seed): wait up to three minutes.
+for ((i = 0; i < 900; i++)); do
   if grep -q '^READY ' "$temp/service.log"; then
     (umask 077; awk '/^READY / {print $3; exit}' "$temp/service.log" > "$DOT_HOME/api-token")
     swift test --package-path desktop

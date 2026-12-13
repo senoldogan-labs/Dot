@@ -33,10 +33,9 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # A call that names no file: a read lists its file under its row (item 2781), which is not the pitch measured here.
 _LIST: ScriptedCall = ScriptedCall(tool="list_dir", arguments={"path": "."})
 _RUN_WAIT_S: float = 60.0
-# What a row may be on a phone: a line's height and a thumb's, and never a button's 40 with a paragraph's gaps.
-_ROW_MIN_PX: int = 28
-_ROW_MAX_PX: int = 36
-_PITCH_MAX_PX: int = 34
+# What a row may be on a phone, read from the design system's tokens on the page, not typed here: at least a line of
+# the row's words (`--row-leading`), at most a thumb's (`--touch-target`), and the rows stand close: the air between one
+# and the next is no more than half a row, and they never overlap.
 
 
 def _script() -> list[ScriptedTurn]:
@@ -115,9 +114,19 @@ _PHONE_STATE: str = f"""() => ({{
 _ROWS: str = """() => {
   // The calls of the run's flow as the owner sees them: their own heights, and the space between one and the next.
   const rows = [...document.querySelectorAll('.run-main .tool-head')].map((row) => row.getBoundingClientRect());
+  const token = (name) => {
+    const probe = document.createElement('div');
+    probe.style.cssText = `position: absolute; visibility: hidden; height: var(${name})`;
+    document.body.append(probe);
+    const height = probe.getBoundingClientRect().height;
+    probe.remove();
+    return Math.round(height);
+  };
   return {
     heights: rows.map((box) => Math.round(box.height)),
-    pitches: rows.slice(1).map((box, index) => Math.round(box.top - rows[index].top)),
+    gaps: rows.slice(1).map((box, index) => Math.round(box.top - rows[index].bottom)),
+    line: token('--row-leading'),
+    thumb: token('--touch-target'),
   };
 }"""
 
@@ -209,7 +218,11 @@ async def test_a_runs_rows_stand_close_on_a_phone(served: tuple[RunManager, str]
 
     phone: dict[str, object] = await _measure(served, run.id)
     heights: list[int] = phone["heights"]  # type: ignore[assignment]
-    pitches: list[int] = phone["pitches"]  # type: ignore[assignment]
+    gaps: list[int] = phone["gaps"]  # type: ignore[assignment]
+    line: int = phone["line"]  # type: ignore[assignment]
+    thumb: int = phone["thumb"]  # type: ignore[assignment]
     assert len(heights) >= 3, phone
-    assert all(_ROW_MIN_PX <= height <= _ROW_MAX_PX for height in heights), heights
-    assert all(pitch <= _PITCH_MAX_PX for pitch in pitches), pitches
+    # A row holds its line of words and is no taller than a thumb (not a button's height with a paragraph's gaps).
+    assert all(line <= height <= thumb for height in heights), (heights, line, thumb)
+    # Rows stand close without overlapping: a pixel of rounding either way, and no more air than half a row.
+    assert all(gap >= -1 and gap * 2 <= min(heights) for gap in gaps), (gaps, heights)

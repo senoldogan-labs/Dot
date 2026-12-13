@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -37,6 +37,9 @@ TOKEN: str = "attention-test-token"
 _RUN_WAIT_S: float = 90.0
 _TELL_WAIT_S: float = 10.0
 _WORK_S: int = 3
+# What every notification says under its title, whatever the run: it names no goal and no answer, so that nothing of a
+# chat shows on a locked screen. The title's words are the product's to change; the body is the privacy contract.
+_BODY: str = "Open Dot to see it."
 # A Notification that records what it was shown, with the permission granted; the window counts as the active one; the
 # browser cannot take web push (headless Chromium has no push service, so a subscription would never complete).
 _STUB: str = """
@@ -165,6 +168,11 @@ async def _notes(page: Page) -> list[dict[str, str]]:
     return await page.evaluate("window.__notes")
 
 
+def _face(page: Page) -> Locator:
+    """The face in the run's top bar, found by the state it tells (``data-state``), not by a class."""
+    return page.get_by_role("banner").locator("[data-state]").first
+
+
 async def _told(page: Page, count: int) -> list[dict[str, str]]:
     """The notes once there are `count` of them, within a short wait."""
     deadline: float = time.monotonic() + _TELL_WAIT_S
@@ -209,9 +217,9 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             # Looking at the run: its page open, the tab visible, the window active. Nothing is told.
             looked: RunRecord = await _start(manager, "Count to one")
             await page.goto(f"{base}/#/runs/{looked.id}")
-            await expect(page.locator(".stage-title .dot-mascot")).to_have_attribute("data-state", "working")
+            await expect(_face(page)).to_have_attribute("data-state", "working")
             await _ended(manager, looked)
-            await expect(page.locator(".stage-title .dot-mascot")).to_have_attribute("data-state", "done")
+            await expect(_face(page)).to_have_attribute("data-state", "done")
             assert await _told(page, 1) == []
 
             # Another page open (the home): told.
@@ -219,10 +227,12 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             elsewhere: RunRecord = await _start(manager, "Count to two")
             await _ended(manager, elsewhere)
             notes: list[dict[str, str]] = await _told(page, 1)
-            # The words are also shown by DotNext, with the answer kept in the chat.
-            assert [(note["title"], note["body"], note["tag"]) for note in notes] == [
-                ("A task is done", "Open Dot to see it.", f"run-{elsewhere.id}")
-            ]
+            # The one note is that run's, with a title of its own words and the body that names nothing of the chat;
+            # the answer is kept in the chat.
+            assert [(note["body"], note["tag"]) for note in notes] == [(_BODY, f"run-{elsewhere.id}")]
+            assert notes[0]["title"].strip() != "", notes
+            told_text: str = notes[0]["title"] + notes[0]["body"]
+            assert elsewhere.goal not in told_text and "Counted one, then two" not in told_text
 
             # The run's page open but the tab hidden: told.
             hidden: RunRecord = await _start(manager, "Count to three")
@@ -230,7 +240,7 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             await page.evaluate(_HIDE)
             await _ended(manager, hidden)
             notes = await _told(page, 2)
-            assert [note["body"] for note in notes] == ["Open Dot to see it."] * 2
+            assert [note["body"] for note in notes] == [_BODY] * 2
             await page.evaluate(_SHOW)
 
             # "Tell me even when I am looking": the run's page open and visible, told anyway.
@@ -240,10 +250,11 @@ async def test_a_run_tells_only_when_you_are_not_looking_at_it(
             await expect(always).to_have_attribute("aria-checked", "true")
             watched: RunRecord = await _start(manager, "Count to four")
             await page.goto(f"{base}/#/runs/{watched.id}")
-            await expect(page.locator(".stage-title .dot-mascot")).to_have_attribute("data-state", "working")
+            await expect(_face(page)).to_have_attribute("data-state", "working")
             await _ended(manager, watched)
             notes = await _told(page, 3)
-            assert [note["body"] for note in notes] == ["Open Dot to see it."] * 3
+            assert [note["body"] for note in notes] == [_BODY] * 3
+            assert {note["title"] for note in notes} != {""}
             await page.close()
         finally:
             await browser.close()
@@ -263,6 +274,7 @@ async def test_a_question_left_and_a_missed_firing_are_told(
         [
             _turn(ASK_USER_TOOL, {"question": "Which colour?", "wait": True}),
             _turn(FINISH_TOOL, {"answer": "Blue.", "success": True}),
+            _turn(FINISH_TOOL, {"answer": "Hello.", "success": True}),
         ],
     )
     async with async_playwright() as playwright:
@@ -282,11 +294,21 @@ async def test_a_question_left_and_a_missed_firing_are_told(
             left = await runtime.store.run_questions(asking.id, ASK_USER_TOOL)
             assert [question.status for question in left] == ["left"]
             notes: list[dict[str, str]] = await _told(page, 2)
-            assert [(note["title"], note["body"], note["tag"]) for note in notes] == [
-                ("Dot has a question", "Open Dot to see it.", f"approval-{left[0].id}"),
-                # A run that ends with its question open ends waiting for the owner (item 2720), told as blocked.
-                ("A task is blocked", "Open Dot to see it.", f"run-{asking.id}"),
+            # The question is told as one asked is, and the run that ended with it open is told on its own (item 2720:
+            # it ends waiting for the owner): each by its own tag, in words of its own, none of them the chat's.
+            assert [(note["body"], note["tag"]) for note in notes] == [
+                (_BODY, f"approval-{left[0].id}"),
+                (_BODY, f"run-{asking.id}"),
             ]
+            question_title, blocked_title = (note["title"] for note in notes)
+            assert question_title.strip() and blocked_title.strip() and question_title != blocked_title, notes
+
+            # A run that ends done is told in other words than the one that ends waiting on the owner.
+            finished: RunRecord = await _start(manager, "Say hello")
+            assert (await _ended(manager, finished)).status == "done"
+            notes = await _told(page, 3)
+            assert [(note["body"], note["tag"]) for note in notes[2:]] == [(_BODY, f"run-{finished.id}")]
+            assert notes[2]["title"].strip() and notes[2]["title"] != blocked_title, notes
 
             missed: ScheduleMissed = ScheduleMissed(
                 schedule_id="sch-1",
@@ -294,14 +316,12 @@ async def test_a_question_left_and_a_missed_firing_are_told(
                 status="skipped: 125 minutes overdue (Dot was off or the Mac slept)",
             )
             await runtime.bus.emit(SYSTEM_RUN_ID, SCHEDULE_MISSED_EVENT, missed.model_dump(), False)
-            notes = await _told(page, 3)
-            assert [(note["title"], note["body"], note["tag"]) for note in notes[2:]] == [
-                (
-                    "A scheduled task didn't start",
-                    "Morning digest: skipped: 125 minutes overdue (Dot was off or the Mac slept)",
-                    "schedule-sch-1",
-                ),
-            ]
+            notes = await _told(page, 4)
+            # The firing a schedule missed is told by its schedule's tag, its body naming the schedule and what
+            # happened to it, in the words of the phone's pushes.
+            assert [note["tag"] for note in notes[3:]] == ["schedule-sch-1"]
+            assert notes[3]["title"].strip(), notes
+            assert missed.name in notes[3]["body"] and missed.status in notes[3]["body"], notes
             await page.close()
         finally:
             await browser.close()

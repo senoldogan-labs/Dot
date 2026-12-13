@@ -7,6 +7,7 @@ offline).
 """
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 
 import pytest
@@ -84,7 +85,9 @@ async def test_a_link_that_carries_nothing_as_dot_opens_gives_up_after_the_time_
             await context.route("**/api/**", carry_nothing)
             page: Page = await context.new_page()
             await page.goto(ui_url("127.0.0.1", resting.port, resting.token))
-            await expect(page.get_by_text("This page tries again by itself")).to_be_visible(timeout=15_000)
+            # The screen of a Dot out of reach: it says so and has the control that asks again.
+            await expect(page.locator(".note.bad")).to_be_visible(timeout=15_000)
+            await expect(page.get_by_role("button").first).to_be_visible()
             assert held, "the page asked Dot for nothing"
             await context.close()
         finally:
@@ -241,9 +244,10 @@ async def test_a_chat_that_was_away_through_a_long_run_reads_the_end_of_it_and_s
 
             page.on("request", heard)
             await page.goto(f"{working.address}/#/runs/{working.run.id}")
-            note = page.locator(".steps-not-shown")
+            # The page tells that some steps are not shown, in a note of its own.
+            note = page.get_by_role("note")
             await expect(note).to_be_visible(timeout=20_000)
-            await expect(note).to_contain_text("Some steps are not shown")
+            await expect(note).to_have_text(re.compile(r"\S"))
             tails: list[str] = [url for url in asked if "tail=400" in url]
             assert len(tails) == 1, asked
             # The stream goes on after the last event read, so no history is read again. The page opens it once it

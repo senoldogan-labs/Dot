@@ -45,6 +45,9 @@ _LOOKS: tuple[tuple[int, int, Literal["light", "dark"], Literal["en", "tr"]], ..
     (390, 844, "light", "tr"),
     (390, 844, "dark", "en"),
 )
+# What a face plays is read, not named: "none" is no animation at all, and the computed name of the one that plays.
+_NO_ANIMATION: str = "none"
+_ANIMATION: str = "(node) => getComputedStyle(node).animationName"
 _WORDS: dict[str, dict[str, str]] = {
     "en": {"search": "Search chats", "all": "All", "messages": "Messages", "bots": "Bots", "files": "Files"},
     "tr": {"search": "Sohbetlerde ara", "all": "Tümü", "messages": "Mesajlar", "bots": "Botlar", "files": "Dosyalar"},
@@ -120,6 +123,12 @@ async def _first_tool_call(runtime: Runtime, run_id: str) -> None:
     raise AssertionError(f"run {run_id} made no tool call in {_STEP_WAIT_S} s")
 
 
+def _face(page: Page) -> Locator:
+    """The face in the chat's top bar, found by the state it tells (``data-state``), which the default mascot and the
+    optional breadcrumb's badge both set, not by a class a header redesign renames."""
+    return page.get_by_role("banner").locator("[data-state]").first
+
+
 async def _open(browser: Browser, address: str, look: tuple[int, int, Literal["light", "dark"], str]) -> Page:
     width, height, scheme, language = look
     page: Page = await browser.new_page(viewport={"width": width, "height": height}, color_scheme=scheme)
@@ -171,26 +180,26 @@ async def test_a_working_chat_wears_its_face_living_and_the_search_has_chips_wid
                 page: Page = await _open(browser, address, look)
                 sidebar: Locator = page.locator("#sidebar")
                 # The chat at work wears its agent's face in its badge's place, living; the chat at rest its badge.
-                working: Locator = sidebar.locator(".side-chat").filter(
-                    has=page.locator(f"a.side-run[href='#/runs/{build.id}']")
-                )
-                await expect(working.locator(".side-badge-face .avatar[data-living]")).to_have_count(1)
-                resting: Locator = sidebar.locator(f"a.side-run[href='#/runs/{garage.id}']")
+                working: Locator = sidebar.locator(f"a[href='#/runs/{build.id}']")
+                await expect(working.locator("[data-living]")).to_have_count(1)
+                resting: Locator = sidebar.locator(f"a[href='#/runs/{garage.id}']")
                 # At rest it wears the same face, still (item 2256: no letters where the phone draws a face).
-                await expect(resting.locator(".side-badge-face .avatar")).to_have_count(1)
+                await expect(resting.locator("[data-actor]").first).to_be_visible()
                 await expect(resting.locator("[data-living]")).to_have_count(0)
-                # The sidebar paints its rows again as the runs move: the style is read with a retry.
-                await expect(working.locator(".avatar[data-living]")).to_have_css("animation-name", "face-live")
+                # The sidebar paints its rows again as the runs move: the style is read with a retry. The living face
+                # moves; the name of what it plays is the style sheet's, kept to be told from the glow below.
+                await expect(working.locator("[data-living]")).not_to_have_css("animation-name", _NO_ANIMATION)
+                live_animation = await working.locator("[data-living]").evaluate(_ANIMATION)
                 await page.screenshot(path=str(tmp_path / f"face-{width}-{scheme}-{language}.png"))
                 # The search's chips stand under it once it has words; All shows the message, the bot and the file.
                 search: Locator = page.get_by_role("searchbox", name=words["search"])
                 chips: Locator = sidebar.locator(".side-chips")
                 await expect(chips).to_be_hidden()
                 await search.fill("lastikci")
-                await expect(chips.locator(".side-chip")).to_have_text(
+                await expect(chips.get_by_role("button")).to_have_text(
                     [words["all"], words["messages"], words["bots"], words["files"]]
                 )
-                await expect(chips.locator(".side-chip[aria-pressed=true]")).to_have_text(words["all"])
+                await expect(chips.get_by_role("button", pressed=True)).to_have_text(words["all"])
                 finds: Locator = sidebar.locator(".side-finds")
                 await expect(finds.locator("[data-kind=messages] .side-find strong")).to_have_text(["Lastikçi"])
                 await expect(finds.locator("[data-kind=bots] .side-find-title")).to_have_text(["Lastikçi Uzmanı"])
@@ -201,7 +210,7 @@ async def test_a_working_chat_wears_its_face_living_and_the_search_has_chips_wid
                 await page.screenshot(path=str(tmp_path / f"search-all-{width}-{scheme}-{language}.png"))
                 # A chip shows its kind alone; Files and Bots hide the list.
                 await chips.get_by_role("button", name=words["files"]).click()
-                await expect(chips.locator(".side-chip[aria-pressed=true]")).to_have_text(words["files"])
+                await expect(chips.get_by_role("button", pressed=True)).to_have_text(words["files"])
                 await expect(finds.locator("[data-kind=messages], [data-kind=bots]")).to_have_count(0)
                 await expect(finds.locator("[data-kind=files] .side-find")).to_have_count(1)
                 await expect(sidebar.locator(".side-recent")).to_be_hidden()
@@ -225,33 +234,35 @@ async def test_a_working_chat_wears_its_face_living_and_the_search_has_chips_wid
             # Under reduced motion the living face does not move: it glows.
             still: Page = await browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             await still.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-            glowing: Locator = still.locator(f"#sidebar a.side-run[href='#/runs/{build.id}'] .avatar[data-living]")
+            glowing: Locator = still.locator(f"#sidebar a[href='#/runs/{build.id}'] [data-living]")
             await expect(glowing).to_have_count(1)
-            await expect(glowing).to_have_css("animation-name", "face-glow")
+            # It does not move but glows: an animation still plays, and it is not the one that moves.
+            await expect(glowing).not_to_have_css("animation-name", _NO_ANIMATION)
+            await expect(glowing).not_to_have_css("animation-name", live_animation)
             await still.close()
             # Observe the same live run in both header styles, without changing the app default.
             default: Page = await _open(browser, address, _LOOKS[0])
             await default.goto(default.url.split("#")[0] + f"#/runs/{build.id}")
-            mascot: Locator = default.locator(".stage-title .dot-mascot")
+            mascot: Locator = _face(default)
             await expect(mascot).to_have_attribute("data-state", "working")
-            await expect(mascot).to_have_css("animation-name", "mascot-bob")
+            await expect(mascot).not_to_have_css("animation-name", _NO_ANIMATION)
             # The optional breadcrumb still shows the living face while its run works.
             page = await _open(browser, address, _LOOKS[0])
             await page.evaluate("localStorage.setItem('dot.mascot', 'hidden')")
             await page.goto(page.url.split("#")[0] + f"#/runs/{build.id}")
             await expect(page.locator(".waiting")).to_have_count(0)
-            bar: Locator = page.locator(".stage-badge")
-            await expect(bar.locator(".avatar[data-living]")).to_have_count(1)
+            lives: Locator = page.get_by_role("banner").locator("[data-living]")
+            await expect(lives.first).to_be_visible()
             await page.screenshot(path=str(tmp_path / "face-bar.png"))
             manager.cancel(build.id)
             async with asyncio.timeout(_RUN_WAIT_S):
                 assert (await manager.wait(build.id)).status == "cancelled"
-            await expect(bar.locator(".avatar[data-living]")).to_have_count(0)
+            await expect(lives).to_have_count(0)
             await expect(mascot).to_have_attribute("data-state", "idle")
-            await expect(mascot).to_have_css("animation-name", "none")
+            await expect(mascot).to_have_css("animation-name", _NO_ANIMATION)
             await default.close()
-            row: Locator = page.locator(f"#sidebar a.side-run[href='#/runs/{build.id}']")
-            await expect(row.locator(".side-badge-face .avatar")).to_have_count(1)
+            row: Locator = page.locator(f"#sidebar a[href='#/runs/{build.id}']")
+            await expect(row.locator("[data-actor]").first).to_be_visible()
             await expect(page.locator("#sidebar [data-living]")).to_have_count(0)
             await page.close()
         finally:

@@ -649,6 +649,31 @@ def test_the_review_is_told_the_tests_the_change_edits_with_its_code_and_why(rep
     assert f"- {reason.removeprefix('Test-change: ')}" in goal
 
 
+def test_a_brief_of_the_edited_tests_past_the_daemons_limit_is_read_from_its_file(repo: Path, tmp_path: Path) -> None:
+    """Item 3053: a change that rewrote 33 browser tests had a brief of them of 56,000 characters, which made a goal
+    the daemon refuses (at most 50,000), so no model reviewed it. The brief that does not fit is written to a file the
+    goal names, and the goal stays inside the limit."""
+    _on_main(
+        repo,
+        {"count.py": "HELPERS = 2\n", "tests/test_count.py": "def test_count() -> None:\n    assert HELPERS == 2\n"},
+    )
+    (repo / "count.py").write_text("HELPERS = 3\n", encoding="utf-8")
+    (repo / "roadmap").mkdir()
+    (repo / "roadmap" / "1.md").write_text("### 1. A third helper\n", encoding="utf-8")
+    _git(repo, "add", "count.py", "roadmap/1.md")
+    why: str = "item 1 starts a third helper, so two is the old code's count " * 800
+    reason: str = f"Test-change: tests/test_count.py: {why.strip()}"
+    _commit(repo, "tests/test_count.py", "def test_count() -> None:\n    assert HELPERS == 3\n", f"Item 1\n\n{reason}")
+    done, asked = _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO)
+    assert (done.returncode, asked) == (0, 1), done.stdout + done.stderr
+    goal: str = _goal_of(tmp_path, "first:model")
+    assert len(goal) <= 50_000, len(goal)
+    named: str = goal.rsplit("are listed in ", 1)[1].split(": read it.", 1)[0]
+    assert named.endswith(".tests-brief.md") and "assertion removed or changed: `assert HELPERS == 2`" in Path(
+        named
+    ).read_text(encoding="utf-8")
+
+
 def test_the_review_is_given_mains_checks_list_not_the_working_trees(repo: Path, tmp_path: Path) -> None:
     """Item 2594: the checks made from reviews come from origin/main, as the list stands there, never from the working
     tree, which may hold an edit not committed or the branch's own change to the list."""

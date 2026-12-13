@@ -23,7 +23,6 @@ fn main() {
         "../build-workspace.sh",
         "../../ios/DotEngine/Sources",
         "../../ios/DotEngine/Package.swift",
-        "../.build/bundle/libDotWorkspace.dylib",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

@@ -115,6 +115,33 @@ final class SettingsDesignUITests: XCTestCase {
         shot(app, "group-profile-fresh")
     }
 
+    func testWorkOrderReadFailureShowsWithoutWaitingRows() {
+        let app = launchAgents("settings-agents-orders-read-failure")
+        XCTAssertTrue(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["agents.workOrder.answer.wo_1"].exists)
+    }
+
+    func testRefusedWorkOrderAnswerKeepsTheDraft() {
+        let app = launchAgents("settings-agents-orders-write-failure")
+        let answer = app.textFields["agents.workOrder.answer.wo_1"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !answer.isHittable { app.swipeUp() }
+        answer.tap()
+        answer.typeText("Check the March leads")
+        let send = app.buttons["agents.workOrder.send.wo_1"]
+        for _ in 0..<4 where !send.isHittable { app.swipeUp() }
+        send.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(answer.value as? String, "Check the March leads")
+    }
+
+    private func launchAgents(_ scene: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
     private func waitForLabel(_ element: XCUIElement, containing words: String) {
         let has: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [has], timeout: 10), .completed, "\(element.identifier): \(element.label)")
