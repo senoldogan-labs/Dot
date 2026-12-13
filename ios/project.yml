@@ -24,6 +24,8 @@ settings:
 packages:
   DotEngine:
     path: DotEngine
+  DotLook:
+    path: DotLook
 
 targets:
   DotNext:
@@ -106,6 +108,7 @@ targets:
               - dotnext
     dependencies:
       - package: DotEngine
+      - package: DotLook
       - target: DotNextLiveActivity
       - target: DotNextNotificationService
       - target: DotNextShare
@@ -123,6 +126,7 @@ targets:
         - DotNextTests
         - DotNextUITests
         - package: DotEngine/DotEngineTests
+        - package: DotLook/DotLookTests
 
   DotNextNotificationService:
     type: app-extension
