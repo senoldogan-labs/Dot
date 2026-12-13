@@ -27,15 +27,15 @@ function row(id, changes = {}, asks = 0) {
 }
 
 test("a chat stands as it waits on the owner, works, is unread or rests", () => {
-  assert.equal(chatStand(row("a", {}, 1)), "needs");
-  assert.equal(chatStand(row("a", { latest_status: "blocked" })), "needs");
+  assert.equal(chatStand(row("a", {}, 1), false, false), "needs");
+  assert.equal(chatStand(row("a", { latest_status: "blocked" }), false, false), "needs");
   for (const status of ["queued", "running", "ending"]) {
-    assert.equal(chatStand(row("a", { latest_status: status })), "working");
+    assert.equal(chatStand(row("a", { latest_status: status }), false, false), "working");
   }
-  assert.equal(chatStand(row("a", { unread: true })), "unread");
-  assert.equal(chatStand(row("a")), "rest");
+  assert.equal(chatStand(row("a", { unread: true }), false, false), "unread");
+  assert.equal(chatStand(row("a"), false, false), "rest");
   // Work that is still going beats the unread mark.
-  assert.equal(chatStand(row("a", { latest_status: "running", unread: true })), "working");
+  assert.equal(chatStand(row("a", { latest_status: "running", unread: true }), false, false), "working");
 });
 
 test("the sheet lists every chat of the bot: waits and works first, then unread, then the rest by latest move", () => {
@@ -47,7 +47,7 @@ test("the sheet lists every chat of the bot: waits and works first, then unread,
     row("ask", { updated_at: 5 }, 1),
     row("newer", { updated_at: 6 }),
   ];
-  const listed = botChatRows(rows, "open");
+  const listed = botChatRows(rows, "open", false);
   assert.deepEqual(
     listed.map((chat) => chat.id),
     ["ask", "work", "unread", "newer", "open", "old"],
@@ -73,29 +73,76 @@ test("another bot's chats, a bot's own work and hidden chats are left out, the o
     row("hidden", { actor_id: "agt_a", hidden_at: 9 }),
   ];
   assert.deepEqual(
-    botChatRows(rows, "open").map((chat) => chat.id),
+    botChatRows(rows, "open", false).map((chat) => chat.id),
     // Same last move: the later id first.
     ["same", "open"],
   );
   // Dot's chats are those with no actor; a team's are its own.
   assert.deepEqual(
-    botChatRows([row("d1"), row("d2", { updated_at: 2 }), row("x", { actor_id: "agt_b" })], "d1").map((chat) => chat.id),
+    botChatRows([row("d1"), row("d2", { updated_at: 2 }), row("x", { actor_id: "agt_b" })], "d1", false).map((chat) => chat.id),
     ["d2", "d1"],
   );
   const team = { id: "team_1" };
   const led = [row("t1", { actor_id: "team_1", team }), row("t2", { actor_id: "team_1", team, updated_at: 2 }), row("lead", { actor_id: "team_1", team: null })];
   assert.deepEqual(
-    botChatRows(led, "t1").map((chat) => chat.id),
+    botChatRows(led, "t1", false).map((chat) => chat.id),
     ["t2", "t1"],
     "a chat a team leads goes with the team's chats, not its lead's",
   );
-  assert.deepEqual(botChatRows(rows, "gone"), [], "a chat that is not listed has no sheet");
+  assert.deepEqual(botChatRows(rows, "gone", false), [], "a chat that is not listed has no sheet");
+});
+
+test("the sheet counts unread as the phone's home does: muted, a group's work chats, a blocked work chat (item 3084)", () => {
+  const rows = [
+    row("open", { updated_at: 1 }),
+    row("unread", { updated_at: 2, unread: true }),
+    row("ask", { updated_at: 3 }, 1),
+    row("blocked", { updated_at: 4, latest_status: "blocked", source: "schedule" }),
+    row("work", { updated_at: 5, unread: true, source: "schedule" }),
+  ];
+  assert.deepEqual(
+    botChatRows(rows, "open", false).map((chat) => chat.id),
+    ["blocked", "ask", "unread", "open"],
+    "a blocked work chat is listed; a work chat only unread is not a bot's conversation",
+  );
+  assert.equal(otherChatsAttention(botChatRows(rows, "open", false)), 3);
+  assert.deepEqual(
+    botChatRows(rows, "open", true).map((chat) => chat.stand),
+    ["needs", "needs", "rest", "rest"],
+    "muted: the unread chat stands at rest, the asks still wait",
+  );
+  assert.equal(otherChatsAttention(botChatRows(rows, "open", true)), 2, "muted: only the asks count");
+  const team = { id: "team_1" };
+  const led = rows.map((entry) => ({ ...entry, summary: { ...entry.summary, actor_id: "team_1", team } }));
+  assert.deepEqual(
+    botChatRows(led, "open", false).map((chat) => chat.id),
+    ["blocked", "ask", "work", "unread", "open"],
+    "a group's chats all count, a work source's among them",
+  );
+  assert.deepEqual(
+    botChatRows(led, "open", false).map((chat) => chat.stand),
+    ["needs", "needs", "unread", "unread", "rest"],
+  );
+  assert.equal(otherChatsAttention(botChatRows(led, "open", true)), 2);
+});
+
+test("a hidden chat that waits on the owner stays listed, a hidden work chat stays out even in a group (item 3084)", () => {
+  const team = { id: "team_1" };
+  const rows = [
+    row("open", { actor_id: "team_1", team }),
+    row("asks", { actor_id: "team_1", team, hidden_at: 2 }, 1),
+    row("blocked", { actor_id: "team_1", team, hidden_at: 3, latest_status: "blocked", source: "schedule" }),
+    row("work", { actor_id: "team_1", team, hidden_at: 4, source: "schedule", unread: true }),
+  ];
+  assert.deepEqual(botChatRows(rows, "open", false).map((chat) => chat.id), ["blocked", "asks", "open"]);
+  const notLed = [row("open", { actor_id: "agt_a", team }), row("work", { actor_id: "agt_a", team, source: "schedule", unread: true })];
+  assert.deepEqual(botChatRows(notLed, "open", false).map((chat) => chat.id), ["open"], "a bot in a team is not the group: its own work stays out");
 });
 
 test("the button counts the other chats that work, wait for the owner or are unread", () => {
   const rows = [row("open", { latest_status: "running" }), row("work", { latest_status: "running" }), row("unread", { unread: true }), row("rest")];
-  assert.equal(otherChatsAttention(botChatRows(rows, "open")), 2);
-  assert.equal(otherChatsAttention(botChatRows([row("open"), row("rest")], "open")), 0);
+  assert.equal(otherChatsAttention(botChatRows(rows, "open", false)), 2);
+  assert.equal(otherChatsAttention(botChatRows([row("open"), row("rest")], "open", false)), 0);
 });
 
 test("a chat at rest says nothing of how it stands; the others do, in the tasks' words", () => {
@@ -106,7 +153,7 @@ test("a chat at rest says nothing of how it stands; the others do, in the tasks'
 });
 
 test("Select all ticks the chats that can be deleted, or clears them when every one is ticked (item 2983)", () => {
-  const chats = botChatRows([row("open"), row("one", { updated_at: 3 }), row("two", { updated_at: 2 })], "open");
+  const chats = botChatRows([row("open"), row("one", { updated_at: 3 }), row("two", { updated_at: 2 })], "open", false);
   const all = selectableChats(chats, null);
   assert.deepEqual(selectAllChats(all, new Set()).sort(), ["one", "open", "two"]);
   assert.deepEqual(selectAllChats(all, new Set(["one"])).sort(), ["one", "open", "two"], "a part ticked becomes all");
@@ -125,6 +172,7 @@ test("Select all leaves out the chats at work and the main chat, as the phone do
       row("plain", { updated_at: 1 }),
     ],
     "open",
+    false,
   );
   assert.deepEqual(selectableChats(chats, "main").map((chat) => chat.id).sort(), ["asks", "plain"], "an ask left for the owner holds no work");
   assert.deepEqual(selectableChats(chats, null).map((chat) => chat.id).sort(), ["asks", "main", "plain"], "the main chat is not known");

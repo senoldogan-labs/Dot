@@ -402,7 +402,7 @@ export function ago(ts) {
     return t("dom.roundHAgo", { round: Math.round(seconds / 3600) });
   }
   if (seconds < 172800) {
-    return "yesterday";
+    return t("dom.yesterday");
   }
   return dateTime(ts);
 }
