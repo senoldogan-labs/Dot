@@ -83,6 +83,38 @@ async def _lose_the_link(engine: Engine, context: BrowserContext, scene_: Scene)
         await asyncio.sleep(0.5)
 
 
+@pytest.mark.parametrize("engine", ["chromium"])
+async def test_a_chat_drawn_once_opens_offline_when_the_phone_goes_at_once(
+    login_env: dict[str, str], engine: Engine
+) -> None:
+    """Item 3086: the owner opens a chat and the phone goes as soon as it is drawn (a locked screen, another app).
+    Opened again with no link, the chat is there with its answer and its composer. What the page keeps of it and
+    what the worker keeps of its page and files are under way before the page can go, so this test waits for neither."""
+    async with scene(login_env, "rest") as resting, async_playwright() as playwright:
+        browser: Browser = await _launch(playwright, engine, resting)
+        try:
+            context: BrowserContext = await phone(browser, playwright, *_SIZES[0])
+            # A phone that opened Dot before: the worker is there and keeps the shell.
+            home: Page = await context.new_page()
+            await home.goto(ui_url("127.0.0.1", int(resting.address.rpartition(":")[2]), resting.token))
+            await keep_shell(home)
+            await home.close()
+            # The chat opened once, and the page goes the moment it is drawn.
+            page: Page = await open_chat(context, resting.address, resting.token, resting.run.id)
+            await expect(_answer(page)).to_be_visible(timeout=15_000)
+            await page.close()
+
+            await _lose_the_link(engine, context, resting)
+            again: Page = await context.new_page()
+            await again.goto(f"{resting.address}/#/runs/{resting.run.id}")
+            await expect(_answer(again)).to_be_visible(timeout=15_000)
+            await expect(again.get_by_role("heading", name=GOAL)).to_be_visible()
+            await expect(again.locator(".composer textarea").first).to_be_visible()
+            await context.close()
+        finally:
+            await browser.close()
+
+
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
 async def test_a_chat_read_before_is_drawn_from_the_phone_when_there_is_no_link(
     login_env: dict[str, str], engine: Engine

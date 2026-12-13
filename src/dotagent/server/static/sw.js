@@ -75,14 +75,32 @@ worker.addEventListener("activate", (event) => {
   );
 });
 
+/** Keep a copy of a file the network answered, in the cache `name`. */
+async function keepIn(name, request, response) {
+  if (!response.ok) {
+    return;
+  }
+  const cache = await caches.open(name);
+  await cache.put(request, response);
+}
+
 /** Keep a copy of a file the network answered, with the files of its build. */
 async function keep(request, response) {
   const build = response.headers.get(BUILD_HEADER);
-  if (!response.ok || build === null) {
+  if (build === null) {
     return;
   }
-  const cache = await caches.open(`${PAGES_CACHE}${build}`);
-  await cache.put(request, response);
+  await keepIn(`${PAGES_CACHE}${build}`, request, response);
+}
+
+/** Keep a file fetched for a page answered from its kept copy in that page's own cache, when the network names the same
+ * build (a file of another build would make the page half one build and half another). */
+async function keepWithPage(name, request, response) {
+  const build = response.headers.get(BUILD_HEADER);
+  if (build === null || `${PAGES_CACHE}${build}` !== name) {
+    return;
+  }
+  await keepIn(name, request, response);
 }
 
 /** Keep a copy of a page the network answered; the copies of every other build go, so the page's build is the one kept,
@@ -149,7 +167,9 @@ async function openPage(event) {
   const wait = (await newerNamed()) ? NEWER_WAIT_MS : NETWORK_WAIT_MS;
   const early = await Promise.race([answer, after(wait, null)]);
   if (early !== null && early.response !== undefined) {
-    keepPage(event.request, early.response.clone());
+    // The copy is kept for as long as the browser keeps this event (item 3086): an opening answered and then left at
+    // once, as a locked phone leaves it, must still find the page kept when it opens offline.
+    event.waitUntil(keepPage(event.request, early.response.clone()));
     return early.response;
   }
   const kept = await keptCopy(event.request);
@@ -168,26 +188,30 @@ async function openPage(event) {
     }
     throw late.error;
   }
-  keepPage(event.request, late.response.clone());
+  event.waitUntil(keepPage(event.request, late.response.clone()));
   return late.response;
 }
 
 /** A file of a page: from the copy the page was answered from, else the network first and a copy kept, the copy when the
- * network fails. */
+ * network fails. Every copy is kept for as long as the browser keeps this event (item 3086), and a file fetched for a page
+ * answered from a kept copy is kept with that page: a module the copy lacked would otherwise be read from the network
+ * again at every opening, and be missing when the phone opens the page offline. */
 async function shellFile(event) {
   const name = keptClients.get(event.clientId);
-  if (name !== undefined) {
-    const kept = await (await caches.open(name)).match(event.request);
-    return kept ?? fetch(event.request);
+  const kept = name === undefined ? undefined : await (await caches.open(name)).match(event.request);
+  if (kept !== undefined) {
+    return kept;
   }
   try {
     const fresh = await fetch(event.request);
-    keep(event.request, fresh.clone());
+    event.waitUntil(
+      name === undefined ? keep(event.request, fresh.clone()) : keepWithPage(name, event.request, fresh.clone()),
+    );
     return fresh;
   } catch (error) {
-    const kept = await caches.match(event.request);
-    if (kept !== undefined) {
-      return kept;
+    const copy = await caches.match(event.request);
+    if (copy !== undefined) {
+      return copy;
     }
     throw error;
   }

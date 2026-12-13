@@ -3059,7 +3059,7 @@ export function mount(root, ctx) {
       shown(detail.run.parent_run_id === null);
       return;
     }
-    let history = { earlier: [], read: new Map() };
+    let history = { earlier: [], read: new Map(), cut: false };
     let historyProblem = null;
     try {
       history = await loadHistory(detail.run, controller.signal);
@@ -3071,6 +3071,9 @@ export function mount(root, ctx) {
       return;
     }
     const fresh = { detail, history, messages, verifiedAt: Date.now() };
+    // The phone keeps the chat before it is drawn (item 3086): the write is under way while the page draws it, so the
+    // copy is there when the owner goes at once (a locked screen, another app), and the chat opens offline.
+    keepChat({ id: runId, detail, history, messages, queue: null, eventsCut: false, verifiedAt: fresh.verifiedAt });
     stopRun = showRun({ root, ctx, signal: controller.signal, detail, readNow: true, history, historyProblem, reload: () => attempt(() => open(true)), kept: fresh });
     shown(detail.run.parent_run_id === null);
   }
