@@ -1,155 +1,146 @@
+import Foundation
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
-/// Dot's text styles (item 3066), shared by the iPhone app and the Mac window: the system font (SF Pro, and SF Mono
-/// for code and metadata; no font files ship) at the sizes, weights and line heights the iPhone app already draws
-/// with, each scaled with Dynamic Type relative to the system text style it stands for. Nothing draws with these
-/// yet; the integration items move the apps onto them, and because the scale is the one already in use, that move
-/// reflows nothing at the default text size.
+/// Dot's text styles (item 3066), shared by the iPhone app and the Mac window: the owner's chosen roles, each one a
+/// system text style with a weight and a design, so Dynamic Type comes with the style and no role carries a point
+/// size of its own. Nothing draws with these yet; the integration items move the apps onto them.
 ///
-/// A role follows the text size in the environment, so the owner's existing choices keep working: the system text
-/// size, the app's own text-size setting and the per-area steps all arrive as `dynamicTypeSize`, and the appearance
-/// (light, dark, Increase Contrast) is the colours' business, never the type's. Long words wrap rather than shrink:
-/// no role sets a minimum scale, so Turkish and English labels alike take the lines they need at larger sizes.
+/// A role is data first (`style`): the text style, weight, design, tracking, whether its words are uppercased and
+/// which colour role they take. `font` and `View.dotType(_:)` derive from that table, and the tests hold every role
+/// to it. DotType sets no colour itself: an app reads `colourRole` and picks its palette's tone for it, so light,
+/// dark and Increase Contrast stay the palette's business. No role sets a minimum scale factor either, so a long
+/// Turkish or English label wraps onto another line rather than shrinking to fit.
+///
+/// `screenTitle` is the one role that differs by platform: `.title` semibold on the iPhone, `.largeTitle` bold on
+/// the Mac, where `.title` (22 pt) reads as a heading in a wide window rather than as the screen's title.
 public enum DotType: String, CaseIterable, Sendable {
-    case micro
-    case caption
-    case label
-    case meta
-    case footnote
+    case screenTitle
+    case profileName
+    case profileHeaderName
+    case sheetTitle
+    case rowTitle
     case body
-    case headline
-    case title
-    case largeTitle
+    case rowSubtitle
+    case caption
+    case sectionHeader
+    case cardTitle
+    case cardMeta
     case code
+    case namePill
 
-    /// Size and line height at the default text size (Large).
-    public var points: (size: CGFloat, lineHeight: CGFloat) {
+    /// Which of an app's text tones a role's words take. The app maps each case to a tone in its own palette;
+    /// `card` is the tone for words drawn on a card.
+    public enum ColourRole: String, CaseIterable, Sendable {
+        case primary
+        case secondary
+        case card
+    }
+
+    /// One role as data: everything the font, the modifier and the casing need, and everything the tests check.
+    /// Only DotType makes these; an app reads them.
+    public struct Style: Equatable, Sendable {
+        public let textStyle: Font.TextStyle
+        public let weight: Font.Weight
+        public let design: Font.Design
+        /// Extra space between letters, in points; 0 leaves the font's own spacing alone.
+        public let tracking: CGFloat
+        public let isUppercase: Bool
+        public let colourRole: ColourRole
+    }
+
+    /// The owner's scale, role by role. SF Mono (`monospaced`) is for code and for a card's metadata; every other
+    /// role is the system design. Tracking and uppercasing belong to the three label roles only.
+    public var style: Style {
         switch self {
-        case .micro: (11, 14)
-        case .caption: (12, 16)
-        case .label: (13, 17)
-        case .meta: (13, 17)
-        case .footnote: (14, 19)
-        case .body: (16, 23)
-        case .headline: (18, 23)
-        case .title: (21, 28)
-        case .largeTitle: (26, 32)
-        case .code: (13, 19)
+        case .screenTitle: Self.screenTitleStyle
+        case .profileName:
+            Style(textStyle: .title2, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .profileHeaderName:
+            Style(textStyle: .title3, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .sheetTitle:
+            Style(textStyle: .headline, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .rowTitle:
+            Style(textStyle: .headline, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .body:
+            Style(textStyle: .body, weight: .regular, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .rowSubtitle:
+            Style(textStyle: .subheadline, weight: .regular, design: .default, tracking: 0, isUppercase: false, colourRole: .secondary)
+        case .caption:
+            Style(textStyle: .footnote, weight: .regular, design: .default, tracking: 0, isUppercase: false, colourRole: .secondary)
+        case .sectionHeader:
+            Style(textStyle: .footnote, weight: .medium, design: .default, tracking: 0.5, isUppercase: true, colourRole: .secondary)
+        case .cardTitle:
+            Style(textStyle: .title2, weight: .bold, design: .default, tracking: 0, isUppercase: true, colourRole: .card)
+        case .cardMeta:
+            Style(textStyle: .caption, weight: .regular, design: .monospaced, tracking: 1.5, isUppercase: true, colourRole: .card)
+        case .code:
+            Style(textStyle: .subheadline, weight: .regular, design: .monospaced, tracking: 0, isUppercase: false, colourRole: .primary)
+        case .namePill:
+            Style(textStyle: .subheadline, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
         }
     }
 
-    public var weight: Font.Weight {
-        switch self {
-        case .headline, .title: .semibold
-        case .largeTitle: .bold
-        default: .regular
-        }
-    }
-
-    /// SF Mono for code and for metadata (times, counts, identifiers); SF Pro for everything read as words.
-    public var design: Font.Design {
-        switch self {
-        case .code, .meta: .monospaced
-        default: .default
-        }
-    }
-
-    /// The system text style this role scales with as Dynamic Type changes.
-    public var textStyle: Font.TextStyle {
-        switch self {
-        case .micro: .caption2
-        case .caption: .caption
-        case .label, .meta, .code: .footnote
-        case .footnote: .subheadline
-        case .body: .callout
-        case .headline: .headline
-        case .title: .title3
-        case .largeTitle: .title
-        }
-    }
-
-    /// The role's font at its default size, for the places that take a `Font` rather than a view (a symbol beside
-    /// text, a control's label). Text itself goes through `View.dotType(_:)`, which scales.
-    public var font: Font {
-        .system(size: points.size, weight: weight, design: design)
-    }
-
-    /// The extra leading that turns the font's natural line height into the role's line height at `scaledSize`,
-    /// scaled together and never negative (pure). `naturalLineHeight` is the drawn font's own line height.
-    public func lineSpacing(scaledSize: CGFloat, naturalLineHeight: CGFloat) -> CGFloat {
-        max(0, points.lineHeight * scaledSize / points.size - naturalLineHeight)
-    }
-
-    /// The natural line height of the font this role draws at `size`, measured from the platform font itself so the
-    /// line spacing above lands on the role's line height rather than near it.
-    func naturalLineHeight(size: CGFloat) -> CGFloat {
-        #if canImport(UIKit)
-        let font: UIFont =
-            design == .monospaced
-            ? UIFont.monospacedSystemFont(ofSize: size, weight: weight.uiWeight)
-            : UIFont.systemFont(ofSize: size, weight: weight.uiWeight)
-        return font.lineHeight
+    /// The screen title on each platform, as the owner's scale has it (see the note on `DotType`).
+    private static var screenTitleStyle: Style {
+        #if os(macOS)
+        Style(textStyle: .largeTitle, weight: .bold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
         #else
-        let font: NSFont =
-            design == .monospaced
-            ? NSFont.monospacedSystemFont(ofSize: size, weight: weight.nsWeight)
-            : NSFont.systemFont(ofSize: size, weight: weight.nsWeight)
-        return font.ascender - font.descender + font.leading
+        Style(textStyle: .title, weight: .semibold, design: .default, tracking: 0, isUppercase: false, colourRole: .primary)
         #endif
     }
-}
 
-#if canImport(UIKit)
-extension Font.Weight {
-    var uiWeight: UIFont.Weight {
-        switch self {
-        case .semibold: .semibold
-        case .bold: .bold
-        case .medium: .medium
-        default: .regular
-        }
+    /// The role's font: its system text style at its weight and design, following the environment's Dynamic Type
+    /// size as system styles do.
+    public var font: Font {
+        .system(style.textStyle, design: style.design, weight: style.weight)
+    }
+
+    /// The words as this role cases them: uppercased in `locale` for an uppercase role, unchanged otherwise. The
+    /// locale matters — under a Turkish locale "i" uppercases to "İ", not "I" — so callers pass the current one
+    /// (`DotText` does) and the tests pass the one they mean.
+    public func cased(_ text: String, locale: Locale) -> String {
+        style.isUppercase ? text.uppercased(with: locale) : text
     }
 }
-#elseif canImport(AppKit)
-extension Font.Weight {
-    var nsWeight: NSFont.Weight {
-        switch self {
-        case .semibold: .semibold
-        case .bold: .bold
-        case .medium: .medium
-        default: .regular
-        }
-    }
-}
-#endif
 
-/// Applies a role: font, weight, design and line height, all following the environment's Dynamic Type size through
-/// `ScaledMetric`, so the app's text-size setting and the system's both reach it the same way.
+/// Applies a role's font and tracking. It cannot rewrite the words inside the view it is applied to, so an
+/// uppercase role's words go through `DotType.cased(_:locale:)` first — or through `DotText`, which does both.
+/// Colour stays the caller's, chosen by the role's `colourRole`.
 public struct DotTypeModifier: ViewModifier {
     let role: DotType
-    @ScaledMetric private var scaledSize: CGFloat
 
     public init(role: DotType) {
         self.role = role
-        _scaledSize = ScaledMetric(wrappedValue: role.points.size, relativeTo: role.textStyle)
     }
 
     public func body(content: Content) -> some View {
         content
-            .font(.system(size: scaledSize, weight: role.weight, design: role.design))
-            .lineSpacing(role.lineSpacing(scaledSize: scaledSize, naturalLineHeight: role.naturalLineHeight(size: scaledSize)))
+            .font(role.font)
+            .tracking(role.style.tracking)
     }
 }
 
 extension View {
-    /// Draws this text in a Dot type role, scaled with Dynamic Type. Colour stays the caller's (the palette's text
-    /// tones, which carry light, dark and Increase Contrast); a role never sets one.
+    /// Draws this view's text in a Dot type role. See `DotTypeModifier` for the uppercasing and colour that stay
+    /// with the caller.
     public func dotType(_ role: DotType) -> some View {
         modifier(DotTypeModifier(role: role))
+    }
+}
+
+/// A line of text in a Dot type role, cased as the role asks in the current locale. The words are the caller's,
+/// already in the language to show; colour is the caller's too, picked by the role's `colourRole`.
+public struct DotText: View {
+    let text: String
+    let role: DotType
+
+    public init(_ text: String, role: DotType) {
+        self.text = text
+        self.role = role
+    }
+
+    public var body: some View {
+        Text(role.cased(text, locale: .current))
+            .dotType(role)
     }
 }
