@@ -7,7 +7,7 @@ name: desktop
 on:
   push:
     branches: [main]
-    paths: ["desktop/**", "ios/DotEngine/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "ios/DotEngine/**", "ios/DotLook/**", ".github/workflows/desktop.yml"]
   workflow_call:
   # dependabot-merge.yml starts main's run after a merge of desktop/ it made (item 1190): a merge made with a workflow's
   # token starts no push run.

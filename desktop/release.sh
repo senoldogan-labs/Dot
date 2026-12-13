@@ -248,6 +248,13 @@ grep -qF "Authority=$identity" <<<"$signature" || fail "libDotWorkspace.dylib is
 grep -q '^Timestamp=' <<<"$signature" || fail "the signature of libDotWorkspace.dylib has no secure timestamp"
 archs=$(lipo -archs "$library")
 [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || fail "libDotWorkspace.dylib is built for $archs only"
+# The native window's look (item 3056): the mascot's clips and still, the icon catalogue and its licence, in the bundle
+# DotLook's lookup reads from the app's Resources; without it the window would draw no mascot and no icons.
+look=$app/Contents/Resources/DotLook_DotLook.bundle/Contents/Resources
+for part in Assets.car LICENSE-lucide.txt Mascot/still.png Mascot/idle.mov Mascot/goal_achieved.mov; do
+  [ -s "$look/$part" ] || fail "DotLook_DotLook.bundle in the app has no $part: the native window would draw no mascot or icons"
+done
+[ "$(find "$look/Mascot" -name '*.mov' | wc -l | tr -d ' ')" = 15 ] || fail "DotLook_DotLook.bundle in the app does not hold the 15 mascot clips"
 
 # The requirements and the wheel in the app are the ones made above: a file in the app that is not that copy stops the
 # release. The wheel is not built again here (a second build need not be the same bytes); it is compared with the one
