@@ -125,23 +125,23 @@ def test_the_install_picks_the_paired_physical_iphone_from_the_json_listing() ->
         _listed("away", tunnel="unavailable", name="Away"),
         _listed(phone, tunnel="disconnected", name="Mine"),
     )
-    assert pick_phone(listing) == phone
+    assert pick_phone(listing, None) == phone
     # An explicit id, by identifier or by udid, picks that phone among several.
     two: str = _listing(_listed("one", name="One"), _listed("two", name="Two"))
     assert pick_phone(two, "two") == "two"
     assert pick_phone(two, "udid-one") == "one"
     with pytest.raises(PhoneError, match="more than one paired iPhone") as caught:
-        pick_phone(two)
+        pick_phone(two, None)
     assert "One (one)" in caught.value.message and "Two (two)" in caught.value.message
     # No eligible phone, and an explicit id that is none, say so instead of installing somewhere else.
     with pytest.raises(PhoneError, match="no paired iPhone is available"):
-        pick_phone(_listing(_listed("ipad", device_type="iPad")))
+        pick_phone(_listing(_listed("ipad", device_type="iPad")), None)
     with pytest.raises(PhoneError, match="no device"):
         pick_phone(two, "three")
     with pytest.raises(PhoneError, match="not a paired physical iPhone in reach"):
         pick_phone(listing, "ipad-first")
     with pytest.raises(PhoneError, match="shape"):
-        pick_phone("not json")
+        pick_phone("not json", None)
 
 
 def test_the_phone_is_off_by_default_and_its_addresses_are_http() -> None:

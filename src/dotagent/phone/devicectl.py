@@ -127,7 +127,7 @@ def _named(device: _Device) -> str:
     return f"{name} ({device.identifier})" if name else device.identifier
 
 
-def pick_phone(listing: str, wanted: str | None = None) -> str:
+def pick_phone(listing: str, wanted: str | None) -> str:
     """The identifier of the iPhone ``ios/Next/scripts/install_phone.sh`` installs on, from the JSON ``listing``:
     the one paired physical iPhone in reach, or ``wanted`` (an identifier or a udid) when the owner names it.
     Refuses, saying why, when there is none, when more than one matches and none was named, or when the named
