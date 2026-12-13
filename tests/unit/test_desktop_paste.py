@@ -26,16 +26,25 @@ class _Item:
 
 class _Pasteboard:
     """A clipboard of one item that counts its changes as the real one does; what it refuses is ``refuses``, and what
-    someone else puts on it while the paste waits is ``taken_over_by``."""
+    someone else puts on it while the paste waits is ``taken_over_by``, while its snapshot is read is
+    ``copied_while_reading``, and over the text to paste, before the keys, is ``copied_over_ours``."""
 
     def __init__(self, items: list[dict[str, bytes]], refuses: bool = False) -> None:
         self.items: list[dict[str, bytes]] = items
         self.refuses: bool = refuses
         self.count: int = 1
         self.taken_over_by: dict[str, bytes] | None = None
+        self.copied_while_reading: dict[str, bytes] | None = None
+        self.copied_over_ours: dict[str, bytes] | None = None
 
     def pasteboardItems(self) -> Sequence[_Item]:
-        return [_Item(data) for data in self.items]
+        items: list[_Item] = [_Item(data) for data in self.items]
+        if self.copied_while_reading is not None:
+            # The owner copies while the snapshot is being read: the read above is of the older clipboard.
+            self.items = [self.copied_while_reading]
+            self.copied_while_reading = None
+            self.count += 1
+        return items
 
     def clearContents(self) -> int:
         self.items = []
@@ -45,12 +54,20 @@ class _Pasteboard:
     def setString_forType_(self, text: str, data_type: str) -> bool:
         if self.refuses:
             return False
-        self.items = [{data_type: text.encode()}]
+        if not self.items:
+            self.items = [{}]
+        self.items[0][data_type] = text.encode()
         self.count += 1
+        if self.copied_over_ours is not None and data_type != _PLAIN:
+            # The owner copies over the text to paste, after it was put on the clipboard and before the keys.
+            self.items = [self.copied_over_ours]
+            self.copied_over_ours = None
+            self.count += 1
         return True
 
     def stringForType_(self, data_type: str) -> str | None:
-        return None
+        data: bytes | None = self.items[0].get(data_type) if self.items else None
+        return None if data is None else data.decode()
 
     def changeCount(self) -> int:
         return self.count
@@ -116,4 +133,37 @@ def test_a_clipboard_someone_else_filled_while_the_paste_waited_is_left_alone(mo
     board.taken_over_by = {_PLAIN: b"copied meanwhile"}
     _patched(monkeypatch, board, [])
     hid.paste_text(object(), "a long text", 0.0)
+    assert board.items == [{_PLAIN: b"copied meanwhile"}]
+
+
+def test_a_copy_made_while_the_snapshot_is_read_is_the_one_put_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3079: the snapshot read the older clipboard, the owner copied meanwhile, and the paste cleared the
+    new copy and put the older one back."""
+    board: _Pasteboard = _Pasteboard([dict(_COPIED)])
+    board.copied_while_reading = {_PLAIN: b"copied meanwhile"}
+    posted: list[object] = []
+    _patched(monkeypatch, board, posted)
+    hid.paste_text(object(), "a long text", 0.0)
+    assert len(posted) == 1
+    assert board.items == [{_PLAIN: b"copied meanwhile"}]
+
+
+def test_a_copy_over_the_text_to_paste_is_kept_and_the_text_still_pastes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3079: the owner copies after the text was put on the clipboard and before the keys, so the paste
+    would paste theirs and the restore would drop it."""
+    board: _Pasteboard = _Pasteboard([dict(_COPIED)])
+    board.copied_over_ours = {_PLAIN: b"copied meanwhile"}
+    posted: list[object] = []
+    _patched(monkeypatch, board, posted)
+    at_post: list[list[dict[str, bytes]]] = []
+    real_post = hid.post
+
+    def post(events: Sequence[object]) -> None:
+        at_post.append([dict(item) for item in board.items])
+        real_post(events)
+
+    monkeypatch.setattr(hid, "post", post)
+    hid.paste_text(object(), "a long text", 0.0)
+    assert len(posted) == 1
+    assert at_post[0][0][_PLAIN] == b"a long text"
     assert board.items == [{_PLAIN: b"copied meanwhile"}]

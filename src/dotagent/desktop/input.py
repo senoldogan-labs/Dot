@@ -316,19 +316,57 @@ def write_clipboard(text: str) -> None:
         raise DesktopError("the clipboard refused the text", {"chars": len(text)})
 
 
+# How many times a paste re-reads the clipboard or puts its text back when the owner copies meanwhile (item 3079):
+# a copy or two is kept and the paste goes on; a clipboard that keeps changing is pasted over at the last try,
+# with the newest copy the one put back.
+_CLIPBOARD_TRIES: int = 3
+
+
+def _stable_snapshot(pasteboard: PasteboardLike) -> tuple[int, PasteboardSnapshot]:
+    """The clipboard's change count and a snapshot of what that count names: read again while the count moves
+    during the read, so a copy made while the snapshot was being taken is the one kept, not the older clipboard
+    it replaced (item 3079)."""
+    count: int = pasteboard.changeCount()
+    snapshot: PasteboardSnapshot = _snapshot_pasteboard(pasteboard)
+    for _ in range(_CLIPBOARD_TRIES):
+        if pasteboard.changeCount() == count:
+            break
+        count = pasteboard.changeCount()
+        snapshot = _snapshot_pasteboard(pasteboard)
+    return count, snapshot
+
+
 def paste_text(source: EventSource, text: str, settle_s: float) -> None:
     """Paste ``text`` through the clipboard and put the previous clipboard back unless someone changed it meanwhile,
     also when the clipboard refuses the text or the keys cannot be posted, not only when the paste goes through
-    (item 555)."""
+    (item 555). The change count is checked across the snapshot, the putting of the text and the restore, so what
+    the owner copies in between is kept and put back, never cleared for an older clipboard (item 3079)."""
     pasteboard: PasteboardLike = NSPasteboard.generalPasteboard()
-    previous: PasteboardSnapshot = _snapshot_pasteboard(pasteboard)
-    pasteboard.clearContents()
-    ours: int = pasteboard.changeCount()
+    count, previous = _stable_snapshot(pasteboard)
+    ours: int = count
     try:
-        if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
-            raise DesktopError("the clipboard refused the text", {"chars": len(text)})
-        pasteboard.setString_forType_("", _TRANSIENT_TYPE)  # clipboard managers skip transient items
-        ours = pasteboard.changeCount()
+        for _ in range(_CLIPBOARD_TRIES):
+            if pasteboard.changeCount() != count:
+                # Copied after the snapshot and before the clear: theirs is the clipboard to put back.
+                count, previous = _stable_snapshot(pasteboard)
+            pasteboard.clearContents()
+            ours = pasteboard.changeCount()
+            if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
+                raise DesktopError("the clipboard refused the text", {"chars": len(text)})
+            pasteboard.setString_forType_("", _TRANSIENT_TYPE)  # clipboard managers skip transient items
+            ours = pasteboard.changeCount()
+            if pasteboard.stringForType_(_PLAIN_TEXT_TYPE) == text:
+                break
+            # Copied over the text before the keys (the clipboard no longer holds it): keep theirs to put back,
+            # and put the text on again.
+            count, previous = _stable_snapshot(pasteboard)
+        else:
+            pasteboard.clearContents()
+            ours = pasteboard.changeCount()
+            if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
+                raise DesktopError("the clipboard refused the text", {"chars": len(text)})
+            pasteboard.setString_forType_("", _TRANSIENT_TYPE)
+            ours = pasteboard.changeCount()
         post(chord_events(source, Chord(key="v", modifiers=("cmd",))))
         time.sleep(settle_s)  # the target reads the pasteboard asynchronously (Electron needs 100-300 ms)
     finally:
