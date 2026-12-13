@@ -64,32 +64,36 @@ public func mascotState(for signal: MascotSignal) -> MascotState {
 
     let work = signal.interactiveWork ?? signal.scheduledWork
     guard work != nil || signal.hasScheduledRun else { return .idle }
-    if case .tool(let step)? = work, let state = mascotToolState(step.tool), state.loops { return state }
+    if case .tool(let step)? = work, let state = mascotToolState(step.tool) { return state }
     if signal.streamedCharacters > 40 { return .writing }
     return signal.interactiveWork == nil ? .scheduleRun : .thinking
 }
 
-/// Named memory-writing tools return a one-shot. The caller records it once rather than painting it on every read.
-func mascotToolState(_ name: String) -> MascotState? {
+/// A state alone cannot distinguish consecutive clips for different runs.
+public func mascotPlayID(state: MascotState, reaction: MascotReaction?) -> String {
+    if let reaction, reaction.state == state { return reaction.id }
+    return state.rawValue
+}
+
+private func mascotToolState(_ name: String) -> MascotState? {
     let tool = bareMascotTool(name)
     if tool.hasPrefix("desktop_") { return .desktopAct }
     if tool.hasPrefix("create_") || tool.hasPrefix("generate_") { return .creating }
     if tool.hasPrefix("draft_") { return .writing }
     switch tool {
-    case "browser_act", "browser_navigate", "browser_click", "browser_check", "browser_new_tab", "browser_back",
-        "browser_scroll", "browser_switch_tab", "browser_close_tab", "browser_upload":
-        return .browserUse
-    case "web_search", "web_fetch", "web_extract", "browser_read", "browser_look", "browser_find", "browser_snapshot",
-        "browser_read_text", "browser_extract", "read_file", "grep", "find", "memory_search":
+    case "browser_console", "browser_extension_list", "browser_extract", "browser_find", "browser_links",
+        "browser_logins", "browser_read_text", "browser_requests", "browser_screenshot", "browser_snapshot",
+        "browser_wait_text", "find_files", "list_dir", "memory_search", "read_file", "safari_read", "search_files",
+        "web_fetch", "web_search":
         return .searching
-    case "memory_edit", "memory_save", "memory_update", "soul_edit": return .memorySaving
+    case "safari_act", "safari_open": return .browserUse
     case "write_file": return .creating
-    case "send_message", "edit_file": return .writing
-    default: return nil
+    case "edit_file", "mail_draft", "send_to_chat", "write_notes": return .writing
+    default: return tool.hasPrefix("browser_") ? .browserUse : nil
     }
 }
 
-private func bareMascotTool(_ name: String) -> String {
+func bareMascotTool(_ name: String) -> String {
     guard name.hasPrefix("mcp__"), let separator = name.range(of: "__", options: .backwards),
         separator.lowerBound > name.index(name.startIndex, offsetBy: 5)
     else { return name }
