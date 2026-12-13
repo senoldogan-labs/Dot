@@ -84,8 +84,6 @@ def _install(
     monkeypatch.setattr(merge_pr, "_run", run)
     monkeypatch.setattr(merge_pr, "_holds", lambda head, commit: holds)
     monkeypatch.setattr(merge_pr, "_main_red", lambda: red)
-    # The browser tests run on the owner's Mac (item 3040): not in a test of the merge's other rules.
-    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: None)
     return calls
 
 
@@ -282,127 +280,7 @@ def test_a_red_ui_suite_holds_no_merge(monkeypatch: pytest.MonkeyPatch) -> None:
     assert green.red_now() == frozenset()
 
 
-# The browser tests the pull request can break run on this Mac before the merge (item 3040).
-
-
-def _browser_tests(
-    monkeypatch: pytest.MonkeyPatch, result: object, calls: list[tuple[str, object]], git_dir: Path
-) -> None:
-    """``merge_pr._browser_check`` with a stand-in for the Mac's run: it records the head checked out and what it was
-    asked to run, and answers ``result`` (an exception is raised). Its lock is taken in ``git_dir``, a throwaway one:
-    the clone's own lock is held by any real merge running on this Mac, and a test that took it would wait for it."""
-
-    def run(argv: list[str]) -> str:
-        assert argv == ["git", "rev-parse", "--git-common-dir"], argv
-        return f"{git_dir}\n"
-
-    def checkout(head: str) -> Path:
-        calls.append(("checkout", head))
-        return Path("worktree")
-
-    def run_selected(root: object, changed: list[str]) -> object:
-        calls.append(("run", changed))
-        if isinstance(result, BaseException):
-            raise result
-        return result
-
-    monkeypatch.setattr(merge_pr, "_run", run)
-    monkeypatch.setattr(merge_pr, "_checkout", checkout)
-    monkeypatch.setattr(merge_pr.browser_local, "run_selected", run_selected)
-
-
-def _ran(passed: bool, failed: tuple[str, ...] = ()) -> object:
-    return merge_pr.browser_local.Result(
-        passed=passed, seconds=1384.0, workers=6, files=12, peak_load=17.8, failed=failed, times={}, reasons={}
-    )
-
-
-def test_a_failing_browser_test_refuses_the_merge_and_names_the_test(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, _ran(False, ("tests/smoke/test_tour.py::test_a",)), calls, tmp_path)
-    with pytest.raises(merge_pr.MergeRefused, match=r"1 browser tests failed.*test_tour\.py::test_a"):
-        merge_pr._browser_check("abc123def456", ["src/dotagent/server/static/js/main.js"])
-    assert calls == [("checkout", "abc123def456"), ("run", ["src/dotagent/server/static/js/main.js"])]
-
-
-def test_a_passing_browser_run_prints_its_time_and_lets_the_merge_go_on(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, _ran(True), calls, tmp_path)
-    merge_pr._browser_check("abc123", ["src/dotagent/server/static/js/main.js"])
-    assert "passed: 12 files, -n 6, 23m 04s, peak load average 17.8" in capsys.readouterr().out
-
-
-def test_a_change_no_browser_test_can_see_runs_none_and_the_merge_goes_on(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, None, calls, tmp_path)
-    merge_pr._browser_check("abc123", ["docs/development.md"])
-    assert [kind for kind, _ in calls] == ["checkout", "run"]
-
-
-def test_a_browser_run_that_cannot_start_refuses_the_merge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    calls: list[tuple[str, object]] = []
-    _browser_tests(monkeypatch, merge_pr.browser_local.StepFailed("npm ci failed (1)"), calls, tmp_path)
-    with pytest.raises(merge_pr.MergeRefused, match="could not run: npm ci failed"):
-        merge_pr._browser_check("abc123", ["src/dotagent/agent/loop.py"])
-
-
-def test_a_pull_request_whose_browser_tests_fail_is_not_merged(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
-
-    def refuse(head: str, changed: list[str]) -> None:
-        raise merge_pr.MergeRefused("2 browser tests failed on this Mac")
-
-    monkeypatch.setattr(merge_pr, "_browser_check", refuse)
-    with pytest.raises(merge_pr.MergeRefused, match="browser tests failed"):
-        merge_pr.merge(7, "squash")
-    assert _touched(calls) == []
-
-
-def test_the_browser_tests_run_after_the_branch_is_known_to_be_current_and_before_the_merge(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[list[str]] = _install(monkeypatch, _answers(_OURS, "src/dotagent/agent/loop.py\n"), False, frozenset())
-    ran: list[str] = []
-    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
-    assert merge_pr.merge(7, "rebase") == 2  # main changed the same file: updated, no browser test run
-    assert ran == []
-    calls = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
-    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
-    assert merge_pr.merge(7, "squash") == 0
-    assert ran == ["abc123"]
-    assert _touched(calls)[-1][:3] == ["gh", "pr", "merge"]
-
-
-def test_the_worktree_is_made_once_and_moved_to_each_head_after(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    git_dir = tmp_path / ".git"
-    git_dir.mkdir()
-    calls: list[list[str]] = []
-
-    def run(argv: list[str]) -> str:
-        calls.append(argv)
-        return f"{git_dir}\n" if argv[:3] == ["git", "rev-parse", "--git-common-dir"] else ""
-
-    monkeypatch.setattr(merge_pr, "_run", run)
-    path = merge_pr._checkout("abc123")
-    assert path == git_dir / merge_pr.WORKTREE
-    assert calls[-1] == ["git", "worktree", "add", "--detach", "--quiet", str(path), "abc123"]
-    path.mkdir()
-    calls.clear()
-    assert merge_pr._checkout("def456") == path
-    assert [argv[3] for argv in calls[1:]] == ["checkout", "clean"]
-    assert "def456" in calls[1]
-
-
-# The iPhone and macOS smoke runs of the head hold the merge as the gate does (item 3039); the browser tests are the
-# Mac's (above).
+# The selected iPhone and macOS smoke jobs must still pass on GitHub (items 3039 and 3089).
 
 
 def test_a_ui_workflow_holds_the_merge_while_it_is_going_red_or_cancelled_and_not_when_the_change_cannot_reach_it() -> (
@@ -518,39 +396,24 @@ def test_a_fix_of_a_red_main_waits_for_the_ui_runs_too(monkeypatch: pytest.Monke
     assert merge_pr.merge(7, "squash") == 0
 
 
-def test_a_pull_request_needs_both_the_mac_and_the_github_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Local browser tests pass AND the GitHub iPhone and smoke runs of the head passed: either one alone refuses."""
-    ran: list[str] = []
+def test_a_web_change_with_passing_hosted_checks_merges_without_a_local_browser_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     answers = {
         **_answers(_OURS, "docs/other.md\n"),
-        **_ui_answers(ios=_ui_runs(40, ("completed", "failure"))),
-        ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (rows)\n",
+        ("gh", "api", "--paginate"): "src/dotagent/server/static/js/main.js\n",
     }
     calls = _install(monkeypatch, answers, False, frozenset())
-    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
-    with pytest.raises(merge_pr.MergeRefused, match=r"ios.yml's run 40"):
-        merge_pr.merge(7, "squash")
-    assert ran == [], "a head GitHub did not pass does not spend the Mac's time"
-    assert _touched(calls) == []
-    calls = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
-
-    def refuse(head: str, changed: list[str]) -> None:
-        raise merge_pr.MergeRefused("1 browser tests failed on this Mac")
-
-    monkeypatch.setattr(merge_pr, "_browser_check", refuse)
-    with pytest.raises(merge_pr.MergeRefused, match="browser tests failed"):
-        merge_pr.merge(7, "squash")
-    assert _touched(calls) == []
-    calls = _install(monkeypatch, _answers(_OURS, "docs/other.md\n"), False, frozenset())
-    monkeypatch.setattr(merge_pr, "_browser_check", lambda head, changed: ran.append(head))
     assert merge_pr.merge(7, "squash") == 0
-    assert ran == ["abc123"]
+    assert _touched(calls) == [
+        ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"]
+    ]
 
 
 def test_the_docstring_says_the_rule() -> None:
     doc = merge_pr.__doc__
     assert "each of ios.yml and smoke-macos.yml" in doc and "refuses the merge" in doc
-    assert "browser.yml is not one of them" in doc and "both must hold" in doc
+    assert "browser.yml is not one of them" in doc and "does not rerun browser tests" in doc
     assert "no merge waits for them" not in doc
 
 
