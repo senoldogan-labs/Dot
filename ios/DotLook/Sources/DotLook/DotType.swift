@@ -128,11 +128,13 @@ extension View {
     }
 }
 
-/// A line of text in a Dot type role, cased as the role asks in the current locale. The words are the caller's,
-/// already in the language to show; colour is the caller's too, picked by the role's `colourRole`.
+/// A line of text in a Dot type role, cased as the role asks in the environment's locale (the app's chosen
+/// language, which may differ from the system's). The words are the caller's, already in the language to show;
+/// colour is the caller's too, picked by the role's `colourRole`.
 public struct DotText: View {
     let text: String
     let role: DotType
+    @Environment(\.locale) private var locale
 
     public init(_ text: String, role: DotType) {
         self.text = text
@@ -140,7 +142,7 @@ public struct DotText: View {
     }
 
     public var body: some View {
-        Text(role.cased(text, locale: .current))
+        Text(role.cased(text, locale: locale))
             .dotType(role)
     }
 }

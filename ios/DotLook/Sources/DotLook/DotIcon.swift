@@ -103,7 +103,7 @@ public enum DotIcon: String, CaseIterable, Sendable {
     /// DotLook's resource bundle, found once through `LookResources`; `nil` (and one log line) when it is not in the
     /// app, so a missing bundle shows in the log instead of as a crash.
     static let bundle: Bundle? = {
-        do {
+        do throws(LookResourcesError) {
             return try LookResources.bundle()
         } catch {
             Logger(subsystem: "dev.dot.look", category: "icons")
