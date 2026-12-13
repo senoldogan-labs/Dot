@@ -1,11 +1,8 @@
 """Which of the long UI suites a pull request runs on GitHub, and which of them a merge waits for (item 3039).
 
 The browser tests (browser.yml), the iPhone app's UI tests (ios.yml) and the offline smoke tests on macOS
-(smoke-macos.yml) run every night. The owner's decision of 2026-12-09 replaces the night-only rule of item 2723: a break
-must show before a merge, not the next morning, because merges broke `main` for days. The browser tests are the part
-the owner's Mac runs before each merge (item 3040, scripts/merge_pr.py and scripts/browser_local.py): GitHub would have
-spent about 4,000 macOS runner-minutes a day on them against five runners, and queued every merge for hours. GitHub
-keeps what the Mac cannot do on its own quickly: the iPhone compile and UI tests, and the smoke tests on macOS. Each of
+(smoke-macos.yml) run every night. Pull requests also run selected iPhone and macOS smoke jobs on GitHub (item 3039).
+The merge waits for those jobs, not for a separate local browser run (item 3090). Each of
 those two workflows starts for every pull request, asks this script in a Linux `select` job, and runs its macOS jobs for
 what the script names alone: a change that touches no iPhone or macOS-facing file selects nothing, and the run is the
 one Linux job. `scripts/merge_pr.py` waits for the selected runs (:func:`touches`).
@@ -226,7 +223,7 @@ def smoke_from_plan(plan: dict[str, object]) -> tuple[bool, list[str]]:
 
 # What a merge waits for.
 
-# browser.yml is not here: a pull request's browser tests run on the owner's Mac (item 3040), not on GitHub.
+# browser.yml runs at night or by dispatch, not as a required pull request workflow.
 UI_WORKFLOWS: tuple[str, ...] = ("ios.yml", "smoke-macos.yml")
 
 
