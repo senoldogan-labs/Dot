@@ -200,9 +200,10 @@ func mascotToolWords(_ tool: String) -> String {
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
 }
 
-/// Whether a run's status says it is over (pure): its memory calls are then history, not Dot at work now.
+/// Whether a run's status says it is over (pure), as the engine reads an end: its memory calls are then history. A
+/// blocked run waits on the owner and is not over.
 func mascotRunIsOver(_ status: String) -> Bool {
-    ["done", "failed", "cancelled", "blocked"].contains(status)
+    ["done", "failed", "cancelled"].contains(status)
 }
 
 /// What VoiceOver hears of the mascot's state (pure): one plain word per engine state, so a hero that shows the
