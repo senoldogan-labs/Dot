@@ -660,3 +660,19 @@ def test_native_gate_paths_match_the_workflow_selector() -> None:
         selected = re.search(rf"{job}=false\s+if [^\n]*\| grep -qE\s*(?:\\\s*)?'([^']+)'", selector[1])
         assert selected is not None, job
         assert selected[1] == paths, job
+
+
+def test_the_selectors_log_is_read_with_its_colours_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A job's log holds the ANSI colours of its echoed script lines: gh prints it only with
+    ``--allow-escape-sequences``, and without the flag every zero-smoke selection was refused (item 3089)."""
+    calls: list[list[str]] = []
+
+    def run(argv: list[str]) -> str:
+        calls.append(list(argv))
+        return "\x1b[36;1m  echo smoke\x1b[0m\n2026-12-13T15:05:21.6927561Z smoke on macOS: 0 files\n"
+
+    monkeypatch.setattr(merge_pr, "_run", run)
+    jobs: list[merge_pr.NativeJob] = [merge_pr.NativeJob("select", "completed", "success", 151119453485)]
+    log: str = merge_pr._smoke_selection_log(jobs)
+    assert calls == [["gh", "api", "--allow-escape-sequences", "repos/{owner}/{repo}/actions/jobs/151119453485/logs"]]
+    assert merge_pr.missing_native_jobs("smoke-macos.yml", ["src/dotagent/agent/loop.py"], jobs, log) == ()

@@ -441,7 +441,8 @@ def _smoke_selection_log(jobs: list[NativeJob]) -> str:
     if _job_result(jobs, "smoke") not in {"missing", "skipped"} or _job_result(jobs, "select") != "success":
         return ""
     job_id: int = next(job.job_id for job in jobs if job.name == "select")
-    return _run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
+    # A job's log carries the colours of its echoed script lines, which gh refuses to print without this flag.
+    return _run(["gh", "api", "--allow-escape-sequences", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
 
 
 def _ui_refusals(head: str, changed: list[str]) -> list[str]:
