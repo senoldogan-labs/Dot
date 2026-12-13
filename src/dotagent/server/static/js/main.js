@@ -32,6 +32,7 @@ import { listedAs } from "./settingstabs.js";
 import { LAST_CHAT_KEY, openedAtLastChat, readPref, writePref } from "./prefs.js";
 import { applyStoredScheme, applyStoredTheme, followBarColour } from "./theme.js";
 import { attempt, detailsFold, toast, toastError } from "./ui.js";
+import { BROWSER, loadView } from "./viewload.js";
 import { openingCurtain, PAGE_READY_EVENT } from "./waiting.js";
 import * as runs from "./views/runs.js";
 
@@ -149,33 +150,6 @@ function findRoute(path) {
     }
   }
   return null;
-}
-
-/**
- * The code of a page loaded on demand (`load`). A phone with no link at all cannot fetch it, and the browser keeps that
- * failure for every later import of the same module of this document: the page waits for the link and then loads Dot
- * again, as its reads wait for it (item 1521), instead of covering the screen with an error the link coming back would not
- * take away (a page left in the meantime is not loaded again). A failure with a link is the page's own and is thrown.
- */
-async function loadView(load) {
-  try {
-    return await load();
-  } catch (error) {
-    if (navigator.onLine) {
-      throw error;
-    }
-    const waiting = location.hash;
-    window.addEventListener(
-      "online",
-      () => {
-        if (location.hash === waiting) {
-          location.reload();
-        }
-      },
-      { once: true },
-    );
-    return new Promise(() => undefined);
-  }
 }
 
 /** Where Dot opens: the chat screen the owner was on last (`LAST_CHAT_KEY`), else New chat. */
@@ -743,7 +717,7 @@ function beginSession() {
       onBeforeLeave: (hook) => leaving.onBeforeLeave(hook),
     };
     try {
-      const view = found.route.view ?? (await loadView(found.route.load));
+      const view = found.route.view ?? (await loadView(found.route.load, BROWSER));
       if (ticket !== asked) {
         return;
       }

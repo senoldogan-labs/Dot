@@ -286,6 +286,10 @@ jobs:
       # its date a day and never ahead. How old a proof is is checked by maturity.yml, never here.
       - name: Maturity
         run: uv run python scripts/check_maturity.py
+      # The function size ratchet (item 3081): a function that grew past its baseline, or is over a limit and not on
+      # it, fails here as it fails scripts/check.sh.
+      - name: Function size
+        run: uv run python scripts/check_function_size.py
       - name: Format
         run: uv run ruff format --check src tests
       - name: Lint
@@ -583,7 +587,7 @@ jobs:
           # The desktop checks read desktop/, the iPhone engine its Mac window links, and their workflow, which the gate
           # calls; zizmor reads all of .github/.
           desktop=false
-          if printf '%s\n' "$files" | grep -qE '^(desktop/|ios/DotEngine/|\.github/workflows/(desktop|gate)\.yml$)'; then
+          if printf '%s\n' "$files" | grep -qE '^(desktop/|ios/DotEngine/|ios/DotLook/|\.github/workflows/(desktop|gate)\.yml$)'; then
             desktop=true
           fi
           workflows=false
@@ -593,7 +597,7 @@ jobs:
           # The iPhone engine's tests (`engine` below) read ios/DotEngine/, the sync contract and the shared fixture.
           engine=false
           if printf '%s\n' "$files" | grep -qE \
-            '^(ios/DotEngine/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
+            '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
             engine=true
           fi
           echo "desktop: $desktop, workflows: $workflows, engine: $engine"
@@ -760,6 +764,9 @@ jobs:
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: swift test
         working-directory: ios/DotEngine
+        run: swift test
+      - name: swift test (DotLook)
+        working-directory: ios/DotLook
         run: swift test
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes

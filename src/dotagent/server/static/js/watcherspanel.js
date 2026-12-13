@@ -45,12 +45,12 @@ function minutesText(view) {
 function soon(ts) {
   const seconds = ts - Date.now() / 1000;
   if (seconds < 45) {
-    return "now";
+    return t("watcherspanel.soonNow");
   }
   if (seconds < 3600) {
-    return `in ${Math.round(seconds / 60)}m`;
+    return t("watcherspanel.soonMinutes", { round: Math.round(seconds / 60) });
   }
-  return `in ${Math.round(seconds / 3600)}h`;
+  return t("watcherspanel.soonHours", { round: Math.round(seconds / 3600) });
 }
 
 /** The line of a row that says how its looks go: the last, the next and what the last came to. */
