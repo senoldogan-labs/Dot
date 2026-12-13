@@ -568,7 +568,8 @@ may be made), each asking the policy for what a delegation asks:
   whoever made the first two, goes to you instead of a fourth when it is sent back, and so does a reassignment after six
   tries in all. An escalated order is yours: the lead can only cancel it. You answer it on the Agents page, on the
   web or on the phone (item 3047): your answer sends it back to the lead's review with your words in its note, told
-  to the lead as a try's end is, and Drop cancels it.
+  to the lead as a try's end is, and Drop cancels it. On the phone, a refused answer keeps what you typed and
+  shows why it was not sent. If the phone cannot load waiting orders, it shows the error even with no rows.
 
 An order is `assigned` (recorded, its run starting), `working`, `in_review` (a try ended, or ran past its due time, or
 failed, and the lead has not judged it), `returned`, `accepted`, `escalated` or `cancelled`; the store refuses any other

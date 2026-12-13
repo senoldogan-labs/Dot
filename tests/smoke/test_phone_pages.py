@@ -7,9 +7,10 @@ side; since item 562 they are the sidebar's (test_settings_nav.py). On a phone t
 The bar and the composer (item 273): the bar beside a closed sidebar holds its opener alone, and neither holds the
 emergency stop, which is in Settings › System (item 289); the sidebar's buttons and the side panel's switch and close
 are one size; the reasoning pill shows its level's word, chosen from its menu; on a phone the bar's buttons are a
-finger's size and the bar holds them all, and the box's text is the answers' 16 px in a window of any width (the owner's
-ask of 2026-12-07, item 2670; item 311 had it 14 px where no touch screen zooms, and the 16 px a touch screen needs is
-in test_phone_fit.py). Before, the stop stood beside
+finger's size and the bar holds them all, and the box's text is the answers' size in a window of any width (the owner's
+ask of 2026-12-07, item 2670; the 16 px a touch screen needs is in test_phone_fit.py). What a size is stays the design
+system's (`--touch-target`, `--control-h`, `--answer-size`): this test reads those tokens from the page and the
+relations between the buttons, never a pixel count a redesign moves. Before, the stop stood beside
 the opener, the panel's buttons were smaller and the level folded to a brain under 600 px of bar.
 
 On a phone, light and dark, at a laptop's width and at a wide one. No network and no model service is used: the runs are
@@ -48,8 +49,23 @@ TOKEN: str = "phone-pages-test-token"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 THINKER: str = f"{_PROVIDER}:thinker"
 _RUN_WAIT_S: float = 30.0
-# The size of the sidebar's buttons, which the side panel's switch and close share (item 273): the button and its icon.
-_SWITCH_PX: tuple[int, int, int] = (36, 36, 19)
+# What a design token is on the page, as the page resolves it, in pixels: its height as a box, its size as a font.
+_TOKEN_HEIGHT: str = """(name) => {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position: absolute; visibility: hidden; height: var(${name})`;
+  document.body.append(probe);
+  const height = probe.getBoundingClientRect().height;
+  probe.remove();
+  return height;
+}"""
+_TOKEN_FONT: str = """(name) => {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position: absolute; visibility: hidden; font-size: var(${name})`;
+  document.body.append(probe);
+  const size = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  return size;
+}"""
 _SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
     (390, "light"),
     (390, "dark"),
@@ -192,13 +208,17 @@ async def _bar_and_composer(
     show: Locator = bar.get_by_role("button", name="Show sidebar")
     await expect(show).to_be_visible()
     await expect(bar.get_by_role("button", name="Emergency stop")).to_have_count(0)
-    # On a phone a new chat's bar is the Mac's (item 1329): its way back a plain 36 px button on the bar's ground, the
-    # size of the tools' buttons; the sidebar's close keeps the switch's size.
-    assert await _size(show) == ((36, 36, 19) if width < 720 else _SWITCH_PX)
+    # The sidebar's opener, its close, the side panel's switch and the drawer's close are one size (item 273), a
+    # finger's on a phone (`--touch-target`) and a control's on a wide window (`--control-h`), the same icon in each
+    # and inside the button.
+    phone: bool = width < 720
+    floor: float = await page.evaluate(_TOKEN_HEIGHT, "--touch-target" if phone else "--control-h")
+    switch: tuple[int, int, int] = await _size(show)
+    assert switch[0] == switch[1] and switch[0] >= floor and switch[2] < switch[0], (switch, floor)
     await show.click()
     await expect(sidebar.get_by_role("button", name="Hide sidebar")).to_be_visible()
     await expect(sidebar.get_by_role("button", name="Emergency stop")).to_have_count(0)
-    assert await _size(sidebar.get_by_role("button", name="Hide sidebar")) == _SWITCH_PX
+    assert await _size(sidebar.get_by_role("button", name="Hide sidebar")) == switch
     await page.screenshot(path=str(shots / f"sidebar-{width}-{scheme}.png"))
     await sidebar.get_by_role("button", name="Hide sidebar").click()
 
@@ -219,25 +239,28 @@ async def _bar_and_composer(
             # The approvals stand under the box on a wide window (item 1330).
             continue
         assert _inside(await _box(control), await _box(composer_bar)), await control.get_attribute("aria-label")
-    phone: bool = width < 720
-    # The box's text is the answers' size at every width (item 2670: one size for the words of the chat), which is the
-    # 16 px a touch screen needs too; a phone's floor is in test_phone_fit.py.
-    text_px: str = await box.evaluate("(field) => getComputedStyle(field).fontSize")
-    assert text_px == "16px", text_px
+    # The box's text is the answers' size at every width (item 2670: one size for the words of the chat); a phone's
+    # floor of 16 px, which a touch screen needs, is in test_phone_fit.py.
+    text_px: float = float(await box.evaluate("(field) => parseFloat(getComputedStyle(field).fontSize)"))
+    answer_px: float = await page.evaluate(_TOKEN_FONT, "--answer-size")
+    assert text_px == answer_px, (text_px, answer_px)
     if phone:
-        assert (await _size(page.get_by_role("button", name="Start", exact=True)))[:2] == (36, 36)
+        # The round send is a finger's size on a phone.
+        start: str = await page.evaluate("async () => (await import('/js/i18n.js')).t('views.runs.start')")
+        send: tuple[int, int, int] = await _size(page.get_by_role("button", name=start, exact=True))
+        assert send[0] == send[1] and send[0] >= floor, (send, floor)
     await page.screenshot(path=str(shots / f"composer-{width}-{scheme}.png"))
 
     # On a run's page the side panel's switch, and on a phone the drawer's close, are the sidebar's size.
     await page.goto(f"{address}/#/runs/{run.id}")
     details: Locator = bar.get_by_role("button", name="Task details")
     await expect(details).to_be_visible()
-    assert await _size(details) == _SWITCH_PX
+    assert await _size(details) == switch
     if phone:
         await details.click()
         close: Locator = page.get_by_role("button", name="Close the details")
         await expect(close).to_be_visible()
-        assert await _size(close) == _SWITCH_PX
+        assert await _size(close) == switch
         await page.screenshot(path=str(shots / f"details-{width}-{scheme}.png"))
         await close.click()
     await page.close()

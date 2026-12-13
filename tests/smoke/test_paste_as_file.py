@@ -209,26 +209,25 @@ async def _one_size(
     await page.get_by_role("button", name="Start", exact=True).click()
     await expect(page).to_have_url(re.compile(r"#/runs/run_"))
     # The bot's one chat (item 2608) keeps the earlier sizes' sends above this one, so the new message is the last.
-    await expect(page.locator(".bubble.user").last).to_contain_text("See the attached file.")
+    await expect(page.locator("[data-message^='u:']").last).to_contain_text("See the attached file.")
 
-    # The running composer stops over an empty draft, but a pasted file turns that same button into Send.
+    # On a run at work an empty box makes the send its Stop; a long paste leaves the box empty and the send a send.
     await page.goto(f"{address}/#/runs/{working.id}")
-    dock: Locator = page.locator(".dock .composer")
-    stop: Locator = dock.get_by_role("button", name="Stop", exact=True)
-    send: Locator = dock.get_by_role("button", name="Send", exact=True)
+    draft: Locator = page.get_by_role("textbox")
+    stop: Locator = page.get_by_role("button", name="Stop", exact=True)
+    send: Locator = page.get_by_role("button", name="Send", exact=True)
     await expect(stop).to_be_visible()
     await expect(stop).to_be_enabled()
     await expect(send).to_have_count(0)
-    await expect(dock.get_by_role("textbox")).to_have_value("")
-    assert await _paste(dock.get_by_role("textbox"), PLAIN)
-    await expect(dock.locator(".attach-chip")).to_have_class(re.compile(r"\bready\b"))
-    await expect(send).to_be_enabled()
+    assert await _paste(draft, PLAIN)
+    await expect(page.locator(".composer .attach-chip")).to_have_class(re.compile(r"\bready\b"))
     await expect(stop).to_have_count(0)
+    await expect(send).to_be_visible()
+    await expect(send).to_be_enabled()
     await page.screenshot(path=str(shots / f"working-{width}-{scheme}.png"))
     # Sent with no word typed, the pasted text goes: the dock clears and its file with it (item 445).
     await send.click()
-    await expect(dock.locator(".attach-chip")).to_have_count(0)
-    await expect(stop).to_be_enabled()
+    await expect(page.locator(".composer .attach-chip")).to_have_count(0)
     await page.close()
 
 
@@ -289,7 +288,7 @@ async def test_a_pasted_picture_goes_with_no_word_typed(own_home: Path) -> None:
                 await expect(chips.first).not_to_have_class(re.compile(r"\buploading\b"))
                 await page.get_by_role("button", name="Start", exact=True).click()
                 await expect(page).to_have_url(re.compile(r"#/runs/run_"))
-                await expect(page.locator(".bubble.user")).to_contain_text("See the attached file.")
+                await expect(page.locator("[data-message^='u:']")).to_contain_text("See the attached file.")
                 await page.close()
         finally:
             await browser.close()

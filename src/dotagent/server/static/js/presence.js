@@ -162,6 +162,13 @@ export function buildDay() {
         return node;
       }),
     );
+    // A section that left Today leaves nothing behind: its detached node and rows are let go.
+    const standing = new Set(sections.map(({ key }) => key));
+    for (const key of keptSections.keys()) {
+      if (!standing.has(key)) {
+        keptSections.delete(key);
+      }
+    }
   }
 
   // The newest read paints: the first live's read may answer before the one the page took as it opened.

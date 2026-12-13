@@ -140,15 +140,15 @@ def render_saved(result: Replacing) -> str:
     if result.kept:
         lines.append(
             "These notes of the same fact stay as they are: they may outlast the new note, belong to the owner, or "
-            "be protected from an update based on outside content. To correct one permanently, use memory_update "
-            "(the owner decides) or tell the owner:"
+            "be protected from an update based on outside content. To correct one permanently, call memory "
+            "with action update (the owner decides) or tell the owner:"
         )
         lines.extend(f"- {render_note(record)}" for record in result.kept)
     if saved.similar:
         lines.append(
             "These saved notes say nearly the same. If one is outdated or contradicts the new note, "
-            "remove it with memory_forget (next time give both notes the same subject, and the newer replaces the "
-            "older):"
+            "remove it with memory, action forget (next time give both notes the same subject, and the newer replaces "
+            "the older):"
         )
         lines.extend(f"- {render_note(hit.record)}" for hit in saved.similar)
     return "\n".join(lines)
