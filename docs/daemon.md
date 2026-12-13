@@ -1886,7 +1886,10 @@ the agent itself. On a Mac that has no Dot, the shell installs one first (**Inst
   The window follows Dot's language
   (`[desktop_app] language`). On older macOS, or when the library cannot be loaded, the shell shows the web UI as before.
   `desktop/run-workspace.sh` builds and opens a development bundle, and `desktop/test-workspace.sh` runs the window's
-  tests against a throwaway `ios/Next/scripts/e2e_daemon.py`.
+  tests against a throwaway `ios/Next/scripts/e2e_daemon.py`. Its look (the mascot's clips and still, the outline
+  icons and their licence) comes from `ios/DotLook`, the package the iPhone app shares (item 3056). Its resources ship
+  as `Contents/Resources/DotLook_DotLook.bundle`, found by DotLook's `LookResources`, and `desktop/release.sh`
+  refuses an app without them.
 - **Installing Dot** (item 575). With no Dot on the Mac, the app has no daemon to connect to, and it makes one. Its
   window is the page **Set up Dot** (`desktop/ui/installer.html`, bundled with the app, in the look of the down page),
   in a window of its own, and it is shown only when nothing of Dot is here: no launchd job of Dot's, no daemon that

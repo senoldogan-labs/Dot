@@ -37,7 +37,8 @@
     "macOS": {
       "frameworks": ["../.build/bundle/libDotWorkspace.dylib"],
       "files": {
-        "Resources/tr.lproj/Localizable.strings": "../Resources/tr.lproj/Localizable.strings"
+        "Resources/tr.lproj/Localizable.strings": "../Resources/tr.lproj/Localizable.strings",
+        "Resources/DotLook_DotLook.bundle": "../.build/bundle/DotLook_DotLook.bundle"
       },
       "minimumSystemVersion": "13.0",
       "hardenedRuntime": true,
