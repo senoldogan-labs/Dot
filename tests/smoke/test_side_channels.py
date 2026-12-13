@@ -136,6 +136,21 @@ async def imessage(runtime: Runtime, manager: RunManager, replies: Replies, gard
     return thread
 
 
+async def _words(page: Page, key: str, **values: str | int) -> str:
+    """What the page itself says for ``key``: the test looks for a control, a section or a note by the words the page
+    gives it, so a change of wording moves both."""
+    words: str = await page.evaluate(
+        "([key, values]) => import('/js/i18n.js').then((i18n) => i18n.t(key, values))", [key, values]
+    )
+    assert words, key
+    return words
+
+
+def _heading(name: str, count: int) -> re.Pattern[str]:
+    """The label of a section of the sidebar: its name and how many chats it holds."""
+    return re.compile(rf"^\s*{re.escape(name)}\W*{count}\s*$")
+
+
 async def _open(browser: Browser, address: str, width: int, scheme: Literal["light", "dark"] = "light") -> Page:
     """A page on the sidebar: on a phone the sidebar is shown first."""
     context = await browser.new_context(
@@ -144,14 +159,14 @@ async def _open(browser: Browser, address: str, width: int, scheme: Literal["lig
     page: Page = await context.new_page()
     await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
     if width < 860:
-        await page.get_by_role("button", name="Show sidebar").click()
+        await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
     return page
 
 
 async def _reopen(page: Page, width: int) -> None:
     await page.reload()
     if width < 860:
-        await page.get_by_role("button", name="Show sidebar").click()
+        await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
 
 
 async def _fits(page: Page, what: str) -> None:
@@ -191,7 +206,7 @@ async def test_the_chats_of_a_channel_stand_at_the_foot_with_a_count_and_not_amo
         # Its section: the name and how many, with no mark (item 828), then its chat as any chat's row is, opening its
         # latest run.
         await expect(_section(page)).to_have_count(1)
-        await expect(_section(page).locator("> .side-label")).to_have_text("iMessage 1")
+        await expect(_section(page).locator("> .side-label")).to_have_text(_heading("iMessage", 1))
         await expect(_section(page).locator("> .side-label svg")).to_have_count(1)  # the chevron alone
         await expect(_fold(page)).to_have_attribute("aria-expanded", "true")
         row: Locator = _section(page).locator(".side-chat")
@@ -227,12 +242,12 @@ async def test_the_section_folds_and_keeps_its_fold_over_a_reload(
         await _fold(page).click()
         await expect(_fold(page)).to_have_attribute("aria-expanded", "false")
         await expect(row).to_have_count(0)
-        await expect(_section(page).locator("> .side-label")).to_have_text("iMessage 1")
+        await expect(_section(page).locator("> .side-label")).to_have_text(_heading("iMessage", 1))
         # The chat nobody has read: its dot stands on the label while it is folded, and it is told to a screen reader.
         dot: Locator = _section(page).locator("> .side-label .side-label-dot")
         await expect(dot).to_be_visible()
-        await expect(dot).to_have_attribute("aria-label", "unread")
-        await expect(_section(page).locator("> .side-label")).to_have_text("iMessage 1")
+        await expect(dot).to_have_attribute("aria-label", await _words(page, "side.unread"))
+        await expect(_section(page).locator("> .side-label")).to_have_text(_heading("iMessage", 1))
         await page.screenshot(path=str(tmp_path / f"side-channel-folded-{width}.png"))
         folds: object = json.loads(await page.evaluate(f"() => localStorage.getItem('{_FOLDS}')"))
         assert isinstance(folds, dict) and folds.get("imessage") is True
@@ -300,7 +315,7 @@ async def test_a_chat_at_work_stands_under_working_as_every_chat_does_and_comes_
             replies.gate = None
             # Once it rests it is back in its section, and Working is gone.
             await expect(working).to_have_count(0)
-            await expect(_section(page).locator("> .side-label")).to_have_text("iMessage 1")
+            await expect(_section(page).locator("> .side-label")).to_have_text(_heading("iMessage", 1))
             await expect(_section(page).locator(".side-badge-face .avatar[data-living]")).to_have_count(0)
             await page.context.close()
         finally:
@@ -315,7 +330,7 @@ async def test_a_search_finds_the_chats_of_a_channel_folded_or_not(
 ) -> None:
     for width in _WIDTHS:
         page: Page = await _open(browser, address, width)
-        search: Locator = page.get_by_role("searchbox", name="Search chats")
+        search: Locator = page.get_by_role("searchbox", name=await _words(page, "side.search"))
         await _fold(page).click()
         await expect(_section(page).locator(".side-chat")).to_have_count(0)
         # Folded, the section shows what a search finds in it; the list shows what it finds there.
@@ -329,7 +344,9 @@ async def test_a_search_finds_the_chats_of_a_channel_folded_or_not(
         # "it" of an answer), and the list says nothing while it shows finds. The finds say "Searching…" while the
         # Mac looks, and go once it found nothing: in the end the one note left is the list's.
         await search.fill("xyzzy")
-        await expect(page.locator("#sidebar .side-note")).to_have_text(["No chat matches “xyzzy”."])
+        await expect(page.locator("#sidebar .side-note")).to_have_text(
+            [await _words(page, "sidebar.noMatch", query="xyzzy")]
+        )
         await expect(_section(page)).to_have_count(0)
         # Enter opens the first chat the search found, in a section as in the list.
         await search.fill("imess")
@@ -337,7 +354,7 @@ async def test_a_search_finds_the_chats_of_a_channel_folded_or_not(
         await expect(page).to_have_url(re.compile(r"#/runs/run_\w+$"))
         if width < 860:
             # On a phone the drawer closes once a chat is opened.
-            await page.get_by_role("button", name="Show sidebar").click()
+            await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
         # With the search gone the section is folded as the owner left it.
         await search.fill("")
         await expect(_fold(page)).to_have_attribute("aria-expanded", "false")
@@ -354,14 +371,14 @@ async def test_a_pinned_chat_of_a_channel_stays_under_pinned_where_the_owner_put
         for width in _WIDTHS:
             page: Page = await _open(browser, address, width)
             days: Locator = page.locator("#sidebar .side-runs")
-            await expect(days.locator(".side-group > .side-label")).to_have_text(["Pinned"])
+            await expect(days.locator(".side-group > .side-label")).to_have_text([await _words(page, "side.pinned")])
             await expect(days.locator(".side-group").first.locator(".side-run-goal")).to_have_text(["iMessage"])
             await expect(_section(page)).to_have_count(0)
             await page.context.close()
     finally:
         await runtime.store.pin_thread(imessage.id, False)
     page = await _open(browser, address, 1280)
-    await expect(_section(page).locator("> .side-label")).to_have_text("iMessage 1")
+    await expect(_section(page).locator("> .side-label")).to_have_text(_heading("iMessage", 1))
     await page.context.close()
 
 
@@ -380,11 +397,17 @@ async def test_choosing_chats_to_delete_includes_the_chat_of_a_channel_and_the_a
         # Choosing: a box for each chat, the section's included, and Select all counts both.
         await _fold(page).click()
         await last.click(button="right")
-        await page.get_by_role("menu").get_by_role("menuitem", name="Select", exact=True).click()
+        await (
+            page.get_by_role("menu")
+            .get_by_role("menuitem", name=await _words(page, "sidebar.select"), exact=True)
+            .click()
+        )
         await expect(page.locator("#sidebar input.side-check")).to_have_count(2)
         await expect(_section(page).locator("input.side-check")).to_have_count(1)
-        await page.get_by_role("button", name="Select all").click()
-        await expect(page.locator("#sidebar .side-count")).to_have_text("2 chats selected")
+        await page.get_by_role("button", name=await _words(page, "sidebar.selectAll")).click()
+        await expect(page.locator("#sidebar .side-count")).to_have_text(
+            await _words(page, "sidebar.selectedMany", count=2)
+        )
         await page.keyboard.press("Escape")
         await expect(page.locator("#sidebar input.side-check")).to_have_count(0)
         # The fold the owner left is back, as the days are.
@@ -413,7 +436,9 @@ async def test_dots_own_chats_are_in_no_list_unless_they_work_or_are_pinned_and_
     await runtime.store.pin_thread(own.id, True)
     try:
         page = await _open(browser, address, 1280)
-        await expect(page.locator("#sidebar .side-runs > .side-group > .side-label")).to_have_text(["Pinned"])
+        await expect(page.locator("#sidebar .side-runs > .side-group > .side-label")).to_have_text(
+            [await _words(page, "side.pinned")]
+        )
         await expect(page.locator(goals)).to_have_text(["Tidy the notes", "Plan the garden"])
         await page.context.close()
     finally:
@@ -506,15 +531,15 @@ async def test_a_swipe_hides_a_chat_under_hidden_and_a_swipe_there_brings_it_bac
     )
     page: Page = await context.new_page()
     await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-    await page.get_by_role("button", name="Show sidebar").click()
+    await page.get_by_role("button", name=await _words(page, "shell.showSidebar")).click()
     sidebar: Locator = page.locator("#sidebar")
     row: Locator = sidebar.locator(f".side-runs .side-chat[data-chat={run.thread_id}]")
     await expect(row).to_have_count(1)
     await row.evaluate(_SWIPE_LEFT)
     await expect(row).to_have_count(0)
-    await expect(page.locator(".toast", has_text="Chat hidden.")).to_be_visible()
+    await expect(page.locator(".toast", has_text=await _words(page, "sidebar.chatHidden"))).to_be_visible()
     hidden: Locator = sidebar.locator(".side-channels section[data-channel=hidden]")
-    await expect(hidden.locator("> .side-label")).to_have_text("Hidden 1")
+    await expect(hidden.locator("> .side-label")).to_have_text(_heading(await _words(page, "side.hidden"), 1))
     await expect(sidebar).to_be_visible()
     assert (await runtime.store.get_thread(run.thread_id)).id == run.thread_id
     await hidden.locator("> .side-label .side-fold").click()
@@ -537,15 +562,17 @@ async def test_the_chats_have_no_heading_and_no_select_button_over_the_first(
     sidebar: Locator = page.locator("#sidebar")
     await expect(sidebar.get_by_role("heading", name="Chats")).to_have_count(0)
     await expect(sidebar.locator(".side-runs h3.side-label")).to_have_count(0)
-    await expect(sidebar.get_by_role("button", name="Select", exact=True)).to_have_count(0)
+    await expect(sidebar.get_by_role("button", name=await _words(page, "sidebar.select"), exact=True)).to_have_count(0)
     await expect(sidebar.locator("input.side-check")).to_have_count(0)
     first: Locator = sidebar.locator(".side-runs .side-chat a.side-run").first
     await first.click(button="right")
-    await page.get_by_role("menu").get_by_role("menuitem", name="Select", exact=True).click()
+    await (
+        page.get_by_role("menu").get_by_role("menuitem", name=await _words(page, "sidebar.select"), exact=True).click()
+    )
     boxes: Locator = sidebar.locator("input.side-check")
     assert await boxes.count() >= 2
     await expect(sidebar.locator("input.side-check:checked")).to_have_count(1)
-    await expect(sidebar.locator(".side-count")).to_have_text("1 chat selected")
+    await expect(sidebar.locator(".side-count")).to_have_text(await _words(page, "sidebar.selectedOne", count=1))
     await page.keyboard.press("Escape")
     await expect(boxes).to_have_count(0)
     await page.context.close()
@@ -600,11 +627,13 @@ async def test_bots_and_group_chats_stand_in_the_one_list_with_their_faces_and_h
             await page.screenshot(path=str(tmp_path / f"one-list-{width}.png"))
             # Hide the bot: it leaves the list for the Hidden fold, the one Hidden of the sidebar, below every chat.
             await bot.click(button="right")
-            await page.get_by_role("menuitem", name="Hide", exact=True).click()
+            await page.get_by_role("menuitem", name=await _words(page, "sidebar.hideRow"), exact=True).click()
             await expect(bot).to_have_count(0)
             hidden: Locator = sidebar.locator(".side-channels section[data-channel=hidden]")
-            await expect(sidebar.get_by_role("button", name=re.compile(r"^Hidden"))).to_have_count(1)
-            await expect(hidden.locator("> .side-label")).to_have_text("Hidden 1")
+            await expect(
+                sidebar.get_by_role("button", name=re.compile(rf"^{re.escape(await _words(page, 'side.hidden'))}"))
+            ).to_have_count(1)
+            await expect(hidden.locator("> .side-label")).to_have_text(_heading(await _words(page, "side.hidden"), 1))
             below: dict[str, float] = await page.evaluate(_BELOW)
             assert below["rows"] > 2 and below["top"] >= below["lowest"] - 1, below
             await hidden.locator("> .side-label .side-fold").click()
@@ -614,25 +643,25 @@ async def test_bots_and_group_chats_stand_in_the_one_list_with_their_faces_and_h
             assert below["top"] >= below["lowest"] - 1, below
             await _fits(page, f"{width} with the bot under Hidden")
             await hidden.locator(f".side-bot[data-bot='{scribe.id}']").click(button="right")
-            await page.get_by_role("menuitem", name="Unhide", exact=True).click()
+            await page.get_by_role("menuitem", name=await _words(page, "sidebar.unhideRow"), exact=True).click()
             await expect(hidden).to_have_count(0)
             await expect(sidebar.locator(f".side-runs .side-bot[data-bot='{scribe.id}']")).to_have_count(1)
             # Item 2880: a group chat hides the same way, stays hidden after a reload and comes back with Unhide.
             await group.click(button="right")
-            await page.get_by_role("menuitem", name="Hide", exact=True).click()
+            await page.get_by_role("menuitem", name=await _words(page, "sidebar.hideRow"), exact=True).click()
             await expect(group).to_have_count(0)
-            await expect(hidden.locator("> .side-label")).to_have_text("Hidden 1")
+            await expect(hidden.locator("> .side-label")).to_have_text(_heading(await _words(page, "side.hidden"), 1))
             assert (await runtime.store.get_team(team.id)).hidden_at is not None
             await _reopen(page, width)
             await expect(sidebar.locator(".side-runs .side-bot[data-bot='dot']")).to_have_count(1)
             await expect(group).to_have_count(0)
-            await expect(hidden.locator("> .side-label")).to_have_text("Hidden 1")
+            await expect(hidden.locator("> .side-label")).to_have_text(_heading(await _words(page, "side.hidden"), 1))
             if await hidden.locator(f".side-bot[data-team='{team.id}']").count() == 0:
                 await hidden.locator("> .side-label .side-fold").click()
             await expect(hidden.locator(f".side-bot[data-team='{team.id}'] .side-team-faces .avatar")).to_have_count(1)
             await _fits(page, f"{width} with the group chat under Hidden")
             await hidden.locator(f".side-bot[data-team='{team.id}']").click(button="right")
-            await page.get_by_role("menuitem", name="Unhide", exact=True).click()
+            await page.get_by_role("menuitem", name=await _words(page, "sidebar.unhideRow"), exact=True).click()
             await expect(hidden).to_have_count(0)
             while await more.count():
                 await more.first.click()

@@ -518,8 +518,15 @@ async def test_the_tick_puts_the_words_in_the_box_at_once_and_the_settled_ones_a
     await page.evaluate("() => window.__voice.hear([['good mor', false]])")
     await done.click()
     await expect(page.locator(GOAL)).to_have_value("good mor")
-    # The pointer tick deliberately did not focus the box. Place the caret where the owner adds the letters;
-    # focusing a textarea with Playwright can leave its caret at the start on macOS.
+    # The product itself leaves the caret after the words it put (`microphone.js` sets the selection when it writes
+    # them), whether or not the box has the focus: read before anything focuses the box, so that a caret left at the
+    # start fails here and is not hidden by what follows.
+    caret: list[int] = await page.locator(GOAL).evaluate("(box) => [box.selectionStart, box.selectionEnd]")
+    assert caret == [len("good mor")] * 2, caret
+    # The pointer tick deliberately did not focus the box. The owner taps it to add the letters, which puts the caret
+    # where they tap: after the words. A script's `focus()` is not a tap, and the engine on a Mac can put the caret of
+    # a box it focuses that way at the start, so the test sets it where the tap would (the test's way in, not the
+    # product's).
     await page.locator(GOAL).focus()
     await page.locator(GOAL).evaluate("(box) => box.setSelectionRange(box.value.length, box.value.length)")
     await page.locator(GOAL).press_sequentially("ning")

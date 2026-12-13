@@ -77,6 +77,15 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
   assert.equal(isExperimentalConnector("google"), false);
 });
 
+test("the iPhone's unproven tools wear the Experimental badge and its proven reads do not (issue 1959, item 3072)", () => {
+  for (const tool of ["phone_status", "phone_snapshot", "phone_screenshot", "phone_act", "phone_contacts_search"]) {
+    assert.equal(isExperimentalTool(tool), true, tool);
+  }
+  for (const tool of ["phone_calendar_events", "phone_location"]) {
+    assert.equal(isExperimentalTool(tool), false, tool);
+  }
+});
+
 test("a helper's task keeps the last two parts of the paths in it (item 669)", () => {
   assert.equal(
     shortPaths("Görevi başlat. Önce `/Users/dogan/Library/Application Support/Dot/workspace/housestory/brief.md` oku."),

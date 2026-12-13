@@ -7004,16 +7004,24 @@ class Store:
 
     async def _not_waiting(self, message_id: str) -> RunConflict | NotFoundError:
         """Why the queued message ``message_id`` cannot be changed: it is starting as its chat's next run
-        (:meth:`claim_queued`), or it is in no queue."""
+        (:meth:`claim_queued`), it is the owner's answer to a card (:meth:`add_queued_answer`), or it is in no queue."""
         if await self._one("SELECT 1 FROM queue_claims WHERE message_id = ?", (message_id,)) is not None:
             return RunConflict("the message is starting as its chat's next run", {"message_id": message_id})
+        if await self._one("SELECT 1 FROM queued_messages WHERE id = ? AND answers IS NOT NULL", (message_id,)):
+            return RunConflict(
+                "the message is the answer to a question or a kept step, which its card shows as answered: it goes "
+                "on with the task that asked and is neither edited nor taken out",
+                {"message_id": message_id},
+            )
         return NotFoundError("queued message not found", {"message_id": message_id})
 
     @_writing
     async def edit_queued(self, message_id: str, text: str) -> None:
-        """Change the text of a queued message; one starting as its chat's next run is refused (``RunConflict``)."""
+        """Change the text of a queued message; one starting as its chat's next run, or the answer to a card, is refused
+        (``RunConflict``)."""
         cursor = await self._db.execute(
-            "UPDATE queued_messages SET text = ? WHERE id = ? AND id NOT IN (SELECT message_id FROM queue_claims)",
+            "UPDATE queued_messages SET text = ? WHERE id = ? AND answers IS NULL"
+            " AND id NOT IN (SELECT message_id FROM queue_claims)",
             (text, message_id),
         )
         await self._db.commit()
@@ -7022,11 +7030,11 @@ class Store:
 
     @_writing
     async def edit_queued_with_files(self, message_id: str, text: str, attachments: Sequence[str]) -> None:
-        """Change the text of a queued message and the files it carries (item 376); one starting as its chat's next run
-        is refused (``RunConflict``)."""
+        """Change the text of a queued message and the files it carries (item 376); one starting as its chat's next run,
+        or the answer to a card, is refused (``RunConflict``)."""
         cursor = await self._db.execute(
             "UPDATE queued_messages SET text = ?, attachments = ?"
-            " WHERE id = ? AND id NOT IN (SELECT message_id FROM queue_claims)",
+            " WHERE id = ? AND answers IS NULL AND id NOT IN (SELECT message_id FROM queue_claims)",
             (text, ",".join(attachments), message_id),
         )
         await self._db.commit()
@@ -7035,9 +7043,11 @@ class Store:
 
     @_writing
     async def delete_queued(self, message_id: str) -> None:
-        """Take a message out of its chat's queue; one starting as its chat's next run is refused (``RunConflict``)."""
+        """Take a message out of its chat's queue; one starting as its chat's next run, or the answer to a card (which
+        its card reads as answered, and nothing else would carry on), is refused (``RunConflict``)."""
         cursor = await self._db.execute(
-            "DELETE FROM queued_messages WHERE id = ? AND id NOT IN (SELECT message_id FROM queue_claims)",
+            "DELETE FROM queued_messages WHERE id = ? AND answers IS NULL"
+            " AND id NOT IN (SELECT message_id FROM queue_claims)",
             (message_id,),
         )
         await self._forget_removed_queue_modes()

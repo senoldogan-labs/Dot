@@ -412,20 +412,26 @@ async def test_the_two_buttons_of_a_services_key_dialog_do_not_touch(
     page: Page = await _phone(browser, address, "/customize/connectors/github")
     try:
         service: Locator = page.locator('[data-way="mcp"][data-ref="github"]')
-        await service.get_by_role("button", name="Add", exact=True).click(timeout=15_000)
+        # The service's one action is the way to give it its key; it opens the form as a dialog.
+        await service.get_by_role("button").first.click(timeout=15_000)
         dialog: Locator = page.get_by_role("dialog")
         await expect(dialog).to_be_visible()
-        cancel: FloatRect = await _box(dialog.get_by_role("button", name="Cancel"))
-        others: list[FloatRect] = [
+        # Whatever the dialog's foot holds (its close mark aside), buttons that stand side by side keep a gap.
+        feet: list[FloatRect] = [
             await _box(button)
             for button in await dialog.locator("button:not(.modal-close)").all()
-            if await button.is_visible() and (await button.inner_text()).strip() not in {"", "Cancel"}
+            if await button.is_visible() and (await button.inner_text()).strip()
         ]
-        beside: list[FloatRect] = [box for box in others if abs(box["y"] - cancel["y"]) < 4]
-        assert beside, others
-        for box in beside:
-            gap: float = max(box["x"] - (cancel["x"] + cancel["width"]), cancel["x"] - (box["x"] + box["width"]))
-            assert gap >= 4, (cancel, box)
+        pairs: list[tuple[FloatRect, FloatRect]] = [
+            (left, right)
+            for index, left in enumerate(feet)
+            for right in feet[index + 1 :]
+            if abs(left["y"] - right["y"]) < 4
+        ]
+        assert pairs, feet
+        for left, right in pairs:
+            gap: float = max(right["x"] - (left["x"] + left["width"]), left["x"] - (right["x"] + right["width"]))
+            assert gap >= 4, (left, right)
     finally:
         await page.context.close()
 

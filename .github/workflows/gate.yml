@@ -286,6 +286,10 @@ jobs:
       # its date a day and never ahead. How old a proof is is checked by maturity.yml, never here.
       - name: Maturity
         run: uv run python scripts/check_maturity.py
+      # The function size ratchet (item 3081): a function that grew past its baseline, or is over a limit and not on
+      # it, fails here as it fails scripts/check.sh.
+      - name: Function size
+        run: uv run python scripts/check_function_size.py
       - name: Format
         run: uv run ruff format --check src tests
       - name: Lint

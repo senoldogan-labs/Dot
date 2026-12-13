@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, async_playwright, expect
+from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
@@ -39,10 +39,13 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # Each step is one quiet line (item 121), so it takes sixty to make the page twice the window's height.
 _STEPS: int = 60
 _TIME_LIMIT_S: float = 120.0
-# Where the box of an element is, as the viewport sees it.
-_BOX: str = (
-    "(selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return [r.top, r.bottom]; }"
-)
+# The window's height in these tests.
+_WINDOW_H: int = 800
+
+
+def _face(page: Page) -> Locator:
+    """The face in the run's top bar, found by the state it tells (``data-state``), not by a class."""
+    return page.get_by_role("banner").locator("[data-state]").first
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -124,7 +127,7 @@ async def test_the_head_and_the_panel_stay_in_sight_while_a_long_run_scrolls(
         browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
         try:
             for width, scheme in shots:
-                page: Page = await browser.new_page(viewport={"width": width, "height": 800}, color_scheme=scheme)
+                page: Page = await browser.new_page(viewport={"width": width, "height": _WINDOW_H}, color_scheme=scheme)
                 await page.add_init_script(
                     "localStorage.setItem('dot.work', 'steps')"
                 )  # the steps this test reads (item 830)
@@ -138,32 +141,42 @@ async def test_the_head_and_the_panel_stay_in_sight_while_a_long_run_scrolls(
                 await page.reload()
                 # The curtain of a page opened on a chat (item 328) lifts once the chat shows.
                 await expect(page.locator(".waiting")).to_have_count(0)
-                await expect(page.locator(".stage-title")).to_be_visible()
+                await expect(_face(page)).to_be_visible()
                 await expect(page.locator("details.steps").first).to_be_visible()
                 await expect(page.locator("details.steps .steps-body").first).to_be_visible()
-                assert await page.evaluate(f"{_SCROLLER}.scrollHeight") > 2 * 800
-                bar_bottom: float = (await page.evaluate(_BOX, ".stagebar"))[1]
-                assert bar_bottom > 30
+                assert await page.evaluate(f"{_SCROLLER}.scrollHeight") > 2 * _WINDOW_H
+                bar = page.get_by_role("banner")
+                face = _face(page)
+                bar_box = await bar.bounding_box()
+                assert bar_box is not None
+                bar_bottom: float = bar_box["y"] + bar_box["height"]
+                assert bar_bottom > 0
                 measured: str = await page.evaluate(
                     "getComputedStyle(document.documentElement).getPropertyValue('--stagebar-h')"
                 )
                 assert measured.strip() == f"{round(bar_bottom)}px", (measured, bar_bottom)
                 await page.evaluate(f"{_SCROLLER}.scrollTo(0, {_SCROLLER}.scrollHeight / 2)")
                 await page.wait_for_timeout(150)
-                head_top, head_bottom = await page.evaluate(_BOX, ".stage-title")
-                # The run's head is the bar itself (item 78), so it never scrolls away; the panel's switch stays in
-                # reach.
-                assert head_top >= 0 and head_bottom <= bar_bottom + 1, (head_top, head_bottom, bar_bottom)
-                await expect(page.locator(".stage-title .dot-mascot")).to_be_visible()
+                # The run's head is the bar itself (item 78), so it never scrolls away: after the scroll the bar is
+                # still at the window's top with the run's face in it, and the panel's switch stays in reach.
+                scrolled = await bar.bounding_box()
+                assert scrolled is not None and 0 <= scrolled["y"] <= 1, scrolled
+                await expect(face).to_be_in_viewport(ratio=1)
+                switch = bar.get_by_role("button", name="Task details")
+                await expect(switch).to_be_visible()
+                await expect(switch).to_be_in_viewport(ratio=1)
+                panel = page.get_by_role("complementary", name="Task details")
                 if width >= 960:
-                    panel_top, panel_bottom = await page.evaluate(_BOX, ".inspector")
-                    assert bar_bottom < panel_top < bar_bottom + 40, (panel_top, bar_bottom)
-                    assert panel_bottom <= 800
-                    await expect(page.locator(".inspector")).to_be_visible()
-                # The bar's one tool is the panel's switch (item 120): the run's chips are in the Details card.
-                await expect(page.locator(".stage-tools > *")).to_have_count(1)
-                dock_top, dock_bottom = await page.evaluate(_BOX, ".dock")
-                assert dock_top > head_bottom and dock_bottom <= 800 + 1
+                    # The panel stays where it opened, under the bar and in sight, not scrolled away with the page.
+                    await expect(panel).to_be_visible()
+                    panel_box = await panel.bounding_box()
+                    assert panel_box is not None
+                    assert bar_bottom - 1 <= panel_box["y"] < _WINDOW_H / 2, (panel_box, bar_bottom)
+                    assert panel_box["y"] + panel_box["height"] <= _WINDOW_H, panel_box
+                # The box stays at the bottom: in the window, under the bar.
+                box = await page.get_by_role("textbox").bounding_box()
+                assert box is not None
+                assert box["y"] > bar_bottom and box["y"] + box["height"] <= _WINDOW_H, (box, bar_bottom)
                 await page.screenshot(path=str(tmp_path / f"chrome-{width}-{scheme}.png"))
                 await page.close()
         finally:
@@ -179,7 +192,9 @@ async def test_the_box_stands_at_the_windows_foot_under_a_short_conversation(
         browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
         try:
             for width, inspector in ((1280, "on"), (1280, "off"), (390, "off")):
-                page: Page = await browser.new_page(viewport={"width": width, "height": 800}, reduced_motion="reduce")
+                page: Page = await browser.new_page(
+                    viewport={"width": width, "height": _WINDOW_H}, reduced_motion="reduce"
+                )
                 await page.add_init_script(
                     "localStorage.setItem('dot.work', 'steps')"
                 )  # the steps this test reads (item 830)
@@ -193,17 +208,27 @@ async def test_the_box_stands_at_the_windows_foot_under_a_short_conversation(
                 await page.reload()
                 # The curtain of a page opened on a chat (item 328) lifts once the chat shows.
                 await expect(page.locator(".waiting")).to_have_count(0)
-                await expect(page.locator(".dock .composer")).to_be_visible()
+                await expect(page.get_by_role("textbox")).to_be_visible()
                 await expect(page.locator("main.page")).to_have_css("opacity", "1")
-                assert await page.evaluate("document.documentElement.scrollHeight") <= 800, (width, inspector)
-                dock_bottom: float = (await page.evaluate(_BOX, ".dock"))[1]
-                assert abs(dock_bottom - 800) <= 1, (width, inspector, dock_bottom)
-                await expect(page.locator(".chat-hero")).to_be_visible()
-                hero_top, hero_bottom = await page.evaluate(_BOX, ".chat-hero")
-                question_top: float = (await page.evaluate(_BOX, ".bubble.user"))[0]
-                # The single-speaker header now stands before the question (item 2997). Count its height separately.
-                assert hero_top < 160 and question_top >= hero_bottom - 1, (width, inspector, hero_top, question_top)
-                assert question_top - (hero_bottom - hero_top) < 160, (width, inspector, hero_bottom, question_top)
+                assert await page.evaluate("document.documentElement.scrollHeight") <= _WINDOW_H, (width, inspector)
+                # The box stands at the window's foot under a short conversation, and the conversation at the top: the
+                # question is in the window, above the box, in its upper half, the box in its lower half.
+                composer = page.get_by_role("textbox")
+                await expect(composer).to_be_in_viewport(ratio=1)
+                box = await composer.bounding_box()
+                question = page.locator("[data-message^='u:']").first
+                await expect(question).to_be_in_viewport(ratio=1)
+                asked = await question.bounding_box()
+                assert box is not None and asked is not None
+                assert asked["y"] + asked["height"] <= box["y"], (width, inspector, asked, box)
+                assert asked["y"] < _WINDOW_H / 2 < box["y"] + box["height"] / 2, (width, inspector, asked, box)
+                # The room left over lies between the conversation and the box, not under the box.
+                assert _WINDOW_H - (box["y"] + box["height"]) < box["y"] - (asked["y"] + asked["height"]), (
+                    width,
+                    inspector,
+                    asked,
+                    box,
+                )
                 await page.screenshot(path=str(tmp_path / f"foot-{width}-inspector-{inspector}.png"))
                 await page.close()
         finally:

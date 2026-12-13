@@ -3,7 +3,8 @@ with a scripted model: the store still has the run at work, and a run started be
 and, once the late end was stored, move the chat's queue as if it had just ended."""
 
 import asyncio
-from collections.abc import AsyncIterator
+import sqlite3
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 import pytest
@@ -38,11 +39,13 @@ async def login_env() -> dict[str, str]:
 
 
 @asynccontextmanager
-async def _session(login_env: dict[str, str]) -> AsyncIterator[tuple[Runtime, RunManager]]:
+async def _session(
+    login_env: dict[str, str], turns: Sequence[ScriptedTurn] = (_FINISH, _FINISH)
+) -> AsyncIterator[tuple[Runtime, RunManager]]:
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(eval_config(load_default_config()), login_env)
         try:
-            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_FINISH, _FINISH]))
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, list(turns)))
             manager: RunManager = RunManager(runtime)
             try:
                 yield runtime, manager
@@ -87,3 +90,79 @@ async def test_a_chat_whose_last_run_has_an_end_the_store_refused_takes_no_run_u
         second: RunRecord = await _send(manager, first.thread_id)
         async with asyncio.timeout(WAIT_S):
             assert (await manager.wait(second.id)).status == "done"
+
+
+async def test_a_raw_sqlite_error_in_what_a_failed_end_reads_does_not_leave_the_run_at_work(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store's reads raise sqlite's own errors, not ``StoreError``: one raised by the read a run that did not end
+    done makes (``_ended_tainted``) skipped its end altogether, and the run stayed ``running`` until the daemon's next
+    start (item 3070). A model with no reply left makes the run fail."""
+    async with _session(login_env, ()) as (runtime, manager):
+
+        async def unreadable(run_id: str) -> bool:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(manager, "_ended_tainted", unreadable)
+        run: RunRecord = await _send(manager, None)
+        async with asyncio.timeout(WAIT_S):
+            await manager.wait(run.id)
+        stored: RunRecord = await runtime.store.get_run(run.id)
+        assert stored.status == "failed", stored.status
+
+
+async def test_a_raw_sqlite_error_while_the_end_is_written_keeps_it_to_be_stored_later(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _session(login_env) as (runtime, manager):
+        store: Store = runtime.store
+        mark = store.mark_run_ending
+        broken: list[str] = []
+
+        async def failing_once(run_id: str) -> None:
+            if not broken:
+                broken.append(run_id)
+                raise sqlite3.OperationalError("disk I/O error")
+            await mark(run_id)
+
+        monkeypatch.setattr(store, "mark_run_ending", failing_once)
+        run: RunRecord = await _send(manager, None)
+        async with asyncio.timeout(WAIT_S):
+            await manager.wait(run.id)
+        assert broken == [run.id]
+        # The end is kept, not lost with the error: the chat takes no run beside it, and the store takes it later.
+        with pytest.raises(RunConflict, match="its end is stored as soon as the database takes it"):
+            await _send(manager, run.thread_id)
+        assert await manager.store_left_ends() == 1
+        assert (await store.get_run(run.id)).status == "done"
+
+
+async def test_an_end_the_store_refuses_again_does_not_keep_the_ends_after_it_from_being_stored(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _session(login_env) as (runtime, manager):
+        store: Store = runtime.store
+        end_run = store.end_run_as
+        refusing: set[str] = set()
+        ended: list[str] = []
+
+        async def refusing_some(run_id: str, *args: object, **kwargs: object) -> EventRecord | None:
+            if not ended or run_id in refusing:
+                raise StoreError("the disk is full", {})
+            return await end_run(run_id, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(store, "end_run_as", refusing_some)
+        first: RunRecord = await _send(manager, None)
+        second: RunRecord = await _send(manager, None)
+        async with asyncio.timeout(WAIT_S):
+            await manager.wait(first.id)
+            await manager.wait(second.id)
+        # Both ends are left; the store takes the second one only.
+        refusing.add(first.id)
+        ended.append("go")
+        assert await manager.store_left_ends() == 1
+        assert (await store.get_run(first.id)).status == "ending"
+        assert (await store.get_run(second.id)).status == "done"
+        refusing.clear()
+        assert await manager.store_left_ends() == 1
+        assert (await store.get_run(first.id)).status == "done"
