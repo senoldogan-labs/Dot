@@ -37,7 +37,7 @@ a new proof.
 
 How the rows below were seeded (2026-11-25): from the owner's Dot store, read only, since its fresh start on
 2026-10-30: the runs by source and by model and how they ended, the tools' successful calls on real runs, the
-schedules' last firings, the trading days; and from the records under `roadmap/`. No
+schedules' last firings; and from the records under `roadmap/`. No
 content of a run is copied here, only counts and dates.
 
 <!-- maturity:start -->
