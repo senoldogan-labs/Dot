@@ -17,4 +17,12 @@ public enum MascotClip: String, CaseIterable, Sendable {
 
     /// The still's path inside DotLook's bundle.
     public static let stillPath = "Mascot/still.png"
+
+    /// Whether the clip loops; the four reactions play once and hand back to the underlying state.
+    var loops: Bool {
+        switch self {
+        case .memorySaving, .completed, .goalAchieved, .blocked: false
+        default: true
+        }
+    }
 }

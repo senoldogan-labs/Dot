@@ -748,9 +748,10 @@ jobs:
 
   # The iPhone engine's `swift test` for a pull request that changes what it reads (item 2971): an engine test that
   # failed from its first commit went into main and kept ios.yml red all day (AnswerOnceTests, 2026-12-08). This gate job
-  # runs only the engine's tests. The separate ios.yml gives affected, review-ready native changes early compile
-  # feedback; the iPhone UI tests of a pull request are ios.yml's own, by the files it changes, and the whole of them
-  # run at night or by hand. A decision that failed runs the engine job.
+  # runs only the engine's tests, and DotLook's with an iPhone compile of it (item 3065). The separate ios.yml gives
+  # affected, review-ready native changes early compile feedback; the iPhone UI tests of a pull request are ios.yml's
+  # own, by the files it changes, and the whole of them run at night or by hand. A decision that failed runs the
+  # engine job.
   engine:
     needs: [changes, prose]
     if: >-
@@ -771,6 +772,14 @@ jobs:
       - name: swift test
         working-directory: ios/DotEngine
         run: swift test
+      # `swift test` builds DotLook for the Mac alone, so its iPhone branch (the UIViewRepresentable player layer)
+      # compiled in no pull-request check: ios.yml's build runs only once a pull request is ready for review, and a
+      # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065).
+      - name: DotLook for the iPhone
+        working-directory: ios/DotLook
+        run: >-
+          xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
