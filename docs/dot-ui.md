@@ -71,7 +71,8 @@ If the chat is still loading when the opening screen lifts, the sidebar stays wh
   to the left, `rowswipe.js`: a hidden bot stands under Hidden, at the very foot of the sidebar, with the chats the owner hid) and Delete… (Dot is never hidden
   or deleted, and with nothing unread has no menu), a group chat's Mark read, Pin or Unpin, Group settings (its page) and Remove…, each asking as the page of the bot or
   the team does (`botremoval.js`); the list is drawn once the bots are read, so
-  it does not jump under the pointer. A bot's own main chat, its conversation with you, when it has no title of its own or
+  it does not jump under the pointer. The open chat is marked from the chat page's own read of its run, which tells the
+  sidebar the chat's thread (`setRunThread`, item 3025): the sidebar reads no run itself. A bot's own main chat, its conversation with you, when it has no title of its own or
   the bot's name for one, has no row beside the bot's: the bot's row stands for it and is marked while that chat is open
   (item 2921, one row per chat; any other chat of the bot, and one with a title of its own, keeps its row). Then the chats as rows of three lines (the bot's face, still, and name with
   the age, or the live mark of a chat at work, at the right; the title; a last line of the loop mark, the team, what
@@ -114,7 +115,9 @@ If the chat is still loading when the opening screen lifts, the sidebar stays wh
   opening the task clears both (item 2756). The chip always filters; when only one chat is unread, the separate number
   beside Back opens it directly.
 - **The stage bar** (`shell.js`, `stage.js`, `shell.css`): 52 px, sticky, a hairline under it only once the page has scrolled
-  under it (`layout.js`, `data-scrolled`). At the left the sidebar's button (a phone's Back or menu: the edge swipe and the
+  under it (`layout.js`, `data-scrolled`); a chat with Dot, while **Show Dot in chats** is on, has Dot's mascot in the middle
+  of it instead of the breadcrumb and the bar is then 76 px at least (item 3009, `data-centred`; the mascot gives way to the
+  bar's buttons as far as it must, `fitCentredStage`, item 3025). At the left the sidebar's button (a phone's Back or menu: the edge swipe and the
   rules of Back are those of items 338, 1079 and 1321) and, while the list is closed and a chat is unread, the number of
   unread chats beside it, which opens the list narrowed to them (item 2731; on a phone the list returns to every chat once
   a chat is opened), then the breadcrumb: the bot's badge, its name, a slash and the
@@ -148,7 +151,7 @@ Smoke tests of the shell: `tests/smoke/test_side_working.py`, `test_working_rows
 
 | Page | View file | What it is for |
 |---|---|---|
-| Home | `runs.js` | The new chat (item 2733): the composer in the middle of the page, with a short list of editable starter drafts in an empty chat (item 3003). The box has no border and rests one line high (item 2857). The other things that can appear are the setup card (only while the default model cannot answer) and, once the bot has a chat, the way back into it with Start fresh; one conversation at a time. A part that arrives over the composer while you write in it (the setup card) scrolls the page so that the composer and its open panel stay in sight. Settings › General › Chat › Show the day in a new chat (`presence.js`) adds the now line and the Today strip. |
+| Home | `runs.js` | The new chat (item 2733): the composer in the middle of the page, with a short list of editable starter drafts in an empty chat (item 3003). The box has no border and rests one line high (item 2857). The other things that can appear are the setup card (only while the default model cannot answer) and, once the bot has a chat, the way back into it with Start fresh; one conversation at a time. A part that arrives over the composer while you write in it (the setup card) scrolls the page so that the composer and its open panel stay in sight. Settings › General › Chat › Show the day in a new chat (`presence.js`) adds the now line and the Today strip. A live read of the strip draws again only the sections whose rows changed; a section that did not keeps its links, so a link under the pointer or holding the focus is not replaced while it is pressed (item 3025). |
 | One run | `run.js` | A run as a conversation: the question, the steps, the answer and the queued message. |
 | Bots | `agents.js` | The owner's bot profiles: face, name, role, status, connected apps, skills and recent chats. Instructions and tool settings are in Advanced; under the list, the usage of the runs and their spend caps (`usagesection.js`). |
 | Team | `team.js` | The day's messages between bots, newest first, with no badge (item 2035). |

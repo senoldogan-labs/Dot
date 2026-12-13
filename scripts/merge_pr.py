@@ -140,6 +140,7 @@ class UiRun:
     status: str
     conclusion: str
     url: str
+    created_at: str
 
 
 class MergeRefused(Exception):
@@ -189,12 +190,34 @@ def declared_fixes(body: str) -> frozenset[int]:
     return fast_lane.declared_fixes(body)
 
 
+TWIN_SECONDS: float = 2.0
+"""How close two runs of one head must start to be twins of one pull request event (item 3083)."""
+
+
+def deciding_ui_run(runs: list[UiRun]) -> UiRun:
+    """The run of ``runs`` (one head's, newest first, never empty) that decides the merge: the newest, unless it was
+    cancelled and a run of the same head that was not started within :data:`TWIN_SECONDS` of it. Marking a pull
+    request ready can start two runs of a workflow for one head in the same second; the workflow's concurrency group
+    cancels one, and `gh run list` may list the cancelled one first (item 3083). Any other cancelled newest run still
+    decides: an older run of the head, such as a draft's that skipped its tests, proves nothing in its place."""
+    newest: UiRun = runs[0]
+    if newest.conclusion != "cancelled":
+        return newest
+    started: datetime = datetime.fromisoformat(newest.created_at.replace("Z", "+00:00"))
+    for run in runs[1:]:
+        other: datetime = datetime.fromisoformat(run.created_at.replace("Z", "+00:00"))
+        if run.conclusion != "cancelled" and abs((other - started).total_seconds()) <= TWIN_SECONDS:
+            return run
+    return newest
+
+
 def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, failed: str) -> str | None:
     """Why a pull request may not be merged for the UI workflow ``workflow``, given its ``runs`` for ``head`` (newest
-    first, as `gh run list` gives them): its latest run is going, red or cancelled; or it has none and the change can
+    first, as `gh run list` gives them): its deciding run (:func:`deciding_ui_run`) is going, red or cancelled; or it
+    has none and the change can
     reach the workflow (``reachable``, :func:`ui_ci.touches`). ``failed`` names the jobs that failed (empty when
     the run is not red).
-    ``None`` when the latest run succeeded, or there is none and the change reaches nothing there."""
+    ``None`` when the deciding run succeeded, or there is none and the change reaches nothing there."""
     if not runs:
         if not reachable:
             return None
@@ -202,7 +225,7 @@ def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, fai
             f"{workflow} has no run for {head} and the change can reach it: wait for its run to start (a pull request "
             "starts it), or push the branch again"
         )
-    run: UiRun = runs[0]
+    run: UiRun = deciding_ui_run(runs)
     if run.status != "completed":
         return f"{workflow}'s run {run.run_id} for {head} is {run.status}: merge once it passed ({run.url})"
     if run.conclusion == "success":
@@ -270,7 +293,7 @@ def _ui_runs(workflow: str, head: str) -> list[UiRun]:
     raw: str = _run(
         [
             "gh", "run", "list", "--workflow", workflow, "--commit", head, "--event", "pull_request",
-            "--json", "databaseId,status,conclusion,url", "--limit", "5",
+            "--json", "databaseId,createdAt,status,conclusion,url", "--limit", "5",
         ]
     )  # fmt: skip
     loaded: object = json.loads(raw)
@@ -280,6 +303,9 @@ def _ui_runs(workflow: str, head: str) -> list[UiRun]:
     for item in loaded:
         if not isinstance(item, dict) or not isinstance(item.get("databaseId"), int):
             raise MergeRefused(f"gh run list for {workflow} gave a run with no id: {raw[:400]}")
+        created: object = item.get("createdAt")
+        if not isinstance(created, str) or not created:
+            raise MergeRefused(f"gh run list for {workflow} gave a run with no time it was made: {raw[:400]}")
         runs.append(
             UiRun(
                 workflow=workflow,
@@ -287,6 +313,7 @@ def _ui_runs(workflow: str, head: str) -> list[UiRun]:
                 status=str(item.get("status", "")),
                 conclusion=str(item.get("conclusion", "")),
                 url=str(item.get("url", "")),
+                created_at=created,
             )
         )
     return runs
@@ -309,9 +336,14 @@ def _ui_refusals(head: str, changed: list[str]) -> list[str]:
     refusals: list[str] = []
     for workflow in ui_ci.UI_WORKFLOWS:
         runs: list[UiRun] = _ui_runs(workflow, head)
-        red: bool = bool(runs) and runs[0].status == "completed" and runs[0].conclusion != "success"
+        deciding: UiRun | None = deciding_ui_run(runs) if runs else None
+        red: bool = deciding is not None and deciding.status == "completed" and deciding.conclusion != "success"
         refusal: str | None = ui_refusal(
-            workflow, runs, head, ui_ci.touches(workflow, changed), _failed_jobs(runs[0].run_id) if red else ""
+            workflow,
+            runs,
+            head,
+            ui_ci.touches(workflow, changed),
+            _failed_jobs(deciding.run_id) if red and deciding is not None else "",
         )
         if refusal is not None:
             refusals.append(refusal)

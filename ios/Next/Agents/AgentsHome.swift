@@ -19,6 +19,7 @@ struct AgentsHome: View {
     /// Work orders that wait for the owner (item 3047), with the answer being written for each.
     @State private var waiting: [WorkOrderView] = []
     @State private var answers: [String: String] = [:]
+    @State private var sendingAnswers: Set<String> = []
     /// Why the work orders could not be read or an answer could not be sent; the typed answer stays.
     @State private var orderProblem: SettingsFailure?
 
@@ -60,12 +61,16 @@ struct AgentsHome: View {
                         }
                     }
                 }
-                if !waiting.isEmpty {
+                if !waiting.isEmpty || orderProblem != nil {
                     GroupedSection(
                         header: String(localized: "Waiting for you", comment: "Agents: work orders that wait for the owner"),
                         footer: nil
                     ) {
-                        if let orderProblem { FailureBanner(failure: orderProblem, macPlace: agentsMacPlace, retry: nil) }
+                        if let orderProblem {
+                            FailureBanner(failure: orderProblem, macPlace: agentsMacPlace, retry: nil)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("agents.workOrders.failure")
+                        }
                         ForEach(waiting) { view in
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Text(view.order.title).textRole(.body).foregroundStyle(Tone.text)
@@ -80,14 +85,17 @@ struct AgentsHome: View {
                                     )
                                 )
                                 .textRole(.body)
+                                .accessibilityIdentifier("agents.workOrder.answer.\(view.id)")
                                 HStack(spacing: Space.s) {
                                     Button(String(localized: "Answer", comment: "Agents: answer a work order")) {
                                         Task { await answer(view, drop: false) }
                                     }
+                                    .accessibilityIdentifier("agents.workOrder.send.\(view.id)")
                                     Button(String(localized: "Drop", comment: "Agents: drop a work order"), role: .destructive) {
                                         Task { await answer(view, drop: true) }
                                     }
                                 }
+                                .disabled(sendingAnswers.contains(view.id))
                             }
                             .padding(.horizontal, Space.groupedGutter)
                             .padding(.vertical, Space.s)
@@ -129,13 +137,15 @@ struct AgentsHome: View {
 
     /// The owner's answer to an order that waits for them (item 3047), or dropping it; the list is read again after.
     private func answer(_ view: WorkOrderView, drop: Bool) async {
-        let said: String = answers[view.id] ?? ""
         let id: String = view.id
+        guard sendingAnswers.insert(id).inserted else { return }
+        defer { sendingAnswers.remove(id) }
+        let said: String = answers[id] ?? ""
         switch await model.write({ api throws(DaemonRequestError) in
             try await api.answerWorkOrder(id, answer: WorkOrderAnswer(answer: said, drop: drop))
         }) {
         case .success:
-            answers[id] = nil
+            if answers[id] == said { answers[id] = nil }
             orderProblem = nil
             await load()
         case .failure(let box): orderProblem = box.failure
