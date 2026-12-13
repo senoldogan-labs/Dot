@@ -157,4 +157,18 @@ struct MascotTests {
         playback.resetShown()
         #expect(playback.shown == nil)
     }
+
+    /// A play given up on (its first frame never came in time) counts as failed, so the still stands in for it;
+    /// a frame that arrives after all takes the still's place again instead of playing over it.
+    @Test func aLateFrameReplacesTheStillThatStoodIn() {
+        var playback = MascotPlayback()
+        let searching = MascotPlay(state: .searching, playID: "search-1")
+
+        playback.markFailed(searching, current: searching)
+        #expect(playback.failedPlayID == searching.playID)
+        #expect(playback.shown == nil)
+        playback.markReady(searching, current: searching)
+        #expect(playback.shown == searching)
+        #expect(playback.failedPlayID == nil)
+    }
 }

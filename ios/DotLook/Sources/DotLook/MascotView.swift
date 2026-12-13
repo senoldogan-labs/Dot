@@ -18,8 +18,10 @@ import AppKit
 /// first frame is ready, and the still stands in until any clip has a frame, and in place of the clip under Reduce
 /// Motion, in Low Power, in a hidden window and in the background; the still never stays under a playing clip, so
 /// two characters never show at once. Loop states loop; a reaction (a clip that does not loop) calls `onClipEnd`
-/// once it has played, or, shown as the still, after a short hold, so the caller can hand back to the underlying
-/// state either way. Nothing here runs a repeating timer: a loop is the player's, and the still hold is one sleep.
+/// once it has played, or, with the still standing in for it, after a short hold, so the caller can hand back to
+/// the underlying state either way; a clip that is only still loading holds nothing, so a slow first frame never
+/// uses a reaction up, and a clip whose first frame never comes gives up after a few seconds and the still stands
+/// in for it. Nothing here runs a repeating timer: a loop is the player's, and each wait is one sleep.
 public struct MascotView: View {
     private let state: MascotClip
     private let playID: String
@@ -65,10 +67,17 @@ public struct MascotView: View {
         return scenePlays && !reduceMotion && !lowPower && windowVisible
     }
 
-    /// Whether the still stands in for the clip right now: nothing may move, no clip has a frame yet, or this
-    /// play's clip file could not be found. While an incoming clip loads, the outgoing clip shows instead.
+    /// Whether the still stands in for this play's clip: nothing may move, or the clip could not be found or never
+    /// became ready. A clip that is only still loading is not stood in for, so its reaction is not used up by
+    /// the wait for its first frame.
+    private var stillStandsIn: Bool {
+        !playsVideo || playback.failedPlayID == playID
+    }
+
+    /// Whether the still is on screen right now: it stands in for the clip, or no clip has a frame yet. While an
+    /// incoming clip loads, the outgoing clip shows instead.
     private var showsStill: Bool {
-        !playsVideo || playback.shown == nil || playback.failedPlayID == playID
+        stillStandsIn || playback.shown == nil
     }
 
     public var body: some View {
@@ -90,7 +99,8 @@ public struct MascotView: View {
             ) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
-            .task(id: StillHold(playID: playID, showsStill: showsStill)) { await finishStillReaction() }
+            .task(id: StillHold(playID: playID, stillStandsIn: stillStandsIn)) { await finishStillReaction() }
+            .task(id: ClipWait(playID: playID, waiting: waitingForFrame)) { await giveUpOnClip() }
             .accessibilityElement()
             .accessibilityLabel(Text("Dot", comment: "The mascot's accessibility label"))
     }
@@ -138,9 +148,10 @@ public struct MascotView: View {
         )
     }
 
-    /// A reaction shown as the still has no clip end, so it finishes after a short hold.
+    /// A reaction the still stands in for has no clip end, so it finishes after a short hold. A reaction whose
+    /// clip is only still loading is not finished here: its own clip end finishes it, however slow the load.
     private func finishStillReaction() async {
-        guard showsStill, !state.loops else { return }
+        guard stillStandsIn, !state.loops else { return }
         let endedPlayID = playID
         do {
             try await Task.sleep(for: .seconds(1.2))
@@ -148,6 +159,28 @@ public struct MascotView: View {
             return  // Cancelled because the play or playback changed.
         }
         finish(endedPlayID)
+    }
+
+    /// Whether this play's clip may move but its first frame has not come yet, and it has not failed either.
+    private var waitingForFrame: Bool {
+        playsVideo && playback.shown != play && playback.failedPlayID != playID
+    }
+
+    /// A clip whose first frame never comes would leave the still (or the outgoing clip) up for good, and a
+    /// reaction would never end, so after a few seconds the play counts as failed and the still stands in for it,
+    /// which finishes a reaction through the hold above. The clips are local files, so a frame that has not come
+    /// in five seconds is not coming.
+    private func giveUpOnClip() async {
+        guard waitingForFrame else { return }
+        let waitedPlay = play
+        do {
+            try await Task.sleep(for: .seconds(5))
+        } catch {
+            return  // Cancelled because the frame came, the play changed, or playback stopped.
+        }
+        Logger(subsystem: "dev.dot.look", category: "mascot")
+            .error("mascot clip never became ready: \(waitedPlay.state.rawValue, privacy: .public)")
+        playback.markFailed(waitedPlay, current: play)
     }
 
     private func finish(_ endedPlayID: String) {
@@ -205,6 +238,11 @@ struct MascotPlayback: Equatable {
     mutating func markReady(_ ready: MascotPlay, current: MascotPlay) {
         guard ready == current else { return }
         shown = ready
+        // A frame that comes after the play was given up on takes the still's place again, so the still never
+        // stays under the clip that did arrive.
+        if failedPlayID == ready.playID {
+            failedPlayID = nil
+        }
     }
 
     mutating func markFailed(_ failed: MascotPlay, current: MascotPlay) {
@@ -228,7 +266,13 @@ struct MascotPlayback: Equatable {
 /// The identity of the still-reaction hold.
 private struct StillHold: Equatable {
     let playID: String
-    let showsStill: Bool
+    let stillStandsIn: Bool
+}
+
+/// The identity of the wait for a clip's first frame.
+private struct ClipWait: Equatable {
+    let playID: String
+    let waiting: Bool
 }
 
 /// One play's clip, taken from the shared players when it appears and handed back when it goes, so a move between
