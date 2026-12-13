@@ -4,7 +4,7 @@
 // controller that reads the chats is botchats.js.
 
 import { t } from "./i18n.js";
-import { chatsAlike, hasUnread, WORKING } from "./sidebotwords.js";
+import { chatsAlike, ordinaryUnread, WORKING } from "./sidebotwords.js";
 
 // Dot's id among the agents (as sidebotwords.js has it).
 const DOT_ID = "dot";
@@ -26,11 +26,15 @@ const RANK = { needs: 0, working: 1, unread: 2, rest: 3 };
  */
 
 /**
- * How a chat stands (pure): what waits on the owner, what works, else whether it holds words not read yet.
+ * How a chat stands (pure): what waits on the owner, what works, else whether it is unread. Unread is the one rule of
+ * item 2843 (`ordinaryUnread`): a muted bot's or group's unread does not count, an ask always does, and a group's chats
+ * all count where a bot's own work does not (item 3084, as the phone's sheet since item 3080).
  * @param {ChatRow} row
+ * @param {boolean} group whether it is a group chat's (every source counts)
+ * @param {boolean} muted whether the bot or group is muted
  * @returns {ChatStand}
  */
-export function chatStand(row) {
+export function chatStand(row, group, muted) {
   if (row.asks > 0 || row.summary.latest_status === "blocked") {
     return "needs";
   }
@@ -38,33 +42,41 @@ export function chatStand(row) {
     return "working";
   }
   // A task's unread is its chat's (item 2756): no list holds a lane.
-  return hasUnread(row.summary) ? "unread" : "rest";
+  return !muted && ordinaryUnread(row.summary, group) ? "unread" : "rest";
 }
 
 /**
  * The chats the sheet lists while the chat `open` is on screen (pure): every conversation of the bot (or the team) it is
- * with that is not hidden, a chat of its own work while an ask waits in it (item 2756), and the open one whatever it is; those that wait on the owner or work first, then the unread,
- * then the rest, each part by its latest move first. Empty when `open` is not among the rows.
+ * with that is not hidden, a chat of its own work while it waits on the owner (item 2756; a blocked run waits too, item
+ * 3084), and the open one whatever it is; those that wait on the owner or work first, then the unread, then the rest,
+ * each part by its latest move first. A group's chats all count, as its unread does (`ordinaryUnread` with `group`): a
+ * group chat of a work source is listed and counted here, where a bot's own work is not. `muted` is the bot's or the
+ * group's, as the phone's home counts it. Empty when `open` is not among the rows.
  * @param {ChatRow[]} rows
  * @param {string} open
+ * @param {boolean} muted whether the bot or group is muted
  * @returns {BotChatRow[]}
  */
-export function botChatRows(rows, open) {
+export function botChatRows(rows, open, muted) {
   const here = rows.find((row) => row.summary.id === open);
   if (here === undefined) {
     return [];
   }
+  const group = here.summary.team != null && here.summary.team.id === here.summary.actor_id;
   const own = new Map(rows.map((row) => [row.summary.id, row]));
   return chatsAlike(
     here.summary,
     rows.map((row) => row.summary),
   )
-    // A chat of the bot's own work stands among them while an ask waits in it (item 2756), as the phone's sheet lists it.
+    // A chat that waits on the owner stands among them whatever it is (items 2756 and 3084), as the phone's sheet lists it.
     .filter(
       (summary) =>
-        summary.id === open || (own.get(summary.id)?.asks ?? 0) > 0 || (!WORK_SOURCES.has(summary.source) && (summary.hidden_at ?? null) === null),
+        summary.id === open ||
+        (own.get(summary.id)?.asks ?? 0) > 0 ||
+        summary.latest_status === "blocked" ||
+        ((group || !WORK_SOURCES.has(summary.source)) && (summary.hidden_at ?? null) === null),
     )
-    .map((summary) => ({ summary, stand: chatStand(/** @type {ChatRow} */ (own.get(summary.id))) }))
+    .map((summary) => ({ summary, stand: chatStand(/** @type {ChatRow} */ (own.get(summary.id)), group, muted) }))
     .sort((one, other) => RANK[one.stand] - RANK[other.stand] || other.summary.updated_at - one.summary.updated_at || (one.summary.id < other.summary.id ? 1 : -1))
     .map(({ summary, stand }) => ({ id: summary.id, runId: summary.latest_run_id, title: summary.title, stand, current: summary.id === open, holdsWork: HOLDS_WORK.has(summary.latest_status) }));
 }
