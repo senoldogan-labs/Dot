@@ -9,7 +9,7 @@ from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
 from dotagent.agent.manager import RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
-from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by
 from dotagent.agent.team_review import review_due
 from dotagent.config import PrReviewConfig, SchedulerConfig, UpdatesConfig
 from dotagent.core.errors import (
@@ -339,10 +339,7 @@ class Scheduler:
         for record in await store.list_schedules():
             if record.last_status in _UNFINISHED:
                 if record.last_status == "running":
-                    failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted")
-                    if failed_in_row is not None:
-                        await self._stop_if_failing(record.id, failed_in_row)
-                    await self._recover_cut(record)
+                    await self._settle_or_interrupt(record)
                 elif record.cron is None and record.last_run_at is not None:
                     await self._due_again_unless_started(record, record.last_run_at)
                 else:
@@ -350,6 +347,45 @@ class Scheduler:
                 log.warning("schedule_interrupted", schedule_id=record.id, status=record.last_status)
         self._loop = asyncio.create_task(self._tick_forever(), name="scheduler")
         return self._loop
+
+    async def _settle_or_interrupt(self, record: ScheduleRecord) -> None:
+        """The schedule ``record`` says ``running`` as this process starts: its last firing's run (item 3074) is looked
+        at before anything is recorded of an interruption. A run that ended on its own, durably (done, failed,
+        cancelled), whose watch went with the process before it wrote the end, is settled from that end, once, as its
+        watch would have settled it; a run still at work, one the daemon's end cut, or one the schedule does not know
+        counts as an interruption, as before (item 1105). The task is then tried once more when it may be."""
+        store: Store = self._runtime.store
+        ended: RunRecord | None = await self._ended_firing(record)
+        if ended is None:
+            failed_in_row: int | None = await store.record_schedule_outcome(record.id, "interrupted", None)
+            if failed_in_row is not None:
+                await self._stop_if_failing(record.id, failed_in_row)
+            await self._recover_cut(record)
+            return
+        partial: bool = classify_ending(ended.status, ended.result, ended.end_reason) == PARTIAL
+        written: int | None = await store.record_schedule_outcome(
+            record.id, PARTIAL if partial else ended.status, ended.id
+        )
+        log.info("schedule_firing_settled", schedule_id=record.id, run_id=ended.id, status=ended.status)
+        if ended.status == "failed" and not partial and written is not None:
+            await self._stop_if_failing(record.id, written)
+        await self._recover(record.id, ended)
+
+    async def _ended_firing(self, record: ScheduleRecord) -> RunRecord | None:
+        """The run of the last firing of ``record`` when it ended on its own (item 3074): ``None`` when the schedule has
+        no run kept for it (one from before the column), the run is gone or still works, or the daemon's end cut it."""
+        store: Store = self._runtime.store
+        run_id: str | None = await store.schedule_last_run_id(record.id)
+        if run_id is None:
+            return None
+        try:
+            run: RunRecord = await store.get_run(run_id)
+        except NotFoundError:
+            log.warning("schedule_firing_run_missing", schedule_id=record.id, run_id=run_id)
+            return None
+        if run.status in WORKING_STATUSES or cut_off_by(run) is not None:
+            return None
+        return run
 
     async def _due_again_unless_started(self, record: ScheduleRecord, fired_at: float) -> None:
         """A one-time firing an earlier process recorded at ``fired_at`` and died before its run was under way (item
@@ -1788,7 +1824,7 @@ class Scheduler:
             failed_in_row: int | None = None
             try:
                 failed_in_row = await self._runtime.store.record_schedule_outcome(
-                    schedule_id, PARTIAL if partial else finished.status
+                    schedule_id, PARTIAL if partial else finished.status, None
                 )
                 if finished.status == "done" and not by_hand:
                     # What its firing's look read is the schedule's once its run ended done (item 2138).

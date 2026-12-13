@@ -23,6 +23,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
  * @property {number} seq the order it was made in, over every chat
  * @property {number} madeAt when it was made (ms)
  * @property {number} tries how many times it was sent
+ * @property {number} [sentAt] when a tab began to send it (ms): a tab that claims an entry for sending says so in the store,
+ *   so that another tab of the same browser does not send it too, until `SENDING_LEASE_MS` has passed (item 3073)
  * @property {number} [failures] the failures in a row that count toward giving up (item 2108): not a 409 "being sent
  *   already", which is waited out; none on an entry kept before it was counted
  * @property {"waiting" | "sending" | "left" | "refused"} state `left`: it waited more than a day, so the daemon has
@@ -63,6 +65,100 @@ export function added(entries, entry) {
   return entries.some((held) => held.id === entry.id) ? entries : [...entries, entry];
 }
 
+/** How long an entry that a tab claimed for sending stays that tab's: a write the outbox keeps gives up after 30 s
+ * (`retryrules.js`), so a claim older than twice that belongs to a tab that was put away or killed while it sent. */
+export const SENDING_LEASE_MS = 60_000;
+
+/**
+ * Whether a tab may claim `entry`, as the store holds it, to send it: it waits, or a tab claimed it and has held it past
+ * the lease. What is `left` or `refused` is the owner's and what is `sending` within its lease is another tab's.
+ * @param {Entry} entry
+ * @param {number} now
+ */
+export function claimable(entry, now) {
+  return entry.state === "waiting" || (entry.state === "sending" && now - (entry.sentAt ?? 0) > SENDING_LEASE_MS);
+}
+
+/**
+ * `entry` as it is when a tab claims it to send it: on its way, one more try, and when it began.
+ * @param {Entry} entry
+ * @param {number} now
+ * @returns {Entry}
+ */
+export function claimed(entry, now) {
+  return { ...entry, state: "sending", tries: entry.tries + 1, sentAt: now };
+}
+
+/**
+ * When the lease of the claim `entry` holds ends: the first moment (ms) at which another tab may claim it. A tab that sees a
+ * claim of another tab wakes then (item 3073), because nothing else is bound to.
+ * @param {Entry} entry
+ */
+export function leaseEnd(entry) {
+  return (entry.sentAt ?? 0) + SENDING_LEASE_MS + 1;
+}
+
+/**
+ * Whether `entry`, as the store holds it, is on its way in a tab within its lease: it is not to be taken back, discarded or
+ * written over by another tab (item 3073).
+ * @param {Entry} entry
+ * @param {number} now
+ */
+export function liveClaim(entry, now) {
+  return entry.state === "sending" && !claimable(entry, now);
+}
+
+/**
+ * Whether `now` is the state of the entry that `was` was read as: it has not been claimed, settled or left since (item 3073).
+ * A tab writes a change of an entry only over the state it made the change from.
+ * @param {Entry} now
+ * @param {Entry} was
+ */
+export function sameClaim(now, was) {
+  return now.state === was.state && now.sentAt === was.sentAt && now.tries === was.tries;
+}
+
+/**
+ * What a tab holds after it read the store (item 3073), when other tabs of the browser keep, send and let go of entries
+ * too: the store is what is true. An entry it holds and the store no longer does is let go (another tab sent it, or the owner
+ * discarded it there), and one the store holds and it does not is taken up; one the store holds in another state than the
+ * tab's copy (another tab claimed it, or the owner decided it there) is the store's. An entry that another tab is sending
+ * within its lease stays here as `sending`, so that it holds back the later entries of its chat (`nextDue`) and the owner is
+ * not told it is waiting; one whose lease is over waits again. An entry this tab is sending (`mine`) is never let go or
+ * changed: this tab is the one that settles it.
+ * @param {Entry[]} held
+ * @param {Entry[]} stored
+ * @param {number} now
+ * @param {string | null} mine the id of the entry this tab is sending now
+ * @returns {Entry[]}
+ */
+export function merged(held, stored, now, mine) {
+  const have = new Map(held.map((entry) => [entry.id, entry]));
+  const still = held.flatMap((entry) => {
+    if (entry.id === mine) {
+      return [entry];
+    }
+    const found = stored.find((one) => one.id === entry.id);
+    if (found === undefined) {
+      return [];
+    }
+    const view = lapsed(found, now);
+    return [sameClaim(view, entry) ? entry : view];
+  });
+  const taken = stored.filter((entry) => !have.has(entry.id) && entry.id !== mine).map((entry) => lapsed(entry, now));
+  return [...still, ...taken];
+}
+
+/**
+ * `entry` as a tab that did not claim it sees it: a claim whose lease is over waits again.
+ * @param {Entry} entry
+ * @param {number} now
+ * @returns {Entry}
+ */
+function lapsed(entry, now) {
+  return entry.state === "sending" && claimable(entry, now) ? { ...entry, state: /** @type {const} */ ("waiting") } : entry;
+}
+
 /**
  * Whether an entry has waited so long that the daemon has forgotten its key: sending it again could make a second message.
  * @param {Entry} entry
@@ -86,21 +182,23 @@ export function leaveOld(entries, now, words) {
 
 /**
  * The entry to send next, or null: none while the phone has no link or the page is out of view; each chat's entries go in
- * the order they were made, the one that waits at the head of its chat holding the ones behind it (an entry that is
- * `left`, `refused` or on its way does not hold, it is not waiting any more or is being sent); of the chats' heads the
+ * the order they were made, the one that waits at the head of its chat holding the ones behind it, and so does an entry that
+ * is on its way (in this tab or, within its lease, in another: item 3073), so that the next of its chat is not sent before
+ * it is settled (an entry that is `left` or `refused` does not hold, it is not waiting any more); of the chats' heads the
  * oldest goes first.
  * @param {Entry[]} entries
  * @param {{ linkUp: boolean, visible: boolean }} facts
  * @returns {Entry | null}
  */
 export function nextDue(entries, facts) {
-  if (!facts.linkUp || !facts.visible || entries.some((entry) => entry.state === "sending")) {
+  if (!facts.linkUp || !facts.visible) {
     return null;
   }
+  const onItsWay = new Set(entries.filter((entry) => entry.state === "sending").map((entry) => entry.chat));
   /** @type {Map<string, Entry>} */
   const heads = new Map();
   for (const entry of [...entries].sort((a, b) => a.seq - b.seq)) {
-    if (entry.state === "waiting" && !heads.has(entry.chat)) {
+    if (entry.state === "waiting" && !heads.has(entry.chat) && !onItsWay.has(entry.chat)) {
       heads.set(entry.chat, entry);
     }
   }
@@ -251,11 +349,15 @@ export function ofChat(entries, chat) {
 }
 
 /**
- * An entry that was `sending` when the page was killed is waiting again: its key makes a second send harmless if the daemon
- * took the first.
+ * What a page that opens takes of the store (item 3073): an entry that was `sending` and whose lease is over (its tab was
+ * killed or put away while it sent; `claimable`) waits again, its key making a second send harmless if the daemon took the
+ * first. One that another tab claimed within its lease stays `sending`, as it is in the store: it is not written over, it
+ * holds back the later entries of its chat, and the page wakes when its lease is over (`leaseEnd`), so that two tabs never
+ * send it both and a killed tab's message is not left behind.
  * @param {Entry[]} entries
+ * @param {number} now
  * @returns {Entry[]}
  */
-export function afterKill(entries) {
-  return entries.map((entry) => (entry.state === "sending" ? { ...entry, state: /** @type {const} */ ("waiting") } : entry));
+export function afterKill(entries, now) {
+  return entries.map((entry) => lapsed(entry, now));
 }

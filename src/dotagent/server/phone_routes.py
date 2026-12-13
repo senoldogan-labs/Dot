@@ -206,6 +206,7 @@ GET /api/runs/{run_id}/coding-work
 GET /api/runs/{run_id}/events
 GET /api/runs/{run_id}/messages/{message}/reactions
 GET /api/runs/{run_id}/recap
+GET /api/runs/{run_id}/rewind
 GET /api/runs/{run_id}/screencast
 GET /api/runs/{run_id}/stats
 GET /api/runs/{run_id}/stream
