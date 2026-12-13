@@ -215,8 +215,10 @@ export function loadOutbox() {
     loading = (async () => {
       const found = (await read()) ?? [];
       // What was on its way when a page was killed waits again, in the store too: its key makes a second send harmless.
-      const kept = afterKill(found);
-      await Promise.all(kept.filter((entry, index) => entry !== found[index]).map(record));
+      // What another tab claimed within its lease is left alone, in the store and here (`afterKill`).
+      const kept = afterKill(found, Date.now());
+      const reset = kept.filter((entry) => entry.state === "waiting" && found.find((was) => was.id === entry.id)?.state === "sending");
+      await Promise.all(reset.map(record));
       entries = kept;
       seq = entries.reduce((highest, entry) => Math.max(highest, entry.seq), Date.now());
       await leaveWhatIsOld();

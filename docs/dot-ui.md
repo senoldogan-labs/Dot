@@ -299,7 +299,7 @@ and made again, after 0.5, 1, 2, 4, 8 and 15 s, from the last event, with `Last-
 kept by `js/outbox.js` (the rules are `js/outboxrules.js`) and shown under the chat by `js/outboxrows.js`: a message as
 *Waiting to send* with Retry now and Edit, sent once with its key when the link is back (item 1523). Since item 3073
 each entry is one record of the store, written and deleted in a transaction of its own, so two tabs of a browser that each
-keep a message keep both; a tab takes an entry in the store before it sends it, so two tabs do not send it twice, and
+keep a message keep both; a tab takes an entry in the store before it sends it, so two tabs do not send it twice (a claim holds for 60 s, and a page that opens leaves a fresh one alone), and
 takes up what the others kept when the link is back. What the browser could not keep (no IndexedDB, a store that fails or
 does not commit within two seconds, which is then aborted) is not told as kept: the message stays in the box where it was
 written and a toast says it was not sent. A chat rewound by Retry or Edit from here is noted by `js/rewind.js` before the

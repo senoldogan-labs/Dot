@@ -229,11 +229,26 @@ test("a chat's entries are listed in the order they were made", () => {
   );
 });
 
-test("an entry that was on its way when the page was killed waits again, and its key makes the second send harmless", () => {
-  const entries = afterKill([{ ...make("a", "a"), state: "sending" }, { ...make("b", "a"), state: "refused" }, make("c", "a")]);
+test("an entry whose lease is over waits again, and its key makes the second send harmless; a fresh claim is another tab's", () => {
+  const now = 1_000_000;
+  const entries = afterKill(
+    [
+      { ...make("stale", "a"), state: "sending", sentAt: now - SENDING_LEASE_MS - 1 },
+      { ...make("none", "a"), state: "sending" },
+      { ...make("fresh", "a"), state: "sending", sentAt: now - 1000 },
+      { ...make("b", "a"), state: "refused" },
+      make("c", "a"),
+    ],
+    now,
+  );
   assert.deepEqual(
-    entries.map((entry) => entry.state),
-    ["waiting", "refused", "waiting"],
+    entries.map((entry) => [entry.id, entry.state]),
+    [
+      ["stale", "waiting"],
+      ["none", "waiting"],
+      ["b", "refused"],
+      ["c", "waiting"],
+    ],
   );
 });
 

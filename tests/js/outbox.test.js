@@ -117,7 +117,7 @@ test("an answer lost after the daemon took a message leaves it kept, and the nex
   assert.deepEqual(stored(browser), []);
 });
 
-test("a page killed while it sent: the message waits again for the next page", async () => {
+test("a page killed while it sent: the message waits again for the next page once its lease is over", async () => {
   const browser = new Browser();
   const a = await browser.open("a7");
   browser.online = false;
@@ -126,7 +126,7 @@ test("a page killed while it sent: the message waits again for the next page", a
   browser.world.rows("outbox")[0].state = "sending";
   const row = browser.world.rows("outbox")[0];
   row.state = "sending";
-  browser.world.databases.get("dot-cache").stores.get("outbox").rows.set("k-a", { ...row, sentAt: Date.now() });
+  browser.world.databases.get("dot-cache").stores.get("outbox").rows.set("k-a", { ...row, sentAt: Date.now() - 61_000 });
   await a.close();
 
   browser.setOnline(true);
@@ -215,4 +215,30 @@ test("through the outbox: a message kept is reported kept, and goes once the lin
   browser.setOnline(true);
   await later();
   assert.deepEqual(browser.daemon.words(), ["kept"]);
+});
+
+test("a tab that opens while another tab holds a fresh claim leaves it sending, and only one request goes out", async () => {
+  const browser = new Browser();
+  const a = await browser.open("a13");
+  browser.online = false;
+  await a.outbox.keep(message("k-a", "claimed by tab a"));
+  // Tab a claimed it a moment ago and its request is still on its way.
+  const rows = browser.world.databases.get("dot-cache").stores.get("outbox").rows;
+  rows.set("k-a", { ...rows.get("k-a"), state: "sending", tries: 1, sentAt: Date.now() - 1000 });
+  await a.close();
+
+  browser.setOnline(true);
+  const b = await browser.open("b13");
+  await later();
+
+  assert.equal(browser.world.rows("outbox")[0].state, "sending", "the claim is not turned back to waiting in the store");
+  assert.equal(browser.world.rows("outbox")[0].sentAt, rows.get("k-a").sentAt, "and not written over");
+  assert.deepEqual(browser.daemon.requests, [], "the second tab sends nothing while the lease holds");
+  assert.deepEqual(b.shown(), []);
+
+  // The first tab finishes: the daemon took it and the claim is let go.
+  await a.outbox.discard("k-a");
+  await later();
+  assert.deepEqual(browser.daemon.requests, []);
+  assert.deepEqual(stored(browser), []);
 });

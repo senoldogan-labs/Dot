@@ -501,17 +501,22 @@ def runs_router(ctx: ServerContext) -> APIRouter:
             await plan_take_back(ctx.runtime, taken_out) if request.files == "revert" else NOTHING_TO_TAKE_BACK
         )
         cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
-        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
-        await record_reverts(store, taken.reverted, "rewind")
+        # The receipt is kept as soon as the chat is rewound, before any file is touched (item 3073): a file that cannot
+        # be put back, or a store that fails here, gives the page an error and must not take the message with it. It
+        # says no file went back yet; the fuller one below replaces it when the files are done.
         made: RewindView = RewindView(
             thread_id=cut.thread_id,
             back_to=cut.back_to,
             text=cut.rewound[0].goal,
             files=files,
-            reverted=file_edits(taken.reverted),
-            left=file_edits(taken.left),
+            reverted=[],
+            left=[],
         )
         await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
+        made = made.model_copy(update={"reverted": file_edits(taken.reverted), "left": file_edits(taken.left)})
+        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        await record_reverts(store, taken.reverted, "rewind")
         return made
 
     rewind_receipt_route(router, store)

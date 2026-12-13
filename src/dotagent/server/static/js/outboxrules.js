@@ -298,11 +298,16 @@ export function ofChat(entries, chat) {
 }
 
 /**
- * An entry that was `sending` when the page was killed is waiting again: its key makes a second send harmless if the daemon
- * took the first.
+ * What a page that opens takes of the store (item 3073): an entry that was `sending` and whose lease is over (its tab was
+ * killed or put away while it sent; `claimable`) waits again, its key making a second send harmless if the daemon took the
+ * first. One that another tab claimed within its lease is that tab's: it is not taken up now and not written over, and it
+ * is taken up (`merged`) when that tab is done or its lease is over, so that two tabs never send it both.
  * @param {Entry[]} entries
+ * @param {number} now
  * @returns {Entry[]}
  */
-export function afterKill(entries) {
-  return entries.map((entry) => (entry.state === "sending" ? { ...entry, state: /** @type {const} */ ("waiting") } : entry));
+export function afterKill(entries, now) {
+  return entries
+    .filter((entry) => entry.state !== "sending" || claimable(entry, now))
+    .map((entry) => (entry.state === "sending" ? { ...entry, state: /** @type {const} */ ("waiting") } : entry));
 }

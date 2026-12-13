@@ -72,14 +72,18 @@ export async function rewindChat(runId, files) {
     noteRewound(runId, cut);
     return cut;
   } catch (error) {
-    // The daemon may have rewound the chat all the same: it is asked what it answered before the error is told.
+    // The daemon's refusal (a 409: the chat was rewound already, by another page or an earlier try) is its word that it made
+    // nothing now, and is told as it is: the receipt of that earlier rewind is not this page's to take, or its message would
+    // be given back a second time. Only when it is unknown whether the chat was rewound (no answer, a fault of the daemon's,
+    // item 3073) is the daemon asked what it answered.
+    if (!unknownWhether(error)) {
+      endRewind(runId);
+      throw error;
+    }
     const made = await receiptOf(runId);
     if ("cut" in made) {
       noteRewound(runId, made.cut);
       return made.cut;
-    }
-    if (!unknownWhether(error)) {
-      endRewind(runId);
     }
     throw error;
   } finally {
