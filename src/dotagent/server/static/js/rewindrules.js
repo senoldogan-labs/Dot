@@ -10,6 +10,11 @@
 export const WAIT_FOR_ANSWER_MS = 2 * 60_000;
 /** How long a note is kept: a rewind whose message was never put in a box in a week is not recovered after it. */
 export const KEEP_NOTE_MS = 7 * 24 * 60 * 60 * 1000;
+/** How often the tab that asks for a rewind says so in its note while it waits for the answer (item 3073). */
+export const BEAT_MS = 10_000;
+/** How long a note is the tab's that wrote it after its last word: the notes are shared by every tab of the browser, and
+ * a note whose tab said something within this is not recovered, turned into a draft or let go by another tab. */
+export const LIVE_MS = 3 * BEAT_MS;
 
 /**
  * What the daemon answered to a rewind (`RewindView`).
@@ -27,6 +32,9 @@ export const KEEP_NOTE_MS = 7 * 24 * 60 * 60 * 1000;
  * @typedef {object} Note
  * @property {string} runId the run whose message the chat was rewound to before
  * @property {number} at when it was asked for (ms)
+ * @property {string} [tab] the tab that asked for it, which alone sees it through while it is live (item 3073): the notes are
+ *   kept in the browser's storage, which every tab of the browser reads; a note with no tab is of a page that is gone
+ * @property {number} [beat] when that tab last said it was at it (ms): asked, waiting for the answer, or the answer got
  * @property {Cut} [cut] the answer, once it is known: the message is out of the chat and not yet in a box for good
  */
 
@@ -50,37 +58,104 @@ export function parsed(text) {
 }
 
 /**
- * The notes after a rewind of `runId` is asked for.
+ * The notes after the tab `tab` asks for a rewind of `runId`: its own note of it is made again (one that already holds the
+ * answer stays as it is: the chat was rewound, and a second ask must not take the answer out of the note), and the notes of
+ * other tabs are not touched, so that no tab takes another's note away or writes over it (item 3073).
  * @param {Note[]} notes
  * @param {string} runId
  * @param {number} now
+ * @param {string} tab
  * @returns {Note[]}
  */
-export function begun(notes, runId, now) {
-  return [...ended(notes, runId), { runId, at: now }];
+export function begun(notes, runId, now, tab) {
+  const own = notes.find((note) => note.runId === runId && note.tab === tab);
+  const others = notes.filter((note) => note !== own);
+  return [...others, own?.cut !== undefined ? { ...own, beat: now } : { runId, at: now, tab, beat: now }];
 }
 
 /**
- * The notes after the answer to the rewind of `runId` is known.
+ * The notes after the tab `tab` has the answer to the rewind of `runId`: its own note holds the answer, and it is the one that
+ * is let go when the message is in a box for good. A note of another tab for the same rewind stays as it is.
  * @param {Note[]} notes
  * @param {string} runId
  * @param {Cut} cut
  * @param {number} now
+ * @param {string} tab
  * @returns {Note[]}
  */
-export function answered(notes, runId, cut, now) {
-  const held = notes.find((note) => note.runId === runId);
-  return [...ended(notes, runId), { runId, at: held?.at ?? now, cut }];
+export function answered(notes, runId, cut, now, tab) {
+  const own = notes.find((note) => note.runId === runId && note.tab === tab);
+  return [...notes.filter((note) => note !== own), { runId, at: own?.at ?? now, tab, beat: now, cut }];
 }
 
 /**
- * The notes without the one of `runId`: its message is in a box for good, or the chat was never rewound.
+ * The notes after the tab `tab` says it is still at the rewind of `runId`.
+ * @param {Note[]} notes
+ * @param {string} runId
+ * @param {number} now
+ * @param {string} tab
+ * @returns {Note[]}
+ */
+export function beaten(notes, runId, now, tab) {
+  return notes.map((note) => (note.runId === runId && note.tab === tab ? { ...note, beat: now } : note));
+}
+
+/**
+ * The notes without those of `runId`: its message is in a box for good, so no tab has anything left to give back.
  * @param {Note[]} notes
  * @param {string} runId
  * @returns {Note[]}
  */
 export function ended(notes, runId) {
   return notes.filter((note) => note.runId !== runId);
+}
+
+/**
+ * The notes without `note` itself (the same rewind of the same tab): the daemon had no answer for it for so long that the
+ * chat was never rewound. The notes of other tabs for the same run stay.
+ * @param {Note[]} notes
+ * @param {Note} note
+ * @returns {Note[]}
+ */
+export function dropped(notes, note) {
+  return notes.filter((held) => !(held.runId === note.runId && held.tab === note.tab));
+}
+
+/**
+ * The notes after the daemon refused the tab `tab` its rewind of `runId` (the chat was rewound already, by another tab or an
+ * earlier try): the tab's own note goes unless it holds the answer, and the notes of other tabs stay, as they are what those
+ * tabs, or a page that opens, give the message back by (item 3073).
+ * @param {Note[]} notes
+ * @param {string} runId
+ * @param {string} tab
+ * @returns {Note[]}
+ */
+export function refused(notes, runId, tab) {
+  return notes.filter((note) => !(note.runId === runId && note.tab === tab && note.cut === undefined));
+}
+
+/**
+ * Whether `note` is another tab's that is at its rewind now: its tab said so within `LIVE_MS`. The tab sees it through, and
+ * no other turns its message into a draft or lets its note go meanwhile.
+ * @param {Note} note
+ * @param {string} tab this tab
+ * @param {number} now
+ */
+export function heldElsewhere(note, tab, now) {
+  return note.tab !== undefined && note.tab !== tab && now - (note.beat ?? note.at) <= LIVE_MS;
+}
+
+/**
+ * When a tab that left a note it holds for another tab (`heldElsewhere`) should look at it again: just after the first of
+ * them is no longer live, in case that tab was put away or killed. Null when there is none.
+ * @param {Note[]} notes
+ * @param {string} tab
+ * @param {number} now
+ * @returns {number | null}
+ */
+export function lookAgainAt(notes, tab, now) {
+  const ends = notes.filter((note) => heldElsewhere(note, tab, now)).map((note) => (note.beat ?? note.at) + LIVE_MS + 1);
+  return ends.length === 0 ? null : Math.min(...ends);
 }
 
 /**

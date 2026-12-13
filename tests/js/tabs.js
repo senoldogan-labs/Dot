@@ -32,6 +32,22 @@ if (globalThis.dotTimersByTab !== true) {
     },
     set,
   );
+  const every = globalThis.setInterval;
+  globalThis.setInterval = Object.assign(
+    (/** @type {any[]} */ ...args) => {
+      const state = globalThis.dotTabs?.get(inTab.getStore());
+      if (state !== undefined && state.open === false) {
+        return set(() => {}, 0);
+      }
+      const timer = every(...args);
+      if (typeof args[1] === "number" && args[1] > 5000) {
+        timer.unref();
+      }
+      state?.timers.add(timer);
+      return timer;
+    },
+    every,
+  );
 }
 
 const JS = new URL("../../src/dotagent/server/static/js/", import.meta.url);
@@ -90,9 +106,18 @@ export class Browser {
     /** The tab whose page is running now, for the listeners it makes. */
     this.running = "";
     globalThis.indexedDB = this.world.indexedDB;
+    // The browser's local storage and the drafts of the composers' boxes, which every tab of it shares.
+    this.storage = new Map();
+    this.drafts = new Map();
+    globalThis.dotDrafts = this.drafts;
+    globalThis.localStorage = {
+      getItem: (/** @type {string} */ key) => this.storage.get(key) ?? null,
+      setItem: (/** @type {string} */ key, /** @type {string} */ value) => this.storage.set(key, String(value)),
+      removeItem: (/** @type {string} */ key) => this.storage.delete(key),
+    };
     const self = this;
     const target = (/** @type {string} */ place) => ({
-      addEventListener: (/** @type {string} */ type, /** @type {() => void} */ listener) => self.listeners.push({ tab: self.running, place, type, listener }),
+      addEventListener: (/** @type {string} */ type, /** @type {() => void} */ listener) => self.listeners.push({ tab: inTab.getStore() ?? self.running, place, type, listener }),
       removeEventListener: () => {},
     });
     globalThis.window = target("window");
@@ -127,21 +152,53 @@ export class Browser {
     this.fire("window", online ? "online" : "offline");
   }
 
-  /**
-   * A tab: its own copy of the outbox and the data cache, loaded as the page loads it. A tab that was killed and opened
-   * anew is another name. `request` is what the tab asks, the daemon by default.
-   * @param {string} name
-   */
-  async open(name) {
+  /** What a tab is given: its toasts, timers and the requests it makes (the daemon by default). */
+  #newTab(/** @type {string} */ name) {
     const state = {
       open: true,
       toasts: [],
+      went: [],
       lives: new Set(),
       timers: new Set(),
       waiting: 0,
       request: (/** @type {string} */ method, /** @type {string} */ path, /** @type {unknown} */ body) => this.daemon.answer(method, path, body),
     };
     this.tabs.set(name, state);
+    return state;
+  }
+
+  /**
+   * A tab of the page's rewinds (rewind.js): what it asks the daemon is `state.request`, which the test sets.
+   * @param {string} name
+   */
+  async openRewinds(name) {
+    const state = this.#newTab(name);
+    state.requests = [];
+    state.request = async () => {
+      throw { status: 0, message: "Dot could not be reached" };
+    };
+    const module = await import(new URL(`rewind.js?tab=${name}`, JS).href);
+    const rewind = Object.fromEntries(
+      Object.entries(module).map(([key, value]) => [key, typeof value === "function" ? (/** @type {any[]} */ ...args) => inTab.run(name, () => value(...args)) : value]),
+    );
+    return { name, rewind, state, close: () => this.#close(state) };
+  }
+
+  /** The tab is put away or killed: it hears and does nothing more. */
+  #close(state) {
+    state.open = false;
+    for (const timer of state.timers) {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * A tab: its own copy of the outbox and the data cache, loaded as the page loads it. A tab that was killed and opened
+   * anew is another name. `request` is what the tab asks, the daemon by default.
+   * @param {string} name
+   */
+  async open(name) {
+    const state = this.#newTab(name);
     this.running = name;
     const module = await import(new URL(`outbox.js?tab=${name}`, JS).href);
     // What the test calls of the tab runs as the tab: the timers it starts are the tab's.
@@ -164,10 +221,7 @@ export class Browser {
        * nothing more and sends nothing more. */
       close: async () => {
         await new Promise((resolve) => setTimeout(resolve, 40));
-        state.open = false;
-        for (const timer of state.timers) {
-          clearTimeout(timer);
-        }
+        this.#close(state);
         state.request = () => new Promise(() => {});
       },
     };

@@ -8,10 +8,13 @@ import { api, ApiError } from "./api.js";
 import { t } from "./i18n.js";
 import { goTo } from "./hop.js";
 import { readPref, removePref, writePref } from "./prefs.js";
-import { answered, begun, ended, fresh, joinedDraft, neverMade, parsed, unknownWhether } from "./rewindrules.js";
+import { answered, BEAT_MS, beaten, begun, dropped, ended, fresh, heldElsewhere, joinedDraft, lookAgainAt, neverMade, parsed, refused, unknownWhether } from "./rewindrules.js";
 import { toast } from "./ui.js";
 
 const NOTES_KEY = "dot.rewinds";
+// This tab, for its notes (item 3073): the notes are in the browser's storage, which every tab of the browser reads, and a tab
+// does not turn another tab's message into a draft, or let its note go, while that tab is at the rewind.
+const TAB = crypto.randomUUID();
 
 /** @returns {import("./rewindrules.js").Note[]} */
 function notes() {
@@ -27,14 +30,20 @@ function keepNotes(next) {
   }
 }
 
-/** Let go of the note of the rewind of `runId`: its message is in a box for good, or the chat was never rewound. */
+/** Let go of the notes of the rewind of `runId`: its message is in a box for good. */
 export function endRewind(runId) {
   keepNotes(ended(notes(), runId));
 }
 
+/** Let go of this tab's note of the rewind of `runId` that the daemon refused: the chat was rewound already, by another tab or
+ * an earlier try, and what that one noted is not this tab's to let go of. */
+function refusedRewind(runId) {
+  keepNotes(refused(notes(), runId, TAB));
+}
+
 /** Note that the answer of the rewind of `runId` is known, and its message is not in a box for good yet. */
 function noteRewound(runId, cut) {
-  keepNotes(answered(notes(), runId, cut, Date.now()));
+  keepNotes(answered(notes(), runId, cut, Date.now(), TAB));
 }
 
 /**
@@ -65,8 +74,10 @@ const asking = new Set();
  * @returns {Promise<import("./rewindrules.js").Cut>}
  */
 export async function rewindChat(runId, files) {
-  keepNotes(begun(notes(), runId, Date.now()));
+  keepNotes(begun(notes(), runId, Date.now(), TAB));
   asking.add(runId);
+  // The other tabs of the browser read the note: it says, while the answer is awaited, that this tab is still at it.
+  const beating = setInterval(() => keepNotes(beaten(notes(), runId, Date.now(), TAB)), BEAT_MS);
   try {
     const cut = await api.post(`/runs/${runId}/rewind`, { files });
     noteRewound(runId, cut);
@@ -77,7 +88,7 @@ export async function rewindChat(runId, files) {
     // be given back a second time. Only when it is unknown whether the chat was rewound (no answer, a fault of the daemon's,
     // item 3073) is the daemon asked what it answered.
     if (!unknownWhether(error)) {
-      endRewind(runId);
+      refusedRewind(runId);
       throw error;
     }
     const made = await receiptOf(runId);
@@ -87,9 +98,13 @@ export async function rewindChat(runId, files) {
     }
     throw error;
   } finally {
+    clearInterval(beating);
     asking.delete(runId);
   }
 }
+
+/** The wake-up of the recovery at the end of another tab's turn at a rewind. */
+let lookAgain = null;
 
 /** Whether the recovery of the notes has started: its listeners are made once. */
 let recovering = false;
@@ -105,15 +120,28 @@ export async function recoverRewinds() {
     recovering = true;
     window.addEventListener("online", () => recoverRewinds().catch((error) => console.warn("a rewound message could not be given back", error)));
   }
-  for (const note of notes().filter((held) => !asking.has(held.runId))) {
+  clearTimeout(lookAgain);
+  const now = Date.now();
+  // What this tab asks for now is its own, and a note of another tab that is at its rewind is that tab's: it is looked at
+  // again when that tab has said nothing for a while, in case it was put away or killed (item 3073).
+  const due = notes().filter((held) => !(held.tab === TAB && asking.has(held.runId)) && !heldElsewhere(held, TAB, now));
+  const wake = lookAgainAt(notes(), TAB, now);
+  if (wake !== null) {
+    lookAgain = setTimeout(() => recoverRewinds().catch((error) => console.warn("a rewound message could not be given back", error)), wake - now);
+  }
+  for (const note of due) {
     let cut = note.cut;
     if (cut === undefined) {
       const made = await receiptOf(note.runId);
+      // What the daemon was asked took time: the note may be let go of, or taken by another tab, meanwhile.
+      if (!notes().some((held) => held.runId === note.runId && held.tab === note.tab && !heldElsewhere(held, TAB, Date.now()))) {
+        continue;
+      }
       if ("cut" in made) {
         cut = made.cut;
       } else {
         if ("absent" in made && neverMade(note, Date.now())) {
-          endRewind(note.runId);
+          keepNotes(dropped(notes(), note));
         }
         continue;
       }

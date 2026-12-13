@@ -20,3 +20,20 @@ export function unreachable(error) {
 export function request(method, path, body) {
   return tabState().request(method, path, body);
 }
+
+/** A refusal the test's daemon makes is `{ status, message }`: here it is the error the page's own client throws for it. */
+async function call(method, path, body) {
+  try {
+    return await tabState().request(method, path, body);
+  } catch (error) {
+    if (error !== null && typeof error === "object" && !(error instanceof Error) && "status" in error) {
+      throw new ApiError(/** @type {number} */ (error.status), /** @type {any} */ (error).message ?? "refused", null);
+    }
+    throw error;
+  }
+}
+
+export const api = {
+  get: (/** @type {string} */ path) => call("GET", path, undefined),
+  post: (/** @type {string} */ path, /** @type {unknown} */ body) => call("POST", path, body),
+};
