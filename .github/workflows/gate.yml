@@ -766,9 +766,6 @@ jobs:
       - name: swift test
         working-directory: ios/DotEngine
         run: swift test
-      - name: swift test (DotLook)
-        working-directory: ios/DotLook
-        run: swift test
       # `swift test` builds DotLook for the Mac alone, so its iPhone branch (the UIViewRepresentable player layer)
       # compiled in no pull-request check: ios.yml's build runs only once a pull request is ready for review, and a
       # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065).
@@ -777,6 +774,9 @@ jobs:
         run: >-
           xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO -quiet
+      - name: swift test (DotLook)
+        working-directory: ios/DotLook
+        run: swift test
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
   # .github/, for the same reason as the desktop checks: `ci` waits for it. A push to main, the week and a demand run

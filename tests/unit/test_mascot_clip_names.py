@@ -6,8 +6,6 @@ files."""
 import re
 from pathlib import Path
 
-import pytest
-
 _ROOT: Path = Path(__file__).resolve().parents[2]
 _CLIP: Path = _ROOT / "ios/DotLook/Sources/DotLook/MascotClip.swift"
 _STATE: Path = _ROOT / "ios/DotEngine/Sources/DotEngine/Mascot/MascotState.swift"
@@ -33,8 +31,6 @@ def _raw_values(path: Path, enum: str) -> set[str]:
 
 
 def test_the_mascot_clips_and_states_carry_the_same_raw_values() -> None:
-    if not _STATE.exists():
-        pytest.skip("the engine's MascotState (item 3064) has not landed yet")
     clips: set[str] = _raw_values(_CLIP, "MascotClip")
     states: set[str] = _raw_values(_STATE, "MascotState")
     assert clips, "no MascotClip cases were read"
