@@ -129,10 +129,10 @@ export function sameClaim(now, was) {
  * @param {Entry[]} held
  * @param {Entry[]} stored
  * @param {number} now
- * @param {string | null} [mine] the id of the entry this tab is sending now
+ * @param {string | null} mine the id of the entry this tab is sending now
  * @returns {Entry[]}
  */
-export function merged(held, stored, now, mine = null) {
+export function merged(held, stored, now, mine) {
   const have = new Map(held.map((entry) => [entry.id, entry]));
   const still = held.flatMap((entry) => {
     if (entry.id === mine) {

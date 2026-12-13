@@ -335,8 +335,8 @@ test("the end of a claim's lease, a claim that is live, and the state an entry w
 test("a tab takes the store's state of an entry it holds: another tab's claim shows, and a lapsed claim waits again (item 3073)", () => {
   const waiting = make("k", "a");
   const theirs = claimed(waiting, 10_000);
-  assert.equal(merged([waiting], [theirs], 20_000)[0].state, "sending");
-  assert.equal(merged([waiting], [theirs], 10_000 + SENDING_LEASE_MS + 1)[0].state, "waiting");
-  assert.equal(merged([theirs], [theirs], 20_000)[0], theirs, "unchanged: the same one");
+  assert.equal(merged([waiting], [theirs], 20_000, null)[0].state, "sending");
+  assert.equal(merged([waiting], [theirs], 10_000 + SENDING_LEASE_MS + 1, null)[0].state, "waiting");
+  assert.equal(merged([theirs], [theirs], 20_000, null)[0], theirs, "unchanged: the same one");
   assert.equal(merged([waiting], [theirs], 20_000, "k")[0], waiting, "the one this tab sends is left as it is");
 });

@@ -3,7 +3,7 @@ back leaves the page an error and a receipt, not an error and then a 404 that le
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 
 import httpx
 import pytest
@@ -16,7 +16,7 @@ from dotagent.server.context import ServerContext
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ThreadRecord
 from dotagent.undo.journal import JournalEntry
-from dotagent.undo.restore import RunChange, UndoStep
+from dotagent.undo.restore import RunChange, UndoState, UndoStep
 from dotagent.undo.runs import UndoPlan
 
 
@@ -62,13 +62,13 @@ async def test_a_take_back_that_fails_after_the_rewind_leaves_the_receipt_and_th
         await store.close()
 
 
-def _step(path: str, state: str = "ready") -> UndoStep:
+def _step(path: str, state: UndoState) -> UndoStep:
     entry: JournalEntry = JournalEntry(
         seq=1, ts=1_500.0, tool="edit_file", path=path, existed=True, mode=0o644, backup=True, before="abc", copied=3,
         skipped=None, created_dirs=(), after="def", size=3,
     )  # fmt: skip
     return UndoStep(
-        path=path, state=cast(Any, state), action="restore", reason=None if state == "ready" else "it changed since",
+        path=path, state=state, action="restore", reason=None if state == "ready" else "it changed since",
         origin=RunChange(run_id="run_2", entry=entry), changes=1, left="def",
     )  # fmt: skip
 
@@ -77,7 +77,7 @@ async def test_a_revert_whose_files_step_fails_leaves_a_receipt_that_names_the_f
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    plan: UndoPlan = UndoPlan(steps=(_step("/w/a.txt"), _step("/w/b.txt", "conflict")), folders=())
+    plan: UndoPlan = UndoPlan(steps=(_step("/w/a.txt", "ready"), _step("/w/b.txt", "conflict")), folders=())
 
     async def planned(runtime: object, runs: object) -> UndoPlan:
         return plan
