@@ -384,13 +384,18 @@ def referrers_of(changed: str, test_side: dict[str, str]) -> frozenset[str]:
     return frozenset(path for path, source in test_side.items() if path != changed and name in source)
 
 
-def _listed_names(source: str, variable: str) -> set[str]:
+class MacOnlyListError(ValueError):
+    """A macOS-only list the selection reads is no longer where or what it was: the plan fails rather than take
+    every file it named as fully traced (item 3076)."""
+
+
+def _listed_names(path: str, source: str, variable: str) -> set[str]:
     """The string literals of the ``variable`` assignment in ``source`` (a tuple of names, or a dict keyed by
-    them), read without running it; nothing when it does not parse or is not there."""
+    them), read without running it. Raises :class:`MacOnlyListError` when it does not parse or is not there."""
     try:
         tree: ast.Module = ast.parse(source)
-    except SyntaxError:
-        return set()
+    except SyntaxError as error:
+        raise MacOnlyListError(f"{path} does not parse, so its {variable} list cannot be read: {error}") from error
     for node in tree.body:
         targets: list[ast.expr] = []
         value: ast.expr | None = None
@@ -405,20 +410,27 @@ def _listed_names(source: str, variable: str) -> set[str]:
         return {
             item.value for item in ast.walk(value) if isinstance(item, ast.Constant) and isinstance(item.value, str)
         }
-    return set()
+    raise MacOnlyListError(f"{path} has no {variable} assignment; update MAC_ONLY_LISTS in scripts/test_impact.py")
+
+
+# The macOS-only lists: the file that holds each, the variable in it, and the folder its names are in.
+MAC_ONLY_LISTS: tuple[tuple[str, str, str], ...] = (
+    ("tests/unit/conftest.py", "MACOS_ONLY", "tests/unit/"),
+    ("tests/smoke/linux_smoke.py", "MACOS_IMPORTS", "tests/smoke/"),
+)
+MAC_ONLY_CASES: str = "tests/smoke/linux_macos_only.tsv"
 
 
 def mac_only_files(sources: dict[str, str]) -> frozenset[str]:
     """The test files some or all of whose tests Linux leaves out, by the lists that leave them out: the unit
     conftest's, the smoke stand-ins' and the smoke list of cases. Their records trace at most the tests Linux
-    ran, so a change only their macOS tests reach is selected by imports instead (item 3076)."""
-    found: set[str] = {
-        f"tests/unit/{name}" for name in _listed_names(sources.get("tests/unit/conftest.py", ""), "MACOS_ONLY")
-    }
-    found |= {
-        f"tests/smoke/{name}" for name in _listed_names(sources.get("tests/smoke/linux_smoke.py", ""), "MACOS_IMPORTS")
-    }
-    for line in sources.get("tests/smoke/linux_macos_only.tsv", "").splitlines():
+    ran, so a change only their macOS tests reach is selected by imports instead (item 3076). A list file not in
+    ``sources`` names nothing; tests/unit/test_test_impact.py checks that every one is at the repository's head."""
+    found: set[str] = set()
+    for path, variable, folder in MAC_ONLY_LISTS:
+        if path in sources:
+            found |= {f"{folder}{name}" for name in _listed_names(path, sources[path], variable)}
+    for line in sources.get(MAC_ONLY_CASES, "").splitlines():
         name: str = line.split("\t", 1)[0].split("::", 1)[0]
         if name.startswith("test_") and name.endswith(".py"):
             found.add(f"tests/smoke/{name}")

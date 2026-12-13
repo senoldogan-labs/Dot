@@ -204,6 +204,21 @@ def test_a_mac_only_file_is_selected_by_what_it_imports_even_when_some_of_it_ran
     assert chosen.files == {"tests/unit/test_shell.py", "tests/smoke/test_phone.py"}
 
 
+def test_every_mac_only_list_is_still_where_the_selection_reads_it() -> None:
+    """Item 3076: a renamed or moved macOS-only list would have named nothing, so the files it left out on Linux
+    would have passed as fully traced. Each list is read from the repository and names files; a list file whose
+    variable is gone fails the plan."""
+    root: Path = _SCRIPT.parents[1]
+    for path, variable, folder in impact.MAC_ONLY_LISTS:
+        source: str = (root / path).read_text(encoding="utf-8")
+        found = impact.mac_only_files({path: source})
+        assert found and all(name.startswith(folder) for name in found), (path, variable)
+        with pytest.raises(impact.MacOnlyListError):
+            impact.mac_only_files({path: source.replace(variable, "RENAMED")})
+    cases: str = (root / impact.MAC_ONLY_CASES).read_text(encoding="utf-8")
+    assert impact.mac_only_files({impact.MAC_ONLY_CASES: cases})
+
+
 def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_runs_everything(
     tmp_path: Path,
 ) -> None:

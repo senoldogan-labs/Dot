@@ -234,10 +234,17 @@ class ImpactRecorder:
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_call(self, item: pytest.Item) -> Generator[None, object]:
+        """A test whose body ran marks its file's record as traced; one that skipped itself traced nothing more."""
         record: FileRecord | None = self._records.get(item.nodeid.split("::", 1)[0])
-        if record is not None:
-            record.ran = True
-        return (yield)
+        skipped: bool = False
+        try:
+            return (yield)
+        except pytest.skip.Exception:
+            skipped = True
+            raise
+        finally:
+            if record is not None and not skipped:
+                record.ran = True
 
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
         sys.monitoring.set_events(_TOOL_ID, 0)
