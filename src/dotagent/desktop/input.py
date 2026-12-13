@@ -350,14 +350,15 @@ def paste_text(source: EventSource, text: str, settle_s: float) -> None:
                 # Copied after the snapshot and before the clear: theirs is the clipboard to put back.
                 count, previous = _stable_snapshot(pasteboard)
             pasteboard.clearContents()
+            # The clear is the paste's own change; writing the text after it moves no count, so a count past this
+            # one is someone else's copy (a clear of theirs), never a text that read back differently.
             ours = pasteboard.changeCount()
             if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
                 raise DesktopError("the clipboard refused the text", {"chars": len(text)})
             pasteboard.setString_forType_("", _TRANSIENT_TYPE)  # clipboard managers skip transient items
-            ours = pasteboard.changeCount()
-            if pasteboard.stringForType_(_PLAIN_TEXT_TYPE) == text:
+            if pasteboard.changeCount() == ours:
                 break
-            # Copied over the text before the keys (the clipboard no longer holds it): keep theirs to put back,
+            # Copied over the text before the keys (the count moved past ours): keep theirs to put back,
             # and put the text on again.
             count, previous = _stable_snapshot(pasteboard)
         else:
@@ -366,7 +367,6 @@ def paste_text(source: EventSource, text: str, settle_s: float) -> None:
             if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
                 raise DesktopError("the clipboard refused the text", {"chars": len(text)})
             pasteboard.setString_forType_("", _TRANSIENT_TYPE)
-            ours = pasteboard.changeCount()
         post(chord_events(source, Chord(key="v", modifiers=("cmd",))))
         time.sleep(settle_s)  # the target reads the pasteboard asynchronously (Electron needs 100-300 ms)
     finally:

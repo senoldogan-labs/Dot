@@ -36,6 +36,8 @@ class _Pasteboard:
         self.taken_over_by: dict[str, bytes] | None = None
         self.copied_while_reading: dict[str, bytes] | None = None
         self.copied_over_ours: dict[str, bytes] | None = None
+        # The text reads back changed (a normalising clipboard manager) with no copy of anyone's: no count moves.
+        self.reads_back_changed: bool = False
 
     def pasteboardItems(self) -> Sequence[_Item]:
         items: list[_Item] = [_Item(data) for data in self.items]
@@ -56,8 +58,9 @@ class _Pasteboard:
             return False
         if not self.items:
             self.items = [{}]
+        # Writing to a clipboard the paste just cleared moves no count, as on the Mac: only a clear (ours, or
+        # someone else's copy) does.
         self.items[0][data_type] = text.encode()
-        self.count += 1
         if self.copied_over_ours is not None and data_type != _PLAIN:
             # The owner copies over the text to paste, after it was put on the clipboard and before the keys.
             self.items = [self.copied_over_ours]
@@ -67,7 +70,9 @@ class _Pasteboard:
 
     def stringForType_(self, data_type: str) -> str | None:
         data: bytes | None = self.items[0].get(data_type) if self.items else None
-        return None if data is None else data.decode()
+        if data is None:
+            return None
+        return data.decode() + "\r" if self.reads_back_changed else data.decode()
 
     def changeCount(self) -> int:
         return self.count
@@ -167,3 +172,15 @@ def test_a_copy_over_the_text_to_paste_is_kept_and_the_text_still_pastes(monkeyp
     assert len(posted) == 1
     assert at_post[0][0][_PLAIN] == b"a long text"
     assert board.items == [{_PLAIN: b"copied meanwhile"}]
+
+
+def test_a_text_that_reads_back_changed_is_not_taken_for_a_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3079, from review: a read-back that differs with no copy of anyone's (a clipboard manager that rewrites
+    the string) must not make the paste's own text the clipboard it puts back; the owner's copy stays theirs."""
+    board: _Pasteboard = _Pasteboard([dict(_COPIED)])
+    board.reads_back_changed = True
+    posted: list[object] = []
+    _patched(monkeypatch, board, posted)
+    hid.paste_text(object(), "a long text", 0.0)
+    assert len(posted) == 1
+    assert board.items == [_COPIED]
