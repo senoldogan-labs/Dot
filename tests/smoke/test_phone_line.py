@@ -166,7 +166,8 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             response = await offline.reload()
             assert response is not None and response.from_service_worker, where
             # A reload can hand the page a renderer that has not taken the emulated link yet (macOS CI, 12-09): say it
-            # again, which waits until the page itself reports that it is offline.
+            # again on the reloaded page and wait until it reports that it is offline.
+            session = await context.new_cdp_session(offline)
             await _set_phone_offline(context, offline, session, offline=True)
             # API requests bypass the service worker cache, so this also proves the transport is down.
             async with offline.expect_event(
@@ -177,7 +178,7 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             line = offline.locator(".link-line:not([hidden])")
             # The line says the link is down, and says how old the copy is: the copies were made three minutes old.
             await expect(line).to_have_attribute("data-kind", "offline", timeout=20_000)
-            await expect(line).to_contain_text("3")
+            await expect(line).to_contain_text(re.compile(r"(?<!\d)3(?!\d)"))
             copy_words: str = await line.locator(".link-line-text").inner_text()
             assert copy_words.strip(), where
             await offline.wait_for_timeout(600)
@@ -196,7 +197,7 @@ async def test_the_line_says_how_the_link_stands_and_covers_nothing(
             await expect(offline.locator(".outbox-row")).to_have_count(1)
             # Still the link down, and now it says what waits (one message) instead of how old the copy is.
             await expect(line).to_have_attribute("data-kind", "offline")
-            await expect(line).to_contain_text("1")
+            await expect(line).to_contain_text(re.compile(r"(?<!\d)1(?!\d)"))
             await expect(line.locator(".link-line-text")).not_to_have_text(copy_words)
             await offline.wait_for_timeout(600)
             seen = await offline.evaluate(_MEASURE)
