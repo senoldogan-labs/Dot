@@ -35,6 +35,8 @@ public enum LookResources {
         }
         #if DEBUG
         // A `swift build` / `swift test` run keeps the bundle in the build folder only the generated accessor knows.
+        // The accessor stops the process when that folder is gone too, so a debug app shipped without the bundle
+        // stops here rather than drawing nothing.
         return Bundle.module
         #else
         throw .missing(tried: tried.map(\.path))
@@ -55,11 +57,13 @@ public enum LookResources {
 public enum LookResourcesError: Error, Equatable, CustomStringConvertible {
     case missing(tried: [String])
     case fileMissing(String)
+    case undecodable(String)
 
     public var description: String {
         switch self {
         case let .missing(tried): "DotLook's resource bundle is not in the app; looked in: \(tried.joined(separator: ", "))"
         case let .fileMissing(path): "DotLook's resource bundle has no \(path)"
+        case let .undecodable(path): "DotLook's \(path) is not a picture this system can draw"
         }
     }
 }

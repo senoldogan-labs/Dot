@@ -33,10 +33,10 @@ public struct MascotView: View {
         do {
             let url = try LookResources.file(MascotClip.stillPath)
             #if canImport(UIKit)
-            guard let picture = UIImage(contentsOfFile: url.path) else { return .failure(.fileMissing(url.path)) }
+            guard let picture = UIImage(contentsOfFile: url.path) else { return .failure(.undecodable(url.path)) }
             return .success(Image(uiImage: picture))
             #else
-            guard let picture = NSImage(contentsOf: url) else { return .failure(.fileMissing(url.path)) }
+            guard let picture = NSImage(contentsOf: url) else { return .failure(.undecodable(url.path)) }
             return .success(Image(nsImage: picture))
             #endif
         } catch {
