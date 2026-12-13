@@ -647,7 +647,8 @@ earlier runs.
   else `[scheduler] stop_after_failures` (0, never, by default). Its row says how many failed in a row. A run done sets
   the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
   when the daemon stopped (a crash, the Mac shut down; Dot's own restarts wait for no run to work) counts as a failure
-  once the daemon starts again (item 1105), a run started by hand counts as one at its time, and a firing that started
+  once the daemon starts again (item 1105; a run that had ended by itself before the daemon stopped, though the end
+  was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074), a run started by hand counts as one at its time, and a firing that started
   no run counts not at all. A schedule switched off for its failures keeps saying why until you switch it on again,
   whatever ends after (item 1105). A recurring schedule that
   cannot fire at all (its time zone or its record cannot be read) is tried again a minute later, then twice as long

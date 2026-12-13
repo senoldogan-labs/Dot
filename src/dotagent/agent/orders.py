@@ -44,6 +44,7 @@ from dotagent.proactive.text import one_line
 from dotagent.store.db import Store
 from dotagent.store.endings import Ending, classify_ending, ended_as, handed_back
 from dotagent.store.models import (
+    BOT_HELD_WORK_ORDERS,
     OPEN_WORK_ORDERS,
     WORKING_STATUSES,
     AgentRecord,
@@ -59,6 +60,14 @@ if TYPE_CHECKING:
     from dotagent.runtime import Runtime
 
 log = get_logger(__name__)
+
+
+def _started_run(started: asyncio.Future[str]) -> str | None:
+    """The run the attempt's start reported, ``None`` when it reported none."""
+    if not started.done() or started.cancelled() or started.exception() is not None:
+        return None
+    return started.result()
+
 
 Verdict = Literal["accept", "return", "reassign", "escalate", "cancel"]
 # How many attempts an order has, whoever made them, before a return goes to the owner, and how many it has in all
@@ -332,7 +341,10 @@ class WorkDesk:
                 return
             log.exception("work_order_attempt_lost", order_id=order_id)
             await recorded.wait()
-            await self._to_review(order_id, f"its run could not be followed: {error}", False)
+            # The order as it stands now and the attempt this task followed (item 3074): one the lead or the owner moved
+            # on, or a newer attempt took over, is left.
+            stranded: WorkOrderRecord = await self._runtime.store.get_work_order(order_id)
+            await self._to_review(stranded, f"its run could not be followed: {error}", False, _started_run(started))
             return
         await recorded.wait()
         order: WorkOrderRecord = await self._runtime.store.get_work_order(order_id)
@@ -703,29 +715,40 @@ class WorkDesk:
             following: bool = self.following(order.id)
             if order.status in ("assigned", "returned"):
                 if not following and now - order.updated_at >= _START_GRACE_S:
-                    await self._to_review(order.id, "its run never started", False)
+                    await self._to_review(order, "its run never started", False, None)
                 continue
             run: RunRecord | None = await self._last_run(order)
             if run is None:
-                await self._to_review(order.id, "its run is not found", False)
+                await self._to_review(order, "its run is not found", False, None)
             elif run.status in WORKING_STATUSES:
                 if order.due_at is not None and now > order.due_at:
-                    await self._to_review(order.id, "it is past its due time and its run still works", False)
+                    await self._to_review(order, "it is past its due time and its run still works", False, None)
             elif not following:
                 tainted: bool = await self._manager.ended_tainted(run.id)
                 said: str = "" if tainted else f": {one_line(run.result, _NOTE_CHARS)}"
-                await self._to_review(order.id, f"its run {ended_as(run)}{said}", tainted)
+                await self._to_review(order, f"its run {ended_as(run)}{said}", tainted, None)
 
-    async def _to_review(self, order_id: str, why: str, tainted: bool) -> None:
-        """Move the order, as it stands now, to review for ``why`` and tell the lead; an order that moved on since the
-        caller read it is left."""
+    async def _to_review(self, order: WorkOrderRecord, why: str, tainted: bool, attempt: str | None) -> None:
+        """Move ``order``, as the caller read it, to review for ``why`` and tell the lead. The move is made only while
+        the order stands as it was read, its status and its revision (``updated_at``), and, with ``attempt``, while that
+        run is its newest attempt's (item 3074): an order the lead or the owner moved meanwhile (escalated, accepted,
+        returned, cancelled) or wrote to, is left as they made it, and the next look decides again. An escalated order
+        is the owner's: no follow-up takes it back."""
         store: Store = self._runtime.store
-        order: WorkOrderRecord = await store.get_work_order(order_id)
+        if order.status not in BOT_HELD_WORK_ORDERS:
+            return
         moved: WorkOrderRecord | None = await store.move_work_order(
-            order_id, "in_review", (order.status,), note=one_line(why, _NOTE_CHARS), tainted=tainted
+            order.id,
+            "in_review",
+            (order.status,),
+            note=one_line(why, _NOTE_CHARS),
+            last_run=attempt,
+            tainted=tainted,
+            revision=order.updated_at,
         )
         if moved is None:
+            log.info("work_order_review_not_applied", order_id=order.id, why=why)
             return
         agent: str = await self._agent_name(moved.agent_id)
         await self._tell_lead(moved, stuck_note(moved, agent), stuck_report(moved, agent), moved.tainted, ())
-        log.info("work_order_sent_to_review", order_id=order_id, why=why)
+        log.info("work_order_sent_to_review", order_id=order.id, why=why)
