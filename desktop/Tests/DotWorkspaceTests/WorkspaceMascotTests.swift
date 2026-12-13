@@ -75,3 +75,20 @@ private func cue(_ thread: String, _ run: String, _ status: String, live: Bool) 
     playback.observe(cue("first", "new", "done", live: true))
     #expect(playback.reactions.next == nil)
 }
+
+@Test func workspaceMascotAccessibilityReadsTheShownStateInDotsLanguage() throws {
+    let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources", isDirectory: true)
+    let bundle = try #require(Bundle(url: resources))
+    let english = Locale(identifier: "en")
+    let turkish = Locale(identifier: "tr")
+    #expect(workspaceMascotAccessibilityValue(.searching, in: english, bundle: bundle) == "Searching")
+    #expect(workspaceMascotAccessibilityValue(.completed, in: english, bundle: bundle) == "Task completed")
+    #expect(workspaceMascotAccessibilityValue(.searching, in: turkish, bundle: bundle) == "Araştırıyor")
+    #expect(workspaceMascotAccessibilityValue(.completed, in: turkish, bundle: bundle) == "Görev tamamlandı")
+    for state in MascotState.allCases {
+        let translated = workspaceMascotAccessibilityValue(state, in: turkish, bundle: bundle)
+        #expect(translated != state.accessibilityLabelKey)
+        #expect(translated != workspaceMascotAccessibilityValue(state, in: english, bundle: bundle))
+    }
+}

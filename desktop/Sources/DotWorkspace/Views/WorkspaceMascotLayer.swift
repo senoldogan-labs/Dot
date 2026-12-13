@@ -65,6 +65,7 @@ struct WorkspaceMascotLayer: View {
     let connected: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @State private var lastPose: WorkspaceMascotPose?
     @State private var playback = WorkspaceMascotPlayback()
     @State private var shown = WorkspaceMascotPlay(state: .idle, id: "idle")
@@ -92,6 +93,10 @@ struct WorkspaceMascotLayer: View {
             safeInset: displayedPlace.safeInset, onClipEnd: { playback.ended($0) })
             .position(displayed?.center ?? .zero)
             .opacity(visible ? 1 : 0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Dot"))
+            .accessibilityValue(Text(verbatim: workspaceMascotAccessibilityValue(shown.state, in: locale, bundle: .main)))
+            .accessibilityRespondsToUserInteraction(false)
             .accessibilityHidden(!visible)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: displayed?.place)
             .onChange(of: pose, initial: true) { _, next in

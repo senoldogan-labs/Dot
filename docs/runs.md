@@ -202,7 +202,8 @@ In the native Mac workspace (item 3068), the mascot is at the top centre of the 
 buttons and above Search chats. With the sidebar closed, it is centred on a transparent background in a new chat,
 or compact at the top of an open conversation. The same player moves between those places without restarting its
 clip just because the sidebar changed. The compact header leaves room below for the messages. Reduce Motion shows
-the still in the same place instead of playing the clip.
+the still in the same place instead of playing the clip. VoiceOver reads Dot's current mascot state in the app's
+selected language.
 
 `finish` takes the `answer` and a `success` flag. The `answer` is the complete message the user reads (the findings, the
 figures or the text that was asked for, with the links to the sources), and it is the result of the run: the web UI

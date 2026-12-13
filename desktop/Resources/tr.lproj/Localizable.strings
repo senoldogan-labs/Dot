@@ -143,3 +143,20 @@
 "The service did not respond." = "Servis yanıt vermedi.";
 "Upload cancelled." = "Yükleme iptal edildi.";
 "The full interface is unavailable. Reopen Dot." = "Tam arayüz kullanılamıyor. Dot’u yeniden aç.";
+
+/* The Mac mascot's current state, read by VoiceOver. */
+"mascot.state.idle" = "Hazır";
+"mascot.state.thinking" = "Düşünüyor";
+"mascot.state.searching" = "Araştırıyor";
+"mascot.state.browser_use" = "Tarayıcıyı kullanıyor";
+"mascot.state.desktop_act" = "Mac’te çalışıyor";
+"mascot.state.writing" = "Yazıyor";
+"mascot.state.creating" = "Oluşturuyor";
+"mascot.state.voice_live" = "Dinliyor";
+"mascot.state.ask_risky" = "Onay bekliyor";
+"mascot.state.schedule_run" = "Zamanlanmış görevi yürütüyor";
+"mascot.state.sleeping" = "Çevrimdışı";
+"mascot.state.memory_saving" = "Belleğe kaydediyor";
+"mascot.state.completed" = "Görev tamamlandı";
+"mascot.state.goal_achieved" = "Hedefe ulaşıldı";
+"mascot.state.blocked" = "İlerleyemiyor";
