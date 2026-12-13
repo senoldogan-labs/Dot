@@ -737,11 +737,20 @@ struct BotNewChat: View {
     private var bot: Bot? { model.bots.first { $0.id == botId } }
     /// Settings › Chat › Show Dot in chats (item 3009): Dot in the header of a new chat with Dot as in the chat it starts.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
-    /// Dot in the middle of the header of a new chat with Dot (item 3009): at rest, listening while the owner writes.
+    /// Dot's mascot session for the empty chat (item 3067): the greeting's large mascot is the one player, so the
+    /// header keeps Dot's name alone. At rest while the owner writes: typing is no signal.
+    @State private var mascot: MascotSession = MascotSession()
+
+    private var mascotFeed: MascotFeed { MascotFeed(connected: model.transport == .up) }
+
+    /// Whether the greeting shows the large mascot: a new chat with Dot alone, the mascot on (item 3067).
+    private var mascotGreeting: Bool { showsMascot && team == nil && botId == dotAgentId }
+
+    /// Dot in the middle of the header of a new chat with Dot (item 3009), its name alone while the greeting's
+    /// mascot shows (item 3067).
     private var mascotHead: MascotHead? {
         guard showsMascot, team == nil, botId == dotAgentId, let botChat else { return nil }
-        let typed: String = text
-        return MascotHead(name: botChat.record.name, atWork: nil, ended: nil, composing: { !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        return MascotHead(name: botChat.record.name, words: nil, session: mascot, feed: mascotFeed, showsPlayer: false)
     }
 
     /// Dot's welcome stands while Dot has no chat at all (item 2185): the list is read and empty.
@@ -834,10 +843,15 @@ struct BotNewChat: View {
         }
     }
 
-    /// The bot's face and name, with its role under them, centred.
+    /// The bot's face and name, with its role under them, centred; Dot's empty chat shows the large mascot instead
+    /// of the face (item 3067), the header's small one standing down.
     private func greeting(_ bot: Bot) -> some View {
         VStack(spacing: Space.s) {
-            BotFace(id: bot.id, look: bot.record.look, size: 72)
+            if mascotGreeting {
+                DotMascot(session: mascot, feed: mascotFeed, size: 72)
+            } else {
+                BotFace(id: bot.id, look: bot.record.look, size: 72)
+            }
             Text(bot.record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
             if !bot.record.role.isEmpty {
                 Text(shownRole(bot.record)).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)

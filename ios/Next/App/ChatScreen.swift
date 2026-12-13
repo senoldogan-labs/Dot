@@ -209,6 +209,8 @@ struct ChatScreen: View {
     @State private var timeReveal: TimeReveal = TimeReveal()
     /// Talk to Dot in this chat (items 2739 and 2744): started from the ⋯ menu, it shows the call screen over the chat.
     @State private var talk: TalkSession = TalkSession()
+    /// Dot's mascot session (item 3067): one player, in the header or the empty chat's hero, never both.
+    @State private var mascot: MascotSession = MascotSession()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     init(thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?) {
@@ -255,24 +257,54 @@ struct ChatScreen: View {
             && ownRuns.last.map { $0.agentId == nil && $0.parentRunId == nil } ?? true
     }
 
-    /// What the header's mascot says while a run works or the owner's message is on its way to start one, `nil` when
-    /// neither: what the live line says the run does, and thinking before it says anything (item 3009).
-    private var mascotAtWork: MascotAtWork? {
-        guard startingSince == nil, let run = activeRun else { return startingSince == nil ? nil : mascotAtWork(.typing) }
-        return mascotAtWork(chat.flatMap { lineNow(of: $0, run: run.id) } ?? .typing)
+    /// What the live line says the mascot's run does, thinking before it says anything and while the owner's message
+    /// is on its way to start a run; `nil` when no run works (item 3009).
+    private var mascotWork: WorkNow? {
+        guard startingSince == nil, let run = activeRun else { return startingSince == nil ? nil : .typing }
+        return chat.flatMap { lineNow(of: $0, run: run.id) } ?? .typing
     }
 
-    private func mascotAtWork(_ now: WorkNow) -> MascotAtWork {
-        MascotAtWork(state: mascotState(working: now), words: mascotStatusWords(now))
+    /// Whether the empty chat's hero shows the large mascot (item 3067): Dot's chat, loaded and with no run yet,
+    /// the mascot on. A chat still loading has no runs only because its history has not arrived, so the hero waits
+    /// for the load rather than flashing the large mascot before the history replaces it. While the hero shows,
+    /// the header keeps Dot's name and status word alone, so one player lives at a time; once the first message
+    /// exists the hero goes and the header's small mascot is the character.
+    private var mascotHero: Bool { showsMascot && withDot && view != nil && ownRuns.isEmpty }
+
+    /// What this chat feeds the mascot (item 3067), from what the screen already holds: the link, Talk's real
+    /// microphone, the asks waiting, the live line's work (a routine's run as scheduled work), the answer streaming
+    /// now, and the run ends and memory calls reactions are observed from. The owner typing is no signal: idle.
+    private var mascotFeed: MascotFeed {
+        let routine: Bool = activeRun.map { $0.source == "schedule" || $0.source == "watcher" } ?? false
+        let ownIds: Set<String> = Set(ownRuns.map(\.id))
+        return MascotFeed(
+            loaded: view != nil,
+            connected: model.transport == .up,
+            voiceActive: talk.phase == .live && !talk.muted,
+            pendingApproval: (view?.asks ?? []).contains { ask(of: $0, chatRuns: ownIds).kind == .approval },
+            work: routine ? nil : mascotWork,
+            scheduledWork: routine ? mascotWork : nil,
+            hasScheduledRun: activeRun?.source == "schedule",
+            streamedCharacters: activeRun.flatMap { chat?.writing[$0.id]?.count } ?? 0,
+            runEnds: ownRuns.map { MascotFeed.RunEnd(runId: $0.id, status: $0.status, endReason: $0.endReason) },
+            memoryCalls: [activeRun, ownRuns.last].compactMap { $0 }.flatMap { run in
+                (chat?.runs[run.id]?.events ?? []).compactMap { event in
+                    event.kind == "tool_call" && (event.data["tool"]?.string == "memory"
+                        || (event.data["tool"]?.string?.hasSuffix("__memory") ?? false))
+                        ? MascotFeed.MemoryCall(eventId: event.id, runId: run.id, action: event.data["args"]?["action"]?.string)
+                        : nil
+                }
+            }.suffix(20).map { $0 })
     }
 
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened
-    /// from elsewhere (Activity, an agent's page) keeps the plain header, which names the chat itself.
+    /// from elsewhere (Activity, an agent's page) keeps the plain header, which names the chat itself. While Talk
+    /// covers the chat the call screen's mascot is the one player, so the header's stands down.
     private var mascotHead: MascotHead? {
         guard showsMascot, withDot, let botChat else { return nil }
         return MascotHead(
-            name: botChat.record.name, atWork: mascotAtWork,
-            ended: ownRuns.last?.status, composing: { [composer] in !composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            name: botChat.record.name, words: mascotWork.map(mascotStatusWords), session: mascot, feed: mascotFeed,
+            showsPlayer: !mascotHero && talk.phase == .idle)
     }
 
     /// The transcript and its blocks, built once per change of what they are made of (item 2633: `ChatShown`); `body`
@@ -464,10 +496,11 @@ struct ChatScreen: View {
                 }
                 // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                 // block is the first one drawn; a group chat's faces stand beside its messages.
-                if !hidden, chat?.hasEarlier != true, botChat?.team == nil {
+                if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero {
                     ChatHero(
                         id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look,
-                        name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"))
+                        name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+                        mascot: mascotHero ? (session: mascot, feed: mascotFeed) : nil)
                 }
                 // A chat started from an answer says where from, at its very top (item 2864).
                 if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {

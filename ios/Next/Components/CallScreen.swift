@@ -232,6 +232,9 @@ private struct CallStage: View {
     /// (3 to 1 at least over the brightest spot of every background: `TalkSettingsTests`).
     var dark: Bool = false
     @State private var meter: CallMeter = CallMeter()
+    /// Dot's mascot session for the call (item 3067); a team's faces stand as before.
+    @State private var mascot: MascotSession = MascotSession()
+    @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
 
     var body: some View {
         let own: Color = peer.team.isEmpty ? botLook(id: peer.botId, look: peer.look).1.color : Tone.secondary
@@ -267,7 +270,17 @@ private struct CallStage: View {
     }
 
     @ViewBuilder private func face(alive: Bool) -> some View {
-        if peer.team.isEmpty {
+        if peer.team.isEmpty && peer.botId == dotAgentId && showsMascot {
+            // The mascot is the stage face for Dot (item 3067): voice_live only while Talk is live and the
+            // microphone is really open, thinking while the voice thinks, idle otherwise. An owner who only types
+            // never sees the microphone as active: no Talk, no voice_live.
+            DotMascot(
+                session: mascot,
+                feed: MascotFeed(
+                    voiceActive: talk.phase == .live && !talk.muted,
+                    work: mood == .thinking ? .thinking : nil),
+                size: 132)
+        } else if peer.team.isEmpty {
             LivingBotFace(id: peer.botId, look: peer.look, size: 132, alive: alive)
         } else {
             TeamFaces(members: peer.team, size: 96, most: 3)
