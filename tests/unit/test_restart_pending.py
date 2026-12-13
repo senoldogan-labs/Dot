@@ -179,8 +179,8 @@ async def test_the_run_that_asked_is_waited_for_like_any_other_and_its_end_lets_
     try:
         asker: RunRecord = await _run_in(store, "running", 1)
         program: asyncio.Task[int] = asyncio.create_task(restart_when_idle.wait_and_restart(database, UID, asker.id))
-        await asyncio.sleep(0.2)
-        flag: RestartFlag | None = read_flag(database)
+        # Waited for, not timed: the flag is written empty at the start and names its holder at the first look.
+        flag: RestartFlag | None = await _flag_naming(database, asker.id)
         assert flag is not None and flag.asked_by == flag.waiting_for == asker.id
         assert not program.done() and seen.restarts == 0, "the daemon is not restarted under the run that asked"
         await store.set_run_status(asker.id, "done")
