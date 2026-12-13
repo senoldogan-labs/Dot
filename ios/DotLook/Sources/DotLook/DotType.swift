@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Dot's text styles (item 3066), shared by the iPhone app and the Mac window: the owner's chosen roles, each one a
 /// system text style with a weight and a design, so Dynamic Type comes with the style and no role carries a point
-/// size of its own. Nothing draws with these yet; the integration items move the apps onto them.
+/// size of its own.
 ///
 /// A role is data first (`style`): the text style, weight, design, tracking, whether its words are uppercased and
 /// which colour role they take. `font` and `View.dotType(_:)` derive from that table, and the tests hold every role

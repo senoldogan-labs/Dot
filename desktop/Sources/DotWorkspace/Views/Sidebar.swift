@@ -27,6 +27,7 @@ struct Sidebar: View {
     @State private var editing: ThreadSummary?
     @State private var proposed = ""
     @State private var removing: ThreadSummary?
+    @FocusState private var searching: Bool
 
     var body: some View {
         let groups = ChatGroups(rows: model.rows, query: model.query)
@@ -55,6 +56,7 @@ struct Sidebar: View {
         .listStyle(.sidebar)
         .scrollEdgeEffectStyle(.hard, for: .bottom)
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search chats")
+        .searchFocused($searching)
         .safeAreaInset(edge: .top, spacing: 0) { mascot }
         .safeAreaBar(edge: .bottom) {
             HStack(spacing: 9) {
@@ -66,6 +68,12 @@ struct Sidebar: View {
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless)
             .padding(.horizontal, 18).padding(.bottom, 14)
+        }
+        .background {
+            // The search field is already visible: ⌘F only moves the focus there.
+            Button("Search chats") { searching = true }
+                .keyboardShortcut("f")
+                .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         .alert("Rename chat", isPresented: showing($editing)) {
             TextField("Name", text: $proposed)

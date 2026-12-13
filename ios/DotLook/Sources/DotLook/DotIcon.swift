@@ -6,9 +6,7 @@ import SwiftUI
 /// template in the catalogue, so the foreground style a view sets is the colour it draws in, in light and dark alike.
 /// The licence ships beside them (`LICENSE-lucide.txt` in the bundle; the tests hold it there).
 ///
-/// Nothing draws these yet: the apps still use system symbols, and the integration items swap them over. The mapping
-/// from every system symbol the apps use today to a case here (or to keeping the symbol, with the reason) is in
-/// `roadmap/3066.md`.
+/// The mapping from system symbols to these cases and the symbols the apps keep are in `roadmap/3066.md`.
 public enum DotIcon: String, CaseIterable, Sendable {
     case alarmClock = "alarm-clock"
     case appWindow = "app-window"
