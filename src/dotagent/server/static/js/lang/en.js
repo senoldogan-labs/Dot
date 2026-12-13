@@ -211,6 +211,8 @@ const CORE = {
   "run.retryRevert": "Undo the file changes and retry",
   "run.retryKeep": "Retry",
   "run.wentBack": "The chat went back to before your message.",
+  "rewind.recovered": "The chat went back to before your message, but the answer did not reach this page. Your message is back in its box.",
+  "rewind.open": "Open",
   "run.wentBackFilesOne": "The chat went back to before your message, and {count} file is as it was.",
   "run.wentBackFilesMany": "The chat went back to before your message, and {count} files are as they were.",
   "run.leftAsTheyAreOne": "{count} file was left as they are: {named}",
@@ -319,6 +321,9 @@ const CORE = {
   "outbox.queueWaiting": "A change to the queue is waiting to send",
   "outbox.expired": "That question had expired when your answer reached Dot, so it was not used.",
   "outbox.answered": "That question was already answered when your answer reached Dot (on the Mac, on another screen, or by this answer's first send, whose reply was lost), so it was not sent again.",
+  "outbox.notKeptMessage": "Dot cannot be reached, and this phone could not keep your message to send later, so it was not sent. It is still in the box.",
+  "outbox.notKept": "Dot cannot be reached, and this phone could not keep that to send later, so it was not done. Try again when the link is back.",
+  "outbox.notChanged": "This phone could not update what it keeps to send later, so nothing changed.",
   // The thin line under the bar that says how the link stands (linewords.js, item 1524).
   "line.refused": "This phone's key was refused",
   "line.pairAgain": "Pair again",

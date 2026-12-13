@@ -297,7 +297,16 @@ newest 400 and says that some steps are not shown (`views/run.js`, `afterTheGap`
 `js/sseframes.js` (item 1522: a connection that answers nothing in 8 s and a stream that says nothing in 35 s are dropped
 and made again, after 0.5, 1, 2, 4, 8 and 15 s, from the last event, with `Last-Event-ID`). What is done with no link is
 kept by `js/outbox.js` (the rules are `js/outboxrules.js`) and shown under the chat by `js/outboxrows.js`: a message as
-*Waiting to send* with Retry now and Edit, sent once with its key when the link is back (item 1523). Desktop and phone
+*Waiting to send* with Retry now and Edit, sent once with its key when the link is back (item 1523). Since item 3073
+each entry is one record of the store, written and deleted in a transaction of its own, so two tabs of a browser that each
+keep a message keep both; a tab takes an entry in the store before it sends it, so two tabs do not send it twice, and
+takes up what the others kept when the link is back. What the browser could not keep (no IndexedDB, a store that fails or
+does not commit within two seconds, which is then aborted) is not told as kept: the message stays in the box where it was
+written and a toast says it was not sent. A chat rewound by Retry or Edit from here is noted by `js/rewind.js` before the
+request, and the daemon keeps what it answered (a `rewind_receipt` event of the run, which no page draws, read by
+`GET /api/runs/{id}/rewind`), so a response that is lost still gives the message back: the page asks for the receipt, or,
+when it cannot, the note puts the message in its box, with a toast that opens it, when the page is next opened or the
+link returns (`js/rewindrules.js`). Desktop and phone
 browsers show *Mac asleep or unreachable since HH:MM* under the bar during a lasting daemon outage. The line floats
 without moving the conversation. On phones, *Offline* and a refused key
 take their own row in the bar. See [On a bad link: the web app](phone.md).

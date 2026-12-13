@@ -23,6 +23,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
  * @property {number} seq the order it was made in, over every chat
  * @property {number} madeAt when it was made (ms)
  * @property {number} tries how many times it was sent
+ * @property {number} [sentAt] when a tab began to send it (ms): a tab that claims an entry for sending says so in the store,
+ *   so that another tab of the same browser does not send it too, until `SENDING_LEASE_MS` has passed (item 3073)
  * @property {number} [failures] the failures in a row that count toward giving up (item 2108): not a 409 "being sent
  *   already", which is waited out; none on an entry kept before it was counted
  * @property {"waiting" | "sending" | "left" | "refused"} state `left`: it waited more than a day, so the daemon has
@@ -61,6 +63,51 @@ export function entryOf(made) {
  */
 export function added(entries, entry) {
   return entries.some((held) => held.id === entry.id) ? entries : [...entries, entry];
+}
+
+/** How long an entry that a tab claimed for sending stays that tab's: a write the outbox keeps gives up after 30 s
+ * (`retryrules.js`), so a claim older than twice that belongs to a tab that was put away or killed while it sent. */
+export const SENDING_LEASE_MS = 60_000;
+
+/**
+ * Whether a tab may claim `entry`, as the store holds it, to send it: it waits, or a tab claimed it and has held it past
+ * the lease. What is `left` or `refused` is the owner's and what is `sending` within its lease is another tab's.
+ * @param {Entry} entry
+ * @param {number} now
+ */
+export function claimable(entry, now) {
+  return entry.state === "waiting" || (entry.state === "sending" && now - (entry.sentAt ?? 0) > SENDING_LEASE_MS);
+}
+
+/**
+ * `entry` as it is when a tab claims it to send it: on its way, one more try, and when it began.
+ * @param {Entry} entry
+ * @param {number} now
+ * @returns {Entry}
+ */
+export function claimed(entry, now) {
+  return { ...entry, state: "sending", tries: entry.tries + 1, sentAt: now };
+}
+
+/**
+ * What a tab holds after it read the store (item 3073), when other tabs of the browser keep, send and let go of entries
+ * too: the entries it holds stay as they are, those the store holds and it does not are taken up (one that another tab is
+ * sending within its lease is that tab's: it is taken up when it is done, or when the lease is over), and those the store
+ * no longer holds are let go (another tab sent them, or the owner discarded them there). An entry this tab is sending is
+ * never let go.
+ * @param {Entry[]} held
+ * @param {Entry[]} stored
+ * @param {number} now
+ * @returns {Entry[]}
+ */
+export function merged(held, stored, now) {
+  const kept = new Set(stored.map((entry) => entry.id));
+  const still = held.filter((entry) => kept.has(entry.id) || entry.state === "sending");
+  const known = new Set(still.map((entry) => entry.id));
+  const taken = stored
+    .filter((entry) => !known.has(entry.id) && (entry.state !== "sending" || claimable(entry, now)))
+    .map((entry) => (entry.state === "sending" ? { ...entry, state: /** @type {const} */ ("waiting") } : entry));
+  return [...still, ...taken];
 }
 
 /**

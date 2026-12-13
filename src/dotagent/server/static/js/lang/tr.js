@@ -205,6 +205,8 @@ const CORE = {
   "run.retryRevert": "Dosya değişikliklerini geri al ve dene",
   "run.retryKeep": "Yeniden dene",
   "run.wentBack": "Sohbet mesajınızdan öncesine döndü.",
+  "rewind.recovered": "Sohbet mesajından önceye döndü ama yanıt bu sayfaya ulaşmadı. Mesajın kutusuna geri kondu.",
+  "rewind.open": "Aç",
   "run.wentBackFilesOne": "Sohbet mesajınızdan öncesine döndü ve {count} dosya eski hâline geldi.",
   "run.wentBackFilesMany": "Sohbet mesajınızdan öncesine döndü ve {count} dosya eski hâline geldi.",
   "run.leftAsTheyAreOne": "{count} dosya olduğu gibi bırakıldı: {named}",
@@ -312,6 +314,9 @@ const CORE = {
   "outbox.queueWaiting": "Kuyruktaki bir değişiklik gönderilmeyi bekliyor",
   "outbox.expired": "Yanıtın Dot'a ulaştığında o sorunun süresi dolmuştu, bu yüzden kullanılmadı.",
   "outbox.answered": "Yanıtın Dot'a ulaştığında o soru zaten yanıtlanmıştı (Mac'te, başka bir ekranda ya da yanıtın yanıtı kaybolan ilk gönderimiyle), bu yüzden yeniden gönderilmedi.",
+  "outbox.notKeptMessage": "Dot'a ulaşılamıyor ve bu telefon mesajını sonra göndermek üzere saklayamadı, bu yüzden gönderilmedi. Mesajın hâlâ kutuda.",
+  "outbox.notKept": "Dot'a ulaşılamıyor ve bu telefon bunu sonra göndermek üzere saklayamadı, bu yüzden yapılmadı. Bağlantı dönünce yeniden dene.",
+  "outbox.notChanged": "Bu telefon sonra göndermek üzere sakladıklarını güncelleyemedi, bu yüzden hiçbir şey değişmedi.",
   // Çubuğun altındaki bağlantının durumunu söyleyen ince satır (linewords.js, 1524).
   "line.refused": "Bu telefonun anahtarı reddedildi",
   "line.pairAgain": "Yeniden eşle",

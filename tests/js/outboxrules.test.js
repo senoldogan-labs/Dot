@@ -6,12 +6,16 @@ import {
   MOST_UNANSWERED,
   added,
   afterKill,
+  claimable,
+  claimed,
   DAY_MS,
   entryOf,
   leaveOld,
+  merged,
   nextDue,
   ofChat,
   SENDING_ALREADY,
+  SENDING_LEASE_MS,
   sendAgain,
   sendingAlready,
   settled,
@@ -250,4 +254,39 @@ test("three messages made with no link are sent once each, in order, whatever th
   }
   // The first was sent twice (its answer was lost: the daemon's key makes that one message), the rest once, in order.
   assert.deepEqual(sent, ["one", "one", "two", "three"]);
+});
+
+test("a tab claims an entry that waits, or one whose claim is older than the lease; not one another tab is sending (item 3073)", () => {
+  const waiting = make("k1", "thread_a");
+  assert.equal(claimable(waiting, 5000), true);
+  const taken = claimed(waiting, 5000);
+  assert.equal(taken.state, "sending");
+  assert.equal(taken.tries, 1);
+  assert.equal(taken.sentAt, 5000);
+  assert.equal(claimable(taken, 5000 + SENDING_LEASE_MS), false, "within the lease it is the other tab's");
+  assert.equal(claimable(taken, 5001 + SENDING_LEASE_MS), true, "past it the tab that held it was put away or killed");
+  assert.equal(claimable({ ...waiting, state: "refused" }, 5000), false, "what is refused or left is the owner's");
+  assert.equal(claimable({ ...waiting, state: "left" }, 5000), false);
+});
+
+test("a tab takes up what other tabs kept and lets go of what they sent, and never of what it is sending (item 3073)", () => {
+  const mine = make("mine", "thread_a");
+  const sent = make("sent", "thread_a");
+  const theirs = make("theirs", "thread_a");
+  const onItsWay = claimed(make("busy", "thread_a"), 69_000);
+  const forgotten = claimed(make("forgotten", "thread_a"), 1000);
+  const sending = claimed(make("sending", "thread_a"), 69_000);
+
+  const after = merged([mine, sent, sending], [mine, theirs, onItsWay, forgotten, sending], 70_000);
+
+  assert.deepEqual(
+    after.map((entry) => [entry.id, entry.state]),
+    [
+      ["mine", "waiting"],
+      ["sending", "sending"],
+      ["theirs", "waiting"],
+      ["forgotten", "waiting"],
+    ],
+  );
+  assert.equal(after[0], mine, "an entry that is held stays the one held");
 });

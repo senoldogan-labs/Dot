@@ -17,7 +17,7 @@ from dotagent.agent.attachments import ATTACHMENTS_EVENT, AttachedFile
 from dotagent.claude_code.run import forget_chat as forget_claude_chat
 from dotagent.core.errors import StoreError, UndoError
 from dotagent.core.logs import get_logger
-from dotagent.core.types import FrozenModel, JsonArray
+from dotagent.core.types import FrozenModel, JsonArray, JsonObject
 from dotagent.opencode.run import forget_chat
 from dotagent.runtime import Runtime
 from dotagent.store.db import Store
@@ -29,6 +29,9 @@ log = get_logger(__name__)
 
 # The live event that tells the pages a chat was rewound, so that they read their lists of chats again.
 CHAT_REWOUND_EVENT: str = "chat_rewound"
+# The stored event of the run a chat was rewound to before (item 3073): what the rewind answered, for a page that never
+# got the answer and asks again. No page draws it.
+REWIND_RECEIPT_EVENT: str = "rewind_receipt"
 # The plan of a rewind that keeps the changes.
 NOTHING_TO_TAKE_BACK: UndoPlan = UndoPlan(steps=(), folders=())
 
@@ -50,6 +53,19 @@ async def opening_files(store: Store, run_id: str) -> list[AttachedFile]:
     if not isinstance(files, list):
         raise StoreError("a stored attachments event holds no list of files", {"run_id": run_id, "event_id": event.id})
     return [AttachedFile.model_validate(item) for item in files]
+
+
+async def keep_receipt(store: Store, run_id: str, receipt: JsonObject) -> None:
+    """Keep what the rewind of ``run_id`` answered (item 3073), so that a page that never got the answer (a response
+    lost after the chat was rewound) asks again and is told the same."""
+    await store.add_event(run_id, REWIND_RECEIPT_EVENT, receipt)
+
+
+async def kept_receipt(store: Store, run_id: str) -> JsonObject | None:
+    """What the rewind of ``run_id`` answered, or ``None`` when the chat was not rewound to before this run's message
+    (or was before receipts were kept)."""
+    event: EventRecord | None = await store.last_event(run_id, REWIND_RECEIPT_EVENT)
+    return None if event is None else event.data
 
 
 async def rewind_chat(runtime: Runtime, run_id: str, expected: Sequence[str]) -> RewindCut:
