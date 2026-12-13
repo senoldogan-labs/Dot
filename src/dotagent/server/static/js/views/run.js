@@ -3071,9 +3071,14 @@ export function mount(root, ctx) {
       return;
     }
     const fresh = { detail, history, messages, verifiedAt: Date.now() };
-    // The phone keeps the chat before it is drawn (item 3086): the write is under way while the page draws it, so the
-    // copy is there when the owner goes at once (a locked screen, another app), and the chat opens offline.
-    keepChat({ id: runId, detail, history, messages, queue: null, eventsCut: false, verifiedAt: fresh.verifiedAt });
+    // The phone starts keeping the chat as it draws it (item 3086): the write is under way while the page paints, so the
+    // copy is there when the owner goes at once (a locked screen, another app). It is started once the copy store answers
+    // (keepChat's own wait), so it lands a moment after the drawing, not with it. A reload, or a follow-up's next run,
+    // keeps what it opened with instead (the debounce below): the queue this opening has not read yet is not written
+    // over the one the chat kept.
+    if (!again) {
+      keepChat({ id: runId, detail, history, messages, queue: null, eventsCut: false, verifiedAt: fresh.verifiedAt });
+    }
     stopRun = showRun({ root, ctx, signal: controller.signal, detail, readNow: true, history, historyProblem, reload: () => attempt(() => open(true)), kept: fresh });
     shown(detail.run.parent_run_id === null);
   }

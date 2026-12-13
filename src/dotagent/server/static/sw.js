@@ -75,9 +75,20 @@ worker.addEventListener("activate", (event) => {
   );
 });
 
-/** Keep a copy of a file the network answered, in the cache `name`. */
+/** Keep a copy of a file the network answered, in the cache `name`, which it makes when there is none yet: the copy of a
+ * page's build is made by the page's own copy. */
 async function keepIn(name, request, response) {
   if (!response.ok) {
+    return;
+  }
+  const cache = await caches.open(name);
+  await cache.put(request, response);
+}
+
+/** Keep a copy of a file the network answered, in the cache `name` as it stands, never making it: a cache a newer
+ * build's copy took away (keepPage) would otherwise come back for one file of the build it replaced. */
+async function keepInKept(name, request, response) {
+  if (!response.ok || !(await caches.has(name))) {
     return;
   }
   const cache = await caches.open(name);
@@ -100,7 +111,7 @@ async function keepWithPage(name, request, response) {
   if (build === null || `${PAGES_CACHE}${build}` !== name) {
     return;
   }
-  await keepIn(name, request, response);
+  await keepInKept(name, request, response);
 }
 
 /** Keep a copy of a page the network answered; the copies of every other build go, so the page's build is the one kept,
@@ -193,12 +204,16 @@ async function openPage(event) {
 }
 
 /** A file of a page: from the copy the page was answered from, else the network first and a copy kept, the copy when the
- * network fails. Every copy is kept for as long as the browser keeps this event (item 3086), and a file fetched for a page
- * answered from a kept copy is kept with that page: a module the copy lacked would otherwise be read from the network
- * again at every opening, and be missing when the phone opens the page offline. */
+ * network fails (of that page's own build, nothing else, when the page was answered from its copy). Every copy is kept
+ * for as long as the browser keeps this event (item 3086), and a file fetched for a page answered from a kept copy is
+ * kept with that page: a module the copy lacked would otherwise be read from the network again at every opening, and be
+ * missing when the phone opens the page offline. */
 async function shellFile(event) {
   const name = keptClients.get(event.clientId);
-  const kept = name === undefined ? undefined : await (await caches.open(name)).match(event.request);
+  // The cache the page's copy was answered from may be gone since a newer build's copy took it (keepPage): its file is
+  // then read from the network, and the cache is not made again for it.
+  const cache = name === undefined || !(await caches.has(name)) ? null : await caches.open(name);
+  const kept = cache === null ? undefined : await cache.match(event.request);
   if (kept !== undefined) {
     return kept;
   }
@@ -209,6 +224,11 @@ async function shellFile(event) {
     );
     return fresh;
   } catch (error) {
+    if (name !== undefined) {
+      // A page answered from its copy keeps to that copy's build: the copy of another cache is not its file, and a page
+      // is never half one build and half another (item 3086).
+      throw error;
+    }
     const copy = await caches.match(event.request);
     if (copy !== undefined) {
       return copy;

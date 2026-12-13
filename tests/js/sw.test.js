@@ -26,12 +26,14 @@ function asked(path, mode) {
 }
 
 /** Caches as the worker uses them, with the writes held until they are let go: whether the event waited for one is a
- * question about the order of these. */
+ * question about the order of these. Once let go, every write lands as it is made, so a write the worker starts a turn
+ * late still lands and no test hangs on the order of a turn. */
 function fakeCaches() {
   /** @type {Map<string, Map<string, Response>>} */
   const stores = new Map();
   /** @type {Array<() => void>} */
   const held = [];
+  let released = false;
   const cacheOf = (name) => {
     if (!stores.has(name)) {
       stores.set(name, new Map());
@@ -43,7 +45,13 @@ function fakeCaches() {
       },
       put(request, value) {
         files.set(keyOf(request), value);
-        return new Promise((resolve) => held.push(() => resolve(undefined)));
+        return new Promise((resolve) => {
+          if (released) {
+            resolve(undefined);
+            return;
+          }
+          held.push(() => resolve(undefined));
+        });
       },
     };
   };
@@ -55,8 +63,9 @@ function fakeCaches() {
       cacheOf(name).match({ url: `${ORIGIN}${path}` });
       stores.get(name)?.set(`${ORIGIN}${path}`, value);
     },
-    /** Let every write handed to a cache land. */
+    /** Let every write handed to a cache land, now and later. */
     release() {
+      released = true;
       for (const write of held.splice(0)) {
         write();
       }
@@ -213,4 +222,37 @@ test("the page an opening answers with is kept for as long as the browser keeps 
     true,
     "the page is in the cache once the event settles",
   );
+});
+
+test("a file a page answered from its copy lacks is not answered from another build's copy", async () => {
+  const { caches, fetch } = worker(() => {
+    throw new TypeError("a Mac out of reach");
+  });
+  caches.seed(`${PAGES}${BUILD}`, "/", new Response("<html></html>", { headers: { "x-dot-pages": BUILD } }));
+  caches.seed(`${PAGES}b9`, "/js/views/run.js", new Response("old", { headers: { "x-dot-pages": "b9" } }));
+  const opening = await fetch(asked("/", "navigate"), "phone");
+  assert.equal(await opening.response.text(), "<html></html>", "the page came from the copy");
+  await assert.rejects(
+    fetch(asked("/js/views/run.js", "no-cors"), "phone"),
+    /a Mac out of reach/,
+    "a file of another build is not this page's file",
+  );
+});
+
+test("a cache a newer build's page took away is not made again for one file of the old build", async () => {
+  const { caches, fetch } = worker((request) => {
+    if (request.url === `${ORIGIN}/`) {
+      throw new TypeError("a Mac out of reach");
+    }
+    return new Response("run", { headers: { "x-dot-pages": BUILD } });
+  });
+  caches.seed(`${PAGES}${BUILD}`, "/", new Response("<html></html>", { headers: { "x-dot-pages": BUILD } }));
+  await fetch(asked("/", "navigate"), "phone");
+  // The copy of that build goes, as the page of a newer build takes it away (keepPage).
+  await caches.delete(`${PAGES}${BUILD}`);
+  const file = await fetch(asked("/js/views/run.js", "no-cors"), "phone");
+  caches.release();
+  await Promise.all(file.waits);
+  assert.equal(await file.response.text(), "run", "the file came from the network");
+  assert.equal(caches.stores.has(`${PAGES}${BUILD}`), false, "the cache is not made again for one file");
 });
