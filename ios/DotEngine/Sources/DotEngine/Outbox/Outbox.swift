@@ -853,7 +853,7 @@ public struct RecoveredMessage: Sendable, Equatable {
     /// The kept files (their names in the outbox's folder) that could not be read, so are not in ``attachments``.
     public let skipped: [String]
 
-    public init(item: OutboxItem, attachments: [OutgoingAttachment], skipped: [String] = []) {
+    public init(item: OutboxItem, attachments: [OutgoingAttachment], skipped: [String]) {
         self.item = item
         self.attachments = attachments
         self.skipped = skipped
