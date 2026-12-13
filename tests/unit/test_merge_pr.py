@@ -5,6 +5,7 @@ that skipped its `checks` merges only while the pull request is prose alone or s
 
 import importlib.util
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
@@ -98,18 +99,25 @@ _GATE: str = json.dumps(
 
 def _gate_jobs(checks: str) -> str:
     """The gate run's jobs, its `checks` ending ``checks``."""
-    return json.dumps({"jobs": [{"name": "prose", "conclusion": "success"}, {"name": "checks", "conclusion": checks}]})
+    return json.dumps(
+        {
+            "jobs": [
+                {"id": 11, "name": "prose", "status": "completed", "conclusion": "success"},
+                {"id": 12, "name": "checks", "status": "completed", "conclusion": checks},
+            ]
+        }
+    )
 
 
-def _ui_runs(*runs: tuple[str, str]) -> str:
+def _ui_runs(start_id: int, *runs: tuple[str, str]) -> str:
     """The runs `gh run list` gives for a UI workflow: (status, conclusion), newest first."""
     return json.dumps(
         [
             {
-                "databaseId": 40 + index,
+                "databaseId": start_id + index,
                 "status": status,
                 "conclusion": conclusion,
-                "url": f"https://x/runs/{40 + index}",
+                "url": f"https://x/runs/{start_id + index}",
                 "createdAt": f"2026-12-13T05:{50 - index:02d}:00Z",
             }
             for index, (status, conclusion) in enumerate(runs)
@@ -117,7 +125,7 @@ def _ui_runs(*runs: tuple[str, str]) -> str:
     )
 
 
-_PASSED: str = _ui_runs(("completed", "success"))
+_PASSED: str = _ui_runs(80, ("completed", "success"))
 
 
 def _ui_answers(ios: str = "[]", smoke: str = _PASSED) -> dict[tuple[str, ...], str]:
@@ -136,6 +144,9 @@ def _answers(view: str, moved: str) -> dict[tuple[str, ...], str]:
         ("gh", "api", "user"): "dot\n",
         ("gh", "api", "--paginate"): "src/dotagent/agent/loop.py\n",
         ("gh", "api", "repos/{owner}/{repo}/actions/runs/1/jobs?per_page=100"): _gate_jobs("success"),
+        ("gh", "api", "repos/{owner}/{repo}/actions/runs/80/jobs?per_page=100"): json.dumps(
+            {"jobs": [{"id": 81, "name": "smoke", "status": "completed", "conclusion": "success"}]}
+        ),
         ("gh", "run", "list"): _GATE,
         ("git", "fetch"): "",
         ("git", "log"): moved,
@@ -447,14 +458,14 @@ def test_the_merge_waits_only_for_the_workflows_that_run_on_github() -> None:
 def test_the_merge_waits_for_the_ui_runs_of_the_head_and_names_each_that_holds_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    answers = {**_answers(_OURS, "docs/other.md\n"), **_ui_answers(smoke=_ui_runs(("in_progress", "")))}
+    answers = {**_answers(_OURS, "docs/other.md\n"), **_ui_answers(smoke=_ui_runs(40, ("in_progress", "")))}
     calls = _install(monkeypatch, answers, False, frozenset())
     with pytest.raises(merge_pr.MergeRefused, match=r"smoke-macos.yml's run 40 for abc123 is in_progress"):
         merge_pr.merge(7, "squash")
     assert _touched(calls) == []
     red = {
         **answers,
-        **_ui_answers(ios=_ui_runs(("completed", "failure")), smoke=_ui_runs(("completed", "cancelled"))),
+        **_ui_answers(ios=_ui_runs(40, ("completed", "failure")), smoke=_ui_runs(40, ("completed", "cancelled"))),
         ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (chat2)\n",
     }
     calls = _install(monkeypatch, red, False, frozenset())
@@ -496,7 +507,7 @@ def test_a_fix_of_a_red_main_waits_for_the_ui_runs_too(monkeypatch: pytest.Monke
     view = json.dumps({**json.loads(_OURS), "body": "Fixes-main-red: 19876543210\n"})
     answers = {
         **_answers(view, "docs/other.md\n"),
-        **_ui_answers(ios=_ui_runs(("completed", "failure"))),
+        **_ui_answers(ios=_ui_runs(40, ("completed", "failure"))),
         ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (rows)\n",
     }
     calls = _install(monkeypatch, answers, False, frozenset({19876543210}))
@@ -512,7 +523,7 @@ def test_a_pull_request_needs_both_the_mac_and_the_github_runs(monkeypatch: pyte
     ran: list[str] = []
     answers = {
         **_answers(_OURS, "docs/other.md\n"),
-        **_ui_answers(ios=_ui_runs(("completed", "failure"))),
+        **_ui_answers(ios=_ui_runs(40, ("completed", "failure"))),
         ("gh", "api", "repos/{owner}/{repo}/actions/runs/40/jobs?per_page=100"): "tests (rows)\n",
     }
     calls = _install(monkeypatch, answers, False, frozenset())
@@ -541,3 +552,111 @@ def test_the_docstring_says_the_rule() -> None:
     assert "each of ios.yml and smoke-macos.yml" in doc and "refuses the merge" in doc
     assert "browser.yml is not one of them" in doc and "both must hold" in doc
     assert "no merge waits for them" not in doc
+
+
+@pytest.mark.parametrize(
+    ("workflow", "paths", "jobs", "selection", "expected"),
+    [
+        (
+            "ios.yml",
+            ["ios/Next/App/ChatScreen.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448480),
+                merge_pr.NativeJob("build", "completed", "success", 151030448481),
+                merge_pr.NativeJob("tests (chat1)", "completed", "success", 151030448482),
+                merge_pr.NativeJob("tests (chat2)", "completed", "skipped", 151030448483),
+                merge_pr.NativeJob("tests (chat-detail)", "completed", "success", 151030448484),
+            ],
+            "",
+            ("tests (chat3) (missing)", "tests (chat2) (skipped)"),
+        ),
+        ("ios.yml", ["ios/Next/scripts/check_strings.sh"], [], "", ("build (missing)",)),
+        (
+            "ios.yml",
+            ["ios/Next/Tests/ChatTests.swift"],
+            [
+                merge_pr.NativeJob("engine", "completed", "skipped", 151030448480),
+                merge_pr.NativeJob("build", "completed", "success", 151030448481),
+                merge_pr.NativeJob("tests (settings)", "completed", "success", 151030448482),
+            ],
+            "",
+            (),
+        ),
+        (
+            "gate.yml",
+            ["ios/DotEngine/Sources/Engine.swift"],
+            [
+                merge_pr.NativeJob("ci", "completed", "success", 151030448480),
+                merge_pr.NativeJob("desktop / desktop", "completed", "success", 151030448481),
+                merge_pr.NativeJob("engine", "completed", "skipped", 151030448482),
+            ],
+            "",
+            ("engine (skipped)",),
+        ),
+        (
+            "gate.yml",
+            ["docs/schemas/thread-sync.schema.json"],
+            [merge_pr.NativeJob("engine", "completed", "success", 151030448480)],
+            "",
+            (),
+        ),
+        (
+            "gate.yml",
+            ["desktop/Package.swift"],
+            [merge_pr.NativeJob("desktop / desktop", "queued", None, 151030448480)],
+            "",
+            ("desktop / desktop (queued status)",),
+        ),
+        (
+            "gate.yml",
+            ["ios/DotLook/Package.swift"],
+            [],
+            "",
+            ("desktop / desktop (missing)", "engine (missing)"),
+        ),
+        ("ios.yml", ["docs/development.md"], [], "", ()),
+        (
+            "smoke-macos.yml",
+            ["tests/unit/test_merge_pr.py"],
+            [merge_pr.NativeJob("select", "completed", "success", 151030448485)],
+            "2026-12-13T10:28:02.8464979Z smoke on macOS: 0 files",
+            (),
+        ),
+        (
+            "smoke-macos.yml",
+            ["src/dotagent/agent/loop.py"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448485),
+                merge_pr.NativeJob("smoke", "completed", "skipped", 151030496809),
+            ],
+            "2026-12-13T10:28:02.8464979Z smoke on macOS: 3 files",
+            ("smoke (skipped)",),
+        ),
+        (
+            "smoke-macos.yml",
+            ["src/dotagent/agent/loop.py"],
+            [merge_pr.NativeJob("select", "completed", "success", 151030448485)],
+            "a draft or a fork's pull request runs no smoke test on macOS",
+            ("smoke (missing)",),
+        ),
+    ],
+)
+def test_a_successful_run_still_needs_its_selected_native_jobs(
+    workflow: str,
+    paths: list[str],
+    jobs: list[merge_pr.NativeJob],
+    selection: str,
+    expected: tuple[str, ...],
+) -> None:
+    assert merge_pr.missing_native_jobs(workflow, paths, jobs, selection) == expected
+
+
+def test_native_gate_paths_match_the_workflow_selector() -> None:
+    """Fail if the desktop or engine path rule moves away from the workflow's `changes` job."""
+    gate = (_SCRIPT.parents[1] / ".github/workflows/gate.yml").read_text(encoding="utf-8")
+    selector = re.search(r"(?ms)^  changes:\n(.*?)(?=^  \w[\w-]*:\n)", gate)
+    assert selector is not None
+    for job, paths in (("desktop", merge_pr.GATE_DESKTOP_PATHS), ("engine", merge_pr.GATE_ENGINE_PATHS)):
+        selected = re.search(rf"{job}=false\s+if [^\n]*\| grep -qE\s*(?:\\\s*)?'([^']+)'", selector[1])
+        assert selected is not None, job
+        assert selected[1] == paths, job
