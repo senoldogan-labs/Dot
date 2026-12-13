@@ -444,6 +444,135 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(try onDisk().isEmpty)
     }
 
+    // MARK: Edit keeps what was typed (item 3075)
+
+    /// A refused message's Edit took only the words and the legacy JPEGs, and removed the queued copy with its typed
+    /// attachments before the composer held anything: the owner's documents, sounds and videos were gone.
+    func testEditOfARefusedSendKeepsItsTypedFilesAndPhotosUntilTheComposerHoldsThemAndReleasesThem() async throws {
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let video: Data = Data((0..<4_000).map { UInt8($0 % 251) })
+        let source: URL = folder.appending(path: "composer-movie.mp4")
+        try video.write(to: source)
+        let typed: String = newMessageKey()
+        let legacy: String = newMessageKey()
+        try await outbox.enqueue(
+            message("typed files"), id: typed,
+            attachments: [
+                OutgoingAttachment(name: "Notes.txt", mediaType: "text/plain", data: Data("notes".utf8)),
+                OutgoingAttachment(name: "Walk.mp4", mediaType: "video/mp4", file: source, byteCount: video.count),
+            ])
+        try await items(outbox, "the typed one is refused") { $0.first?.phase == .failed }
+        try await outbox.enqueue(message("old photos"), id: legacy, images: [Data("a".utf8), Data("b".utf8)])
+        try await items(outbox, "both are refused") { $0.count == 2 && $0.allSatisfy { $0.phase == .failed } }
+
+        let taken: RecoveredMessage? = await outbox.recover(typed)
+        let back: RecoveredMessage = try XCTUnwrap(taken)
+        XCTAssertEqual(back.item.text, "typed files")
+        XCTAssertEqual(back.attachments.map(\.name), ["Notes.txt", "Walk.mp4"], "the typed attachments come back, not only the JPEGs")
+        XCTAssertEqual(back.attachments.map(\.mediaType), ["text/plain", "video/mp4"])
+        XCTAssertEqual(back.attachments.first?.content, .bytes(Data("notes".utf8)))
+        guard case .file(let kept)? = back.attachments.last?.content else { return XCTFail("a video comes back as a file") }
+        XCTAssertEqual(try Data(contentsOf: kept), video)
+        let still: [OutboxItem] = await outbox.current
+        XCTAssertEqual(still.map(\.id), [typed, legacy], "nothing left the outbox before the composer held it")
+        XCTAssertEqual(try onDisk().map(\.id), [typed, legacy])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+
+        let oldPhotos: RecoveredMessage? = await outbox.recover(legacy)
+        let photos: RecoveredMessage = try XCTUnwrap(oldPhotos)
+        XCTAssertEqual(photos.attachments.map(\.mediaType), ["image/jpeg", "image/jpeg"], "photos kept by an older build come back too")
+        XCTAssertEqual(photos.attachments.map(\.content), [.bytes(Data("a".utf8)), .bytes(Data("b".utf8))])
+
+        let released: Bool = await outbox.release(typed)
+        XCTAssertTrue(released)
+        let left: [OutboxItem] = await outbox.current
+        XCTAssertEqual(left.map(\.id), [legacy])
+        XCTAssertEqual(try onDisk().map(\.id), [legacy])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path), "released with its files")
+        let none: RecoveredMessage? = await outbox.recover(typed)
+        XCTAssertNil(none)
+    }
+
+    func testAMessageTheOwnerTriedAgainIsNotReleasedFromUnderItsSending() async throws {
+        let outbox: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let key: String = newMessageKey()
+        try await outbox.enqueue(message("words"), id: key, images: [])
+        let released: Bool = await outbox.release(key)
+        XCTAssertFalse(released, "only a message that was not sent is let go")
+        let left: [OutboxItem] = await outbox.current
+        XCTAssertEqual(left.map(\.id), [key])
+    }
+
+    // MARK: A replaced outbox is quiet before its file is taken over (item 3075)
+
+    private func settleDisk(until holds: () throws -> Bool) async throws {
+        for _ in 0..<50 {
+            if try holds() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// The old outbox stopped observing and suspended without waiting for its request on the wire; the answer that came
+    /// after the new outbox kept a newer message wrote the old whole file over it.
+    func testAReplacementWaitsForTheOldOutboxToBeQuietSoALateAnswerCannotWriteOverANewerEntry() async throws {
+        daemon.parkRequests(endingIn: ["/queue"])
+        let first: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let held: String = newMessageKey()
+        try await first.enqueue(message("held"), id: held, images: [])
+        try await settleDisk { daemon.parkedCount == 1 }
+        XCTAssertEqual(daemon.parkedCount, 1, "the send is on the wire, its answer not yet heard")
+
+        await first.quiesce()
+        let busy: Bool = await first.isBusy
+        XCTAssertFalse(busy, "the replacement waited for the old outbox")
+        let second: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let newer: String = newMessageKey()
+        try await second.enqueue(message("newer"), id: newer, images: [])
+        daemon.releaseParked()
+        // The late answer: it must write nothing over the newer entry (the old outbox recorded it and wrote its file).
+        try await settleDisk { try onDisk().map(\.id) != [held, newer] }
+        XCTAssertEqual(try onDisk().map(\.id), [held, newer], "the held send waits, the newer message is kept")
+
+        await second.suspend()
+        let relaunched: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let again: [OutboxItem] = await relaunched.current
+        XCTAssertEqual(again.map(\.id), [held, newer])
+        XCTAssertEqual(again.map(\.phase), [.waiting, .waiting])
+        XCTAssertEqual(again.map(\.text), ["held", "newer"])
+    }
+
+    /// The same with a receipt in flight: the wait for the Mac's receipt is stopped, and what it held stays for the next owner.
+    func testAReplacementCancelsAHeldReceiptAndTheNextOutboxKeepsTheMessageAndANewerOne() async throws {
+        let path: String = "/api/threads/thr_1/queue"
+        daemon.failNext(path, status: 409, body: #"{"detail":"the message is being sent already"}"#)
+        daemon.parkRequests(endingIn: ["/api/outbox/receipt"])
+        let first: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let held: String = newMessageKey()
+        try await first.enqueue(message("held"), id: held, images: [])
+        try await clock.waitForSleep(of: 5, count: 1, since: 0)
+        clock.advance(5)
+        try await settleDisk { daemon.parkedCount == 1 }
+        XCTAssertEqual(daemon.parkedCount, 1, "the receipt is being asked for")
+
+        await first.quiesce()
+        let busy: Bool = await first.isBusy
+        XCTAssertFalse(busy)
+        let second: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let newer: String = newMessageKey()
+        try await second.enqueue(message("newer"), id: newer, images: [])
+        daemon.releaseParked()
+        try await settleDisk { try onDisk().map(\.id) != [held, newer] }
+        XCTAssertEqual(try onDisk().map(\.id), [held, newer])
+
+        await second.suspend()
+        let relaunched: Outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let again: [OutboxItem] = await relaunched.current
+        XCTAssertEqual(again.map(\.id), [held, newer])
+        XCTAssertEqual(daemon.acceptedTexts, [], "nothing was posted twice")
+    }
+
     func testAFileThatCannotBeReadIsKeptAsideNotLost() throws {
         try Data("not json".utf8).write(to: folder.appending(path: "outbox.json"))
         XCTAssertEqual(try Outbox.read(folder.appending(path: "outbox.json")), [])

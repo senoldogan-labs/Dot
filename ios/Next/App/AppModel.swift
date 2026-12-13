@@ -872,10 +872,19 @@ final class AppModel {
         Task { await engine.outbox.sendAsMessage(key) }
     }
 
-    /// Takes a refused message back for the composer: its words.
-    func takeBack(_ key: String) async -> String? {
-        guard let engine else { return nil }
-        return await engine.outbox.discard(key)?.item.text
+    /// Reads a refused message for the composer (Edit): its words and every file it holds, the typed attachments and the
+    /// photos of an older build alike. Nothing leaves the outbox here: the message stays, whole, until the composer holds
+    /// what this gave it and ``release(_:)`` says so (item 3075).
+    func takeBack(_ key: String) async -> TakenBack? {
+        guard let engine, let back: RecoveredMessage = await engine.outbox.recover(key) else { return nil }
+        let files: [ComposerAttachment] = back.attachments.compactMap(ComposerAttachment.restored)
+        return TakenBack(words: back.item.text ?? "", files: files, complete: files.count == back.attachments.count)
+    }
+
+    /// Lets a refused message go from the outbox, once the composer holds its words and files.
+    func release(_ key: String) async {
+        guard let engine else { return }
+        await engine.outbox.release(key)
     }
 }
 
@@ -1224,6 +1233,14 @@ extension AppModel {
         guard fixtureMac == nil else { return }
         if draft.isEmpty { UserDefaults.standard.removeObject(forKey: "draft.\(thread)") } else { UserDefaults.standard.set(draft, forKey: "draft.\(thread)") }
     }
+}
+
+/// A refused message as Edit takes it back (``AppModel/takeBack(_:)``). With `complete` false a file could not be copied
+/// out of the outbox, so the message is not released: it stays there, with Try again.
+struct TakenBack {
+    let words: String
+    let files: [ComposerAttachment]
+    let complete: Bool
 }
 
 /// Why pairing did not work.

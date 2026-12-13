@@ -151,6 +151,8 @@ struct ChatScreen: View {
     @State private var quoted: String?
     @State private var attachments: [ComposerAttachment] = []
     @State private var keepingMessage: Bool = false
+    /// The `/loop` command whose loop was made while its first send could not be kept: the retry only sends (item 3075).
+    @State private var madeLoop: String?
     @State private var panel: ChatPanel?
     @State private var galleryFocus: GalleryItem?
     @State private var dockFolded: Bool = false
@@ -821,7 +823,12 @@ struct ChatScreen: View {
                 } else {
                     Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) {
                         // The newer draft is kept: the refused words go after it, never over it (plan §13 B3).
-                        Task { if let words = await model.takeBack(key) { toComposer(words) } }
+                        // The message leaves the outbox only once the composer holds its words and files (item 3075).
+                        Task {
+                            guard let back = await model.takeBack(key) else { return }
+                            restoreToComposer(back)
+                            if back.complete { await model.release(key) }
+                        }
                     }
                     .textRole(.label)
                     Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { model.retry(key) }.textRole(.label)
@@ -951,16 +958,35 @@ struct ChatScreen: View {
                 return
             case .loop(let every, let text):
                 guard let run = ownRuns.last else { break }
-                composer.text = ""
+                // The draft and its files stay in the composer until the first send is kept (item 3075): a loop that is
+                // not made, or a first send the outbox could not keep, leaves them where they are, whatever came in
+                // meanwhile. A loop that was made is remembered, so that the retry sends and does not make a second one.
+                let command: String = "\(run.id)\n\(every)\n\(text)"
+                let sentFiles: [ComposerAttachment] = attachments
+                keepingMessage = true
                 Task {
-                    if let problem = await model.loop(run: run.id, every: every, text: text) {
-                        toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
-                        composer.text = typed
+                    defer { keepingMessage = false }
+                    if madeLoop != command {
+                        if let problem = await model.loop(run: run.id, every: every, text: text) {
+                            toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                            return
+                        }
+                        madeLoop = command
+                    }
+                    guard let key = await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none) else {
+                        toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                         return
                     }
-                    await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none)
+                    madeLoop = nil
+                    model.keepSentFiles(key, sentFiles)
+                    // Only what was sent goes: words typed since, and files attached since, are the owner's still.
+                    if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
+                        composer.text = ""
+                        model.keep(draft: "", of: thread)
+                    }
+                    let gone: Set<UUID> = Set(sentFiles.map(\.id))
+                    attachments.removeAll { gone.contains($0.id) }
                 }
-                attachments = []
                 return
             case .message:
                 break
@@ -1070,6 +1096,13 @@ struct ChatScreen: View {
         composer.text = composer.text.isEmpty ? words : composer.text + "\n" + words
         // Kept at once also while an ask stands in the composer's place, where the composer that keeps its words is not drawn.
         if composer.edit == nil { model.keep(draft: composer.text, of: thread) }
+    }
+
+    /// A refused message's words and files (Edit): the words as ``toComposer(_:)`` puts them, the files joining those already
+    /// attached.
+    private func restoreToComposer(_ back: TakenBack) {
+        toComposer(back.words)
+        attachments += back.files
     }
 
     // MARK: The queue's edit (§20)
