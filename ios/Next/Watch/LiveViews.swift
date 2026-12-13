@@ -94,8 +94,7 @@ struct ChromeButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(.body, weight: .medium))
+            AppGlyph(name: systemImage, size: 20, font: .system(.body, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
         }

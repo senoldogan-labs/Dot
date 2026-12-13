@@ -70,7 +70,7 @@ struct ChatStarterList: View {
                     ForEach(cards, id: \.self) { card in
                         Button { fill(card.prompt) } label: {
                             HStack(spacing: Space.s) {
-                                Image(systemName: card.glyph).foregroundStyle(Tone.secondary)
+                                Symbol(name: card.glyph, context: .row).foregroundStyle(Tone.secondary)
                                     .frame(width: Metric.iconSlot).accessibilityHidden(true)
                                 Text(card.title).textRole(.body).foregroundStyle(Tone.text)
                                     .frame(maxWidth: .infinity, alignment: .leading)

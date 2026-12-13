@@ -32,7 +32,7 @@ struct SwipeToHide: ViewModifier {
     func body(content: Content) -> some View {
         ZStack(alignment: .trailing) {
             if pull > 0 {
-                Label(label, systemImage: systemImage)
+                Label { Text(label) } icon: { AppGlyph(name: systemImage, size: 16) }
                     .labelStyle(.titleAndIcon)
                     .textRole(.footnote).fontWeight(.semibold)
                     .foregroundStyle(passed ? Tone.text : Tone.secondary)

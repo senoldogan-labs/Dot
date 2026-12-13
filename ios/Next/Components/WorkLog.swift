@@ -404,7 +404,7 @@ struct AskAnchorRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Image(systemName: glyph).font(.system(.footnote, weight: .medium)).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
+            Symbol(name: glyph, context: .tool).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
                 .frame(width: Metric.iconSlot).accessibilityHidden(true)
             Text(anchorWords(anchor)).textRole(.footnote).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.secondary).lineLimit(3)
         }
