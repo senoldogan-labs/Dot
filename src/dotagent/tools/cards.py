@@ -95,9 +95,7 @@ _POST_HOSTS: dict[str, tuple[str, ...]] = {
 
 
 class WorkspaceImage(FrozenModel):
-    path: Annotated[str, StringConstraints(min_length=1, max_length=500), WithJsonSchema({"type": "string"})] = Field(
-        description="Raster file in the workspace."
-    )
+    path: Annotated[str, StringConstraints(min_length=1, max_length=500), WithJsonSchema({"type": "string"})]
     alt: Label
 
 
@@ -107,10 +105,10 @@ class StoredImage(FrozenModel):
 
 
 class PostAuthor[Avatar](FrozenModel):
-    name: Label | None = Field(default=None, description="Display name.")
+    name: Label | None = None
     handle: Handle = Field(description="Without @.")
     verified: bool = False
-    avatar: Avatar | None = Field(default=None, description="Workspace raster.")
+    avatar: Avatar | None = None
 
 
 class RepliedPost[Avatar](FrozenModel):
@@ -127,10 +125,10 @@ class Post[Avatar, Media](FrozenModel):
     platform: PostPlatform
     state: Literal["draft", "posted"]
     text: PostText
-    author: PostAuthor[Avatar] | None = Field(default=None, description="The owner's account; left out: their handle.")
-    url: ProductLink | None = Field(default=None, description="The post's address, once posted.")
+    author: PostAuthor[Avatar] | None = Field(default=None, description="Left out: the owner's account.")
+    url: ProductLink | None = Field(default=None, description="Once posted.")
     in_reply_to: RepliedPost[Avatar] | None = None
-    note: Note | None = Field(default=None, description="A quiet aside.")
+    note: Note | None = None
     media: tuple[Media, ...] = Field(default=(), max_length=4)
 
     @model_validator(mode="after")
@@ -158,7 +156,7 @@ class Chart(FrozenModel):
     title: Label
     chart_type: Literal["line", "bar", "area", "pie", "scatter"]
     x: tuple[Label | Number, ...] = Field(
-        min_length=1, max_length=_MAX_MARKS, description="Shared x labels, or numeric coordinates for scatter."
+        min_length=1, max_length=_MAX_MARKS, description="Shared x labels, or scatter coordinates."
     )
     series: tuple[Series, ...] = Field(min_length=1, max_length=6)
     x_label: Label | None = None
@@ -201,7 +199,7 @@ class Choice(FrozenModel):
     options: tuple[ChoiceText, ...] = Field(
         min_length=2,
         max_length=6,
-        description="Visible answers; a tap writes one into the owner's message box for them to send.",
+        description="A tap writes one into the owner's message box for them to send.",
     )
 
     @model_validator(mode="after")
@@ -232,10 +230,10 @@ CONNECTOR_IDS: frozenset[str] = frozenset(listing.id for listing in PLUGINS)
 class Action(FrozenModel):
     kind: Literal["action"]
     action: Literal["connect_connector", "choose_scope", "open_setting"] = Field(
-        description="Connect an app; choose what a connected app may reach; open a setting."
+        description="Connect an app, choose what it may reach, or open a setting."
     )
     target: Annotated[str, StringConstraints(max_length=40), WithJsonSchema({"type": "string"})] = Field(
-        description="A Connectors app id (github, gmail), or a setting: access, browser, connectors, keys, schedules."
+        description="An app id (github, gmail) or a setting: access, browser, connectors, keys, schedules."
     )
 
     @model_validator(mode="after")
@@ -281,9 +279,9 @@ class Product(FrozenModel):
     currency: Currency = Field(description="ISO 4217, as EUR.")
     store: Label
     url: ProductLink
-    image: ImagePath | None = Field(default=None, description="Workspace raster.")
-    store_icon: ImagePath | None = Field(default=None, description="Workspace raster.")
-    note: Note | None = Field(default=None, description="As In stock, -20%.")
+    image: ImagePath | None = None
+    store_icon: ImagePath | None = None
+    note: Note | None = Field(default=None, description="In stock, -20%.")
 
     @model_validator(mode="after")
     def _links(self) -> Self:
@@ -318,7 +316,7 @@ type ShownCard = (
 
 
 class ShowCardsArgs(ToolArgs):
-    cards: tuple[Card, ...] = Field(min_length=1, max_length=6, description="Cards in display order.")
+    cards: tuple[Card, ...] = Field(min_length=1, max_length=6)
 
 
 class CardsShown(FrozenModel):
@@ -498,13 +496,12 @@ def build_cards_tool() -> RegisteredTool:
     return make_tool(
         name=SHOW_CARDS_TOOL,
         description=(
-            "Show cards inline: charts, tables, choices, galleries, products, social posts (x, linkedin, facebook, "
-            "threads, bluesky, mastodon user@instance, instagram; not show_page), and kind action when only the owner "
-            "can connect an app or open a setting: one button runs Dot's own flow, the card updates when done. Posts: "
-            "one call per swipeable row; in_reply_to for replies; url only once posted; cards never publish. "
-            "draft_message for email/iMessage. Products: https links, workspace raster images. Limits: labels 120, "
-            "post 5,000, note 80, cell 240. Web renders all, phone charts/posts/products, channels none: put "
-            "key facts in text."
+            "Show cards inline: charts, tables, choices, galleries, products, social posts (not show_page; "
+            "a mastodon handle is user@instance), and kind action when only the owner can connect an app or open a "
+            "setting (one button; the card updates when done). Posts: one call per swipeable row; "
+            "in_reply_to for replies; url only once posted; cards never publish; draft_message for email or iMessage. "
+            "Products: https links. Images: raster files in the workspace. Limits: labels 120, post 5,000, note 80, "
+            "cell 240. Web shows all, phone charts, posts and products, channels none: put key facts in text."
         ),
         args_model=ShowCardsArgs,
         modes=ALL_MODES,

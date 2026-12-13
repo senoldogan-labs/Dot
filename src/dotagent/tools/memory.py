@@ -236,7 +236,7 @@ def expiry_of(valid_days: int | None, now: float) -> float | None:
 def _length_rule(max_chars: int) -> str:
     """What a note may hold, said in the tools that write one: a run on the owner's plan sent 6 of 21 notes over the
     limit, which no word of its tools named (the audit of 2026-11-24)."""
-    return f" A note holds at most {max_chars} characters; a longer one is refused, so split it into single facts."
+    return f" A note holds at most {max_chars} characters: split into single facts."
 
 
 def _save_tool(max_chars: int) -> RegisteredTool:
@@ -466,53 +466,44 @@ MEMORY_TOOL: str = "memory"
 
 
 class MemoryArgs(ToolArgs):
-    """The arguments ``memory`` lists to the model: those of every action, each said to belong to its own. A call is
-    checked by the model of its action (:class:`SaveArgs`, :class:`UpdateArgs`, :class:`ForgetArgs`), which rejects a
-    field of another action. Finding notes is ``memory_search``, a tool of its own."""
+    # The arguments ``memory`` lists to the model: those of every action, each said to belong to its own. A call is
+    # checked by the model of its action (:class:`SaveArgs`, :class:`UpdateArgs`, :class:`ForgetArgs`), which rejects a
+    # field of another action. Finding notes is ``memory_search``, a tool of its own. (No docstring: it would be the
+    # schema's description, which the model reads.)
 
-    action: Literal["save", "update", "forget"] = Field(
-        description=(
-            "save: keep one fact for future runs (content, tags, valid_days, subject, kind). update: rewrite a note "
-            "whose fact changed (memory_id, content, tags, valid_days). forget: send a note to the owner's trash "
-            "(memory_id)."
-        ),
-    )
+    action: Literal["save", "update", "forget"]
     content: str | None = Field(
         default=None,
         min_length=3,
-        description=(
-            "save, update: one fact, preference or correction as a complete sentence that makes sense on its own, "
-            "naming who or what it is about (for example: 'The user prefers answers in Turkish.')."
-        ),
+        description=("save, update: one fact as a complete sentence naming who or what it is about."),
     )
     tags: list[str] | None = Field(
         default=None,
         max_length=6,
         description=(
-            f"save: optional short topic words; '{CORE_TAG}' asks that the note be handed to every run, for a standing "
-            "rule every run must know (handed so once the owner pins it). update: the note's tags after the change "
-            "(pass its current tags to keep them)."
+            f"save: topic words; '{CORE_TAG}' hands the note to every run, for a standing rule (once pinned). update: "
+            "the tags after the change (pass the current ones to keep them)."
         ),
     )
     valid_days: int | None = Field(
         default=None,
         ge=1,
         le=_MOST_VALID_DAYS,
-        description="save, update: days a short-lived fact stays true (a trip, a deadline); none for a lasting one.",
+        description="save, update: days a short-lived fact stays true; none: lasting.",
     )
     subject: str | None = Field(
         default=None,
         max_length=_MOST_SUBJECT_CHARS,
         description=(
-            "save: a short name for the fact's slot when it has one current value, like 'user-city'; a newer note "
-            "with the same subject replaces the older. Omit for facts that add up."
+            "save: the slot's name when the fact has one current value ('user-city'); a newer note replaces the "
+            "older. Omit for facts that add up."
         ),
     )
-    kind: NoteKind | None = Field(default=None, description="save: what the note is.")
+    kind: NoteKind | None = None
     memory_id: str | None = Field(
         default=None,
         min_length=4,
-        description="update, forget: the id of the note as shown in brackets, for example mem_1a2b3c4d5e.",
+        description="update, forget: the id shown in brackets (mem_1a2b3c4d5e).",
     )
 
 
@@ -576,15 +567,12 @@ def _memory_tool(max_chars: int) -> RegisteredTool:
         spec=ToolSpec(
             name=MEMORY_TOOL,
             description=(
-                "Write Dot's notes, kept between runs (find them with memory_search). action save: keep one durable "
-                "fact for future runs (a preference, a correction, a detail about the user or their Mac, a convention "
-                "that will apply again), one fact per call; not secrets (one that holds a key is refused: record where "
-                "the key lives), progress on the current task, or what is easy to look up again. action update: "
-                "rewrite a note whose fact changed "
-                "or was wrong, keeping its id; prefer it over forgetting and saving again. action forget: send a note "
-                "to the owner's trash (memory_id) because it is outdated or wrong; it is no longer recalled or found, "
-                "and the owner can restore it, you cannot; for a fact that changed, save the new one under the old "
-                "note's subject." + _length_rule(max_chars)
+                "Write Dot's notes, kept between runs. action save: keep one durable fact "
+                "(a preference, a correction, a detail about the user or their Mac), one per call; never "
+                "secrets (a key is refused: record where it lives), task progress, or what is easy to look up. action "
+                "update: rewrite a note whose fact changed or was wrong, keeping its id; prefer it to forgetting and "
+                "re-saving. action forget (memory_id): trash an outdated or wrong note (the owner can restore it, "
+                "you cannot)." + _length_rule(max_chars)
             ),
             parameters=tool_parameters_schema(MemoryArgs),
         ),

@@ -3,14 +3,17 @@ may not grow, because a model that is sent 129 schemas picks the wrong one of th
 #1959, finding F1). The numbers are read from the checked-in ``tests/fixtures/prompt_surface/tools.json``, which
 ``tests/unit/test_prompt_surface.py`` holds equal to the registry on a Mac, so that this runs on Linux too. The ceiling
 is ``tests/fixtures/tool_budget.json``; a change that shrinks the surface lowers it in the same pull request, and one
-that needs more first deletes or merges a tool, as the target in that file says."""
+that needs more first deletes or merges a tool, as the target in that file says. The twelve largest schemas have a
+ceiling of their own, in tokens as the model is sent them (item 3007)."""
 
 import json
 import re
 from pathlib import Path
 
+import pytest
+
 from dotagent.core.types import FrozenModel
-from dotagent.evals.prompt_surface import SURFACE_DIR, tool_sizes
+from dotagent.evals.prompt_surface import SURFACE_DIR, tool_sizes, tool_wire_tokens
 
 _ROOT: Path = Path(__file__).resolve().parent.parent.parent
 _BUDGET: Path = _ROOT / "tests" / "fixtures" / "tool_budget.json"
@@ -23,6 +26,8 @@ class ToolBudget(FrozenModel):
     description_chars: int
     target_tools: int
     target_description_chars: int
+    largest_tools: tuple[str, ...]
+    largest_wire_tokens: int
 
 
 def _tools() -> list[dict[str, object]]:
@@ -42,6 +47,26 @@ def test_the_tools_do_not_outgrow_their_budget() -> None:
         f"(tests/fixtures/tool_budget.json): shorten a description before adding one; the target is "
         f"{budget.target_description_chars}"
     )
+
+
+def test_the_twelve_largest_tool_schemas_do_not_outgrow_their_tokens() -> None:
+    budget: ToolBudget = ToolBudget.model_validate_json(_BUDGET.read_text(encoding="utf-8"))
+    sent: int = tool_wire_tokens((_ROOT / SURFACE_DIR / "tools.json").read_text(encoding="utf-8"), budget.largest_tools)
+    assert len(budget.largest_tools) == 12
+    assert sent <= budget.largest_wire_tokens, (
+        f"{sent} tokens for the schemas of {', '.join(budget.largest_tools)}, over the budget of "
+        f"{budget.largest_wire_tokens} (tests/fixtures/tool_budget.json): shorten a description, not a name, a type or "
+        "an enum"
+    )
+
+
+def test_the_wire_tokens_of_a_tool_are_its_compact_json_at_the_estimate() -> None:
+    tools: str = json.dumps([{"name": "a", "description": "x" * 32, "parameters": {"type": "object"}}, {"name": "b"}])
+    assert tool_wire_tokens(tools, ("a",)) == round(
+        len('{"name":"a","description":"' + "x" * 32 + '","parameters":{"type":"object"}}') / 3.2
+    )
+    with pytest.raises(ValueError, match="no tool named c"):
+        tool_wire_tokens(tools, ("a", "c"))
 
 
 def test_the_budget_is_above_its_target() -> None:

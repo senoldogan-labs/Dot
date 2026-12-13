@@ -338,57 +338,45 @@ def presses_return(text: str) -> bool:
 
 
 class Step(BaseModel):
-    """One desktop step. Which fields apply depends on ``action``; the others must be left out."""
+    # One desktop step (no docstring: it would be the schema's description, which the model reads).
 
     model_config = ConfigDict(extra="forbid")
 
     action: StepAction = Field(
         description=(
-            "click | double_click | right_click | hover | press (activate a button or menu item through accessibility, "
-            "without moving the pointer) | focus (give a field the keyboard focus) | set_value (replace a field's "
-            "whole value at once through accessibility, no key typed: an application may not take it as input, so a "
-            "form it checks or saves wants type) | type (key by key into the focused field) | paste (via the "
-            "clipboard, for long text) | key (a key or chord such as cmd+s or return) | scroll | drag | menu (a menu "
-            "bar item by its path) | wait | activate (bring an application to the front)."
+            "click | double_click | right_click | hover | press (a button or menu item) | focus | "
+            "set_value (replace a field's value, no keys: a form that checks or saves wants type) | type (key by key "
+            "into the focused field) | paste (long text) | key | scroll | drag | menu (by path) | wait | activate "
+            "(bring an app forward)."
         )
     )
-    ref: str | None = Field(default=None, description="Element ref from the latest snapshot, for example a12.")
-    x: float | None = Field(default=None, description="Screen x in the units of desktop_screenshot, instead of a ref.")
-    y: float | None = Field(default=None, description="Screen y in the units of desktop_screenshot, instead of a ref.")
-    text: str | None = Field(
-        default=None,
-        description="Text for type, paste and set_value, or the application (name, bundle id or pid) for activate.",
-    )
+    ref: str | None = None
+    x: float | None = Field(default=None, description="Screen x, y in desktop_screenshot units, instead of a ref.")
+    y: float | None = None
+    text: str | None = Field(default=None, description="For type, paste, set_value; for activate, the application.")
     key: str | None = Field(
         default=None,
-        description=(
-            "Key or chord for key: cmd+c, cmd+shift+4, return, escape, tab, left, f5, ... (modifiers: cmd, shift, "
-            "alt, ctrl, fn)."
-        ),
+        description="For key: cmd+c, return, escape, f5 (modifiers cmd, shift, alt, ctrl, fn).",
     )
     modifiers: list[Literal["cmd", "shift", "alt", "ctrl", "fn"]] | None = Field(
-        default=None, description='Keys held during a click, for example ["cmd"] to open a link in a new tab.'
+        default=None, description='Held during a click, e.g. ["cmd"].'
     )
-    to_ref: str | None = Field(default=None, description="Where drag ends: an element ref.")
-    to_x: float | None = Field(default=None, description="Where drag ends: screen x, instead of to_ref.")
-    to_y: float | None = Field(default=None, description="Where drag ends: screen y, instead of to_ref.")
+    to_ref: str | None = None
+    to_x: float | None = Field(default=None, description="Where drag ends: screen x, y, instead of to_ref.")
+    to_y: float | None = None
     direction: Literal["up", "down", "left", "right"] | None = Field(
-        default=None, description="Which way scroll reveals more content."
+        default=None, description="Which way scroll reveals more."
     )
-    amount: int | None = Field(default=None, ge=1, le=20000, description="Scroll distance in pixels (default 400).")
-    path: list[str] | None = Field(
-        default=None,
-        description='Menu path for menu, as shown by desktop_snapshot with scope menu_bar: ["File", "Save"].',
-    )
-    seconds: float | None = Field(default=None, gt=0, le=10, description="Seconds to pause for wait.")
+    amount: int | None = Field(default=None, ge=1, le=20000, description="Scroll pixels (default 400).")
+    path: list[str] | None = Field(default=None, description='For menu: ["File", "Save"].')
+    seconds: float | None = Field(default=None, gt=0, le=10)
     expect_text: str | None = Field(
         default=None,
         min_length=EXPECT_MIN_CHARS,
         max_length=EXPECT_VALUE_CHARS,
         description=(
-            "Exact words the window must show once this step is done and not before: the name or the value of an "
-            "element (the label that says Saved), not text you type. Dot looks for them a few seconds and reports "
-            "verified or uncertain; unseen, the steps after this one are not run."
+            "Exact words the window must show once this step is done: an element's name or value, not text you type. "
+            "Unseen, the later steps are skipped."
         ),
     )
 

@@ -121,6 +121,19 @@ def tool_sizes(tools_json: str) -> tuple[int, int]:
     return len(tools), sum(len(str(tool["description"])) for tool in tools)
 
 
+def tool_wire_tokens(tools_json: str, names: tuple[str, ...]) -> int:
+    """The tokens of the named tools of a rendered ``tools.json`` as the model is sent them (item 3007): each tool's
+    name, description and parameters as compact JSON, at :data:`CHARS_PER_TOKEN` characters a token, per tool."""
+    tools: list[dict[str, object]] = json.loads(tools_json)
+    sent: list[dict[str, object]] = [tool for tool in tools if tool["name"] in names]
+    missing: set[str] = set(names) - {str(tool["name"]) for tool in sent}
+    if missing:
+        raise ValueError(f"tools.json has no tool named {', '.join(sorted(missing))}")
+    return sum(
+        round(len(json.dumps(tool, separators=(",", ":"), ensure_ascii=False)) / CHARS_PER_TOKEN) for tool in sent
+    )
+
+
 def render_surface() -> dict[str, str]:
     """The files of the prompt surface by their name: ``system-<variant>.txt`` for each of :data:`VARIANTS`,
     ``tools.json`` for every built-in tool, and ``summary.txt`` with the size of each."""

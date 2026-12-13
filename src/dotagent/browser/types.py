@@ -60,48 +60,39 @@ PAGE_UNCHANGED: str = "but the page did not change"
 
 
 class Step(BaseModel):
-    """One browser step. Which fields apply depends on ``action``; the others must be left out."""
+    # One browser step (no docstring: it would be the schema's description, which the model reads).
 
     model_config = ConfigDict(extra="forbid")
 
     action: StepAction = Field(
         description=(
-            "click | double_click | right_click | hover | fill (replace the value of a field) | type (key by key, where"
-            " autocomplete must see the keys) | insert (the text at once, without keys: long text, rich editors such "
-            "as post composers or code editors) | select (an option by value or label) | press (a key or chord) | "
-            "check | uncheck | scroll_into_view | drag (move ref onto to_ref) | click_at (viewport pixel x,y from a "
-            "screenshot: a canvas, or a cross-origin widget like a captcha) | drag_at (press at x,y and move to "
-            "to_x,to_y: a slider or a captcha's drag puzzle, where no ref reaches inside the frame)."
+            "click | double_click | right_click | hover | fill (replace the value) | type (key by key, for "
+            "autocomplete) | insert (all at once: long text, rich editors) | select (by value or label) | press | "
+            "check | uncheck | scroll_into_view | drag (ref onto to_ref) | click_at (pixel x,y: canvas, widget) | "
+            "drag_at (x,y to to_x,to_y: slider, puzzle)."
         )
     )
-    ref: str | None = Field(default=None, description="Element ref from the latest snapshot, for example e12.")
-    to_ref: str | None = Field(default=None, description="For drag: the ref of the element to drop onto.")
-    text: str | None = Field(
-        default=None,
-        description=(
-            "Text for fill, type and insert. For select: the label or value of one of the options the snapshot lists, "
-            "written exactly as listed."
-        ),
-    )
-    key: str | None = Field(default=None, description="Key or chord for press, for example Enter or Control+A.")
-    x: float | None = Field(default=None, description="Viewport x in CSS pixels, for click_at and drag_at's start.")
-    y: float | None = Field(default=None, description="Viewport y in CSS pixels, for click_at and drag_at's start.")
-    to_x: float | None = Field(default=None, description="Viewport x in CSS pixels where a drag_at lets go.")
-    to_y: float | None = Field(default=None, description="Viewport y in CSS pixels where a drag_at lets go.")
+    ref: str | None = None
+    to_ref: str | None = None
+    text: str | None = Field(default=None, description="For fill, type, insert; select's option as listed.")
+    key: str | None = Field(default=None, description="For press: Enter, Control+A.")
+    x: float | None = Field(default=None, description="Viewport CSS px; y likewise (click_at; drag_at's start).")
+    y: float | None = None
+    to_x: float | None = None
+    to_y: float | None = None
     expect_text: str | None = Field(
         default=None,
         min_length=EXPECT_MIN_CHARS,
         max_length=EXPECT_MAX_CHARS,
         description=(
-            "Exact words the page must show after this step and not before (the line a sent form answers with). "
-            "Dot waits for them and says verified or uncertain; unseen, the later steps are not run."
+            "Exact words the page must show after this step, not before; unseen, the later steps are skipped."
         ),
     )
     expect_url: str | None = Field(
         default=None,
         min_length=2,
         max_length=EXPECT_MAX_CHARS,
-        description="Part of the address the tab must come to after this step (/order/done); like expect_text.",
+        description="Part of the address the tab must reach after this step.",
     )
 
     @model_validator(mode="before")

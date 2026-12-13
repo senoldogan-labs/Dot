@@ -33,9 +33,8 @@ _DRAIN_GRACE_S: float = 0.4
 # The sentence of the description that sends a long command to terminal_open's background; a run no chat is told of its
 # end in is offered neither (``dotagent.tools.terminal.chatless_specs``, item 1760).
 BACKGROUND_HINT: str = (
-    " A command that ends by itself but takes minutes (an eval, a long build or install, a pull request's checks: gh "
-    "pr checks <number> --watch) goes to terminal_open with background when it would run past timeout_s, or when "
-    "there is other work to do meanwhile: this chat is told when it ends, and you read its output then."
+    " A command that takes minutes (an eval, a long build, gh pr checks <number> --watch) goes to terminal_open with "
+    "background when it would pass timeout_s or you have other work meanwhile: this chat is told when it ends."
 )
 _FIXED_ENV: dict[str, str] = {
     # Tells dotx that a run started the command, so that it does not restart the daemon under the run (item 441).
@@ -185,9 +184,9 @@ async def run_command(
 
 
 class ShellArgs(ToolArgs):
-    command: str = Field(description="Command line, executed by zsh. Chain steps with && and use absolute paths.")
-    cwd: str | None = Field(default=None, description="Working directory. Defaults to the workspace.")
-    timeout_s: int | None = Field(default=None, ge=1, description="Seconds before the command is killed.")
+    command: str = Field(description="Command line for zsh. Chain steps with &&; use absolute paths.")
+    cwd: str | None = Field(default=None, description="Default: the workspace.")
+    timeout_s: int | None = Field(default=None, ge=1, description="Seconds before it is killed.")
 
 
 def reads_any_length(ctx: ToolContext) -> bool:
@@ -276,18 +275,13 @@ def build_shell_tool() -> RegisteredTool:
     return make_tool(
         name="shell",
         description=(
-            "Run a shell command on the user's Mac (zsh, non-interactive, no stdin). Prefer it to the GUI whenever a "
-            "command can do the job: tests, builds, git, formatters, one mechanical change across many files, a file "
-            "edit_file cannot change (not UTF-8). To change the text of a file use edit_file, and write_file for a "
-            "new file or one written whole: their changes go into the undo journal, show in Changes and can be "
-            "undone, while what a command writes (sed -i, a heredoc, a script) cannot. Output is capped: filter with "
-            "grep/head/tail/jq. Start long-running servers in the background (nohup cmd > log 2>&1 &); wait with "
-            f"wait_until (command, url or file; every_s, within_minutes), not sleep.{BACKGROUND_HINT} Outside yolo, "
-            "while the owner keeps the sandbox on, the command runs in a macOS sandbox that keeps it out of Dot's own "
-            "files, and macOS starts no program that runs as root there (ps, top, sudo): use pgrep -lf and lsof "
-            "instead of ps. Nor does it open an app, a file or an address (open), start launchctl or shortcuts, or "
-            "hand launchd a job: desktop_open_app opens an app. Restart Dot's daemon with dotx service restart "
-            "--when-idle (where it cannot run, tell the user), never with a launchd job of your own."
+            "Run a shell command on the user's Mac (zsh, non-interactive, no stdin). Prefer it to the GUI where a "
+            "command will do. To change the text of a file use edit_file, and write_file for a new one "
+            "(undoable; not sed -i or a heredoc). Start servers in the background (nohup cmd > log 2>&1 &) "
+            f"and wait with wait_until, not sleep.{BACKGROUND_HINT} Outside yolo, with the sandbox on, Dot's own files "
+            "are out of reach and no program that runs as root starts (ps, top, sudo: use pgrep -lf, lsof), nor open, "
+            "launchctl or shortcuts: desktop_open_app opens an app. Restart Dot's daemon with dotx service restart "
+            "--when-idle, never with a launchd job of your own."
         ),
         args_model=ShellArgs,
         modes=ACTING_MODES,
