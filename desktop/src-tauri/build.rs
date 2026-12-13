@@ -25,7 +25,6 @@ fn main() {
         "../../ios/DotEngine/Package.swift",
         "../../ios/DotLook/Sources",
         "../../ios/DotLook/Package.swift",
-        "../.build/bundle/libDotWorkspace.dylib",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

@@ -1,7 +1,9 @@
 """Dot's chart palette (item 2116) is one palette on the phone and the web (item 2028): DotNext's `ChartPalette.swift`
 holds the same `--chart-*` tokens, light and dark, as the web's `themes.css`.
 
-`themes.css` defines the tokens (item 2116, pull request #1318) and both sides are held to `_ITEM_2116`."""
+`themes.css` is the one source: it defines the tokens, and the phone's list must equal it. The tests read both sides, so
+a palette change edits the CSS and the Swift, and a web page that loses its palette fails here.
+"""
 
 import re
 from pathlib import Path
@@ -18,36 +20,19 @@ _CSS_TOKEN: re.Pattern[str] = re.compile(
 
 type Tones = dict[str, tuple[str, str]]
 
-_ITEM_2116: Tones = {
-    "--chart-1": ("2a78d6", "5195e5"),
-    "--chart-2": ("c4511f", "e46c38"),
-    "--chart-3": ("0f8c70", "1dac79"),
-    "--chart-4": ("a86f00", "c98500"),
-    "--chart-5": ("c2457a", "d96a9a"),
-    "--chart-6": ("008300", "22b022"),
-    "--chart-7": ("6250d6", "9085e9"),
-    "--chart-8": ("d03b3b", "e66767"),
-    "--chart-seq-1": ("cde2fb", "184f95"),
-    "--chart-seq-2": ("86b6ef", "256abf"),
-    "--chart-seq-3": ("3987e5", "3987e5"),
-    "--chart-seq-4": ("1c5cab", "86b6ef"),
-    "--chart-seq-5": ("0d366b", "cde2fb"),
-    "--chart-div-neg": ("d03b3b", "e66767"),
-    "--chart-div-mid": ("e6e4de", "3a3936"),
-    "--chart-div-pos": ("2a78d6", "5195e5"),
-    "--chart-pos": ("1b7349", "62cf98"),
-    "--chart-neg": ("b8322f", "ff8f88"),
-}
-
 
 def _tones(pattern: re.Pattern[str], text: str) -> Tones:
     return {token: (light.lower(), dark.lower()) for token, light, dark in pattern.findall(text)}
 
 
-def test_the_phones_chart_palette_is_item_2116s() -> None:
-    assert _tones(_SWIFT_TONE, _SWIFT.read_text(encoding="utf-8")) == _ITEM_2116
+def test_themes_css_defines_the_chart_palette() -> None:
+    """Both sides are held to `themes.css`, so an empty or missing palette must fail here rather than pass by
+    equalling an empty phone list."""
+    web = _tones(_CSS_TOKEN, _THEMES.read_text(encoding="utf-8"))
+    assert web, "themes.css defines no --chart-* token"
 
 
-def test_the_webs_chart_tokens_are_the_phones() -> None:
-    web: Tones = _tones(_CSS_TOKEN, _THEMES.read_text(encoding="utf-8"))
-    assert web == _ITEM_2116, "themes.css's --chart-* tokens and ChartPalette.swift must stay identical"
+def test_the_phones_chart_palette_is_the_webs() -> None:
+    web = _tones(_CSS_TOKEN, _THEMES.read_text(encoding="utf-8"))
+    phone = _tones(_SWIFT_TONE, _SWIFT.read_text(encoding="utf-8"))
+    assert phone == web, "ChartPalette.swift's tokens must equal themes.css's --chart-* tokens"

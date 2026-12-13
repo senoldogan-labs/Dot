@@ -110,6 +110,7 @@ def _ui_runs(*runs: tuple[str, str]) -> str:
                 "status": status,
                 "conclusion": conclusion,
                 "url": f"https://x/runs/{40 + index}",
+                "createdAt": f"2026-12-13T05:{50 - index:02d}:00Z",
             }
             for index, (status, conclusion) in enumerate(runs)
         ]
@@ -399,7 +400,10 @@ def test_a_ui_workflow_holds_the_merge_while_it_is_going_red_or_cancelled_and_no
     """The owner's decision of 2026-12-09: the iPhone and macOS smoke runs a pull request's files select are waited
     for as the gate is."""
     refusal = merge_pr.ui_refusal
-    run = merge_pr.UiRun
+
+    def run(workflow: str, run_id: int, status: str, conclusion: str, url: str) -> merge_pr.UiRun:
+        return merge_pr.UiRun(workflow, run_id, status, conclusion, url, f"2026-12-13T05:{50 - run_id:02d}:00Z")
+
     assert refusal("smoke-macos.yml", [], "abc", False, "") is None
     assert "has no run for abc" in refusal("smoke-macos.yml", [], "abc", True, "")
     assert refusal("smoke-macos.yml", [run("smoke-macos.yml", 5, "completed", "success", "u")], "abc", True, "") is None
@@ -411,6 +415,26 @@ def test_a_ui_workflow_holds_the_merge_while_it_is_going_red_or_cancelled_and_no
     # The newest run counts: a run started again after a red one that passed lets the merge through.
     runs = [run("ios.yml", 7, "completed", "success", "u"), run("ios.yml", 6, "completed", "failure", "u")]
     assert refusal("ios.yml", runs, "abc", True, "") is None
+
+
+def test_a_cancelled_run_gives_way_only_to_its_twin() -> None:
+    """Item 3083: marking a pull request ready can start two runs of one head in the same second; the concurrency
+    group cancels one and GitHub may list it first, so the twin that passed decides. Any other cancelled newest run
+    still decides: a draft's older run that skipped its tests proves nothing in its place."""
+    smoke = "smoke-macos.yml"
+
+    def run(run_id: int, status: str, conclusion: str, created: str) -> merge_pr.UiRun:
+        return merge_pr.UiRun(smoke, run_id, status, conclusion, "u", created)
+
+    cancelled = run(9, "completed", "cancelled", "2026-12-13T05:47:04Z")
+    twin_passed = [cancelled, run(8, "completed", "success", "2026-12-13T05:47:05Z")]
+    assert merge_pr.ui_refusal(smoke, twin_passed, "abc", True, "") is None
+    twin_queued = [cancelled, run(8, "queued", "", "2026-12-13T05:47:04Z")]
+    assert "run 8 for abc is queued" in merge_pr.ui_refusal(smoke, twin_queued, "abc", True, "")
+    draft_before = [cancelled, run(5, "completed", "success", "2026-12-13T05:20:00Z")]
+    assert "run 9 for abc ended cancelled" in merge_pr.ui_refusal(smoke, draft_before, "abc", True, "")
+    both_cancelled = [cancelled, run(8, "completed", "cancelled", "2026-12-13T05:47:04Z")]
+    assert "run 9 for abc ended cancelled" in merge_pr.ui_refusal(smoke, both_cancelled, "abc", True, "")
 
 
 def test_the_merge_waits_only_for_the_workflows_that_run_on_github() -> None:
