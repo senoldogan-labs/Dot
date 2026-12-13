@@ -2085,7 +2085,7 @@ TR.update({"The message could not be saved on this phone. Try again.": "Mesaj bu
 # Edit under a refused message that cannot be brought back whole (item 3075).
 TR.update(
     {
-        "Edit could not bring back every file of this message, so nothing was moved. It stays here as it was: Try again sends it.": "Düzenle bu mesajın her dosyasını geri getiremedi, bu yüzden hiçbir şey taşınmadı. Mesaj olduğu gibi burada duruyor: Yeniden dene onu gönderir."
+        "Edit could not read or copy every attachment. The message is still under Not sent.": "Bazı ekler okunamadı veya kopyalanamadı. Mesaj hâlâ Gönderilemedi bölümünde."
     }
 )
 

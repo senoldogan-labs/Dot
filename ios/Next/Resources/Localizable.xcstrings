@@ -7769,13 +7769,13 @@
         }
       }
     },
-    "Edit could not bring back every file of this message, so nothing was moved. It stays here as it was: Try again sends it.": {
+    "Edit could not read or copy every attachment. The message is still under Not sent.": {
       "comment": "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düzenle bu mesajın her dosyasını geri getiremedi, bu yüzden hiçbir şey taşınmadı. Mesaj olduğu gibi burada duruyor: Yeniden dene onu gönderir."
+            "value": "Bazı ekler okunamadı veya kopyalanamadı. Mesaj hâlâ Gönderilemedi bölümünde."
           }
         }
       }

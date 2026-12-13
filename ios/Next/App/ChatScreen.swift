@@ -829,7 +829,7 @@ struct ChatScreen: View {
                             case .nothing:
                                 break
                             case .kept:
-                                toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not bring back every file of this message, so nothing was moved. It stays here as it was: Try again sends it.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                                toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
                             case .ready(let words, let files):
                                 restoreToComposer(words: words, files: files)
                                 await model.release(key)
@@ -978,7 +978,7 @@ struct ChatScreen: View {
                             toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
                             return
                         }
-                        // Only while the composer still holds the command: it was open to typing during the wait.
+                        // Only remember the loop if the composer still holds this command.
                         if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed { model.rememberLoop(made, in: thread) }
                     }
                     guard let key = await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none) else {
