@@ -136,7 +136,7 @@ export function defaultRowText(ref) {
 
 /** The models a search looks through in `view`, in words: "OpenAI models", or "favourites". */
 function viewModels(view) {
-  return view === FAVOURITES ? "favourites" : t("modelpicker.providerlabelModels", { providerLabel: providerLabel(view) });
+  return view === FAVOURITES ? t("modelpicker.favouritesInSentence") : t("modelpicker.providerlabelModels", { providerLabel: providerLabel(view) });
 }
 
 // A press on a row or a star leaves the focus in the search.

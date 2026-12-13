@@ -7,7 +7,7 @@
 import { LIFECYCLE_KINDS } from "./activityrow.js";
 import { api, query } from "./api.js";
 import { ago, el } from "./dom.js";
-import { awayLine, decidedBy } from "./awaywords.js";
+import { awayLine, awayStatus, decidedBy } from "./awaywords.js";
 import { readPref, removePref } from "./prefs.js";
 import { onLifecycle, onLiveRead } from "./state.js";
 import { attempt } from "./ui.js";
@@ -19,19 +19,11 @@ import { shownStatus } from "./runoutcome.js";
 const OLD_READ_KEY = "dot.away.read";
 // The runs, and the runs with the most decisions, it shows before "Show N more", as the Today strip does (item 364).
 const ROWS_SHOWN = 2;
-const STATUS = {
-  done: { word: "done", tone: "b-ok" },
-  failed: { word: "failed", tone: "b-bad" },
-  cancelled: { word: "stopped", tone: "b-muted" },
-  queued: { word: "working", tone: "b-info" },
-  running: { word: "working", tone: "b-info" },
-  blocked: { word: "working", tone: "b-info" },
-};
 
 function runRow(run) {
   // A run only the goal check's own trouble failed shows done, as in the chat (item 2981).
   const shown = shownStatus(run.status, run.end_reason);
-  const status = STATUS[shown] ?? { word: shown, tone: "b-muted" };
+  const status = awayStatus(shown);
   return el(
     "li",
     { class: "firing", dataset: { awayRun: run.run_id } },

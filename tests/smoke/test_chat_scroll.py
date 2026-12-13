@@ -332,6 +332,21 @@ _SAMPLE_SCROLL: str = """() => {
 }"""
 
 
+async def _press_where_it_stands(page: Page, button: Locator) -> None:
+    """Press ``button`` with the pointer where it stands, as a person does, and scroll nothing first.
+
+    A locator's click scrolls its element into view before it presses, and when the element moved since the last frame
+    it does so with ``scrollIntoView({block: "end"})``. For the Send button in the dock, which sticks to the window's
+    foot, Chrome answers that by scrolling the window up about 27 px while the button stays where it was: a jump the
+    page never made. On a Mac the button moves by less than a pixel in the frames after the draft is typed, so the click
+    took that path in most runs there.
+    """
+    await expect(button).to_be_enabled()
+    where = await button.bounding_box()
+    assert where is not None
+    await page.mouse.click(where["x"] + where["width"] / 2, where["y"] + where["height"] / 2)
+
+
 async def test_a_message_sent_from_a_chat_that_is_over_goes_in_at_its_foot_without_a_jump(
     served: tuple[RunManager, str],
 ) -> None:
@@ -354,7 +369,7 @@ async def test_a_message_sent_from_a_chat_that_is_over_goes_in_at_its_foot_witho
                 await page.evaluate(_SAMPLE_SCROLL)
                 box = page.locator(".dock textarea")
                 await box.fill(f"One more look at the sea, {width}.")
-                await page.locator(".dock .send").click()
+                await _press_where_it_stands(page, page.locator(".dock .send"))
                 await page.wait_for_url(lambda url: run.id not in url, timeout=15000)
                 sent = page.locator(".para", has_text=f"One more look at the sea, {width}.")
                 await expect(sent).to_be_visible(timeout=15000)
