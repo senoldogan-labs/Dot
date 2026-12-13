@@ -357,9 +357,7 @@ struct ChatScreen: View {
                 asks: LiveAsks(
                     entries: dockWithChoices, actor: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                     actions: askActions))
-            .environment(\.galleryBubbleSave, { source, ref, run in
-                Task { toast = await saveGalleryBubble(model, thread: thread, source: source, ref: ref, run: run) }
-            })
+            .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
             .toastHost($toast, seconds: 4) { _ in }
@@ -565,8 +563,8 @@ struct ChatScreen: View {
         .defaultScrollAnchor(.top, for: .alignment)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position)
-        // A row opened or closed by the owner stays where it is: the follow stops (see `disclosureToggled`).
-        .environment(\.disclosureToggled, { pinned = false })
+        // A row opened or closed by the owner stays where it is: the follow stops (see `transcriptPinned`).
+        .environment(\.transcriptPinned, $pinned)
         .environment(\.waitingRun, activeRun?.id)
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, now, context in
