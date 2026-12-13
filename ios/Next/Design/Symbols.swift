@@ -156,7 +156,7 @@ struct AppLabel: View {
     let systemImage: String
     @ScaledMetric private var size: CGFloat
 
-    init(_ title: String, systemImage: String, textStyle: Font.TextStyle = .body) {
+    init(_ title: String, systemImage: String, textStyle: Font.TextStyle) {
         self.title = title
         self.systemImage = systemImage
         let base: CGFloat =

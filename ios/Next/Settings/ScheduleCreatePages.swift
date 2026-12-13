@@ -99,10 +99,10 @@ struct ScheduleCreateSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") }
+                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Add", comment: "New schedule toolbar: makes it"), systemImage: "checkmark") }
+                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Add", comment: "New schedule toolbar: makes it"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(saving || !complete)
                         .accessibilityIdentifier("scheduleNew.add")
                 }

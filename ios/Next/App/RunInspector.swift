@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// The run inspector, "This chat" (plan §4.1, the owner's shots `dotnext-inspector-problem.png` and of 2026-11-26): plain
@@ -91,7 +92,7 @@ struct RunInspector: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { customizing = true } label: { AppLabel(InspectorPart.listTitle, systemImage: "slider.horizontal.3") }
+                Button { customizing = true } label: { AppLabel(InspectorPart.listTitle, systemImage: "slider.horizontal.3", textStyle: .body) }
                     .accessibilityIdentifier("inspector.customize")
             }
         }
@@ -325,7 +326,7 @@ struct RunInspector: View {
                 ForEach(commands) { command in
                     HStack(spacing: Space.s) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(command.command).textRole(.code).foregroundStyle(Tone.text).lineLimit(1).truncationMode(.tail)
+                            Text(command.command).dotRole(.code).foregroundStyle(Tone.text).lineLimit(1).truncationMode(.tail)
                             Text(sinceWords(command.startedAt)).textRole(.footnote).foregroundStyle(Tone.secondary)
                         }
                         Spacer(minLength: Space.s)

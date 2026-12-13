@@ -229,14 +229,14 @@ struct MacPage: View {
     }
 
     @ViewBuilder private var diagnosisButtons: some View {
-                Button { Task { await diagnoseNow() } } label: { AppLabel(String(localized: "Check again", comment: "This Mac: runs the diagnosis again"), systemImage: "arrow.clockwise") }
+                Button { Task { await diagnoseNow() } } label: { AppLabel(String(localized: "Check again", comment: "This Mac: runs the diagnosis again"), systemImage: "arrow.clockwise", textStyle: .body) }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(diagnosing)
                 Button {
                     guard let run else { return }
                     UIPasteboard.general.string = diagnosisReport(run, host: host, appVersion: appVersionWords(), system: "iOS \(UIDevice.current.systemVersion)")
                     toast = ToastMessage(id: UUID(), text: String(localized: "Diagnostics copied", comment: "Toast: the diagnosis report is on the pasteboard"), systemImage: "checkmark.circle", actionTitle: nil)
-                } label: { AppLabel(String(localized: "Copy diagnostics", comment: "This Mac: copies the diagnosis report"), systemImage: "doc.on.doc") }
+                } label: { AppLabel(String(localized: "Copy diagnostics", comment: "This Mac: copies the diagnosis report"), systemImage: "doc.on.doc", textStyle: .body) }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(run == nil)
     }

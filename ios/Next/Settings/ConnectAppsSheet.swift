@@ -1,5 +1,6 @@
 import AuthenticationServices
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -60,7 +61,7 @@ struct ConnectAppsSheet: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
+                        Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                     }
                     if let apps = sources.value.map(directory) {
                         ToolbarItem(placement: .primaryAction) { connectedPill(apps.filter(\.isConnected).count) }
@@ -845,7 +846,7 @@ private struct ConnectAppDetail: View {
                 HStack(spacing: ConnectMetric.gap) {
                     LogoTile(logo: app.logo, glyph: app.glyph, name: app.name)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).textRole(.title).foregroundStyle(Tone.text)
+                        Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text)
                         if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
                         Text(sectionTitle(app.section)).textRole(.footnote).foregroundStyle(Tone.secondary)
                     }

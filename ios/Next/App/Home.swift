@@ -288,7 +288,7 @@ struct HomeList: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: openSettings) { AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle") }
+                Button(action: openSettings) { AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body) }
                     .accessibilityIdentifier("home.settings")
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
@@ -299,7 +299,7 @@ struct HomeList: View {
                     Button(action: newTeam) { AppMenuLabel(String(localized: "New group chat", comment: "Home: makes a group chat with some bots"), systemImage: "person.3") }
                         .accessibilityIdentifier("home.newTeam")
                 } label: {
-                    AppLabel(String(localized: "New", comment: "Home: the + menu (a new bot or group chat)"), systemImage: "plus")
+                    AppLabel(String(localized: "New", comment: "Home: the + menu (a new bot or group chat)"), systemImage: "plus", textStyle: .body)
                 }
                 .accessibilityIdentifier("home.newBot")
             }
@@ -665,7 +665,7 @@ struct HomeList: View {
                         searchFocused = false
                         searching = false
                         scope = .all
-                    } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill") }
+                    } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body) }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Tone.tertiary)
                 }
@@ -785,7 +785,7 @@ struct HiddenBotsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .confirm, action: close) { AppLabel(String(localized: "Done", comment: "Hidden bots sheet: closes it"), systemImage: "checkmark") }
+                    Button(role: .confirm, action: close) { AppLabel(String(localized: "Done", comment: "Hidden bots sheet: closes it"), systemImage: "checkmark", textStyle: .body) }
                 }
             }
         }
@@ -1238,13 +1238,13 @@ struct NewBotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if making {
                         ProgressView()
                     } else {
-                        Button(role: .confirm) { create() } label: { AppLabel(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark") }
+                        Button(role: .confirm) { create() } label: { AppLabel(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark", textStyle: .body) }
                             .disabled(!ready)
                             .accessibilityIdentifier("newBot.create")
                     }

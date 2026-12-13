@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// The head of a chat with one speaker (item 2997, the owner's ask of 2026-12-09): the face of whom the chat is with, round and
@@ -20,8 +21,7 @@ struct ChatHero: View {
                 BotFace(id: id, look: look, size: Metric.heroFace)
             }
             Text(name)
-                .textRole(.headline)
-                .fontWeight(.semibold)
+                .dotRole(.profileHeaderName)
                 .foregroundStyle(Tone.text)
                 .lineLimit(1)
         }

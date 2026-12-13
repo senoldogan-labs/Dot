@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -315,10 +316,10 @@ struct BotHeader: ToolbarContent {
             HStack(spacing: Space.xs) {
                 if let team = chat.team {
                     TeamFaces(members: team.members ?? [], size: 26, most: 2)
-                    Text(team.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(team.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
                 } else {
                     LivingBotFace(id: chat.record.id, look: chat.record.look, size: 26, alive: alive)
-                    Text(chat.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(chat.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
                 }
             }
             .padding(.leading, Space.xs)

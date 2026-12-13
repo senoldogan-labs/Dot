@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 extension EnvironmentValues {
@@ -106,7 +107,7 @@ struct CallScreen: View {
 
     private var head: some View {
         VStack(spacing: Space.xxs) {
-            Text(peer.name).textRole(.title).foregroundStyle(text).lineLimit(1)
+            Text(peer.name).dotRole(.profileName).foregroundStyle(text).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Text(moodWords).textRole(.body).foregroundStyle(secondary)
                 .contentTransition(.opacity)

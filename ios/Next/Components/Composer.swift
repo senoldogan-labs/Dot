@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -573,7 +574,7 @@ extension ComposerView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         ForEach(sections) { section in
-                            Text(pickerHeader(section.kind)).textRole(.label).fontWeight(.semibold).textCase(.uppercase).tracking(1.2)
+                            Text(pickerHeader(section.kind)).dotRole(.sectionHeader)
                                 .foregroundStyle(Tone.tertiary).padding(.horizontal, Space.m).padding(.top, Space.xs)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(section.items) { item in

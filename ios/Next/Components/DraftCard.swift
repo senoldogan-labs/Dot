@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// The drafts the chat's runs wrote for the owner (web `drafts.js`, item 314): an email or a message that goes out only
@@ -95,7 +96,7 @@ struct DraftCard: View {
             HStack(spacing: Space.xs) {
                 Symbol(name: mail ? "envelope" : "bubble.left", context: .tool).foregroundStyle(Tone.secondary)
                 Text(mail ? String(localized: "Email draft", comment: "Draft card eyebrow: an email Dot wrote") : String(localized: "Message draft", comment: "Draft card eyebrow: a message Dot wrote"))
-                    .textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                    .dotRole(.cardMeta).foregroundStyle(Tone.secondary)
                 Spacer(minLength: 0)
                 Text(stateWord).textRole(.label).foregroundStyle(status == "failed" ? Tone.failure : Tone.warn)
             }

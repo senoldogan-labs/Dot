@@ -78,7 +78,7 @@ struct ChatGallery: View {
                 if loading {
                     ProgressView().padding(Space.s)
                 } else if failure == nil && listing?.nextBefore != nil {
-                    Button { Task { await load() } } label: { AppLabel(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis") }
+                    Button { Task { await load() } } label: { AppLabel(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis", textStyle: .body) }
                         .buttonStyle(SecondaryButtonStyle())
                 }
             }

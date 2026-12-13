@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -92,7 +93,7 @@ struct AskDock: View {
             }
             if let stop = actions.stop, !folded {
                 Button(action: stop) {
-                    AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill").frame(maxWidth: .infinity)
+                    AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .body).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(DestructiveButtonStyle())
                     .accessibilityHint(String(localized: "Stops the task that waits for this answer", comment: "VoiceOver hint of Stop in the ask dock"))
@@ -117,13 +118,13 @@ struct AskDock: View {
     /// The owner's shot (§21): a quiet uppercase eyebrow, then a bold title, the controls at the trailing edge.
     @ViewBuilder private var header: some View {
         let eyebrow: some View = Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
-            .textRole(.label).fontWeight(.semibold).textCase(.uppercase).tracking(1.2).foregroundStyle(Tone.tertiary)
+            .dotRole(.sectionHeader).foregroundStyle(Tone.tertiary)
         let title: some View = Text(
             showsQuestion
                 ? String(localized: "Fill in the pending answers", comment: "Ask dock title while a question shows")
                 : entries.indices.contains(index) ? askTitle(entries[index].ask) : ""
         )
-        .textRole(.headline).foregroundStyle(Tone.text)
+        .dotRole(.sheetTitle).foregroundStyle(Tone.text)
         if dynamicTypeSize.isAccessibilitySize {
             // At the accessibility sizes the words stand on their own lines, the controls under them.
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -471,7 +472,7 @@ struct AskCard: View {
                 Button {
                     choosingFile = field.name
                 } label: {
-                    AppLabel(String(localized: "Choose a file", comment: "Ask dock: picks the key file a card of secrets asks for"), systemImage: "doc.badge.plus")
+                    AppLabel(String(localized: "Choose a file", comment: "Ask dock: picks the key file a card of secrets asks for"), systemImage: "doc.badge.plus", textStyle: .body)
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("secret.file." + field.name)

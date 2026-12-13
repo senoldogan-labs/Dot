@@ -39,7 +39,7 @@ struct SettingsSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search settings", comment: "Settings: the search field's placeholder"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                         .accessibilityIdentifier("settings.close")
                 }
             }
@@ -157,7 +157,7 @@ struct SettingsSheet: View {
                         }
                         releasing = false
                     }
-                } label: { AppLabel(String(localized: "Release the stop", comment: "Settings: lets Dot work again after the emergency stop"), systemImage: "play.circle") }
+                } label: { AppLabel(String(localized: "Release the stop", comment: "Settings: lets Dot work again after the emergency stop"), systemImage: "play.circle", textStyle: .body) }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(releasing)
             }

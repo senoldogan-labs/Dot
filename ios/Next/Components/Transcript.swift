@@ -1,3 +1,4 @@
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -194,7 +195,7 @@ struct CodeBlock: View {
     /// The code in the monospaced role, or in the size chosen in Settings › Appearance (item 1769).
     private var codeText: some View {
         Text(code)
-            .textRole(.code)
+            .dotRole(.code)
             .modifier(MonoSize(points: codeSize))
             .foregroundStyle(Tone.text)
             .modifier(SelectableWords())
@@ -348,7 +349,7 @@ struct ToolCallRow: View {
             if isExpanded, let detail = call.detail {
                 ScrollView {
                     Text(detail)
-                        .textRole(.code)
+                        .dotRole(.code)
                         .foregroundStyle(Tone.secondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

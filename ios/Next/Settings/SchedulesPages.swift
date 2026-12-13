@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // MARK: Scheduled tasks
@@ -257,7 +258,7 @@ struct SchedulesPage: View {
         .toolbar {
             if scope.makesNew {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { creating = true } label: { AppLabel(String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), systemImage: "plus") }
+                    Button { creating = true } label: { AppLabel(String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), systemImage: "plus", textStyle: .body) }
                         .accessibilityIdentifier("schedules.new")
                 }
             }
@@ -493,10 +494,10 @@ struct ScheduleEditSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") }
+                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") }
+                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(!dirty || saving || !editable || name.trimmingCharacters(in: .whitespaces).isEmpty || goal.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -528,13 +529,13 @@ struct ScheduleEditSheet: View {
             command.cwd.map { String(localized: "In \($0), stopped after \(command.timeoutS) s", comment: "Schedule edit: a command's folder and time limit") }
             ?? String(localized: "In the working folder, stopped after \(command.timeoutS) s", comment: "Schedule edit: a command run in Dot's workspace, and its time limit")
         GroupedSection(header: String(localized: "Command, no model", comment: "Schedule edit: the command each time runs"), footer: "\(folder) · \(rhythm)", experimental: true) {
-            Text(command.command).textRole(.code).foregroundStyle(Tone.text).textSelection(.enabled)
+            Text(command.command).dotRole(.code).foregroundStyle(Tone.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
                 .accessibilityIdentifier("schedule.command")
         }
         if let last = schedule.lastResult {
             GroupedSection(header: String(localized: "Last result", comment: "Schedule edit: how a command's newest run ended"), footer: nil) {
-                Text(last).textRole(.code).foregroundStyle(schedule.record.lastStatus == "failed" ? Tone.failure : Tone.text).textSelection(.enabled)
+                Text(last).dotRole(.code).foregroundStyle(schedule.record.lastStatus == "failed" ? Tone.failure : Tone.text).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
                     .accessibilityIdentifier("schedule.lastResult")
             }

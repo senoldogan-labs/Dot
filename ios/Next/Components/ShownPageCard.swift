@@ -59,7 +59,7 @@ private struct FullScreenPage: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close) {
                             dismiss()
-                        } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
+                        } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                         .accessibilityIdentifier("shownPage.close")
                     }
                     ToolbarItem(placement: .primaryAction) { SavePageButton(page: page) }

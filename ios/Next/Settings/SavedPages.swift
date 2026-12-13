@@ -184,7 +184,7 @@ struct SavedViewerPage: View {
             if photo {
                 GalleryPicture(transfer: .saved(output.id), name: output.title)
             } else {
-                AppLabel(output.title, systemImage: output.kind == "video" ? "film" : "doc")
+                AppLabel(output.title, systemImage: output.kind == "video" ? "film" : "doc", textStyle: .body)
                     .font(.headline)
             }
             GalleryFileActions(transfer: .saved(output.id), name: output.title, image: photo)

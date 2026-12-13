@@ -77,7 +77,7 @@ struct ChatSettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel, action: cancel) { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") }
+                    Button(role: .cancel, action: cancel) { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                         .accessibilityIdentifier("chatSettings.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -86,7 +86,7 @@ struct ChatSettingsSheet: View {
                             UserDefaults.standard.set(RecentModels.adding(picked, to: RecentModels.read(.standard)), forKey: RecentModels.key)
                         }
                         confirm(draft)
-                    } label: { AppLabel(String(localized: "Done", comment: "Chat settings toolbar: keeps the picks"), systemImage: "checkmark") }
+                    } label: { AppLabel(String(localized: "Done", comment: "Chat settings toolbar: keeps the picks"), systemImage: "checkmark", textStyle: .body) }
                         .accessibilityIdentifier("chatSettings.done")
                 }
             }

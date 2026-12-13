@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // The N0 screens wired to the engine (wave N1-client, plan §14): the chat list, one chat's transcript, the helpers and
@@ -404,14 +405,14 @@ struct ChatListView: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 let allPinned: Bool = !pickedRows.isEmpty && pickedRows.allSatisfy { $0.summary.pinnedAt != nil }
-                Button { pinPicked() } label: { AppLabel(allPinned ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: allPinned ? "pin.slash" : "pin") }
+                Button { pinPicked() } label: { AppLabel(allPinned ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: allPinned ? "pin.slash" : "pin", textStyle: .body) }
                     .disabled(pickedRows.isEmpty)
                     .accessibilityIdentifier("chats.pinPicked")
                 Spacer()
                 Text(String(localized: "\(pickedRows.count) selected", comment: "Chat list select mode: how many chats are checked")).textRole(.footnote).foregroundStyle(Tone.secondary)
                     .accessibilityIdentifier("chats.pickedCount")
                 Spacer()
-                Button(role: .destructive) { deletingPicked = true } label: { AppLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
+                Button(role: .destructive) { deletingPicked = true } label: { AppLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", textStyle: .body) }
                     .tint(Tone.failure)
                     .disabled(pickedRows.allSatisfy(isWorking))
                     .accessibilityIdentifier("chats.deletePicked")
@@ -852,7 +853,7 @@ struct BotNewChat: View {
             } else {
                 BotFace(id: bot.id, look: bot.record.look, size: 72)
             }
-            Text(bot.record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+            Text(bot.record.name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
             if !bot.record.role.isEmpty {
                 Text(shownRole(bot.record)).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
             } else if bot.isDot && welcomes {
@@ -874,7 +875,7 @@ struct BotNewChat: View {
             HStack(spacing: -Space.s) {
                 ForEach(team.members.prefix(5)) { member in BotFace(id: member.id, look: member.look, size: 48) }
             }
-            Text(team.record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+            Text(team.record.name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
             Text(team.record.purpose.isEmpty
                  ? String(localized: "Dot leads the team: it hands each bot its part and puts their answers together.", comment: "Group chat: how a team's chat works")
                  : team.record.purpose)
@@ -1039,7 +1040,7 @@ struct HelperChatSheet: View {
                 .environment(\.helperHop, HelperHop(parent: parent, current: current, select: { current = $0 }, back: { close() }))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") }
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                             .accessibilityIdentifier("helperChat.close")
                     }
                 }

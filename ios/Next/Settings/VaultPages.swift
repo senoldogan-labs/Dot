@@ -128,7 +128,7 @@ struct VaultPage: View {
                     Button { form = .new(.card) } label: { AppMenuLabel(String(localized: "Card", comment: "Vault: a new card"), systemImage: vaultKindSymbol(.card)) }
                     Button { form = .new(.contact) } label: { AppMenuLabel(String(localized: "Contact", comment: "Vault: new contact details"), systemImage: vaultKindSymbol(.contact)) }
                 } label: {
-                    AppLabel(String(localized: "New item", comment: "Vault: adds a login, a card or a contact"), systemImage: "plus")
+                    AppLabel(String(localized: "New item", comment: "Vault: adds a login, a card or a contact"), systemImage: "plus", textStyle: .body)
                 }
                 .accessibilityIdentifier("vault.new")
             }
@@ -359,10 +359,10 @@ private struct VaultFormFrame<Fields: View>: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") }
+                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await run(commit) } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") }
+                    Button { Task { await run(commit) } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(working || !complete || (existing != nil && !dirty))
                         .accessibilityIdentifier("vaultForm.save")
                 }

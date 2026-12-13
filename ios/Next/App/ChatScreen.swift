@@ -1212,8 +1212,8 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder private var header: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }
-            Button { panel = .agents } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") }
+            Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
+            Button { panel = .agents } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
             Menu {
                 Button { panel = .gallery } label: { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
                 if let call {

@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // Dot's welcome on an empty Dot (item 2185, the phone's side of item 2184): in Dot's new chat while there is no chat
@@ -63,7 +64,7 @@ struct ChatStarterList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(String(localized: "What I can do for you", comment: "Suggestions above an empty composer"))
-                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .dotRole(.sectionHeader).foregroundStyle(Tone.secondary)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(spacing: Space.xs) {

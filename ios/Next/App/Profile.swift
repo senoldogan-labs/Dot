@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // One profile for a bot and a group chat (item 2289). A bot's profile and a team's page had grown apart: the bot's held
@@ -84,7 +85,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     private var header: some View {
         VStack(spacing: Space.s) {
             face().frame(height: profileFaceSize)
-            Text(name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+            Text(name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
             if let line, !line.isEmpty {
                 Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                     .lineLimit(botStatus == nil ? nil : 1)

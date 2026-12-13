@@ -7538,6 +7538,17 @@
         }
       }
     },
+    "DotType roles": {
+      "comment": "Component gallery (debug builds): a heading or sample text",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DotType rolleri"
+          }
+        }
+      }
+    },
     "Down": {
       "comment": "System: a service is down",
       "localizations": {
@@ -12386,6 +12397,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Karttaki ad (isteğe bağlı)"
+          }
+        }
+      }
+    },
+    "Named by meaning; today's points, body 16/23.": {
+      "comment": "Component gallery (debug builds): a heading or sample text",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlamlarıyla adlandırılır; bugünkü punto değerleri, gövde 16/23."
           }
         }
       }
