@@ -89,6 +89,22 @@ async def plan_take_back(runtime: Runtime, runs: Sequence[RunRecord]) -> UndoPla
     return await asyncio.to_thread(plan_for, runtime.undo_dir, family)
 
 
+FILES_NOT_DONE: str = "the files step of the rewind did not finish, so this file may not have been put back"
+
+
+def not_yet_taken_back(plan: UndoPlan) -> tuple[UndoStep, ...]:
+    """What the receipt of a rewind says of the files before they are touched (item 3073): every file of the plan that
+    is to be put back is ``left``, with why, and a file already left keeps its reason. A rewind that stops while the
+    files go back (an error, the daemon going down) must not leave a receipt that says no file was left; the receipt
+    written when the files are done replaces it."""
+    return tuple(
+        step
+        if step.state in ("conflict", "cannot")
+        else step.model_copy(update={"state": "cannot", "reason": FILES_NOT_DONE})
+        for step in plan.steps
+    )
+
+
 async def take_back(runtime: Runtime, plan: UndoPlan) -> FilesTakenBack:
     """Carry out ``plan`` once the chat is rewound: each file that is as the runs left it gets back the copy their first
     change kept, or is deleted when they created it, one by one; a file that cannot be put back is left, with the error

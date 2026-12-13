@@ -45,6 +45,7 @@ from dotagent.agent.rewind import (
     FilesTakenBack,
     keep_receipt,
     kept_receipt,
+    not_yet_taken_back,
     opening_files,
     plan_take_back,
     rewind_chat,
@@ -503,14 +504,15 @@ def runs_router(ctx: ServerContext) -> APIRouter:
         cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
         # The receipt is kept as soon as the chat is rewound, before any file is touched (item 3073): a file that cannot
         # be put back, or a store that fails here, gives the page an error and must not take the message with it. It
-        # says no file went back yet; the fuller one below replaces it when the files are done.
+        # says that the files of the plan were not put back (``left``, with why), so that a rewind that stops while the
+        # files go back never reads as one that left none; the fuller one below replaces it when the files are done.
         made: RewindView = RewindView(
             thread_id=cut.thread_id,
             back_to=cut.back_to,
             text=cut.rewound[0].goal,
             files=files,
             reverted=[],
-            left=[],
+            left=file_edits(not_yet_taken_back(plan)),
         )
         await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
         taken: FilesTakenBack = await take_back(ctx.runtime, plan)
