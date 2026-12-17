@@ -111,5 +111,5 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert client.put("/api/voice/talk", headers=phone, json={}).status_code == 422
         rule = client.post("/api/rules/abc/move", headers=phone, json={"direction": "up"})
         assert rule.status_code == 403 and "change the order" in rule.json()["message"]
-        judge = client.put("/api/judge", headers=phone, json={"provider": "none"})
-        assert judge.status_code == 403 and "extra checker off" in judge.json()["message"]
+        # Switching the extra checker off from the phone is allowed (item 3191); the served-daemon case is in
+        # tests/smoke/test_phone_limits.py, since this app's runtime is a mock.
