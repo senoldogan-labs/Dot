@@ -206,6 +206,22 @@ def _firings(count: int) -> str:
     return "1 firing" if count == 1 else f"{count} firings"
 
 
+def _log_missed(record: ScheduleRecord, missed: int, due: float, newest: float, reason: str) -> None:
+    """Log the ``missed`` firings of ``record`` that do not run, oldest due at ``due`` and newest at ``newest``, as
+    missed, with ``reason`` (item 3252): a slot that collapses into a later one within the grace, or into one skip
+    after a long absence, is told to nobody, and its status names one firing at most, so the log is where every
+    missed slot is named, never silently."""
+    if missed:
+        log.warning(
+            "schedule_missed",
+            schedule_id=record.id,
+            missed=missed,
+            due_at=due,
+            newest_due_at=newest,
+            reason=reason,
+        )
+
+
 def firing_words(record: ScheduleRecord) -> tuple[OwnerWord, ...]:
     """What a firing of ``record`` carries as the owner's words (item 2611): the goal of a schedule the owner made; for
     one a run made, the owner's words that run held when it made it, never its goal, which is the run's wording and may
@@ -981,7 +997,6 @@ class Scheduler:
         overdue_s: float = now - missed.newest
         late: bool = overdue_s > config.misfire_grace_s
         too_late: bool = late and not one_time and overdue_s > config.catch_up_s
-        told_missed: int = missed.older if now - due > config.misfire_grace_s else 0
         if await _emergency_stop_engaged():
             if one_time:
                 if record.last_status != HELD_STATUS:
@@ -989,6 +1004,7 @@ class Scheduler:
                     await store.set_schedule_status(record.id, HELD_STATUS)
                 return
             log.warning("schedule_skipped_emergency_stop", schedule_id=record.id)
+            _log_missed(record, missed.older + 1, due, missed.newest, "emergency_stop")
             await store.record_schedule_skip(record.id, due, following, "skipped: the emergency stop is engaged")
             return
         paused: AgentRecord | None = await self._paused_agent(record)
@@ -1002,6 +1018,7 @@ class Scheduler:
                     await store.set_schedule_status(record.id, waiting)
                 return
             log.info("schedule_skipped_agent_paused", schedule_id=record.id, agent_id=paused.id)
+            _log_missed(record, missed.older + 1, due, missed.newest, "agent_paused")
             await store.record_schedule_skip(record.id, due, following, f"skipped: {paused.name} is paused")
             return
         if one_time:
@@ -1016,6 +1033,7 @@ class Scheduler:
                 # due, and fires once that run has ended, as it waits for the release of the emergency stop.
                 return
             log.warning("schedule_skipped_running", schedule_id=record.id, run_id=self._in_flight.get(record.id))
+            _log_missed(record, missed.older + 1, due, missed.newest, "previous_running")
             await store.record_schedule_skip(record.id, due, following, "skipped: the previous task was still going")
             return
         if too_late:
@@ -1024,10 +1042,11 @@ class Scheduler:
             failed_before: FiringFailure | None = await firing_failure(store, record.id)
             before: str = f"{_firings(missed.older)} missed before it; " if missed.older else ""
             overdue: str = (
-                f"skipped: it could not fire for {round((now - due) / 60)} minutes: {failed_before.last_error}"
+                f"skipped: {before}it could not fire for {round((now - due) / 60)} minutes: {failed_before.last_error}"
                 if failed_before is not None and failed_before.last_failure_at >= record.next_run_at
                 else f"skipped: {before}{round(overdue_s / 60)} minutes overdue (Dot was off or the Mac slept)"
             )
+            _log_missed(record, missed.older + 1, due, missed.newest, "overdue")
             await store.record_schedule_skip(record.id, due, following, overdue)
             await self._tell_missed(record, overdue)
             return
@@ -1049,7 +1068,7 @@ class Scheduler:
         try:
             woken: CheckVerdict | None = None
             if record.options.precheck is not None:
-                woken = await self._woken(record, record.options.precheck, due, following)
+                woken = await self._woken(record, record.options.precheck, due, following, missed)
                 if woken is None:
                     return
             watched: str = ""
@@ -1059,7 +1078,7 @@ class Scheduler:
                     return
                 watched = said
             await self._start_due(
-                record, missed.newest, told_missed, now, zone, following, late, overdue_s, woken, watched
+                record, missed.newest, missed.older, now, zone, following, late, overdue_s, woken, watched
             )
         finally:
             self._starting.discard(record.id)
@@ -1093,7 +1112,7 @@ class Scheduler:
         )
 
     async def _woken(
-        self, record: ScheduleRecord, name: str, due: float, following: float | None
+        self, record: ScheduleRecord, name: str, due: float, following: float | None, missed: MissedFirings
     ) -> CheckVerdict | None:
         """What the check ``name`` of ``record`` said when it said to wake; ``None`` when it did not, the firing moved
         on to the schedule's next time with its status saying why: quiet when the check said there is nothing to wake
@@ -1107,6 +1126,7 @@ class Scheduler:
                 "schedule_check_failed", schedule_id=record.id, check=name, error=error.message, context=error.context
             )
             failed: str = f"skipped: its check failed: {failure_line(error)}"
+            _log_missed(record, missed.older + 1, due, missed.newest, "check_failed")
             await store.record_schedule_skip(record.id, due, following, failed)
             await self._tell_missed(record, failed)
             return None
@@ -1406,7 +1426,7 @@ class Scheduler:
         watched: str,
     ) -> None:
         """Start the run of the firing of ``record`` that was due at ``occurrence``, once :meth:`_fire` let it, with the
-        ``missed`` firings before it that are told: the firing is written (its next time, its chat) before the run
+        ``missed`` firings before it: the firing is written (its next time, its chat) before the run
         starts, so a crash can lose a firing but never repeat one. ``woken`` is what the schedule's check said when it
         woke the firing (item 1855), which the run reads; ``None`` for a schedule without one. ``watched`` is
         what the look at its watched sources said when it woke the firing (item 2138), read before the goal; "" without
@@ -1416,6 +1436,9 @@ class Scheduler:
             raise StoreError("a due schedule has no next run", {"schedule_id": record.id})
         # The schedule's next time as the store has it, which the claim compares; ``occurrence`` is the newest firing.
         due: float = record.next_run_at
+        # The missed firings before this one that are told: once the oldest is past the grace (item 1204); within
+        # it they collapse unsaid, and the log names them either way (item 3252).
+        told: int = missed if now - due > self._runtime.config.scheduler.misfire_grace_s else 0
         one_time: bool = record.cron is None
         # As the store had it when it was found due: what the claim below compares (the brief rewrites its goal).
         found: ScheduleRecord = record
@@ -1425,7 +1448,7 @@ class Scheduler:
             record, digest, now, zone, thread_title(f"{record.name} · {format_local(now, zone)}")
         )
         # After the cut to a title's length, so that a long name keeps it (item 1204); the brief's own title too.
-        thread_id, made = await self._firing_chat(record, same_chat, f"{title}{firing_tail(late, missed)}")
+        thread_id, made = await self._firing_chat(record, same_chat, f"{title}{firing_tail(late, told)}")
         if not await store.claim_schedule_fire(record.id, due, found, now, following, thread_id):
             # Changed, switched off or deleted while the firing was being prepared: the owner's change stands.
             log.info("schedule_fire_dropped", schedule_id=record.id)
@@ -1434,15 +1457,15 @@ class Scheduler:
             return
         if late:
             log.warning("schedule_fired_late", schedule_id=record.id, overdue_s=round(overdue_s), missed=missed)
-        told: str = caught_up_goal(record.goal, occurrence, now, zone, missed) if late else record.goal
+        said: str = caught_up_goal(record.goal, occurrence, now, zone, told) if late else record.goal
         if watched:
-            told = f"{watched}\n\n{told}"
+            said = f"{watched}\n\n{said}"
         started: RunRecord | None = None
         try:
             # Read inside the try (item 785): a store that fails here keeps a one-time schedule due, as a run that did
             # not start does, where the firing above had switched it off for good.
             carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
-            started = await self._start(*_with_check(record, firing_opening(told, digest), woken), thread_id, carried)
+            started = await self._start(*_with_check(record, firing_opening(said, digest), woken), thread_id, carried)
         except DotError as exc:
             if _chat_busy(exc):
                 # A run that started in the schedule's chat after :meth:`_waits_for_chat` looked (the owner's message in
@@ -1462,6 +1485,7 @@ class Scheduler:
             # A firing that failed to start is no skip: the skips in a row (item 1401) are over.
             await store.clear_schedule_skips(record.id)
             await record_firing_failure(store, record.id, now, failed)
+            _log_missed(record, missed + 1, due, occurrence, "failed_to_start")
             await self._tell_missed(record, failed)
             return
         finally:
@@ -1476,9 +1500,10 @@ class Scheduler:
                 await store.keep_schedule_due(record.id, due, now, "interrupted")
         run: RunRecord = started
         await self._track(record.id, run, self._level(record))
-        if missed:
+        _log_missed(record, missed, due, occurrence, "collapsed_into_newest")
+        if told:
             # Once its run started: one that could not start is told as such, not as running late.
-            await self._tell_missed(record, missed_status(missed, occurrence, late, zone))
+            await self._tell_missed(record, missed_status(told, occurrence, late, zone))
         try:
             await store.mark_schedule_running(record.id, run.id)
             # The firings skipped in a row are over (item 1401), whether or not the run is still at work.

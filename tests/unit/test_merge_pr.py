@@ -102,7 +102,13 @@ def _install(
 
 
 _OURS: str = json.dumps(
-    {"state": "OPEN", "headRefOid": "abc123", "author": {"login": "dot"}, "title": "docs: dependency audit notes"}
+    {
+        "state": "OPEN",
+        "headRefOid": "abc123",
+        "headRefName": "item-7",
+        "author": {"login": "dot"},
+        "title": "docs: dependency audit notes",
+    }
 )
 _GATE: str = json.dumps(
     [{"databaseId": 1, "createdAt": "2026-11-03T10:00:00Z", "status": "completed", "conclusion": "success"}]
@@ -163,13 +169,15 @@ def _answers(view: str, moved: str) -> dict[tuple[str, ...], str]:
         ("git", "fetch"): "",
         ("git", "log"): moved,
         ("gh", "pr", "update-branch"): "",
+        ("gh", "pr", "list"): "[]",
+        ("gh", "pr", "edit"): "",
         ("gh", "pr", "merge"): "",
     }
 
 
 def _touched(calls: list[list[str]]) -> list[list[str]]:
     """The commands that would change the pull request on GitHub."""
-    return [argv for argv in calls if argv[1:3] in (["pr", "update-branch"], ["pr", "merge"])]
+    return [argv for argv in calls if argv[1:3] in (["pr", "update-branch"], ["pr", "edit"], ["pr", "merge"])]
 
 
 def test_a_docs_pull_request_opened_by_someone_else_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +210,43 @@ def test_a_pull_request_this_automation_opened_is_merged_when_main_did_not_touch
     assert _touched(calls) == [
         ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"]
     ]
+
+
+def test_stacked_pull_requests_move_to_main_before_the_merge_deletes_their_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3274: deleting the merged head branch closes every open pull request based on it, so each stacked one is
+    retargeted to main first, in number order, and only then does the merge run."""
+    answers = _answers(_OURS, "docs/other.md\n")
+    answers[("gh", "pr", "list")] = json.dumps([{"number": 9}, {"number": 8}])
+    calls: list[list[str]] = _install(monkeypatch, answers, False, frozenset())
+    assert merge_pr.merge(7, "squash") == 0
+    assert ["gh", "pr", "list", "--base", "item-7", "--state", "open", "--json", "number"] in calls
+    assert _touched(calls) == [
+        ["gh", "pr", "edit", "8", "--base", "main"],
+        ["gh", "pr", "edit", "9", "--base", "main"],
+        ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"],
+    ]
+
+
+def test_a_stacked_pull_request_that_cannot_move_refuses_the_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3274: a retarget that fails names the stacked pull request and the merge never runs, so its base branch
+    is not deleted under it."""
+    answers = _answers(_OURS, "docs/other.md\n")
+    answers[("gh", "pr", "list")] = json.dumps([{"number": 8}])
+    calls: list[list[str]] = _install(monkeypatch, answers, False, frozenset())
+    real_run = merge_pr._run  # pyright: ignore[reportPrivateUsage] -- the recording stand-in _install set
+
+    def refuse_edit(argv: list[str]) -> str:
+        if argv[1:3] == ["pr", "edit"]:
+            calls.append(list(argv))
+            raise merge_pr.MergeRefused("gh pr edit 8 failed (1): not found")
+        return real_run(argv)
+
+    monkeypatch.setattr(merge_pr, "_run", refuse_edit)
+    with pytest.raises(merge_pr.MergeRefused, match=r"stacked pull request 8.*not merged"):
+        merge_pr.merge(7, "squash")
+    assert [argv for argv in _touched(calls) if argv[1:3] == ["pr", "merge"]] == []
 
 
 def test_a_baseline_main_also_changed_merges_at_once_and_a_conflict_still_stops_it(
