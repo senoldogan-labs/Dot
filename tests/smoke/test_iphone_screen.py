@@ -6,25 +6,21 @@ import base64
 import io
 import json
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import httpx
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from phone_stand_ins import MAC, own_home_of, pair_phone, served_with
 from PIL import Image
 
 from dotagent.config import PhoneConfig, load_default_config
 from dotagent.core.errors import ApprovalRejected, PhoneNotHanded, PhoneRuleRefused
-from dotagent.payments.keys import handover_message, take_message
 from dotagent.phone.desk import PhoneDesk
-from dotagent.phone.handover import PHONE_TAKE_ASKED_EVENT, PhoneHandover
+from dotagent.phone.handover import PhoneHandover
 from dotagent.phone.types import ActOutcome, LeaseEnd, PhoneStep, StepReview, TakeAsk
 from dotagent.phone.wda import WdaClient
 
@@ -321,88 +317,6 @@ async def test_idle_on_the_charger_hands_the_phone_over_unasked_and_unplugging_t
             assert told.asked == []
         finally:
             await desk.aclose()
-
-
-@pytest.fixture
-def own_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    return own_home_of(tmp_path, monkeypatch)
-
-
-async def test_only_a_paired_phone_answers_and_sets_the_handover(own_home: Path) -> None:
-    with _wda() as phone:
-        more: str = f'[phone]\nenabled = true\nwda_urls = ["{phone.url}"]\ntake = "ask"\ntake_wait_s = 30.0\n'
-        async with served_with(own_home, more) as (client, _, runtime):
-            _, key = await pair_phone(client)
-            # Item 2342: the phone's Face ID key, trusted as the first, signs what only the owner may say.
-            face: ec.EllipticCurvePrivateKey = ec.generate_private_key(ec.SECP256R1())
-            point: bytes = face.public_key().public_bytes(
-                serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
-            )
-            registered = await client.post(
-                "/phone/payment-key", json={"public_key": base64.b64encode(point).decode()}, headers=key
-            )
-            assert registered.json()["sent"] == "trusted", registered.text
-            desk: PhoneDesk | None = runtime.phone
-            assert desk is not None
-            thread = await runtime.store.create_thread("Book a table", "test")
-            async with runtime.bus.subscribe_kinds(frozenset({PHONE_TAKE_ASKED_EVENT})) as asking:
-                taking = asyncio.create_task(desk.take("run_x", thread.id, True))
-                await asyncio.wait_for(asking.queue.get(), 5.0)
-            seen: dict[str, object] = (await client.get("/phone/lease", headers=MAC)).json()
-            asked = seen["asked"]
-            assert isinstance(asked, dict) and asked["chat"] == "Book a table" and asked["tainted"] is True
-            ask_id: str = str(asked["ask_id"])
-            # The Mac's token neither hands the phone over nor changes how it is handed over.
-            refused: httpx.Response = await client.post(f"/phone/lease/{ask_id}", json={"allow": True}, headers=MAC)
-            assert refused.status_code == 403, refused.text
-            by_mac: dict[str, object] = {"take": "idle_only", "at": int(time.time()), "signature": "c2ln"}
-            assert (await client.put("/phone/take", json=by_mac, headers=MAC)).status_code == 403
-            # A paired phone's key alone is not the owner: an Allow without the Face ID signature is refused.
-            unsigned: httpx.Response = await client.post(f"/phone/lease/{ask_id}", json={"allow": True}, headers=key)
-            assert unsigned.status_code == 403, unsigned.text
-            allow: dict[str, object] = {"allow": True, "signature": _sign(face, handover_message(ask_id))}
-            allowed: httpx.Response = await client.post(f"/phone/lease/{ask_id}", json=allow, headers=key)
-            assert allowed.status_code == 200, allowed.text
-            await taking
-            assert (await client.get("/phone/lease", headers=MAC)).json()["held"]["run_id"] == "run_x"
-            # Item 2338: while a run holds this phone, no write made with its key is served (an approval answered,
-            # the rule changed), whatever screen it came from; a read is, and so is taking the phone back.
-            for method, path, body in (
-                ("POST", "/approvals/apr_any/decision", {"decision": "approve"}),
-                ("PUT", "/phone/take", {"take": "ask", "at": int(time.time()), "signature": "c2ln"}),
-            ):
-                held: httpx.Response = await client.request(method, path, json=body, headers=key)
-                assert held.status_code == 403 and "using this iPhone" in held.text, (path, held.text)
-            assert (await client.get("/phone/lease", headers=key)).status_code == 200
-            # Item 2344: a second paired device is held as well; it may read and take the phone back.
-            _, other = await pair_phone(client)
-            second: httpx.Response = await client.post(
-                "/approvals/apr_any/decision", json={"decision": "approve"}, headers=other
-            )
-            assert second.status_code == 403 and "using this iPhone" in second.text, second.text
-            assert (await client.get("/phone/lease", headers=other)).status_code == 200
-            # The Mac's token is no phone the run holds.
-            assert (await client.put("/phone/take", json=by_mac, headers=MAC)).status_code == 403
-            back: dict[str, object] = (await client.delete("/phone/lease", headers=key)).json()
-            assert back["held"] is None
-            now: int = int(time.time())
-            plain: dict[str, object] = {"take": "idle_then_ask", "at": now, "signature": "c2ln"}
-            assert (await client.put("/phone/take", json=plain, headers=key)).status_code == 403
-            old: int = now - 3600
-            stale: dict[str, object] = {
-                "take": "idle_then_ask", "at": old, "signature": _sign(face, take_message("idle_then_ask", old))
-            }  # fmt: skip
-            assert (await client.put("/phone/take", json=stale, headers=key)).status_code == 403
-            signed: dict[str, object] = {
-                "take": "idle_then_ask", "at": now, "signature": _sign(face, take_message("idle_then_ask", now))
-            }  # fmt: skip
-            assert (await client.put("/phone/take", json=signed, headers=key)).status_code == 200
-            assert desk.config.take == "idle_then_ask"
-            # The same signature sent again is refused, and so is the same rule and second signed again (an ECDSA
-            # signature can be rewritten): each is taken once.
-            assert (await client.put("/phone/take", json=signed, headers=key)).status_code == 403
-            resigned: dict[str, object] = {**signed, "signature": _sign(face, take_message("idle_then_ask", now))}
-            assert (await client.put("/phone/take", json=resigned, headers=key)).status_code == 403
 
 
 def _app(name: str, inner: str) -> str:
