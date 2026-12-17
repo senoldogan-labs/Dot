@@ -6,14 +6,17 @@ fence and the owner's goal at its end)."""
 import asyncio
 import datetime as dt
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+from dotagent.agent.manager import RunManager
 from dotagent.agent.progress import can_ask_user
 from dotagent.core.errors import InvalidValueError, NotFoundError, ProviderProtocolError
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY
 from dotagent.mcp.catalogue import MCP_SERVICES
-from dotagent.proactive import WATCHER_SOURCE
+from dotagent.proactive import WATCHER_SOURCE, watching
 from dotagent.proactive.github import GITHUB_TOKEN_NAME, Notification
 from dotagent.proactive.judge import VERDICT_TOOL, WHY_CHARS, question, verdict_of, verdict_tool
 from dotagent.proactive.looks import Item, _wanted_by_default
@@ -31,7 +34,19 @@ from dotagent.proactive.watchers import (
     remove_watcher,
     update_state,
 )
-from dotagent.proactive.watching import _kept_keys, _recent, alert_opening
+from dotagent.proactive.watching import (
+    _deciding,
+    _error_tell,
+    _failed,
+    _handled_keys,
+    _kept_keys,
+    _Progress,
+    _recent,
+    _recovery_tell,
+    _tell_recovery,
+    alert_opening,
+)
+from dotagent.runtime import Runtime
 from dotagent.server.routes_mcp import kept_secret_names
 from dotagent.store.db import Store
 
@@ -171,6 +186,79 @@ def test_what_a_watcher_keeps_of_what_it_handled_is_bounded_and_each_key_once() 
     many: tuple[str, ...] = _kept_keys((), [f"k{number}" for number in range(SEEN_KEPT + 50)])
     assert len(many) == SEEN_KEPT and many[-1] == f"k{SEEN_KEPT + 49}" and many[0] == "k50"
     assert _recent((_NOW - 7200, _NOW - 3599, _NOW - 1), _NOW) == (_NOW - 3599, _NOW - 1)
+
+
+def test_a_flood_judges_its_oldest_first_and_leaves_the_rest_unhandled_for_the_next_look() -> None:
+    items: list[Item] = [_item(key=f"m-{number}", order=float(number)) for number in range(6)]
+    deciding, left = _deciding(list(reversed(items)), 4)
+    # Oldest first, so a steady flood cannot starve its oldest items (item 3130).
+    assert [item.key for item in deciding] == ["m-0", "m-1", "m-2", "m-3"]
+    assert [item.key for item in left] == ["m-4", "m-5"]
+    # The left ones are not written down as handled, so the next look still finds them (item 3130).
+    assert _handled_keys([item.key for item in items], left) == ["m-0", "m-1", "m-2", "m-3"]
+    assert _deciding(items, 25) == (items, [])
+
+
+def test_a_dead_watcher_is_told_once_and_its_recovery_once() -> None:
+    assert _error_tell(False, "no account") == "could not look: no account"
+    assert _error_tell(True, "no account") is None
+    assert _recovery_tell(True) == "it looks again: the failure above has cleared"
+    assert _recovery_tell(False) is None
+    # A look cut by its time limit told and kept what it finished; it is not told (item 3130).
+    cut: str = "the look took more than 180 seconds and the next look takes the rest"
+    assert _error_tell(False, cut) is None
+
+
+async def test_a_cut_look_hides_neither_a_failure_nor_its_recovery(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sequences of item 3130, through the state the watcher keeps: cut then a real failure tells the failure;
+    a told failure, then a cut, then success tells the recovery; a failure told twice tells once. And a tell that
+    raises once is tried again at the next failure, since ``told_error`` is set only after it went out."""
+    told: list[str] = []
+    raises: list[bool] = [False]
+
+    async def tell_owner(bus: object, title: str, text: str, url: str, kind: str, subject: str) -> None:
+        if raises[0]:
+            raises[0] = False
+            raise InvalidValueError("the tell could not go out", {})
+        told.append(text)
+
+    class Manager:
+        async def keep_notice(self, thread_id: str, title: str, text: str) -> SimpleNamespace:
+            return SimpleNamespace(id="run_1")
+
+    monkeypatch.setattr(watching, "tell_owner", tell_owner)
+    runtime: Runtime = cast(Runtime, SimpleNamespace(store=store, bus=object()))
+    manager: RunManager = cast(RunManager, Manager())
+    made: WatcherRecord = await add_watcher(store, _request(), _NOW)
+    cut: str = "the look took more than 180 seconds and the next look takes the rest"
+
+    async def fail(message: str) -> WatcherRecord:
+        watcher: WatcherRecord = await get_watcher(store, made.id)
+        await _failed(runtime, manager, watcher, _NOW, message, _Progress())
+        return await get_watcher(store, made.id)
+
+    async def succeed() -> WatcherRecord:
+        watcher: WatcherRecord = await get_watcher(store, made.id)
+        await update_state(store, made.id, lambda state: state.model_copy(update={"error": None, "error_at": None}))
+        await _tell_recovery(runtime, manager, watcher)
+        return await get_watcher(store, made.id)
+
+    # Cut, then a real failure: the failure is told.
+    assert not (await fail(cut)).state.told_error and told == []
+    assert (await fail("no account")).state.told_error
+    assert told == ["could not look: no account"]
+    # The same failure again tells nothing more; then a cut, then success tells the recovery once.
+    await fail("no account")
+    assert (await fail(cut)).state.told_error and len(told) == 1
+    assert not (await succeed()).state.told_error
+    assert told[-1] == "it looks again: the failure above has cleared" and len(told) == 2
+    # A tell that raises once does not mark the failure told: the next failure tells it.
+    raises[0] = True
+    assert not (await fail("provider unreachable")).state.told_error and len(told) == 2
+    assert (await fail("provider unreachable")).state.told_error
+    assert told[-1] == "could not look: provider unreachable" and len(told) == 3
 
 
 def test_the_token_github_is_read_with_is_the_one_connectors_keeps() -> None:
