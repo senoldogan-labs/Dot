@@ -275,102 +275,137 @@ def schedule_command(args: CreateArgs, shell: ShellConfig) -> ScheduleCommand | 
     return ScheduleCommand(command=args.command, cwd=args.cwd, timeout_s=min(asked, shell.max_timeout_s))
 
 
+def goal_create_action(args: CreateArgs, when: str) -> ActionInfo:
+    """The step of making the goal schedule ``args`` at ``when``, noting its check or watched sources when set."""
+    mode: str = "this chat's mode" if args.mode is None else args.mode
+    made: ActionInfo = create_action(args.name, when, mode, goal_of(args))
+    if args.precheck is not None:
+        return made.model_copy(update={"summary": f"{made.summary} (runs only if its check says so: {args.precheck})"})
+    if not args.watch:
+        return made
+    return made.model_copy(update={"summary": f"{made.summary} (runs only when changed: {', '.join(args.watch)})"})
+
+
+def _classify_create(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
+    when: str = describe_timing(tool_timing(args.cron, args.at, ctx), ctx.runtime.schedule_zone)
+    if args.precheck is not None:
+        # The API refuses a check that is not there when the schedule is saved (plans.py): the owner is asked
+        # nothing for a schedule whose first firing could only fail.
+        ready_check(args.precheck)
+    if args.command is not None:
+        refuse_long_line(args.command, ctx)
+        shell: ActionInfo = classify_shell(
+            ShellArgs(command=args.command, cwd=args.cwd, timeout_s=None),
+            ctx.workspace,
+            ctx.runtime.protected,
+            ctx.runtime.dot_paths,
+        )
+        return command_create_action(args.name, when, shell)
+    return goal_create_action(args, when)
+
+
+async def _check_command_schedule(command: ScheduleCommand, owner: RunRecord, ctx: ToolContext) -> None:
+    """Refuse a command schedule when the owning agent cannot run commands or the command's folder is absent."""
+    if not await agent_runs_commands(ctx.runtime.store, owner.agent_id):
+        # Its firings would run as this agent, whose tools do not hold the shell (item 86).
+        raise ToolInputError(
+            "this agent may not run commands, so it cannot schedule one: its tools do not include shell",
+            {"agent_id": owner.agent_id},
+        )
+    if command.cwd is not None:
+        folder: Path = expand_path(command.cwd, ctx.workspace)
+        if not await asyncio.to_thread(folder.is_dir):
+            raise ToolInputError("the folder of the command does not exist", {"cwd": command.cwd})
+
+
+def create_request(
+    args: CreateArgs,
+    owner: RunRecord,
+    choices: ChatChoices | None,
+    command: ScheduleCommand | None,
+    made_by_run: RunMade,
+    *,
+    from_outside: bool,
+) -> ScheduleRequest:
+    """The schedule request a ``schedule_create`` call saves for ``owner``'s chat."""
+    chat_mode: ChatMode | RunMode = owner.mode if choices is None else choices.mode
+    return ScheduleRequest(
+        name=args.name,
+        goal=command_goal(command) if command is not None else goal_of(args),
+        cron=args.cron,
+        at=args.at,
+        mode="task" if command is not None else schedule_mode(args.mode, chat_mode),
+        # A run that read a page or a mail may be making its words a schedule: each firing then starts tainted
+        # (the review of 2026-11-01), so what reaches other people or lasts asks first.
+        # The goal is the run's wording, whatever a page it read put in it: its firings take the owner's words this
+        # run holds, never the goal (item 2611).
+        # Its check (item 2657) and its watched sources (item 2138) are as the run named them; plans.py holds both
+        # to what it holds the API's to: a plain file name of an executable check in the checks folder, a repeating
+        # schedule only, and never a check beside watched sources.
+        options=chat_options(owner, choices, made_by_run).model_copy(
+            update={
+                "from_outside": from_outside,
+                "command": command,
+                "watch": watch_sources(args.watch),
+                "precheck": args.precheck,
+            }
+        ),
+    )
+
+
+def schedule_made_event(record: ScheduleRecord, zone: ZoneInfo) -> JsonObject:
+    """The ``schedule_made`` event payload for ``record`` as kept in ``zone`` (items 665 and 1178): its rhythm in words
+    from the cron, which the page reads as the Schedules page does, else its one time (``run_at``, which the page says
+    in its language; ``when`` is the daemon's words, for the events written before), both of the schedule as it was
+    kept."""
+    return {
+        "schedule_id": record.id,
+        "name": record.name,
+        "cron": record.cron,
+        "run_at": record.run_at,
+        "when": schedule_timing(record, zone),
+    }
+
+
+def created_reply(record: ScheduleRecord, zone: ZoneInfo, *, is_command: bool) -> str:
+    """The reply ``schedule_create`` hands back for the newly saved ``record``."""
+    if is_command:
+        return (
+            f"Scheduled: {render_schedule(record, zone)}\nEach time runs the command with no model, in this chat, "
+            f"under its approvals; its exit code and output are kept as the task's answer. {DAEMON_NOTE}"
+        )
+    return (
+        f"Scheduled: {render_schedule(record, zone)}\nEach run goes on in this chat, with its model, reasoning "
+        f"level, speed, approvals and goal mode. {DAEMON_NOTE}"
+    )
+
+
+async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
+    zone: ZoneInfo = ctx.runtime.schedule_zone
+    store: Store = ctx.runtime.store
+    # A run cannot choose how unattended runs start (model, approvals, goal mode): they start as the owner's chat
+    # does, in that chat (item 291); a helper's schedule is its parent's chat's.
+    current: RunRecord = await store.get_run(ctx.run_id)
+    owner: RunRecord = current if current.parent_run_id is None else await store.get_run(current.parent_run_id)
+    choices: ChatChoices | None = await store.chat_choices(owner.thread_id)
+    command: ScheduleCommand | None = schedule_command(args, ctx.runtime.config.shell)
+    if command is not None:
+        await _check_command_schedule(command, owner, ctx)
+    # A run started by voice makes a schedule that asks as it does (item 2652): every firing's messages, posts,
+    # releases and deletions wait for the owner's tap.
+    spoken: bool = bool(await store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1))
+    made_by_run: RunMade = RunMade(owner_words=ctx.gate.lasting(), spoken=spoken)
+    request: ScheduleRequest = create_request(
+        args, owner, choices, command, made_by_run, from_outside=ctx.ever_tainted()
+    )
+    record: ScheduleRecord = await create_schedule(
+        store, ctx.runtime.config.scheduler, zone, request, time.time(), owner.thread_id
+    )
+    await ctx.runtime.bus.emit(ctx.run_id, SCHEDULE_MADE_EVENT, schedule_made_event(record, zone), True)
+    return ok(created_reply(record, zone, is_command=command is not None))
+
+
 def _create_tool() -> RegisteredTool:
-    def classify(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
-        when: str = describe_timing(tool_timing(args.cron, args.at, ctx), ctx.runtime.schedule_zone)
-        if args.precheck is not None:
-            # The API refuses a check that is not there when the schedule is saved (plans.py): the owner is asked
-            # nothing for a schedule whose first firing could only fail.
-            ready_check(args.precheck)
-        if args.command is not None:
-            refuse_long_line(args.command, ctx)
-            shell: ActionInfo = classify_shell(
-                ShellArgs(command=args.command, cwd=args.cwd, timeout_s=None),
-                ctx.workspace,
-                ctx.runtime.protected,
-                ctx.runtime.dot_paths,
-            )
-            return command_create_action(args.name, when, shell)
-        mode: str = "this chat's mode" if args.mode is None else args.mode
-        made: ActionInfo = create_action(args.name, when, mode, goal_of(args))
-        if args.precheck is not None:
-            return made.model_copy(
-                update={"summary": f"{made.summary} (runs only if its check says so: {args.precheck})"}
-            )
-        if not args.watch:
-            return made
-        return made.model_copy(update={"summary": f"{made.summary} (runs only when changed: {', '.join(args.watch)})"})
-
-    async def run(args: CreateArgs, ctx: ToolContext) -> ToolResult:
-        zone: ZoneInfo = ctx.runtime.schedule_zone
-        store: Store = ctx.runtime.store
-        # A run cannot choose how unattended runs start (model, approvals, goal mode): they start as the owner's chat
-        # does, in that chat (item 291); a helper's schedule is its parent's chat's.
-        current: RunRecord = await store.get_run(ctx.run_id)
-        owner: RunRecord = current if current.parent_run_id is None else await store.get_run(current.parent_run_id)
-        choices: ChatChoices | None = await store.chat_choices(owner.thread_id)
-        command: ScheduleCommand | None = schedule_command(args, ctx.runtime.config.shell)
-        chat_mode: ChatMode | RunMode = owner.mode if choices is None else choices.mode
-        if command is not None and not await agent_runs_commands(ctx.runtime.store, owner.agent_id):
-            # Its firings would run as this agent, whose tools do not hold the shell (item 86).
-            raise ToolInputError(
-                "this agent may not run commands, so it cannot schedule one: its tools do not include shell",
-                {"agent_id": owner.agent_id},
-            )
-        if command is not None and command.cwd is not None:
-            folder: Path = expand_path(command.cwd, ctx.workspace)
-            if not await asyncio.to_thread(folder.is_dir):
-                raise ToolInputError("the folder of the command does not exist", {"cwd": command.cwd})
-        # A run started by voice makes a schedule that asks as it does (item 2652): every firing's messages, posts,
-        # releases and deletions wait for the owner's tap.
-        spoken: bool = bool(await store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1))
-        request: ScheduleRequest = ScheduleRequest(
-            name=args.name,
-            goal=command_goal(command) if command is not None else goal_of(args),
-            cron=args.cron,
-            at=args.at,
-            mode="task" if command is not None else schedule_mode(args.mode, chat_mode),
-            # A run that read a page or a mail may be making its words a schedule: each firing then starts tainted
-            # (the review of 2026-11-01), so what reaches other people or lasts asks first.
-            # The goal is the run's wording, whatever a page it read put in it: its firings take the owner's words this
-            # run holds, never the goal (item 2611).
-            # Its check (item 2657) and its watched sources (item 2138) are as the run named them; plans.py holds both
-            # to what it holds the API's to: a plain file name of an executable check in the checks folder, a repeating
-            # schedule only, and never a check beside watched sources.
-            options=chat_options(owner, choices, RunMade(owner_words=ctx.gate.lasting(), spoken=spoken)).model_copy(
-                update={
-                    "from_outside": ctx.ever_tainted(),
-                    "command": command,
-                    "watch": watch_sources(args.watch),
-                    "precheck": args.precheck,
-                }
-            ),
-        )
-        record: ScheduleRecord = await create_schedule(
-            store, ctx.runtime.config.scheduler, zone, request, time.time(), owner.thread_id
-        )
-        # The conversation says so in a card of its own that leads to the schedule (items 665 and 1178): its rhythm in
-        # words from the cron, which the page reads as the Schedules page does, else its one time (`run_at`, which the
-        # page says in its language; `when` is the daemon's words, for the events written before), both of the schedule
-        # as it was kept.
-        made: JsonObject = {
-            "schedule_id": record.id,
-            "name": record.name,
-            "cron": record.cron,
-            "run_at": record.run_at,
-            "when": schedule_timing(record, zone),
-        }
-        await ctx.runtime.bus.emit(ctx.run_id, SCHEDULE_MADE_EVENT, made, True)
-        if command is not None:
-            return ok(
-                f"Scheduled: {render_schedule(record, zone)}\nEach time runs the command with no model, in this chat, "
-                f"under its approvals; its exit code and output are kept as the task's answer. {DAEMON_NOTE}"
-            )
-        return ok(
-            f"Scheduled: {render_schedule(record, zone)}\nEach run goes on in this chat, with its model, reasoning "
-            f"level, speed, approvals and goal mode. {DAEMON_NOTE}"
-        )
-
     return make_tool(
         name="schedule_create",
         description=(
@@ -383,8 +418,8 @@ def _create_tool() -> RegisteredTool:
         modes=ACTING_MODES,
         parallel_safe=False,
         timeout_s=_TIMEOUT_S,
-        classify=classify,
-        run=run,
+        classify=_classify_create,
+        run=_run_create,
     )
 
 

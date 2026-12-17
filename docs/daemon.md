@@ -1841,7 +1841,8 @@ Dot can run only the package's explicitly allowed postinstall. Claude Code and O
 native program in place. Claude Code also declares a known release guard, `prepare`, which Dot skips (item 2954).
 A program installed another way (Homebrew's formula or cask, a copy by hand) is
 said to be left alone, with why. Once a day at `[updates] time` (04:30 by default, in `[scheduler] timezone`; a night
-the Mac slept through is caught up once) the daemon reads each program's version (`<program> --version`) and the
+the Mac slept through, or Dot was off for, is caught up once when Dot starts again, item 3286, and older nights
+that collapse into that check are logged as missed) the daemon reads each program's version (`<program> --version`) and the
 newest published one (npm's registry, crates.io; three tries each, with backoff), and writes what it found to
 `updates/state.json` in Dot's home. A newer version is installed only while Dot is idle: no task is active, the plugin scout is not
 running and the emergency stop is not engaged. All of Dot waits, not only the tasks on that program's models, as Dot's own work (the checks, the review) runs on the default model, which may be one of them. Until the next
