@@ -63,7 +63,12 @@ from dotagent.notify.apns_watch import (
     START_EVERY_S,
     TOLD_TITLE,
     ApnsWatch,
+    ApprovalAlert,
+    RowChange,
     follows_live,
+    row_change,
+    run_alert,
+    system_alert,
 )
 from dotagent.notify.live_now import LiveNow, tool_now
 from dotagent.notify.live_start import keep_live_start_token, live_start_token_of
@@ -1344,3 +1349,53 @@ async def test_only_a_routine_look_without_new_work_ends_without_telling_the_own
             assert apple.posted[0][2] == localized_alert_payload(title, f"#/runs/{run.id}")
     finally:
         await store.close()
+
+
+def _sample_run(status: RunStatus, source: str = "chat") -> RunRecord:
+    finished_at: float | None = None if status in {"queued", "running", "blocked", "ending"} else _NOW + 1
+    return RunRecord(
+        id="run-1",
+        thread_id="thr-1",
+        goal="goal",
+        mode="task",
+        model="m:m",
+        status=status,
+        created_at=_NOW,
+        finished_at=finished_at,
+        result="",
+        steps=0,
+        input_tokens=0,
+        output_tokens=0,
+        parent_run_id=None,
+        source=source,
+        effort="medium",
+        speed="standard",
+        once=None,
+        approvals="ask",
+        goal_mode=False,
+        agent_id=None,
+        rewindable=True,
+    )
+
+
+def test_on_event_pure_helpers_classify_system_alerts_approvals_and_row_transitions() -> None:
+    assert system_alert(_system("daemon_ready", {})) is None
+    told: JsonObject = {"title": "Your rent is due", "text": "Pay it", "url": "#/", "kind": "watcher", "subject": "w1"}
+    notice = system_alert(_system(OWNER_TOLD_EVENT, told))
+    assert notice is not None and notice.title == TOLD_TITLE
+
+    working: RunRecord = _sample_run("running")
+    ended: RunRecord = _sample_run("done")
+    asked: EventRecord = _event("run-1", "approval_requested", {"approval_id": "apr_1", "severity": "low"})
+    expected_payload: JsonObject = approval_payload("Dot asks for approval", "#/runs/run-1", "apr_1")
+    assert run_alert(asked, working, "dev.dotagent.phone") == ApprovalAlert(payload=expected_payload, group="needs_you")
+    dotnext_alert = run_alert(asked, working, DOT_NEXT_TOPIC)
+    assert dotnext_alert is not None and not isinstance(dotnext_alert, ApprovalAlert)
+    assert run_alert(_event("run-1", "run_started", {}), working, DOT_NEXT_TOPIC) is None
+
+    resumed = RowChange(status="working", doing=LiveNow(kind="working", line="Working"), ended_at=None)
+    assert row_change(_event("run-1", "approval_decided", {}), working, _NOW) == resumed
+    assert row_change(asked, ended, _NOW) is None
+    assert row_change(_event("run-1", QUESTION_LEFT_EVENT, {}), working, _NOW) is None
+    unknown_end = RowChange(status="failed", doing=LiveNow(kind="failed", line="Ended"), ended_at=_NOW + 5)
+    assert row_change(_event("run-1", "run_finished", {"status": "unknown"}), working, _NOW + 5) == unknown_end
