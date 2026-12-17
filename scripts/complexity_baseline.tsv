@@ -37,7 +37,6 @@ src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/ax.py::wait_until_quiet	11
 src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
-src/dotagent/evals/audit.py::task_problems	11
 src/dotagent/evals/checks.py::describe_check	15
 src/dotagent/importers/json5.py::_Reader._number	11
 src/dotagent/importers/read.py::_note_files	12
