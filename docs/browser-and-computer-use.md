@@ -73,7 +73,8 @@ no further switch (measured 2026-12-01), and Dot adds none. What it does and wha
   every question but a payment is; a yolo run that read outside content has the main model check it first. A folder
   in a protected location is refused as a read of one. The owner's own Chrome (`attach`) gets none: the three tools
   refuse there.
-- While the iPhone is on (`[phone] enabled`), Dot's Chrome loads no extension (item 2363), in every mode: an
+- While the iPhone is on (off while `[phone]` is ignored, item 3331), Dot's Chrome loads no extension (item 2363), in
+  every mode: an
   extension's MV3 service worker sends requests that neither Dot's route nor its guard of a tab reads, so it would
   reach WebDriverAgent on the phone, which asks for no password, past the phone tools' handover and rules.
   `browser_extension_load` is refused with that reason, and at a start of Chrome those loaded before are passed over
@@ -670,10 +671,11 @@ Both modes share what follows.
   A call cut at its limit then takes the rest of the launch, which Playwright ends after 30 seconds at most, past its
   own clock: its `tool_result` says how long its tool ran (`ran_s`) and the log says `tool_overran` when that is five
   seconds past the limit (item 1406: a `browser_requests` call had run 102 s on a limit of 45).
-- WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100,
-  and the port each address of `[phone] wda_urls` names (one that names none, or 80 or 443, adds nothing: item 2365), are refused at every host, for a page Dot's Chrome opens, a
-  resource or a fetch a page makes, Safari's pages, `web_fetch` (whatever `[web] allow_private_hosts` says), a video's
-  address and a scan's target. Only the phone tools, with their handover and rules, drive the phone. With `[browser]
+- WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100
+  are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, Safari's pages,
+  `web_fetch` (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. The WebDriverAgent
+  phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331).
+  With `[browser]
   debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
   makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while the phone is on.
   Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the sandbox of a run's

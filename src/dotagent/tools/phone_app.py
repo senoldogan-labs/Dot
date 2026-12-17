@@ -275,13 +275,16 @@ def refusals_read[A: ToolArgs](
     return answered
 
 
-def build_phone_app_tools() -> tuple[RegisteredTool, ...]:
-    def classify_events(args: CalendarEventsArgs, ctx: ToolContext) -> ActionInfo:
+_REACH: str = " Answers only while Dot Next is open on the owner's iPhone."
+
+
+def _calendar_events_tool() -> RegisteredTool:
+    def classify(args: CalendarEventsArgs, ctx: ToolContext) -> ActionInfo:
         return _action(
             PHONE_CALENDAR_EVENTS_TOOL, "read", "low", f"Read the iPhone's calendars from {args.start} to {args.end}"
         )
 
-    async def run_events(args: CalendarEventsArgs, ctx: ToolContext) -> ToolResult:
+    async def run(args: CalendarEventsArgs, ctx: ToolContext) -> ToolResult:
         zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
         start: dt.datetime = moment_of(args.start, zone)
         end: dt.datetime = moment_of(args.end, zone)
@@ -305,20 +308,48 @@ def build_phone_app_tools() -> tuple[RegisteredTool, ...]:
         words: str = f" with {args.query.strip()!r}" if args.query.strip() else ""
         return mark_untrusted(ok(events_text(answer, span, words, zone, secrets.token_hex(_NONCE_BYTES))))
 
-    def classify_location(args: NoArgs, ctx: ToolContext) -> ActionInfo:
+    return make_tool(
+        name=PHONE_CALENDAR_EVENTS_TOOL,
+        description="The events of the calendars on the owner's iPhone between two days or moments: when, what, "
+        "where, which calendar. They are every calendar the phone syncs (iCloud, Google, Exchange and the rest)."
+        + _REACH,
+        args_model=CalendarEventsArgs,
+        modes=ALL_MODES,
+        parallel_safe=False,
+        timeout_s=_TIMEOUT_S,
+        classify=classify,
+        run=refusals_read(run),
+    )
+
+
+def _location_tool() -> RegisteredTool:
+    def classify(args: NoArgs, ctx: ToolContext) -> ActionInfo:
         return _action(PHONE_LOCATION_TOOL, "read", "low", "Ask the iPhone where it is")
 
-    async def run_location(args: NoArgs, ctx: ToolContext) -> ToolResult:
+    async def run(args: NoArgs, ctx: ToolContext) -> ToolResult:
         zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
         answer: PhoneAnswer = await _asked(ctx, PHONE_LOCATION_TOOL, LocationAsk(id=new_ask_id(), kind="location"))
         if not isinstance(answer, LocationAnswer):
             raise ToolExecutionError("the iPhone answered with something else", {"answer": answer.kind})
         return ok(location_text(answer, zone))
 
-    def classify_contacts(args: ContactsSearchArgs, ctx: ToolContext) -> ActionInfo:
+    return make_tool(
+        name=PHONE_LOCATION_TOOL,
+        description="Where the owner's iPhone is now: latitude, longitude and accuracy." + _REACH,
+        args_model=NoArgs,
+        modes=ALL_MODES,
+        parallel_safe=False,
+        timeout_s=_TIMEOUT_S,
+        classify=classify,
+        run=refusals_read(run),
+    )
+
+
+def _contacts_search_tool() -> RegisteredTool:
+    def classify(args: ContactsSearchArgs, ctx: ToolContext) -> ActionInfo:
         return _action(PHONE_CONTACTS_TOOL, "read", "low", f"Look up “{args.query.strip()}” in the iPhone's contacts")
 
-    async def run_contacts(args: ContactsSearchArgs, ctx: ToolContext) -> ToolResult:
+    async def run(args: ContactsSearchArgs, ctx: ToolContext) -> ToolResult:
         query: str = args.query.strip()
         ask = ContactsSearchAsk(
             id=new_ask_id(), kind="contacts_search", query=query, fields=list(args.fields), limit=args.limit
@@ -328,40 +359,19 @@ def build_phone_app_tools() -> tuple[RegisteredTool, ...]:
             raise ToolExecutionError("the iPhone answered with something else", {"answer": answer.kind})
         return mark_untrusted(ok(contacts_text(answer, query, args.fields, secrets.token_hex(_NONCE_BYTES))))
 
-    reach: str = " Answers only while Dot Next is open on the owner's iPhone."
-    return (
-        make_tool(
-            name=PHONE_CALENDAR_EVENTS_TOOL,
-            description="The events of the calendars on the owner's iPhone between two days or moments: when, what, "
-            "where, which calendar. They are every calendar the phone syncs (iCloud, Google, Exchange and the rest)."
-            + reach,
-            args_model=CalendarEventsArgs,
-            modes=ALL_MODES,
-            parallel_safe=False,
-            timeout_s=_TIMEOUT_S,
-            classify=classify_events,
-            run=refusals_read(run_events),
-        ),
-        make_tool(
-            name=PHONE_LOCATION_TOOL,
-            description="Where the owner's iPhone is now: latitude, longitude and accuracy." + reach,
-            args_model=NoArgs,
-            modes=ALL_MODES,
-            parallel_safe=False,
-            timeout_s=_TIMEOUT_S,
-            classify=classify_location,
-            run=refusals_read(run_location),
-        ),
-        make_tool(
-            name=PHONE_CONTACTS_TOOL,
-            description="Find people in the contacts of the owner's iPhone by their name, organization, phone number "
-            "or email, and read only what the task needs of each: numbers, emails, postal addresses or where they "
-            "work. No single search lists the address book: each word has 2 characters or more." + reach,
-            args_model=ContactsSearchArgs,
-            modes=ALL_MODES,
-            parallel_safe=False,
-            timeout_s=_TIMEOUT_S,
-            classify=classify_contacts,
-            run=refusals_read(run_contacts),
-        ),
+    return make_tool(
+        name=PHONE_CONTACTS_TOOL,
+        description="Find people in the contacts of the owner's iPhone by their name, organization, phone number "
+        "or email, and read only what the task needs of each: numbers, emails, postal addresses or where they "
+        "work. No single search lists the address book: each word has 2 characters or more." + _REACH,
+        args_model=ContactsSearchArgs,
+        modes=ALL_MODES,
+        parallel_safe=False,
+        timeout_s=_TIMEOUT_S,
+        classify=classify,
+        run=refusals_read(run),
     )
+
+
+def build_phone_app_tools() -> tuple[RegisteredTool, ...]:
+    return (_calendar_events_tool(), _location_tool(), _contacts_search_tool())

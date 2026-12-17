@@ -370,8 +370,9 @@ that first one: Dot Next registers its key each time it starts, so open it once 
 lists the phones that approve payments, where one you do not know stands out); every later one, from a new device or a phone whose Face ID changed, waits until a phone that already
 approves payments approves it with Face ID in Dot Next › This Mac, and the phones that approve payments are told. The
 trust on first use never opens again, a removed phone's key included; if you lose every phone, remove
-`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. Allowing a handover of the phone and
-changing `[phone] take` need the same Face ID signature. The proof is kept with the yes and judged again where the yes
+`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. Allowing a handover of the phone needed
+the same Face ID signature; no handover is offered while `[phone]` is ignored (item 3331). The proof is kept with the
+yes and judged again where the yes
 is used (the waiting run, a yes decided in another process, a kept step's permit), so a row written as approved without
 it is not used.
 
@@ -1437,12 +1438,14 @@ checks hold for such a run, and neither asks you:
   `~/Library/LaunchAgents`, where launchd finds the jobs it starts at a login. Nor can it look up the clipboard's
   service (item 534: no `pbpaste`, no `the clipboard` of an AppleScript, no `NSPasteboard`, whatever the line says;
   `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach any address at
-  the ports of WebDriverAgent on your iPhone, 8100, 9100 and the port of each address of `[phone] wda_urls` but 80 and 443
-  (items 2337, 2345, 2365), nor usbmuxd's socket, which forwards an iPhone's ports over a cable or Wi-Fi sync, nor
+  the ports of WebDriverAgent on your iPhone, 8100 and 9100 (items 2337 and 2345; the ports `[phone] wda_urls` once
+  added are gone while `[phone]` is ignored, item 3331), nor usbmuxd's socket, which forwards an iPhone's ports over a
+  cable or Wi-Fi sync, nor
   CoreDevice's services, through which `devicectl` launches an app on a phone over its tunnel (item 2364; a command in
   the sandbox cannot reach or install on a phone through either, Xcode's or `devicectl`'s among them): WebDriverAgent
   asks for no password, and only
-  the phone tools, with their handover and rules, drive the phone ([Dot and your iPhone](phone-control.md)). These
+  the phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331)
+  ([Dot and your iPhone](phone-control.md)). These
   rules are best-effort, as the guard's are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that

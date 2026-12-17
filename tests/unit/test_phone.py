@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from structlog.testing import capture_logs
 
-from dotagent.config import PhoneConfig, load_default_config
+from dotagent.config import AppConfig, PhoneConfig, load_config, load_default_config
 from dotagent.core.errors import PhoneError
 from dotagent.phone.devicectl import (
     CommandResult,
@@ -21,6 +21,7 @@ from dotagent.phone.devicectl import (
 )
 from dotagent.phone.keeper import first_line, keep_once, keep_phone, next_state, notice_for, state_line, wait_after
 from dotagent.phone.types import PhoneProbe, PhoneState
+from dotagent.runtime import _tool_groups
 from dotagent.server.routes_iphone import iphone_view
 
 
@@ -158,6 +159,25 @@ def test_the_phone_is_off_by_default_and_its_addresses_are_http() -> None:
     }
     with pytest.raises(ValueError, match="http"):
         PhoneConfig.model_validate({**config.model_dump(), "wda_urls": ["100.1.1.1:8100"]})
+
+
+def test_an_old_phone_table_still_loads_and_offers_no_wda_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3331: ``config.toml`` ignores the ``[phone]`` table, so an old one loads with the phone off and a run is
+    offered none of its four WebDriverAgent screen tools."""
+    seen: list[object] = []
+    monkeypatch.setattr("dotagent.config.log.info", lambda event, **kwargs: seen.append(kwargs.get("keys")))
+    path: Path = tmp_path / "config.toml"
+    path.write_text(
+        '[phone]\nenabled = true\nwda_urls = ["http://100.64.0.1:8100"]\nudid = "00008110-0001"\ntake = "ask"\n',
+        encoding="utf-8",
+    )
+    loaded: AppConfig = load_config(path)
+    assert not loaded.phone.enabled and loaded.phone.wda_urls == []
+    assert seen == [("phone",)]
+    # The Mac's desktop tools are left out here: the Linux unit run imports no macOS framework.
+    core_only: AppConfig = loaded.model_copy(update={"desktop": loaded.desktop.model_copy(update={"enabled": False})})
+    offered: set[str] = {tool.spec.name for group in _tool_groups(core_only, False) for tool in group}
+    assert not offered & {"phone_status", "phone_snapshot", "phone_screenshot", "phone_act"}
 
 
 async def test_a_program_that_cannot_be_started_is_a_phone_error_not_an_oserror() -> None:
