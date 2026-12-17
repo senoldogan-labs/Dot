@@ -57,8 +57,8 @@
     {
       "file": "src/dotagent/claude_code/run.py",
       "name": "run_in_claude_code",
-      "lines": 285,
-      "statements": 117
+      "lines": 205,
+      "statements": 69
     },
     {
       "file": "src/dotagent/agent/manager.py",
