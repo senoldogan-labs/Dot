@@ -212,6 +212,37 @@ class _Building:
     fields: list[_Field]
 
 
+def _tag_attrs(attrs: Sequence[tuple[str, str | None]]) -> dict[str, str]:
+    """A start tag's attributes keyed in lower case, with ``None`` values made empty."""
+    return {name.lower(): (value or "") for name, value in attrs}
+
+
+def _control_field(tag: str, values: Mapping[str, str]) -> _Field | None:
+    """The named field an ``input``, ``textarea`` or ``button`` tag adds to its form, if any."""
+    name: str = values.get("name", "").strip()
+    if not name:
+        return None
+    if tag == "input":
+        kind: str = values.get("type", "text").strip().lower() or "text"
+        return None if kind in _IGNORED_INPUTS else _Field(name, kind, values.get("value", ""))
+    if tag == "textarea":
+        return _Field(name, "textarea", "")
+    if tag == "button":
+        kind = values.get("type", "submit").strip().lower() or "submit"
+        return _Field(name, "submit", values.get("value", "")) if kind == "submit" else None
+    return None
+
+
+def _next_select(tag: str, values: Mapping[str, str], current: _Field | None) -> _Field | None:
+    """The open ``<select>`` field after reading ``tag``, or ``None`` when no named ``<select>`` is open."""
+    if tag == "select":
+        name: str = values.get("name", "").strip()
+        return _Field(name, "select", "") if name else None
+    if tag == "option" and current is not None and (not current.value or "selected" in values):
+        return _Field(current.name, "select", values.get("value", ""))
+    return current
+
+
 class _Forms(HTMLParser):
     """The forms of a page: their action and method, and every field that carries a name."""
 
@@ -222,33 +253,17 @@ class _Forms(HTMLParser):
         self._select: _Field | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values: dict[str, str] = {name.lower(): (value or "") for name, value in attrs}
+        values: dict[str, str] = _tag_attrs(attrs)
         if tag == "form":
             self._form = _Building(values.get("action", ""), values.get("method", "get").lower(), [])
             return
         if self._form is None:
             return
-        fields: list[_Field] = self._form.fields
-        if tag == "input":
-            name: str = values.get("name", "").strip()
-            kind: str = values.get("type", "text").strip().lower() or "text"
-            if name and kind not in _IGNORED_INPUTS:
-                fields.append(_Field(name, kind, values.get("value", "")))
-        elif tag == "textarea":
-            name = values.get("name", "").strip()
-            if name:
-                fields.append(_Field(name, "textarea", ""))
-        elif tag == "select":
-            name = values.get("name", "").strip()
-            self._select = _Field(name, "select", "") if name else None
-        elif tag == "option" and self._select is not None:
-            if not self._select.value or "selected" in values:
-                self._select = _Field(self._select.name, "select", values.get("value", ""))
-        elif tag == "button":
-            name = values.get("name", "").strip()
-            kind = values.get("type", "submit").strip().lower() or "submit"
-            if name and kind == "submit":
-                fields.append(_Field(name, "submit", values.get("value", "")))
+        field: _Field | None = _control_field(tag, values)
+        if field is not None:
+            self._form.fields.append(field)
+            return
+        self._select = _next_select(tag, values, self._select)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "select" and self._select is not None and self._form is not None:
