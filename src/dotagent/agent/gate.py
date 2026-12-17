@@ -198,6 +198,46 @@ def _rejection(outcome: ApprovalOutcome) -> str:
     return f"the user did not approve this action ({outcome.status}, with the note “{note}”)"
 
 
+def _waives_up_front(decision: Decision, mode: ApprovalMode, owners: bool) -> bool:
+    """Whether ``mode`` waives ``decision`` up front (item 443): in yolo, any question or hand-off that ``owners``
+    does not hold to the owner (items 850, 2140, 2652); never an allow or a policy denial."""
+    return mode == "yolo" and decision.verdict not in ("allow", "deny") and not owners
+
+
+def _take_noted_yes(info: ActionInfo, noted_yes: frozenset[str]) -> tuple[bool, frozenset[str]]:
+    """Consume a one-time noted yes matching ``info`` whole (item 1140), returning ``(matched, remaining)``."""
+    noted: str = info.model_dump_json()
+    if noted not in noted_yes:
+        return False, noted_yes
+    return True, noted_yes - {noted}
+
+
+def _asks_send(info: ActionInfo, decision: Decision) -> bool:
+    """Whether ``decision`` asks about a message, a post or a release (:data:`SEND_FLAGS`, item 922)."""
+    return decision.verdict == "ask" and bool(SEND_FLAGS.intersection(info.flags))
+
+
+def _initiative_send_parking(
+    decision: Decision,
+    owners: bool,
+    sends: Parking | None,
+    *,
+    owner_there: bool,
+    owner_answers_sends: bool,
+) -> Parking | None:
+    """Where an asked send of a chat Dot opened on its own initiative is kept at once when nobody is there to answer
+    it and no kept send's yes has brought the owner back (item 922); ``None`` when the gate goes on."""
+    if not (owners and decision.source == "initiative" and not owner_there and not owner_answers_sends):
+        return None
+    return sends
+
+
+def _decision_route(decision: Decision, mode: ApprovalMode, owners: bool) -> Route:
+    """Who answers ``decision`` in ``mode``: the owner whenever ``owners`` holds the step to them (items 850, 2140,
+    2652), else :func:`route_for`."""
+    return "user" if owners else route_for(decision, mode)
+
+
 # A mail address as a run writes one (item 926), an address a search names as a sender (`from:x@y`, which the run
 # looked for and does not write to), how many of the run's newest calls are read for them when it sends a message (the
 # compose, the field "To" and the Send are a few steps apart), and how many are kept of one message.
@@ -735,56 +775,71 @@ class RunGate:
         it, and the policy event keeps it (item 474), however long an answer takes."""
         if decision.verdict == "allow":
             return "", "policy"
-        if self._mode_now() == "yolo" and decision.verdict != "deny" and not owners:
-            # A yolo run asks nothing else (the owner's word of 2026-10-20, item 443): a credential, Dot's own files,
-            # the review's refusal — the step does it, and the record says what it would have asked. A refusal is not a
-            # question and stands below; nor is a step waived that ``owners`` marks: a payment, in every run (item
-            # 2140), its question or hand-off.
+        if _waives_up_front(decision, self._mode_now(), owners):
             return await self._waive(info, decision), "yolo"
+        await self._refuse_denied_or_declined(info, decision, tainted)
+        if self._use_noted_yes(info):
+            return "", "user"
+        if await self._authorize_send(info, decision, tainted, unkept, owners):
+            return "", "user"
+        allowed: ApprovalRecord | None = await self._kept_answer(info, decision, tainted)
+        if allowed is not None:
+            return allowed.note.strip(), "user"
+        return await self._route_decision(info, decision, tainted, unkept, owners)
+
+    async def _refuse_denied_or_declined(self, info: ActionInfo, decision: Decision, tainted: bool) -> None:
+        """Raise when the policy denied the step, or when the owner already declined this exact step in this run and
+        has written nothing since (items 456, 474)."""
         if decision.verdict == "deny":
             shown, said = await _shown(info, decision)
             await self._emit_policy(shown, said, tainted)
             raise PolicyDenied(decision.reason, {"action": _describe(shown), "source": decision.source})
-        # An action the owner refused is not put to them, nor to the main model, again until they write (item 456);
-        # the policy's event is its record, as a step the owner refuses has (item 474).
         earlier: Declined | None = still_declined(self._declined, declined_key(info), len(self._words))
         if earlier is not None:
             shown, said = await _shown(info, decision)
             await self._emit_policy(shown, said, tainted)
             log.warning("declined_again_refused", run_id=self._run_id, tool=info.tool)
             raise ApprovalRejected(refusal_text(earlier), {"action": _describe(shown), "note": earlier.note})
-        # The step the owner said yes to with a note, done after the run read the note (item 1140): their yes stands,
-        # once.
-        noted: str = info.model_dump_json()
-        if noted in self._noted_yes:
-            self._noted_yes = self._noted_yes - {noted}
-            log.info("noted_yes_used", run_id=self._run_id, tool=info.tool)
-            return "", "user"
-        # A message, a post or a release (item 922): the owner's yes to one kept for them lets it through once in the
-        # run it reached; in a chat of Dot's own initiative, a run nobody is there for keeps it for their yes, its
-        # draft with it, rather than waits.
+
+    def _use_noted_yes(self, info: ActionInfo) -> bool:
+        """Use the owner's one-time yes with a note when the run repeats that exact step after reading the note (item
+        1140)."""
+        matched, remaining = _take_noted_yes(info, self._noted_yes)
+        if not matched:
+            return False
+        self._noted_yes = remaining
+        log.info("noted_yes_used", run_id=self._run_id, tool=info.tool)
+        return True
+
+    async def _authorize_send(
+        self, info: ActionInfo, decision: Decision, tainted: bool, unkept: bool, owners: bool
+    ) -> bool:
+        """Handle kept sends on an asked message, post or release (item 922): ``True`` when the owner's yes to a kept
+        send lets it through once, :meth:`_keep_send` when an unattended initiative send is kept, else ``False``."""
         sends: Parking | None = self._send_parking
-        if decision.verdict == "ask" and SEND_FLAGS.intersection(info.flags):
-            if not unkept and await self._allowed_send(info, decision):
-                return "", "user"
-            if (
-                owners
-                and decision.source == "initiative"
-                and sends is not None
-                and not self.owner_there
-                and not self._owner_answers_sends
-            ):
-                await self._keep_send(info, decision, tainted, sends, unkept)
-        allowed: ApprovalRecord | None = await self._kept_answer(info, decision, tainted)
-        if allowed is not None:
-            return allowed.note.strip(), "user"
-        # The question or the hand-off of such a step of a chat of Dot's own initiative is the owner's in every mode but
-        # yolo (item 850), and a payment is theirs in every mode (item 2140), whoever is there to answer it.
-        route: Route = "user" if owners else route_for(decision, self._mode_now())
+        if not _asks_send(info, decision):
+            return False
+        if not unkept and await self._allowed_send(info, decision):
+            return True
+        kept_at: Parking | None = _initiative_send_parking(
+            decision,
+            owners,
+            sends,
+            owner_there=self.owner_there,
+            owner_answers_sends=self._owner_answers_sends,
+        )
+        if kept_at is not None:
+            await self._keep_send(info, decision, tainted, kept_at, unkept)
+        return False
+
+    async def _route_decision(
+        self, info: ActionInfo, decision: Decision, tainted: bool, unkept: bool, owners: bool
+    ) -> tuple[str, Answerer]:
+        """Route an unanswered question or hand-off to its answerer: yolo's waiver, a remembered chat permit (checked
+        before the review model, item 866), the review model, or the owner."""
+        route: Route = _decision_route(decision, self._mode_now(), owners)
         if route == "waived":
             return await self._waive(info, decision), "yolo"
-        # The owner's yes for the kind in this chat answers before the main model would (item 866: in `auto`, and a
-        # schedule's message in their chat, the main model's pass-on had shown the box and then ignored its yes).
         if await self._permitted_in_chat(info, decision):
             return "", "user"
         if route == "reviewer":
