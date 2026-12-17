@@ -347,9 +347,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          key: impact-map-v1-${{ github.sha }}
+          key: impact-map-v2-${{ github.sha }}
           restore-keys: |
-            impact-map-v1-
+            impact-map-v2-
       - name: Which test files run, in which shards
         id: decide
         env:
@@ -462,13 +462,14 @@ jobs:
           overwrite: true
 
   # The map the pull requests select their tests from (item 2740): every shard's record of main's full run, folded into
-  # one and kept in the Actions cache, which a pull request's run may read from main. A run with a shard whose record
-  # is missing keeps none, so a map never leaves a test file out for lack of its record; the pull requests read the
-  # last whole one.
+  # one and kept in the Actions cache, which a pull request's run may read from main. Only a complete, successful
+  # run publishes one (item 3076): a failed matrix's records trace only the tests that ran before it failed, and a
+  # map from them would leave the rest out of pull requests. A run with a shard whose record is missing keeps none
+  # either; the pull requests read the last whole one.
   impact-map:
     needs: [plan, tests]
     if: >-
-      ${{ !cancelled() && needs.tests.result != 'skipped'
+      ${{ !cancelled() && needs.tests.result == 'success'
       && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -496,7 +497,7 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          key: impact-map-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
   # What of a pull request, or of a push to main (item 1886), can affect the macOS jobs of the gate, the desktop shell
   # and the workflows. A pull request is read against its base (the first parent of the merge its run checks). A push
@@ -748,9 +749,10 @@ jobs:
 
   # The iPhone engine's `swift test` for a pull request that changes what it reads (item 2971): an engine test that
   # failed from its first commit went into main and kept ios.yml red all day (AnswerOnceTests, 2026-12-08). This gate job
-  # runs only the engine's tests. The separate ios.yml gives affected, review-ready native changes early compile
-  # feedback; the iPhone UI tests of a pull request are ios.yml's own, by the files it changes, and the whole of them
-  # run at night or by hand. A decision that failed runs the engine job.
+  # runs only the engine's tests, and DotLook's with an iPhone compile of it (item 3065). The separate ios.yml gives
+  # affected, review-ready native changes early compile feedback; the iPhone UI tests of a pull request are ios.yml's
+  # own, by the files it changes, and the whole of them run at night or by hand. A decision that failed runs the
+  # engine job.
   engine:
     needs: [changes, prose]
     if: >-
@@ -771,6 +773,14 @@ jobs:
       - name: swift test
         working-directory: ios/DotEngine
         run: swift test
+      # `swift test` builds DotLook for the Mac alone, so its iPhone branch (the UIViewRepresentable player layer)
+      # compiled in no pull-request check: ios.yml's build runs only once a pull request is ready for review, and a
+      # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065).
+      - name: DotLook for the iPhone
+        working-directory: ios/DotLook
+        run: >-
+          xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the

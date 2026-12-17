@@ -5,6 +5,7 @@ stand. Pure functions only."""
 
 from dotagent.agent.limits import RunLimits
 from dotagent.agent.loop import RunOutcome, SendBack, blocked_in_a_row, held_goal, held_verdict
+from dotagent.agent.manager import goal_mode_asked
 from dotagent.agent.review import GoalVerdict
 
 _LIMITS: RunLimits = RunLimits(max_minutes=120, max_tokens=10_000_000)
@@ -54,3 +55,15 @@ def test_a_reached_goal_and_a_send_back_already_given_stand() -> None:
     assert held_verdict(_verdict("achieved"), done, 9, 4) is done
     back: SendBack = SendBack(note="[system note] keep going")
     assert held_verdict(_verdict("continue"), back, 0, 4) is back
+
+
+def test_an_explicit_goal_mode_off_wins_over_a_keep_going_goal() -> None:
+    """Item 3128 (audit #1960, finding 3): the owner turning goal mode off for a run (--no-goal-mode, the composer
+    switch) stands even when the goal says "don't give up"; the phrase only turns it on when nothing was chosen."""
+    goal: str = "Don't give up until it is done"
+    assert goal_mode_asked(goal, "task", False) is False
+    assert goal_mode_asked(goal, "research", False) is False
+    assert goal_mode_asked(goal, "task", None) is True
+    assert goal_mode_asked(goal, "task", True) is True
+    assert goal_mode_asked("Look at example.com", "task", None) is None
+    assert goal_mode_asked(goal, "chat", None) is None
