@@ -134,12 +134,6 @@
     },
     {
       "file": "src/dotagent/policy/shell.py",
-      "name": "_assess_command_body",
-      "lines": 134,
-      "statements": 102
-    },
-    {
-      "file": "src/dotagent/policy/shell.py",
       "name": "_read",
       "lines": 128,
       "statements": 104
