@@ -463,7 +463,10 @@ verify_answer_paths = false
 # unless a call that reaches beyond the Mac (pays, sends, posts, uploads, releases), or one whose kind cannot be
 # told (a click on the screen or in the browser), was cut while it ran (item
 # 1854); a run of a dotx command never. A run the owner stopped (Ctrl-C too), a run another run started, a run that
-# was itself resumed and a run after which the thread went on are never resumed on their own.
+# was itself resumed and a run after which the thread went on are never resumed on their own. "safe" also tries
+# once more, at once, a run of the owner's that a passing error of the model service ended (a provider error, a
+# timeout) when it had made no tool call with a side effect and left no call without a result, so nothing it did is
+# done twice; the try is a resumed run and is not tried again, and every other end waits for the owner (item 3251).
 # "safe" by default since item 248, on the owner's word; "off" leaves every such run to the owner.
 resume = "safe"
 resume_within_s = 1800
