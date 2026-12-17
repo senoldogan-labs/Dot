@@ -45,7 +45,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The bot instructions writer (item 2150): what the writer model is asked is masked before it leaves the Mac.
     "server/routes_agents.py:_instructions_written": (True,),
     # The ready-made bots that fit a need (item 2684): the owner's sentence is masked before the main model is shown it.
-    "server/routes_agents.py:agents_router.match_need": (True,),
+    "server/routes_agents.py:_template_matched": (True,),
     # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
     "agent/loop.py:run_agent": (True,),
     "agent/manager.py:RunManager._record_end": (True,),
@@ -139,9 +139,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "agent/reactions.py:_holds_a_secret": (False,),
     # An agent is exported only if its words hold none; the file has the values masked.
     "server/routes_agents.py:agents_router.export_agent": (False,),
-    "server/routes_agents.py:agents_router.use_template": (False,),
+    "server/routes_agents.py:_template_used": (False,),
     # A template imported from pasted words or an address (item 2287) is refused when its words hold a secret.
-    "server/routes_agents.py:agents_router.import_template": (False,),
+    "server/routes_agents.py:_template_imported": (False,),
     # The prompt of a run on the Claude plan or OpenCode (items 1055, 1691 and 1695), as Dot's own loop builds it: the
     # owner's lines, a line that holds a value the gate refuses by left out.
     "agent/handover.py:prompt_facts": (False,),
