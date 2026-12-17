@@ -422,6 +422,7 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         chrome_data_dir(),
         meetings_profile_dir(),
         config_path(),
+        dot_home() / "prompt",
         database,
         database.with_name(f"{database.name}-wal"),
         database.with_name(f"{database.name}-shm"),
