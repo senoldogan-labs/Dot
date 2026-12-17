@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 from fastapi import APIRouter
 from pydantic import JsonValue
@@ -236,56 +237,69 @@ def _register_import_routes(
 
     @router.get("/browser/chrome-import")
     async def chrome_import_options() -> ChromeImportOptions:
-        """The import options: the owner's Chrome profiles and Dot's own (item 917)."""
+        """The profiles of the owner's Chrome that hold cookies, with the names Chrome shows for them and their cookies
+        (counted while Chrome is closed), and the profiles of Dot's own Chrome an import may fill (item 917). The
+        owner's Chrome is only read."""
         return await asyncio.to_thread(_import_options, session)
 
     @router.post("/browser/chrome-import")
     async def import_from_chrome(request: ChromeImportRequest) -> ChromeImportResult:
-        """Import sign-ins from the owner's Chrome (item 917); see ``_import_from_chrome``."""
+        """Copy the cookies and the local storage of the owner's Chrome profile ``source`` into a profile of Dot's own
+        Chrome (item 917), as ``dotx browser import-chrome`` does: into a new one named after it for ``into`` null,
+        which goes again when the import fails, or into ``into``, whose sign-ins are replaced only with ``replace``.
+        Chrome must be quit; Incognito is refused, as it keeps nothing. ``use`` makes tasks work on it. The owner's
+        Chrome is only read and nothing is decrypted: Chrome reads the cookies with its key in the Keychain, which the
+        check that follows asks for (``POST /api/browser/profiles/{name}/check``)."""
         return await _import_from_chrome(ctx, session, request, state)
 
 
-def browser_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    session: BrowserSession = ctx.runtime.browser
-    # The plain Chrome window on Dot's own profile that Settings › Browser opened for signing in (item 344): the wait
-    # for it to quit, while it is open; one request at a time opens it.
-    signing: set[asyncio.Task[int]] = set()
-    opening: asyncio.Lock = asyncio.Lock()
+def _sign_in_closed(signing: set[asyncio.Task[int]], window: asyncio.Task[int]) -> None:
+    """Forget a sign-in window that quit, and log it when it failed."""
+    signing.discard(window)
+    if not window.cancelled() and window.exception() is None and window.result() != 0:
+        _log.warning("browser_sign_in_window_failed", exit_code=window.result())
 
-    def closed(window: asyncio.Task[int]) -> None:
-        signing.discard(window)
-        if not window.cancelled() and window.exception() is None and window.result() != 0:
-            _log.warning("browser_sign_in_window_failed", exit_code=window.result())
 
-    async def state() -> BrowserView:
-        chrome: ChromeState = await asyncio.to_thread(inspect_chrome, chrome_data_dir())
-        return BrowserView(
-            mode=session.mode,
-            connected=session.connected,
-            lost=session.lost,
-            waiting_allow=session.waiting_allow,
-            signing_in=bool(signing),
-            chrome_running=chrome.running,
-            remote_debugging=chrome.remote_debugging,
-            port=chrome.port,
-            inspect_page=INSPECT_PAGE,
-            attach_timeout_s=session.config.attach_timeout_s,
-            raise_window=session.config.raise_window,
-            remote_input=session.config.remote_input,
-            debug_port=session.config.debug_port,
-            devtools_address=devtools_address(session.config),
-            enabled=session.config.enabled,
-            look=PageLook(
-                fit_window=session.config.fit_window,
-                viewport_width=session.config.viewport_width,
-                viewport_height=session.config.viewport_height,
-                appearance=session.config.appearance,
-                zoom=session.config.zoom,
-            ),
-            profile=session.config.profile,
-            profiles=await asyncio.to_thread(listed_profiles),
-        )
+async def _browser_state(session: BrowserSession, signing: set[asyncio.Task[int]]) -> BrowserView:
+    """What Settings › Browser shows: the mode, the connection, the settings and the profiles."""
+    chrome: ChromeState = await asyncio.to_thread(inspect_chrome, chrome_data_dir())
+    return BrowserView(
+        mode=session.mode,
+        connected=session.connected,
+        lost=session.lost,
+        waiting_allow=session.waiting_allow,
+        signing_in=bool(signing),
+        chrome_running=chrome.running,
+        remote_debugging=chrome.remote_debugging,
+        port=chrome.port,
+        inspect_page=INSPECT_PAGE,
+        attach_timeout_s=session.config.attach_timeout_s,
+        raise_window=session.config.raise_window,
+        remote_input=session.config.remote_input,
+        debug_port=session.config.debug_port,
+        devtools_address=devtools_address(session.config),
+        enabled=session.config.enabled,
+        look=PageLook(
+            fit_window=session.config.fit_window,
+            viewport_width=session.config.viewport_width,
+            viewport_height=session.config.viewport_height,
+            appearance=session.config.appearance,
+            zoom=session.config.zoom,
+        ),
+        profile=session.config.profile,
+        profiles=await asyncio.to_thread(listed_profiles),
+    )
+
+
+def _register_state_routes(
+    router: APIRouter,
+    ctx: ServerContext,
+    session: BrowserSession,
+    signing: set[asyncio.Task[int]],
+    opening: asyncio.Lock,
+    state: Callable[[], Awaitable[BrowserView]],
+) -> None:
+    """Register the state, mode and sign-in routes, in their original order."""
 
     @router.get("/browser")
     async def browser_state() -> BrowserView:
@@ -323,8 +337,17 @@ def browser_router(ctx: ServerContext) -> APIRouter:
                 window: asyncio.subprocess.Process = await open_sign_in_window(own.profile_dir, own.config.channel)
                 waiting: asyncio.Task[int] = asyncio.create_task(window.wait())
                 signing.add(waiting)
-                waiting.add_done_callback(closed)
+                waiting.add_done_callback(partial(_sign_in_closed, signing))
         return await state()
+
+
+def _register_setting_routes(
+    router: APIRouter,
+    ctx: ServerContext,
+    session: BrowserSession,
+    state: Callable[[], Awaitable[BrowserView]],
+) -> None:
+    """Register the browser setting routes, in their original order."""
 
     @router.post("/browser/raise")
     async def set_raise(request: BrowserRaiseRequest) -> BrowserView:
@@ -389,6 +412,14 @@ def browser_router(ctx: ServerContext) -> APIRouter:
         )
         return await state()
 
+
+def _register_profile_routes(
+    router: APIRouter,
+    ctx: ServerContext,
+    state: Callable[[], Awaitable[BrowserView]],
+) -> None:
+    """Register the profile add, use and clear routes, in their original order."""
+
     @router.post("/browser/profiles")
     async def add_browser_profile(request: BrowserProfileRequest) -> BrowserView:
         """Add a profile of Dot's own Chrome (item 355): an empty one, which Chrome fills on its first start on it."""
@@ -422,7 +453,14 @@ def browser_router(ctx: ServerContext) -> APIRouter:
         await asyncio.to_thread(clear_site_data, profile_dir(name))
         return await state()
 
-    _register_import_routes(router, ctx, session, state)
+
+def _register_profile_check_routes(
+    router: APIRouter,
+    ctx: ServerContext,
+    session: BrowserSession,
+    state: Callable[[], Awaitable[BrowserView]],
+) -> None:
+    """Register the profile check and delete routes, in their original order."""
 
     @router.post("/browser/profiles/{name}/check")
     async def check_browser_profile(name: str) -> ProfileCheck:
@@ -455,4 +493,19 @@ def browser_router(ctx: ServerContext) -> APIRouter:
         await asyncio.to_thread(delete_profile, name)
         return await state()
 
+
+def browser_router(ctx: ServerContext) -> APIRouter:
+    """The browser routes, registered in their original order."""
+    router: APIRouter = APIRouter(prefix="/api")
+    session: BrowserSession = ctx.runtime.browser
+    # The plain Chrome window on Dot's own profile that Settings › Browser opened for signing in (item 344): the wait
+    # for it to quit, while it is open; one request at a time opens it.
+    signing: set[asyncio.Task[int]] = set()
+    opening: asyncio.Lock = asyncio.Lock()
+    state: Callable[[], Awaitable[BrowserView]] = partial(_browser_state, session, signing)
+    _register_state_routes(router, ctx, session, signing, opening, state)
+    _register_setting_routes(router, ctx, session, state)
+    _register_profile_routes(router, ctx, state)
+    _register_import_routes(router, ctx, session, state)
+    _register_profile_check_routes(router, ctx, session, state)
     return router
