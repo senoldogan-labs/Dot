@@ -64,7 +64,6 @@ src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_data.py::schedules_router	21
 src/dotagent/server/routes_files.py::files_router	21
 src/dotagent/server/routes_mcp.py::mcp_router	72
-src/dotagent/server/routes_phone.py::phone_router	18
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
 src/dotagent/server/routes_queue.py::queue_router	28
 src/dotagent/server/routes_queue.py::queue_router.queue_message	11
