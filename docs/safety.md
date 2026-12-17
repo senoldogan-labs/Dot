@@ -244,8 +244,6 @@ run needs, sent where the configuration points:
   with npm, Claude Code's installer or cargo and installs it as you (never with sudo), while no task works. Such an
   install runs the package's own install scripts, as installing it by hand does: an update is only as safe as the
   release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`.
-- **To Kiwi.com: the flight search criteria.** `search_flights` sends the trip details to `mcp.kiwi.com` on demand.
-  The same `[browser] allowed_hosts` and `blocked_hosts` check as `web_fetch` applies to that endpoint.
 - **To your Google and Microsoft accounts, once you sign one in: what the mail and calendar tools ask.** `mail_search`,
   `mail_read` and `calendar_events` ask Gmail and Google Calendar (`googleapis.com`) or Microsoft Graph
   (`graph.microsoft.com`) for your messages and events, with the words of a search (see

@@ -79,7 +79,6 @@ content of a run is copied here, only counts and dates.
 | Dollar estimates (item 1856) | 2026-12-03 | The owner's Dot priced 7 days of its runs from the price list it fetched on 2026-12-02 (`GET /api/usage`: about $40 on 2026-11-30), the plan's models named as on a plan | Not compared with a provider's bill |
 | Proof checks (`add_proof`, item 1853) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Custom providers (`[providers.*]`, item 1949) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Flight search (`search_flights`, items 2146 and 2171) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Ads connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Analytics 4 connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Search Console connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |

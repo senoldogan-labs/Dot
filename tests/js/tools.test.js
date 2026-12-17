@@ -61,7 +61,7 @@ test("a tool's row names it in words: Dot's in its own, an MCP tool by its serve
 
 test("tools and connectors from the unproven inventory wear the Experimental badge", () => {
   for (const tool of [
-    "add_proof", "browser_extension_load", "generate_image", "mcp_resource", "search_flights", "show_cards",
+    "add_proof", "browser_extension_load", "generate_image", "mcp_resource", "show_cards",
     "objective_update", "safari_act", "theme_apply",
   ]) {
     assert.equal(isExperimentalTool(tool), true, tool);
