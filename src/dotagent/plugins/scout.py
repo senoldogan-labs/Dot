@@ -28,10 +28,11 @@ import shutil
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 from dotagent.core.errors import ArchiveRefused, DotError, GalleryError, SkillError
 from dotagent.core.logs import get_logger
@@ -95,6 +96,7 @@ MAX_DEPTH: int = 6
 _PLACEHOLDER_HASH: str = "0" * 64
 _DESCRIPTION: re.Pattern[str] = re.compile(r"^description:\s*(.+)$", re.MULTILINE)
 _LEFT_OUT: frozenset[str] = frozenset({"node_modules", "__pycache__"})
+type NightStop = Literal["stopped", "requests", "token"]
 
 
 @dataclass
@@ -691,48 +693,54 @@ class _Scout:
         )
         log.info("scout_update", plugin=name, commit=commit, changed=len(changed), risk=verdict.risk)
 
+    def _note_stop(self, stop: Literal["requests", "token"]) -> None:
+        if stop == "requests":
+            self._night.out_of_requests = True
+        else:
+            self._night.token_refused = True
+
+    async def _run_one(self, work: Awaitable[None], event: str, **context: str) -> bool:
+        """Run one plugin's ``work``; False when the error it raised ends the night."""
+        try:
+            await work
+        except (DotError, OSError, ValueError) as error:
+            stop: NightStop | None = night_stop(error)
+            if stop == "stopped":
+                raise
+            if stop is not None:
+                self._note_stop(stop)
+                return False
+            self._night.failed += 1
+            log.warning(event, **context, error=_said(error))
+        return True
+
+    async def _run_updates(self) -> None:
+        for name, marker in self._updates_chosen():
+            if self._out_of_time():
+                break
+            if not await self._run_one(self._update(name, marker), "scout_update_failed", plugin=name):
+                break
+
+    async def _run_leads(self) -> None:
+        try:
+            leads: list[Lead] = await self._leads()
+        except TokenRefused:
+            self._note_stop("token")
+            return
+        for lead in self._chosen(leads):
+            if self._out_of_time():
+                break
+            # ValueError: a model of what a source said that does not hold (pydantic's ValidationError), which
+            # ends that plugin, never the night.
+            work: Awaitable[None] = self._lead(lead)
+            if not await self._run_one(work, "scout_lead_failed", repository=lead.repository, path=lead.path):
+                break
+
     async def night(self) -> ScoutState:
         try:
-            for name, marker in self._updates_chosen():
-                if self._out_of_time():
-                    break
-                try:
-                    await self._update(name, marker)
-                except ScoutStopped:
-                    raise
-                except OutOfRequests:
-                    self._night.out_of_requests = True
-                    break
-                except TokenRefused:
-                    self._night.token_refused = True
-                    break
-                except (DotError, OSError, ValueError) as error:
-                    self._night.failed += 1
-                    log.warning("scout_update_failed", plugin=name, error=_said(error))
+            await self._run_updates()
             if not self._out_of_time():
-                try:
-                    leads: list[Lead] = await self._leads()
-                except TokenRefused:
-                    self._night.token_refused = True
-                    return self._settled()
-                for lead in self._chosen(leads):
-                    if self._out_of_time():
-                        break
-                    try:
-                        await self._lead(lead)
-                    except ScoutStopped:
-                        raise
-                    except OutOfRequests:
-                        self._night.out_of_requests = True
-                        break
-                    except TokenRefused:
-                        self._night.token_refused = True
-                        break
-                    # ValueError: a model of what a source said that does not hold (pydantic's ValidationError), which
-                    # ends that plugin, never the night.
-                    except (DotError, OSError, ValueError) as error:
-                        self._night.failed += 1
-                        log.warning("scout_lead_failed", repository=lead.repository, path=lead.path, error=_said(error))
+                await self._run_leads()
         finally:
             await asyncio.to_thread(shutil.rmtree, self._staging, True)
         return self._settled()
@@ -790,6 +798,18 @@ def _update_key(name: str) -> str:
 
 def _seen_key(lead: Lead) -> str:
     return f"{lead.repository.lower()}:{lead.path}"
+
+
+def night_stop(error: DotError | OSError | ValueError) -> NightStop | None:
+    """Whether ``error`` ends the night (the emergency stop, GitHub's requests spent, the token refused), or None when
+    only the one plugin failed and the night goes on."""
+    if isinstance(error, ScoutStopped):
+        return "stopped"
+    if isinstance(error, OutOfRequests):
+        return "requests"
+    if isinstance(error, TokenRefused):
+        return "token"
+    return None
 
 
 def _said(error: Exception) -> str:
