@@ -146,7 +146,6 @@ src/dotagent/tools/schema.py::_transform	17
 src/dotagent/tools/scope.py::build_scope_add_tool	11
 src/dotagent/tools/security.py::_Forms.handle_starttag	12
 src/dotagent/tools/team.py::_create_team_tool	11
-src/dotagent/tools/terminal.py::build_terminal_tools	18
 src/dotagent/tools/web.py::_fetch_tool	18
 src/dotagent/tools/web.py::_fetch_tool.run	16
 src/dotagent/undo/restore.py::_verdict	11
