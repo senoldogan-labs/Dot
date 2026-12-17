@@ -40,69 +40,109 @@ class VaultToken(FrozenModel):
     token: SecretStr = Field(min_length=24, max_length=4096)
 
 
-def vault_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-
-    async def state() -> VaultState:
-        cli = ctx.runtime.vault.cli()
-        app: bool = await asyncio.to_thread(find_app) is not None
-        token: str | None = await asyncio.to_thread(kept_token)
-        if token is None:
-            return VaultState(cli=None if cli is None else str(cli), app=app, connected=False, vaults=(), error=None)
-        try:
-            vaults: tuple[VaultView, ...] = await ctx.runtime.vault.vaults(token)
-        except VaultError as error:
-            return VaultState(
-                cli=None if cli is None else str(cli), app=app, connected=True, vaults=(), error=error.message
-            )
-        return VaultState(cli=None if cli is None else str(cli), app=app, connected=True, vaults=vaults, error=None)
-
-    async def keep(token: str) -> VaultState:
-        """Keep ``token`` once it reads a vault: one that reads none is no use, and one ``op`` refuses is not kept."""
+async def _state(ctx: ServerContext) -> VaultState:
+    """Where 1Password stands for Dot, reading what the kept token reads and naming why it could not be read."""
+    cli = ctx.runtime.vault.cli()
+    app: bool = await asyncio.to_thread(find_app) is not None
+    token: str | None = await asyncio.to_thread(kept_token)
+    if token is None:
+        return VaultState(cli=None if cli is None else str(cli), app=app, connected=False, vaults=(), error=None)
+    try:
         vaults: tuple[VaultView, ...] = await ctx.runtime.vault.vaults(token)
-        if not vaults:
-            raise InvalidValueError(
-                "the service account reads no vault: share a vault with it in 1Password, then connect again", {}
-            )
-        await asyncio.to_thread(write_env_value, env_file_path(), TOKEN_NAME, token)
-        ctx.runtime.vault.forget()
-        log.info("vault_token_kept", vaults=len(vaults))
-        return await state()
+    except VaultError as error:
+        return VaultState(
+            cli=None if cli is None else str(cli), app=app, connected=True, vaults=(), error=error.message
+        )
+    return VaultState(cli=None if cli is None else str(cli), app=app, connected=True, vaults=vaults, error=None)
 
-    def on_the_mac(request: Request) -> None:
-        if not on_this_mac(request):
-            raise SignInError(
-                "connect 1Password on the Mac itself: the 1Password app asks you there, and a token is pasted there",
-                {},
-            )
+
+async def _keep(ctx: ServerContext, token: str) -> VaultState:
+    """Keep ``token`` once it reads a vault: one that reads none is no use, and one ``op`` refuses is not kept."""
+    vaults: tuple[VaultView, ...] = await ctx.runtime.vault.vaults(token)
+    if not vaults:
+        raise InvalidValueError(
+            "the service account reads no vault: share a vault with it in 1Password, then connect again", {}
+        )
+    await asyncio.to_thread(write_env_value, env_file_path(), TOKEN_NAME, token)
+    ctx.runtime.vault.forget()
+    log.info("vault_token_kept", vaults=len(vaults))
+    return await _state(ctx)
+
+
+def _on_the_mac(request: Request) -> None:
+    """Refuse Connect and a pasted token anywhere but this Mac, where the 1Password app asks the owner."""
+    if not on_this_mac(request):
+        raise SignInError(
+            "connect 1Password on the Mac itself: the 1Password app asks you there, and a token is pasted there",
+            {},
+        )
+
+
+async def _connect(ctx: ServerContext, request: Request) -> VaultState:
+    """Connect through the owner's ``op`` on this Mac alone, then keep the service account's token."""
+    _on_the_mac(request)
+    return await _keep(ctx, await ctx.runtime.vault.connect())
+
+
+async def _paste(ctx: ServerContext, request: Request, body: VaultToken) -> VaultState:
+    """Keep a pasted service account token on this Mac alone, once its shape is a token's and it reads a vault."""
+    _on_the_mac(request)
+    token: str = body.token.get_secret_value().strip()
+    if TOKEN_PATTERN.fullmatch(token) is None:
+        raise InvalidValueError("that is not a 1Password service account token, which starts with ops_", {})
+    return await _keep(ctx, token)
+
+
+async def _disconnect(ctx: ServerContext) -> VaultState:
+    """Forget the service account's token, so runs fill no login from 1Password any more."""
+    await asyncio.to_thread(remove_env_value, env_file_path(), TOKEN_NAME)
+    ctx.runtime.vault.forget()
+    log.info("vault_token_forgotten")
+    return await _state(ctx)
+
+
+def _add_vault_state(router: APIRouter, ctx: ServerContext) -> None:
+    """Register reading where 1Password stands."""
 
     @router.get("/vault")
     async def vault_state() -> VaultState:
-        return await state()
+        return await _state(ctx)
+
+
+def _add_connect(router: APIRouter, ctx: ServerContext) -> None:
+    """Register connecting through the owner's ``op``."""
 
     @router.post("/vault/connect")
     async def connect(request: Request) -> VaultState:
         """Make the vault "Shared with Dot" and a service account that only reads it, through the owner's ``op`` and
         the 1Password app, which asks the owner first; then keep its token."""
-        on_the_mac(request)
-        return await keep(await ctx.runtime.vault.connect())
+        return await _connect(ctx, request)
+
+
+def _add_paste(router: APIRouter, ctx: ServerContext) -> None:
+    """Register keeping a pasted service account token."""
 
     @router.post("/vault/token")
     async def paste(request: Request, body: VaultToken) -> VaultState:
         """Keep a service account token the owner made, once it reads a vault."""
-        on_the_mac(request)
-        token: str = body.token.get_secret_value().strip()
-        if TOKEN_PATTERN.fullmatch(token) is None:
-            raise InvalidValueError("that is not a 1Password service account token, which starts with ops_", {})
-        return await keep(token)
+        return await _paste(ctx, request, body)
+
+
+def _add_disconnect(router: APIRouter, ctx: ServerContext) -> None:
+    """Register forgetting the service account's token."""
 
     @router.delete("/vault")
     async def disconnect() -> VaultState:
         """Forget the service account's token: runs fill no login from 1Password any more. The service account and the
         vault stay in 1Password, whose own page removes them."""
-        await asyncio.to_thread(remove_env_value, env_file_path(), TOKEN_NAME)
-        ctx.runtime.vault.forget()
-        log.info("vault_token_forgotten")
-        return await state()
+        return await _disconnect(ctx)
 
+
+def vault_router(ctx: ServerContext) -> APIRouter:
+    """The 1Password routes, registered in their original order."""
+    router: APIRouter = APIRouter(prefix="/api")
+    _add_vault_state(router, ctx)
+    _add_connect(router, ctx)
+    _add_paste(router, ctx)
+    _add_disconnect(router, ctx)
     return router
