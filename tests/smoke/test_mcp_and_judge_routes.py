@@ -131,7 +131,7 @@ async def world(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[_Worl
         patch.setenv("DOT_HOME", str(home))
         patch.setenv("DOT_LOG_DIR", str(home / "logs"))
         patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
-        patch.setenv(JUDGE_KEY_ENV, "typesafe-key-of-this-test")
+        patch.setenv(JUDGE_KEY_ENV, "judge-key-of-this-test")
         runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
         try:
             manager: RunManager = RunManager(runtime)
@@ -255,13 +255,13 @@ async def test_the_judge_stays_as_it_was_when_its_choice_cannot_be_written(world
     assert (await world.client.get("/api/judge")).json()["provider"] == "none"
     await asyncio.to_thread(config.write_text, "this is [not = valid toml\n", encoding="utf-8")
     try:
-        refused: httpx.Response = await world.client.put("/api/judge", json={"provider": "typesafe"})
+        refused: httpx.Response = await world.client.put("/api/judge", json={"provider": "gemini"})
         assert refused.status_code >= 400, refused.text
         assert (await world.client.get("/api/judge")).json()["provider"] == "none"
         assert world.runtime.judge.provider == "none"
     finally:
         await asyncio.to_thread(config.write_text, before, encoding="utf-8")
-    switched: httpx.Response = await world.client.put("/api/judge", json={"provider": "typesafe"})
+    switched: httpx.Response = await world.client.put("/api/judge", json={"provider": "gemini"})
     assert switched.status_code == 200, switched.text
-    assert world.runtime.judge.provider == "typesafe"
+    assert world.runtime.judge.provider == "gemini"
     assert (await world.client.put("/api/judge", json={"provider": "none"})).status_code == 200
