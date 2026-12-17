@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import stat
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
@@ -25,7 +25,7 @@ from dotagent.agent.reactions import Reactions
 from dotagent.agent.snapshots import stored_taker
 from dotagent.awake import keep_awake_while_working
 from dotagent.channels.service import Channels
-from dotagent.config import AppConfig
+from dotagent.config import ApnsConfig, AppConfig
 from dotagent.core.errors import ConfigError, DotError, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import db_path, dot_home, phones_path, pid_path, running_mark_path, token_path
@@ -389,6 +389,177 @@ async def _tell_ready(bus: EventBus, unclean: bool) -> None:
     log.info("daemon_ready", seconds=seconds, unclean=unclean)
 
 
+class _DaemonStop:
+    """The daemon's stop signal and whether a restart was asked (item 409)."""
+
+    def __init__(self) -> None:
+        self.event: asyncio.Event = asyncio.Event()
+        self.restart_wanted: bool = False
+
+    def restart(self) -> None:
+        self.restart_wanted = True
+        self.event.set()
+
+
+def _snapshot_addresses(host: str, port: int, reach: Sequence[str]) -> list[str]:
+    """The addresses where Dot's own pages may be open: this Mac's and the names it is reached by (item 414)."""
+    return [
+        base_url(host, port),
+        f"http://localhost:{port}",
+        *(f"https://{name}" for name in reach),
+    ]
+
+
+def _daemon_exit_code(restart_wanted: bool) -> int:
+    """``RESTART_CODE`` when a restart was asked so launchd starts the daemon again (item 409); 0 otherwise."""
+    return RESTART_CODE if restart_wanted else 0
+
+
+def _hold_stop_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event, cleanup: AsyncExitStack) -> None:
+    """Set ``stop`` on SIGINT or SIGTERM for as long as ``cleanup`` stays open."""
+    for number in _STOP_SIGNALS:
+        loop.add_signal_handler(number, stop.set)
+        cleanup.callback(loop.remove_signal_handler, number)
+
+
+def _keep_task(cleanup: AsyncExitStack, task: asyncio.Task[None], done: Callable[[asyncio.Task[None]], None]) -> None:
+    """Log an early failure of ``task`` through ``done`` and cancel ``task`` when ``cleanup`` closes."""
+    task.add_done_callback(done)
+    cleanup.push_async_callback(_cancelled, task)
+
+
+async def _start_apns(
+    cleanup: AsyncExitStack,
+    runtime: Runtime,
+    manager: RunManager,
+    apns_config: ApnsConfig,
+    phone: NotifyHealth,
+    preview_keys: PreviewKeys,
+    stopping: asyncio.Event,
+) -> None:
+    """Send alerts and Live Activity updates to the iPhone app once an APNs key is set (item 997)."""
+    if not apns_set(apns_config):
+        return
+    transport: HttpTransport = HttpTransport()
+    cleanup.push_async_callback(transport.aclose)
+    sender: ApnsSender = ApnsSender(apns_config, await asyncio.to_thread(read_key, apns_config), transport)
+    apns_feed: Subscription = await cleanup.enter_async_context(runtime.bus.subscribe_kinds(APNS_KINDS))
+    apns: asyncio.Task[None] = asyncio.create_task(
+        watch_apns(
+            ApnsWatch(
+                runtime.store,
+                sender,
+                functools.partial(_waiting_on_owner, runtime.store, manager),
+                preview_keys,
+            ),
+            apns_feed,
+            stopping,
+        ),
+        name="apns",
+    )
+    runtime.phone_link.wake_with(functools.partial(wake_phones, runtime.store, sender))
+    phone.mark_live("apns")
+    _keep_task(cleanup, apns, functools.partial(_log_push_end, phone, "apns"))
+
+
+async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bool, unclean: bool) -> int:
+    """Close interrupted runs, tidy the store, seed bot and team main chats, and report an unclean stop."""
+    recovered: int = await manager.recover()
+    await prune_loop_states(runtime.store)
+    await reclaim_space_at_start(runtime.store)
+    seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, same_chat)
+    if seeded:
+        log.info("main_chats_seeded", bots=sorted(seeded))
+    teams_seeded: dict[str, str] = await runtime.store.seed_team_main_chats(MAIN_CHAT_RUNS, same_chat)
+    if teams_seeded:
+        log.info("team_main_chats_seeded", teams=sorted(teams_seeded))
+    if unclean:
+        log.warning("daemon_restarted_after_unclean_end", runs_cut_off=recovered)
+        await runtime.bus.emit(
+            SYSTEM_RUN_ID,
+            DAEMON_RESTARTED_EVENT,
+            DaemonRestarted(runs_cut_off=recovered).model_dump(),
+            False,
+        )
+    return recovered
+
+
+def _start_state_watches(
+    cleanup: AsyncExitStack,
+    runtime: Runtime,
+    manager: RunManager,
+    config: AppConfig,
+    stopping: asyncio.Event,
+) -> None:
+    """Watch external dotx commands, the paired iPhone runner, chat revisions, backups, and free disk space."""
+    watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
+    _keep_task(cleanup, watcher, _log_watch_end)
+    if runtime.phone is not None:
+        phone_task: asyncio.Task[None] = asyncio.create_task(
+            keep_phone(
+                runtime.phone,
+                partial(_tell_phone_owner, runtime.bus),
+                config.phone.check_every_s,
+                config.phone.notify_after_s,
+                stopping,
+            ),
+            name="phone-keeper",
+        )
+        _keep_task(cleanup, phone_task, _log_phone_end)
+        give_back: asyncio.Task[None] = asyncio.create_task(
+            give_back_when_runs_end(runtime.phone, runtime.bus, stopping),
+            name="phone-give-back",
+        )
+        _keep_task(cleanup, give_back, _log_phone_end)
+    relay: asyncio.Task[None] = asyncio.create_task(manager.relay_elsewhere(), name="relay")
+    _keep_task(cleanup, relay, _log_relay_end)
+    watch: asyncio.Task[None] = asyncio.create_task(
+        watch_revisions(runtime.store, runtime.bus),
+        name="revision-watch",
+    )
+    _keep_task(cleanup, watch, _log_revision_watch_end)
+    if config.store.backup_every_hours > 0:
+        backups: asyncio.Task[None] = asyncio.create_task(keep_backups(config.store, db_path()), name="backups")
+        _keep_task(cleanup, backups, _log_backups_end)
+    if config.store.min_free_gb > 0:
+        space: asyncio.Task[None] = asyncio.create_task(
+            watch_space(
+                dot_home(),
+                floor_bytes(config.store.min_free_gb),
+                partial(_tell_low_space, runtime.bus),
+                asyncio.sleep,
+            ),
+            name="disk-space",
+        )
+        _keep_task(cleanup, space, _log_space_end)
+
+
+def _start_work_watches(
+    cleanup: AsyncExitStack,
+    runtime: Runtime,
+    manager: RunManager,
+    scheduler: Scheduler,
+    config: AppConfig,
+    stopping: asyncio.Event,
+) -> None:
+    """Hold the Mac awake around work and run proactive watchers when enabled (items 1671 and 571)."""
+    if config.daemon.keep_awake:
+        awake_task: asyncio.Task[None] = asyncio.create_task(
+            keep_awake_while_working(
+                runtime.work_awake,
+                functools.partial(_dot_needs_awake, manager, runtime, scheduler),
+                config.daemon.keep_awake_after_s,
+                _AWAKE_LOOK_S,
+                stopping,
+            ),
+            name="keep-awake",
+        )
+        _keep_task(cleanup, awake_task, _log_awake_end)
+    if config.watchers.enabled:
+        watching: asyncio.Task[None] = asyncio.create_task(watch_loop(runtime, manager, stopping), name="watchers")
+        _keep_task(cleanup, watching, _log_watchers_end)
+
+
 async def run_daemon(config: AppConfig) -> int:
     """Serve until SIGINT or SIGTERM, or until a restart is asked (``POST /api/system/restart``, item 409): then
     ``RESTART_CODE`` is returned, so that the service's launchd job starts the daemon again; 0 otherwise.
@@ -406,19 +577,11 @@ async def run_daemon(config: AppConfig) -> int:
     phones: PairedPhones = await asyncio.to_thread(PairedPhones.load, phones_path())
     preview_keys: PreviewKeys = PreviewKeys()
     loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
-    stop: asyncio.Event = asyncio.Event()
-    restart_wanted: bool = False
-
-    def restart() -> None:
-        nonlocal restart_wanted
-        restart_wanted = True
-        stop.set()
+    stop: _DaemonStop = _DaemonStop()
 
     with instance_lock(pid_path()), running_mark(running_mark_path()) as unclean:
         async with AsyncExitStack() as cleanup:
-            for number in _STOP_SIGNALS:
-                loop.add_signal_handler(number, stop.set)
-                cleanup.callback(loop.remove_signal_handler, number)
+            _hold_stop_signals(loop, stop.event, cleanup)
             listener: socket.socket = bind_listener(host, config.server.port)
             cleanup.callback(listener.close)
             port: int = listener.getsockname()[1]
@@ -455,41 +618,13 @@ async def run_daemon(config: AppConfig) -> int:
                 keep_revoking(runtime.accounts, stopping), name="sign-out-revokes"
             )
             cleanup.push_async_callback(_cancelled, revoking)
-            # The iPhone app hears the same through APNs, and a run's Live Activity too (item 997), once a key is set.
-            if apns_set(config.apns):
-                transport: HttpTransport = HttpTransport()
-                cleanup.push_async_callback(transport.aclose)
-                sender: ApnsSender = ApnsSender(config.apns, await asyncio.to_thread(read_key, config.apns), transport)
-                apns_feed: Subscription = await cleanup.enter_async_context(runtime.bus.subscribe_kinds(APNS_KINDS))
-                apns: asyncio.Task[None] = asyncio.create_task(
-                    watch_apns(
-                        ApnsWatch(
-                            runtime.store,
-                            sender,
-                            functools.partial(_waiting_on_owner, runtime.store, manager),
-                            preview_keys,
-                        ),
-                        apns_feed,
-                        stopping,
-                    ),
-                    name="apns",
-                )
-                # Dot Next is woken for Dot's asks when it is not on the screen (item 2335).
-                runtime.phone_link.wake_with(functools.partial(wake_phones, runtime.store, sender))
-                phone.mark_live("apns")
-                apns.add_done_callback(functools.partial(_log_push_end, phone, "apns"))
-                cleanup.push_async_callback(_cancelled, apns)
+            await _start_apns(cleanup, runtime, manager, config.apns, phone, preview_keys, stopping)
             # The skills' embeddings are made now, in the background, so that the first run finds them (item 404).
             warming: asyncio.Task[None] = asyncio.create_task(warm_help_vectors(runtime), name="help-vectors")
             warming.add_done_callback(_log_warm_end)
             cleanup.push_async_callback(_cancelled, warming)
             # The Command key is watched for Snapshots while they are on (item 405); the watch ends with the daemon.
-            # Dot's own pages are looked for at its addresses: this Mac's and the names it is reached by (item 414).
-            addresses: list[str] = [
-                base_url(host, port),
-                f"http://localhost:{port}",
-                *(f"https://{name}" for name in config.server.reach),
-            ]
+            addresses: list[str] = _snapshot_addresses(host, port, config.server.reach)
             await runtime.snapshots.start(
                 stored_taker(config.desktop, runtime.workspace),
                 dot_shower(addresses, ui_url(host, port, token)),
@@ -497,78 +632,8 @@ async def run_daemon(config: AppConfig) -> int:
                 runtime.desktop.pointer,
             )
             cleanup.push_async_callback(runtime.snapshots.stop)
-            recovered: int = await manager.recover()
-            await prune_loop_states(runtime.store)
-            await reclaim_space_at_start(runtime.store)
-            # Each bot's main chat (item 2608), stored once for a bot that has a home chat and no pointer yet.
-            seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, config.scheduler.same_chat)
-            if seeded:
-                log.info("main_chats_seeded", bots=sorted(seeded))
-            # Each team's main chat (item 2650), the same way.
-            teams_seeded: dict[str, str] = await runtime.store.seed_team_main_chats(
-                MAIN_CHAT_RUNS, config.scheduler.same_chat
-            )
-            if teams_seeded:
-                log.info("team_main_chats_seeded", teams=sorted(teams_seeded))
-            if unclean:
-                log.warning("daemon_restarted_after_unclean_end", runs_cut_off=recovered)
-                await runtime.bus.emit(
-                    SYSTEM_RUN_ID, DAEMON_RESTARTED_EVENT, DaemonRestarted(runs_cut_off=recovered).model_dump(), False
-                )
-            # A dotx command that dies leaves its run active: that run is closed while the daemon runs.
-            watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
-            watcher.add_done_callback(_log_watch_end)
-            cleanup.push_async_callback(_cancelled, watcher)
-            # The iPhone's runner app is kept up, and the owner told once when the phone needs them
-            # (docs/phone-control.md).
-            if runtime.phone is not None:
-                phone_task: asyncio.Task[None] = asyncio.create_task(
-                    keep_phone(
-                        runtime.phone,
-                        partial(_tell_phone_owner, runtime.bus),
-                        config.phone.check_every_s,
-                        config.phone.notify_after_s,
-                        stopping,
-                    ),
-                    name="phone-keeper",
-                )
-                phone_task.add_done_callback(_log_phone_end)
-                cleanup.push_async_callback(_cancelled, phone_task)
-                # A run that ends gives the phone back (item 2334).
-                give_back: asyncio.Task[None] = asyncio.create_task(
-                    give_back_when_runs_end(runtime.phone, runtime.bus, stopping), name="phone-give-back"
-                )
-                give_back.add_done_callback(_log_phone_end)
-                cleanup.push_async_callback(_cancelled, give_back)
-            # The runs of dotx commands work on the pages as this daemon's own do, and their chats' queues move here.
-            relay: asyncio.Task[None] = asyncio.create_task(manager.relay_elsewhere(), name="relay")
-            relay.add_done_callback(_log_relay_end)
-            cleanup.push_async_callback(_cancelled, relay)
-            # The chats whose revision moved, whichever process wrote, told to the phones' streams (item 1686).
-            watch: asyncio.Task[None] = asyncio.create_task(
-                watch_revisions(runtime.store, runtime.bus), name="revision-watch"
-            )
-            watch.add_done_callback(_log_revision_watch_end)
-            cleanup.push_async_callback(_cancelled, watch)
-            # A copy of the database every [store] backup_every_hours hours, kept where [store] backup_dir says (item
-            # 526); the first at once when none is younger.
-            if config.store.backup_every_hours > 0:
-                backups: asyncio.Task[None] = asyncio.create_task(keep_backups(config.store, db_path()), name="backups")
-                backups.add_done_callback(_log_backups_end)
-                cleanup.push_async_callback(_cancelled, backups)
-            # The free space of Dot's disk (item 1938): below [store] min_free_gb the owner is told once.
-            if config.store.min_free_gb > 0:
-                space: asyncio.Task[None] = asyncio.create_task(
-                    watch_space(
-                        dot_home(),
-                        floor_bytes(config.store.min_free_gb),
-                        partial(_tell_low_space, runtime.bus),
-                        asyncio.sleep,
-                    ),
-                    name="disk-space",
-                )
-                space.add_done_callback(_log_space_end)
-                cleanup.push_async_callback(_cancelled, space)
+            recovered: int = await _recover_and_seed(runtime, manager, config.scheduler.same_chat, unclean)
+            _start_state_watches(cleanup, runtime, manager, config, stopping)
             # Before the scheduler and the server start: a resumed run takes its place before any new run, and no new
             # message reaches its thread before it.
             resumed: tuple[RunRecord, ...] = await manager.resume_safe() if config.agent.resume == "safe" else ()
@@ -591,28 +656,7 @@ async def run_daemon(config: AppConfig) -> int:
             deploy_check: asyncio.Task[None] = asyncio.create_task(_check_deploy(runtime, manager), name="deploy-check")
             deploy_check.add_done_callback(_log_deploy_check_end)
             cleanup.push_async_callback(_cancelled, deploy_check)
-            # Keep the Mac from idle sleep during work and before the next routine or watcher is due.
-            if config.daemon.keep_awake:
-                awake_task: asyncio.Task[None] = asyncio.create_task(
-                    keep_awake_while_working(
-                        runtime.work_awake,
-                        functools.partial(_dot_needs_awake, manager, runtime, scheduler),
-                        config.daemon.keep_awake_after_s,
-                        _AWAKE_LOOK_S,
-                        stopping,
-                    ),
-                    name="keep-awake",
-                )
-                awake_task.add_done_callback(_log_awake_end)
-                cleanup.push_async_callback(_cancelled, awake_task)
-            # The watchers (item 571) look beside the scheduler, from the daemon's own clock; a service that calls
-            # starts work through a hook instead (routes_hooks.py).
-            if config.watchers.enabled:
-                watching: asyncio.Task[None] = asyncio.create_task(
-                    watch_loop(runtime, manager, stopping), name="watchers"
-                )
-                watching.add_done_callback(_log_watchers_end)
-                cleanup.push_async_callback(_cancelled, watching)
+            _start_work_watches(cleanup, runtime, manager, scheduler, config, stopping)
             # The models' prices (item 1856), fetched once a day from the public price list, for the estimates in
             # dollars.
             pricing: asyncio.Task[None] = asyncio.create_task(keep_prices(runtime.prices, stopping), name="prices")
@@ -635,7 +679,7 @@ async def run_daemon(config: AppConfig) -> int:
                 port=port,
                 started_at=time.time(),
                 stopping=stopping,
-                restart=restart,
+                restart=stop.restart,
                 channels=channels,
                 reactions=reactions,
                 phones=phones,
@@ -647,7 +691,7 @@ async def run_daemon(config: AppConfig) -> int:
                 serving_config(create_app(context)), stopping, functools.partial(_tell_ready, runtime.bus, unclean)
             )
             scheduler_loop.add_done_callback(functools.partial(_end_with_scheduler, server))
-            stopper: asyncio.Task[None] = asyncio.create_task(_stop_server_on(stop, server), name="stop-server")
+            stopper: asyncio.Task[None] = asyncio.create_task(_stop_server_on(stop.event, server), name="stop-server")
             cleanup.push_async_callback(_cancelled, stopper)
             log.info(
                 "daemon_started",
@@ -658,7 +702,7 @@ async def run_daemon(config: AppConfig) -> int:
                 resumed=[run.id for run in resumed],
                 helper_reports_untold=untold,
             )
-            if not stop.is_set():
+            if not stop.event.is_set():
                 await server.serve(sockets=[listener])
             log.info("daemon_stopping")
-    return RESTART_CODE if restart_wanted else 0
+    return _daemon_exit_code(stop.restart_wanted)
