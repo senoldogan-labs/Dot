@@ -243,6 +243,173 @@ async def team_messages(store: Store, runs: list[RunRecord]) -> list[TeamMessage
     return messages
 
 
+def _known(ctx: ServerContext) -> frozenset[str]:
+    """The tools an agent may be given now: the registry changes while the daemon runs, as an app of the owner's
+    joins or leaves (item 689)."""
+    return frozenset(ctx.runtime.registry.tools)
+
+
+async def _bot_loads(store: Store) -> dict[str, BotLoad]:
+    """What every bot carries now, by its id (item 2067)."""
+    now: float = time.time()
+    rows: list[BotLoadRow] = await store.bot_load_rows(now - LOAD_WINDOW_S, now - 2 * LOAD_WINDOW_S, (REVIEW_SOURCE,))
+    return {row.agent_id: bot_load(row) for row in rows}
+
+
+async def _agents_listed(ctx: ServerContext) -> list[AgentSummary]:
+    """Dot first, then the agents the owner made, oldest first, each with its newest run and the title of the chat
+    that run is in: Dot's in a chat of its own (item 633), which its card said none of while the owner chatted
+    with it every day; and each one's home chat, its conversation with the owner (items 1233 and 1245, Dot's
+    too)."""
+    store: Store = ctx.runtime.store
+    latest: dict[str, RunRecord] = await store.latest_agent_runs()
+    homes, own_chats = await store.agent_home_chats_and_own(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat)
+    dots: RunRecord | None = await store.latest_dot_run()
+    titles: dict[str, str] = await store.thread_titles(
+        [run.thread_id for run in latest.values()] + ([] if dots is None else [dots.thread_id])
+    )
+    loads: dict[str, BotLoad] = await _bot_loads(store)
+    owned: list[AgentRecord] = list(await store.list_agents())
+    team_only: frozenset[str] = team_only_agents(
+        owned,
+        await store.list_teams(),
+        own_chats,
+    )
+    dot: AgentSummary = AgentSummary(
+        record=await dot_record(store),
+        latest=dots,
+        latest_title=None if dots is None else titles.get(dots.thread_id),
+        home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
+        load=loads.get(DOT_AGENT_ID),
+    )
+    return [dot] + [
+        AgentSummary(
+            record=agent,
+            latest=latest.get(agent.id),
+            latest_title=titles.get(latest[agent.id].thread_id) if agent.id in latest else None,
+            home=homes.get(agent.id),
+            load=loads.get(agent.id),
+            team_only=agent.id in team_only,
+        )
+        for agent in owned
+    ]
+
+
+async def _work_orders_listed(store: Store) -> list[WorkOrderView]:
+    """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
+    cancelled, each with its agent's name and the objective it serves."""
+    orders: list[WorkOrderRecord] = await store.list_work_orders(None, _WORK_ORDERS_LISTED)
+    names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
+    titles: dict[str, str] = {
+        objective.id: objective.title
+        for objective in await store.list_objectives(("active", "done", "dropped"), _WORK_ORDERS_LISTED)
+    }
+    ranked: list[WorkOrderRecord] = sorted(orders, key=lambda order: order.status not in OPEN_WORK_ORDERS)
+    return [
+        WorkOrderView(
+            order=order,
+            agent_name=names.get(order.agent_id, ""),
+            objective_title=None if order.objective_id is None else titles.get(order.objective_id),
+        )
+        for order in ranked
+    ]
+
+
+async def _objectives_listed(store: Store) -> list[ObjectiveRecord]:
+    """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
+    dated lines of progress."""
+    return [
+        *await store.list_objectives(("active",), _WORK_ORDERS_LISTED),
+        *reversed(await store.list_objectives(("done", "dropped"), _WORK_ORDERS_LISTED)),
+    ]
+
+
+async def _created(ctx: ServerContext, request: AgentRequest) -> AgentRecord:
+    """A new agent of ``request``: its name and tools checked, then saved."""
+    store: Store = ctx.runtime.store
+    # A new agent never takes the lead's name (the review of 2026-11-01) nor another bot's (item 2717); one named
+    # so before is still changed.
+    refusal: str | None = name_refusal(request.name, [agent.name for agent in await store.list_agents()])
+    if refusal is not None:
+        raise InvalidValueError(refusal, {"name": request.name})
+    return await _saved(store, _checked(request, _known(ctx)))
+
+
+async def _saved(store: Store, checked: AgentRequest) -> AgentRecord:
+    """The agent of a request ``_checked`` passed."""
+    return await store.create_agent(
+        checked.name,
+        checked.role,
+        checked.instructions,
+        checked.effort,
+        checked.approvals,
+        new_agent_tools(checked.tools),
+        None,
+        checked.look,
+        checked.refuses or "",
+        checked.source,
+    )
+
+
+async def _agent_detail(ctx: ServerContext, agent_id: str) -> AgentDetail:
+    """One agent's page in full; Dot's own page is bare but for its home chat and load."""
+    store: Store = ctx.runtime.store
+    if agent_id == DOT_AGENT_ID:
+        return AgentDetail(
+            record=await dot_record(store),
+            runs=[],
+            messages=[],
+            learned=_NOTHING_LEARNED,
+            home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
+            load=(await _bot_loads(store)).get(DOT_AGENT_ID),
+        )
+    record: AgentRecord = await store.get_agent(agent_id)
+    return AgentDetail(
+        record=record,
+        runs=await store.agent_runs(agent_id, _PAGE_RUNS),
+        messages=await team_messages(store, await store.agent_messages(agent_id, _PAGE_MESSAGES)),
+        learned=await agent_learning(store, agent_id, ctx.runtime.config.agent.skill_rest_days),
+        usage=agent_usage(record, await store.agent_tool_use(agent_id, _USAGE_WINDOW), _known(ctx)),
+        work=agent_work(await store.agent_work_orders(agent_id)),
+        home=(await store.agent_home_chats(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat, agent_id)).get(
+            agent_id
+        ),
+        load=(await _bot_loads(store)).get(agent_id),
+    )
+
+
+async def _instructions_written(ctx: ServerContext, request: BotInstructionsRequest) -> WrittenInstructions:
+    """Write a new bot's instructions from its name, the owner's role line and brief and the actions it may use
+    (item 2150), on the main model. Nothing is saved: the owner reads the draft, edits it and saves the bot with
+    it. An action the registry does not hold is refused, as the bot's own save refuses it; so is a main model that
+    answers only as its own agent."""
+    known_tools: frozenset[str] = _known(ctx)
+    unknown: list[str] = sorted(set(request.tools or ()) - known_tools)
+    if unknown:
+        raise InvalidValueError(
+            f"a bot names actions that do not exist here: {', '.join(unknown)}", {"tools": ", ".join(unknown)}
+        )
+    ref: ModelRef = parse_model_ref(ctx.manager.main_model())
+    if not answers_single_question(ref.provider):
+        raise ConfigError(
+            f"{ref.label} cannot write a bot's instructions: it answers only as its own agent; make another "
+            "model the default in the model menu of the message box",
+            {"model": ref.label},
+        )
+    descriptions: dict[str, str] = {
+        name: tool.spec.description for name, tool in ctx.runtime.registry.tools.items() if name in known_tools
+    }
+    question: WriterQuestion = WriterQuestion(
+        name=request.name,
+        role=request.role,
+        brief=request.brief,
+        tools=tool_lines(descriptions, request.tools),
+        language=request.language,
+    )
+    secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    return await write_instructions(ctx.runtime.router, ref, question, secrets_held)
+
+
 def _add_work_order_answer(router: APIRouter, ctx: ServerContext) -> None:
     """``POST /api/work-orders/{id}/answer``, the owner's answer to an escalated work order (item 3047)."""
 
@@ -257,11 +424,6 @@ def agents_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     store: Store = ctx.runtime.store
 
-    def known() -> frozenset[str]:
-        """The tools an agent may be given now: the registry changes while the daemon runs, as an app of the owner's
-        joins or leaves (item 689)."""
-        return frozenset(ctx.runtime.registry.tools)
-
     @router.get("/team")
     async def team() -> TeamView:
         """Today's messages between agents, oldest first."""
@@ -270,53 +432,12 @@ def agents_router(ctx: ServerContext) -> APIRouter:
     @router.get("/tools")
     async def list_tools() -> list[str]:
         """The names of the tools an agent may be given, in alphabetical order."""
-        return sorted(known())
-
-    async def bot_loads() -> dict[str, BotLoad]:
-        """What every bot carries now, by its id (item 2067)."""
-        now: float = time.time()
-        rows: list[BotLoadRow] = await store.bot_load_rows(
-            now - LOAD_WINDOW_S, now - 2 * LOAD_WINDOW_S, (REVIEW_SOURCE,)
-        )
-        return {row.agent_id: bot_load(row) for row in rows}
+        return sorted(_known(ctx))
 
     @router.get("/agents")
     async def list_agents() -> list[AgentSummary]:
-        """Dot first, then the agents the owner made, oldest first, each with its newest run and the title of the chat
-        that run is in: Dot's in a chat of its own (item 633), which its card said none of while the owner chatted
-        with it every day; and each one's home chat, its conversation with the owner (items 1233 and 1245, Dot's
-        too)."""
-        latest: dict[str, RunRecord] = await store.latest_agent_runs()
-        homes, own_chats = await store.agent_home_chats_and_own(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat)
-        dots: RunRecord | None = await store.latest_dot_run()
-        titles: dict[str, str] = await store.thread_titles(
-            [run.thread_id for run in latest.values()] + ([] if dots is None else [dots.thread_id])
-        )
-        loads: dict[str, BotLoad] = await bot_loads()
-        owned: list[AgentRecord] = list(await store.list_agents())
-        team_only: frozenset[str] = team_only_agents(
-            owned,
-            await store.list_teams(),
-            own_chats,
-        )
-        dot: AgentSummary = AgentSummary(
-            record=await dot_record(store),
-            latest=dots,
-            latest_title=None if dots is None else titles.get(dots.thread_id),
-            home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
-            load=loads.get(DOT_AGENT_ID),
-        )
-        return [dot] + [
-            AgentSummary(
-                record=agent,
-                latest=latest.get(agent.id),
-                latest_title=titles.get(latest[agent.id].thread_id) if agent.id in latest else None,
-                home=homes.get(agent.id),
-                load=loads.get(agent.id),
-                team_only=agent.id in team_only,
-            )
-            for agent in owned
-        ]
+        """Dot first, then the owner's agents oldest first, each with its newest run, home chat and load."""
+        return await _agents_listed(ctx)
 
     reviews: set[asyncio.Task[None]] = set()
 
@@ -381,93 +502,25 @@ def agents_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/work-orders")
     async def list_work_orders() -> list[WorkOrderView]:
-        """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
-        cancelled, each with its agent's name and the objective it serves."""
-        orders: list[WorkOrderRecord] = await store.list_work_orders(None, _WORK_ORDERS_LISTED)
-        names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
-        titles: dict[str, str] = {
-            objective.id: objective.title
-            for objective in await store.list_objectives(("active", "done", "dropped"), _WORK_ORDERS_LISTED)
-        }
-        ranked: list[WorkOrderRecord] = sorted(orders, key=lambda order: order.status not in OPEN_WORK_ORDERS)
-        return [
-            WorkOrderView(
-                order=order,
-                agent_name=names.get(order.agent_id, ""),
-                objective_title=None if order.objective_id is None else titles.get(order.objective_id),
-            )
-            for order in ranked
-        ]
+        """The work orders handed out: the open ones first, then the newest accepted or cancelled."""
+        return await _work_orders_listed(store)
 
     _add_work_order_answer(router, ctx)
 
     @router.get("/objectives")
     async def list_objectives() -> list[ObjectiveRecord]:
-        """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
-        dated lines of progress."""
-        return [
-            *await store.list_objectives(("active",), _WORK_ORDERS_LISTED),
-            *reversed(await store.list_objectives(("done", "dropped"), _WORK_ORDERS_LISTED)),
-        ]
-
-    async def created(request: AgentRequest) -> AgentRecord:
-        # A new agent never takes the lead's name (the review of 2026-11-01) nor another bot's (item 2717); one named
-        # so before is still changed.
-        refusal: str | None = name_refusal(request.name, [agent.name for agent in await store.list_agents()])
-        if refusal is not None:
-            raise InvalidValueError(refusal, {"name": request.name})
-        return await saved(_checked(request, known()))
-
-    async def saved(checked: AgentRequest) -> AgentRecord:
-        """The agent of a request ``_checked`` passed."""
-        return await store.create_agent(
-            checked.name,
-            checked.role,
-            checked.instructions,
-            checked.effort,
-            checked.approvals,
-            new_agent_tools(checked.tools),
-            None,
-            checked.look,
-            checked.refuses or "",
-            checked.source,
-        )
+        """The owner's objectives: the active ones, then those done or let go, each with its progress."""
+        return await _objectives_listed(store)
 
     @router.post("/agents/instructions")
     async def write_agent_instructions(request: BotInstructionsRequest) -> WrittenInstructions:
-        """Write a new bot's instructions from its name, the owner's role line and brief and the actions it may use
-        (item 2150), on the main model. Nothing is saved: the owner reads the draft, edits it and saves the bot with
-        it. An action the registry does not hold is refused, as the bot's own save refuses it; so is a main model that
-        answers only as its own agent."""
-        known_tools: frozenset[str] = known()
-        unknown: list[str] = sorted(set(request.tools or ()) - known_tools)
-        if unknown:
-            raise InvalidValueError(
-                f"a bot names actions that do not exist here: {', '.join(unknown)}", {"tools": ", ".join(unknown)}
-            )
-        ref: ModelRef = parse_model_ref(ctx.manager.main_model())
-        if not answers_single_question(ref.provider):
-            raise ConfigError(
-                f"{ref.label} cannot write a bot's instructions: it answers only as its own agent; make another "
-                "model the default in the model menu of the message box",
-                {"model": ref.label},
-            )
-        descriptions: dict[str, str] = {
-            name: tool.spec.description for name, tool in ctx.runtime.registry.tools.items() if name in known_tools
-        }
-        question: WriterQuestion = WriterQuestion(
-            name=request.name,
-            role=request.role,
-            brief=request.brief,
-            tools=tool_lines(descriptions, request.tools),
-            language=request.language,
-        )
-        secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        return await write_instructions(ctx.runtime.router, ref, question, secrets_held)
+        """A draft of a new bot's instructions on the main model; nothing is saved, unknown actions refused."""
+        return await _instructions_written(ctx, request)
 
     @router.post("/agents", status_code=201)
     async def create_agent(request: AgentRequest) -> AgentRecord:
-        return await created(request)
+        """An agent the owner made: the lead's or another bot's name is refused, and its tools must exist."""
+        return await _created(ctx, request)
 
     @router.get("/agent-templates")
     async def agent_templates() -> list[AgentTemplate]:
@@ -538,7 +591,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         if use is not None and any(answer.strip() for answer in use.answers):
             known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
             request = request.model_copy(update={"instructions": with_answers(chosen, use.answers, known_now)})
-        return await created(request)
+        return await _created(ctx, request)
 
     @router.get("/agent-teams")
     async def agent_teams() -> list[AgentTeam]:
@@ -566,10 +619,10 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         for template in (find_template(member) for member in chosen.members):
             have: AgentRecord | None = find_agent(agents, template.name)
             if have is None:
-                to_make.append(_checked(_template_request(template), known()))
+                to_make.append(_checked(_template_request(template), _known(ctx)))
             else:
                 have_them.append(have)
-        made: list[AgentRecord] = [await saved(request) for request in to_make]
+        made: list[AgentRecord] = [await _saved(store, request) for request in to_make]
         joined: list[str] = [record.name for record in have_them if _cannot_message(record)]
         kept: list[AgentRecord] = [await _joined(record) if _cannot_message(record) else record for record in have_them]
         by_name: dict[str, AgentRecord] = {record.name.casefold(): record for record in [*made, *kept]}
@@ -605,7 +658,8 @@ def agents_router(ctx: ServerContext) -> APIRouter:
     @router.post("/agents/import", status_code=201)
     async def import_agent(file: AgentFile) -> AgentRecord:
         """An agent from its file (item 315): the same agent, whose tools must be at hand in this home."""
-        return await created(
+        return await _created(
+            ctx,
             AgentRequest(
                 name=file.name,
                 role=file.role,
@@ -616,7 +670,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
                 look=file.look,
                 refuses=file.refuses,
                 source=FILE_IMPORT_SOURCE,
-            )
+            ),
         )
 
     @router.get("/agents/{agent_id}/export")
@@ -631,34 +685,14 @@ def agents_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/agents/{agent_id}")
     async def get_agent(agent_id: str) -> AgentDetail:
-        if agent_id == DOT_AGENT_ID:
-            return AgentDetail(
-                record=await dot_record(store),
-                runs=[],
-                messages=[],
-                learned=_NOTHING_LEARNED,
-                home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
-                load=(await bot_loads()).get(DOT_AGENT_ID),
-            )
-        record: AgentRecord = await store.get_agent(agent_id)
-        return AgentDetail(
-            record=record,
-            runs=await store.agent_runs(agent_id, _PAGE_RUNS),
-            messages=await team_messages(store, await store.agent_messages(agent_id, _PAGE_MESSAGES)),
-            learned=await agent_learning(store, agent_id, ctx.runtime.config.agent.skill_rest_days),
-            usage=agent_usage(record, await store.agent_tool_use(agent_id, _USAGE_WINDOW), known()),
-            work=agent_work(await store.agent_work_orders(agent_id)),
-            home=(await store.agent_home_chats(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat, agent_id)).get(
-                agent_id
-            ),
-            load=(await bot_loads()).get(agent_id),
-        )
+        """One agent's page: record, runs, messages, learning, usage, work, home chat and load; Dot's is bare."""
+        return await _agent_detail(ctx, agent_id)
 
     @router.put("/agents/{agent_id}")
     async def update_agent(agent_id: str, request: AgentRequest) -> AgentRecord:
         if agent_id == DOT_AGENT_ID:
             raise InvalidValueError("Dot is not an agent to change", {"agent_id": agent_id})
-        checked: AgentRequest = _checked(request, known())
+        checked: AgentRequest = _checked(request, _known(ctx))
         saved: AgentRecord = await store.get_agent(agent_id)
         # A name that is taken is refused, a bot's own name (in any case) and the name of a duplicate kept from before
         # item 2717 are not: such a bot loads and is changed as any, and is told to take another name when it renames.
