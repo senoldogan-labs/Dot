@@ -9,7 +9,7 @@
 //
 // Usage: node ios/Next/scripts/theme_palettes.mjs        (writes the Swift file)
 
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { contrast, luminance, mix, oklchToRgb, readableOn, rgb, rgbToOklch, toHex } from "./themes/colour.mjs";
@@ -283,7 +283,8 @@ export function swiftSource() {
   ].join("\n");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Compared as real paths: a script reached through a symlink (macOS /var is /private/var) is still this one.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   writeFileSync(OUTPUT, swiftSource());
   console.log(`wrote ${fileURLToPath(OUTPUT)}`);
 }
