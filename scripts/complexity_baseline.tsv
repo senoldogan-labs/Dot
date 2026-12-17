@@ -35,7 +35,6 @@ src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
 src/dotagent/opencode/run.py::_Follow.seen	16
 src/dotagent/opencode/run.py::_Follow.tool	14
-src/dotagent/plugins/gallery.py::unpack	13
 src/dotagent/policy/shell.py::_applescript_findings	11
 src/dotagent/policy/shell.py::_assess_git	12
 src/dotagent/policy/shell.py::_assess_reader	14
@@ -78,6 +77,5 @@ src/dotagent/tools/schedule.py::_create_tool	11
 src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
-src/dotagent/vault/items.py::VaultItems.import_logins	15
 src/dotagent/web/search.py::engine_attempts	15
 src/dotagent/web/search.py::parse_anthropic	11
