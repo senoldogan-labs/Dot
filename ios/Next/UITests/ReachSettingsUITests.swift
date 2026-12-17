@@ -41,24 +41,19 @@ final class ReachSettingsUITests: XCTestCase {
 
     func testDevicesShowsTheMacAndPhoneAccessAndConfirmsDisconnect() {
         let app: XCUIApplication = launch("settings-mac")
-        XCTAssertTrue(app.navigationBars["Devices"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any)["devices.macStatus"].exists)
-        let count: XCUIElement = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'devices.pairedCount' AND label CONTAINS %@", "1 added")
-        ).firstMatch
-        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["devices.macStatus"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["devices.pairedCount"].waitForExistence(timeout: 10))
         let disconnect: XCUIElement = app.buttons["devices.disconnect"]
         for _ in 0..<4 where !disconnect.isHittable { app.swipeUp() }
         XCTAssertTrue(disconnect.isHittable)
         disconnect.tap()
-        // iOS 26 draws the confirmation as a popover with the destructive button alone; a tap beside it cancels.
-        let ask: XCUIElement = app.sheets.matching(NSPredicate(format: "label BEGINSWITH %@", "Disconnect this iPhone?")).firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 5))
-        XCTAssertTrue(ask.buttons["Disconnect"].exists)
+        // Identifiers only, never visible words (item 3123). iOS 26 draws the confirmation as a popover with the
+        // destructive button alone; a tap beside it cancels.
+        let confirm: XCUIElement = app.buttons["devices.disconnect.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         // The popover's dismiss region covers the screen; its foot is clear of the popover.
         app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
-        XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "a tap beside the question cancels it")
-        XCTAssertTrue(app.navigationBars["Devices"].exists)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5), "a tap beside the question cancels it")
         XCTAssertTrue(app.buttons["devices.disconnect"].exists, "cancelled, the iPhone is still paired")
     }
 
