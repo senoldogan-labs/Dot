@@ -55,6 +55,20 @@ class Backup(FrozenModel):
     size: int
 
 
+class BackupCopy(FrozenModel):
+    """One copy as it is named to the owner (item 3389): its name only, never its path, when it was made (seconds
+    since the epoch) and its size in bytes."""
+
+    name: str
+    made_at: float
+    size: int
+
+
+def copy_facts(copies: list[Backup]) -> list[BackupCopy]:
+    """The copies as ``dotx backup list`` and ``GET /api/system/backups`` name them, in the order given."""
+    return [BackupCopy(name=Path(copy.path).name, made_at=copy.made_at, size=copy.size) for copy in copies]
+
+
 # The folder of a copy under way, beside the database.
 PARTIAL_DIR: str = "backups-partial"
 
