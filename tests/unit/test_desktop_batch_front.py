@@ -219,3 +219,46 @@ async def test_a_lost_accessibility_permission_after_a_step_is_raised_as_it_is(
             )
     finally:
         await session.close()
+
+
+def test_pure_step_helpers_classify_stops_failures_and_checks() -> None:
+    from dotagent.core.errors import (
+        ApprovalNoted,
+        ApprovalParked,
+        ApprovalRejected,
+        DesktopStepNotSent,
+        HandedOff,
+        OwnerAtTheMac,
+        PolicyDenied,
+        ValueNotKept,
+    )
+    from dotagent.core.outcomes import OutcomeCheck
+    from dotagent.desktop.session import _done_outcome, _step_failure, _unverified_stop
+
+    press, write = Step(action="press", ref="a1"), Step(action="type", text="hello")
+    assert _unverified_stop(None, 2, press) is None and _unverified_stop(1, 2, write) is None
+    held_reason: str | None = _unverified_stop(1, 3, press)
+    assert held_reason is not None and "step 1's field is not verified" in held_reason and "from 3 on" in held_reason
+    noted = _step_failure(2, press, ApprovalNoted("noted", {}, "check subject"), False)
+    assert (noted.report.outcome, noted.report.dispatched) == ("failed", "not_sent") and "note" in noted.stopped
+    parked = _step_failure(2, press, ApprovalParked("parked for later", {}), False)
+    assert (parked.report.detail, parked.stopped) == ("parked for later", "a step waits for the user")
+    denied = _step_failure(2, press, PolicyDenied("blocked", {}), False)
+    rejected = _step_failure(2, press, ApprovalRejected("said no", {}), False)
+    assert denied.stopped == rejected.stopped == "a step was not allowed" and "Do not retry" in denied.report.detail
+    handed = _step_failure(2, press, HandedOff("clicked it", {}), False)
+    assert (handed.report.outcome, handed.report.dispatched) == ("done", "not_sent")
+    away = _step_failure(4, press, OwnerAtTheMac("here", {"background_refused": "two windows"}), True)
+    assert (away.report.outcome, away.waits_from, away.came_back) == ("skipped", 4, True)
+    assert "(two windows)" in away.report.detail and "came back" in away.stopped
+    unkept = _step_failure(2, press, ValueNotKept("changed", {}), False)
+    assert (unkept.report.dispatched, len(unkept.report.checks)) == ("sent", 1)
+    assert _step_failure(2, press, DesktopStepNotSent("gone", {}), False).report.dispatched == "not_sent"
+    assert _step_failure(2, press, DesktopError("boom", {}), False).report.dispatched == "unknown"
+    uncertain = OutcomeCheck(condition="c", status="uncertain", evidence="e", reason="r")
+    verified = OutcomeCheck(condition="c", status="verified", evidence="e", reason="")
+    effect = Effect(detail="typed", pointer=None, opens_ui=False, switched_to=None, checks=(uncertain,))
+    report, stopped, unverified = _done_outcome(2, write, effect, (verified,), None)
+    assert (report.outcome, stopped, unverified, len(report.checks)) == ("done", None, 2, 2)
+    _, stopped_sight, kept_first = _done_outcome(5, press, effect, (uncertain,), 2)
+    assert stopped_sight is not None and "step 5 was sent" in stopped_sight and kept_first == 2
