@@ -23,15 +23,20 @@ from dotagent import scopes as dot_scopes
 from dotagent.config import ReconAuthority, ReconConfig, ReconScope, load_default_config
 from dotagent.core.errors import WebError
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
+from dotagent.tools import recon as dot_recon
 from dotagent.tools.context import ToolContext
 from dotagent.tools.recon import (
     ReconArgs,
     Target,
+    TlsCheck,
     TlsInfo,
+    _audit_findings,
     _covers,
     _http,
     _read_certificate,
     _run,
+    _scope_footer,
+    _split_addresses,
     _tls,
     header_findings,
     open_ports,
@@ -425,3 +430,36 @@ async def test_a_broken_scopes_file_stops_the_port_scan_and_leaves_the_passive_a
     assert not passive.is_error
     assert "Scope: unknown" in passive.text
     assert str(broken) in passive.text
+
+
+def test_the_pure_helpers_split_addresses_cap_findings_and_format_the_scope_line() -> None:
+    mixed = ("93.184.216.34", "2001:db8::1", "198.51.100.2", "2001:db8::2")
+    assert _split_addresses(mixed) == (("93.184.216.34", "198.51.100.2"), ("2001:db8::1", "2001:db8::2"))
+    now = datetime(2026, 10, 28, tzinfo=UTC)
+    deduped = _audit_findings("http", {}, TlsCheck(info=None, error="none"), ((22, "SSH 9.0"), (22, "SSH 9.0")), now)
+    assert deduped == ("Port 22 (ssh) names its version: SSH 9.0",)
+    headers = {"server": "nginx/1.18.0", "x-powered-by": "PHP/7.4"}
+    bad_tls = TlsInfo(
+        subject="other.test",
+        issuer="self",
+        not_after=now - timedelta(days=1),
+        names=("other.test",),
+        verified=False,
+        covers=False,
+    )
+    ports = ((3306, ""), (6379, ""), (27017, ""))
+    capped = _audit_findings("https", headers, TlsCheck(info=bad_tls, error=""), ports, now)
+    assert len(capped) == dot_recon._MAX_FINDINGS
+    assert "Port 3306 (mysql)" in capped[-1]
+    assert not any("6379" in finding for finding in capped)
+    owned_and_scoped = ReconConfig(
+        owned_hosts=("acme.com",),
+        scopes=(
+            ReconScope(program="HackerOne · Acme", hosts=("acme.com", "beta.com"), note="5 req/s"),
+            ReconScope(program="Bugcrowd · Gamma", hosts=("gamma.com",)),
+        ),
+    )
+    assert _scope_footer("acme.com", owned_and_scoped) == ""
+    assert _scope_footer("api.beta.com", owned_and_scoped) == "\n\nScope: HackerOne · Acme — 5 req/s"
+    assert _scope_footer("gamma.com", owned_and_scoped) == "\n\nScope: Bugcrowd · Gamma"
+    assert _scope_footer("elsewhere.test", owned_and_scoped) == ""

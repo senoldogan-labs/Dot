@@ -340,7 +340,7 @@ def set_resume(path: Path, mode: ResumeMode) -> None:
 
 
 def set_judge_provider(path: Path, provider: JudgeProvider) -> None:
-    """Write ``[judge] provider``, whether the typed judge answers through TypeSafe or answers nothing, into the config
+    """Write ``[judge] provider``, whether the typed judge answers through Gemini or answers nothing, into the config
     file at ``path`` (see :func:`set_setting`)."""
     set_setting(path, "judge", "provider", provider)
 

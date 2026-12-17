@@ -1053,7 +1053,6 @@ READS: tuple[Read, ...] = (
         {"mode": "fields", "sources": ["https://example.com"], "fields": [{"name": "t", "description": "the title"}]},
         _OBSERVES,
     ),
-    _r("search_flights", {"flight": {"origin": "OUL", "destination": "HEL", "departure": "2030-01-02"}}, _OBSERVES),
     _r("watch_video", {"source": "a.mp4"}, _OBSERVES),
     _r("recon", {"target": "example.com"}, _OBSERVES),
     _r("security_scan", {"target": "example.com"}, _SCOPED),
@@ -1240,7 +1239,7 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
         REGISTRY.tools
     )
     assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
-    assert len(REGISTRY.tools) >= 121
+    assert len(REGISTRY.tools) >= 120
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:
