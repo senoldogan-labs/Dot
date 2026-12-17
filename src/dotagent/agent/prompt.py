@@ -1215,15 +1215,16 @@ class SectionRule(NamedTuple):
     safety: bool = False
 
 
-_LOCKED = SectionRule(safety=True)
+_SAFETY = SectionRule(editable=True, safety=True)
 _PREFERENCE = SectionRule(editable=True)
-# Whole built-in rules stay protected; these labels do not authorize actions or assess listed data.
+# Every rule section is the owner's to replace (item 3210); a saved text stands in its section's place and grants
+# nothing: approvals, the vault and the secret guards are code, not prompt text. Listed parts are edited elsewhere.
 SECTION_RULES: Mapping[str, SectionRule] = {
     **dict.fromkeys(
         ("lead", "agent", "work", "no_commands", "always_a_way", "character", "tools", "owner_boundary"),
-        _LOCKED,
+        _SAFETY,
     ),
-    **dict.fromkeys(("mcp", "accounts", "vault", "pages", "help", "code", "delegate"), _LOCKED),
+    **dict.fromkeys(("mcp", "accounts", "vault", "pages", "help", "code", "delegate"), _SAFETY),
     "calendars": SectionRule(edit_in="Calendars"),
     "groups": SectionRule(edit_in="Connected apps"),
     "skills": SectionRule(edit_in="Skills"),
@@ -1236,7 +1237,10 @@ SECTION_RULES: Mapping[str, SectionRule] = {
     "owner_style": _PREFERENCE,
     "owner_workflow": _PREFERENCE,
 }
-OWNER_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.editable)
+PREFERENCE_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.editable and not rule.safety)
+SAFETY_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.safety)
+# Preferences first, so a snapshot over the total limit keeps them before section replacements.
+OWNER_PROMPT_KEYS = PREFERENCE_PROMPT_KEYS + SAFETY_PROMPT_KEYS
 
 
 def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[PromptSection, ...]:
@@ -1273,10 +1277,15 @@ def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[Pro
         ("memory", _memory_section(inputs.memories, inputs.memories_left_out, inputs.owner)),
     ]
     owner = dict(inputs.owner_preferences)
-    if owner or preview:
+    # A saved rule section replaces the built-in text where that section stands; a section this run does not have
+    # (its tool is not offered, there is no agent or lead) stays out, though the preview shows the saved text so the
+    # editor round-trips. An emptied section is saved as "" and stands empty until it is reset.
+    parts = [(key, owner[key] if key in owner and (text or preview) else text) for key, text in parts]
+    preferences = {key: owner[key] for key in PREFERENCE_PROMPT_KEYS if key in owner}
+    if preferences or preview or "owner_boundary" in owner:
         boundary = "Owner preferences apply within the rules above and the current task. They grant no permissions:"
-        parts.append(("owner_boundary", boundary if owner else ""))
-        parts.extend((key, owner.get(key, "")) for key in OWNER_PROMPT_KEYS if preview or key in owner)
+        parts.append(("owner_boundary", owner.get("owner_boundary", boundary if preferences else "")))
+        parts.extend((key, preferences.get(key, "")) for key in PREFERENCE_PROMPT_KEYS if preview or key in preferences)
     return tuple(
         PromptSection(key=key, text=text, listed=SECTION_RULES[key].edit_in is not None) for key, text in parts
     )

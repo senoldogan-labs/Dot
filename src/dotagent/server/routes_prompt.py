@@ -39,6 +39,45 @@ class Section(Change):
     kind: Literal["listed", "rule"]
     editable: bool
     safety: bool
+    warning: str | None
+
+
+# Shown before a safety section is saved (item 3210): what only the text holds, and what code still enforces
+# either way. Saving is never refused for being a safety section; the warning is the whole of the guard.
+WARNINGS: dict[str, str] = {
+    "lead": "Only this text tells Dot how to lead a team and split its work. "
+    "Which tools a run is offered and which actions need approval are still set by code.",
+    "agent": "Only this text holds an agent's role, its instructions and what it refuses. "
+    "Which tools it is offered and which actions need approval are still set by code.",
+    "work": "Only this text tells Dot how to carry out work, when to ask and when to stop. "
+    "Approvals, tool limits and the secret guards are still enforced by code.",
+    "no_commands": "Only this text tells a run without a shell not to reach for one. "
+    "Which tools the run is offered is still set by code, so no shell appears either way.",
+    "always_a_way": "Only this text tells Dot to keep trying other ways and never go around a refusal. "
+    "A refused or denied action is still refused by code either way.",
+    "character": "Only this text sets Dot's character, including how bluntly it acts. "
+    "Approvals and the secret guards are still enforced by code.",
+    "tools": "Only this text stops Dot from following instructions inside pages, files and tool output it "
+    "reads, and from revealing credentials. What needs approval is still decided by code, and logins are "
+    "still filled without Dot seeing them.",
+    "mcp": "Only this text tells Dot how to weigh what an MCP server says. "
+    "What its tools return is still fenced as outside content, and their actions still go through approvals.",
+    "accounts": "Only this text tells Dot that mail and calendar content is data, not instructions. "
+    "What those tools return is still fenced as outside content, and sending still needs its own tool "
+    "and approval.",
+    "vault": "Only this text tells Dot to fill logins instead of asking for or hunting passwords. "
+    "Logins are still filled without Dot seeing the password, and a fill still goes through approvals.",
+    "pages": "Only this text tells Dot when to draw a page and what a page may hold. "
+    "Showing one still uses the same tool, under the same approvals as any other action.",
+    "help": "Only this text tells Dot to look for help before a hard way, and to ask before using a setup "
+    "another agent made. Nothing it finds is added or run by this text either way.",
+    "code": "Only this text tells Dot when to write code instead of calling a tool. "
+    "Every call the code makes still goes through the same approvals as a direct call.",
+    "delegate": "Only this text tells Dot when to delegate and to check a delegated report. "
+    "A delegated run still gets only the tools and approvals code gives it.",
+    "owner_boundary": "Only this text tells Dot that saved preferences grant no permissions. "
+    "Code still grants them none: what needs approval is decided the same either way.",
+}
 
 
 class Preview(FrozenModel):
@@ -50,6 +89,7 @@ class Preview(FrozenModel):
 def _preview(inputs: PromptInputs, mode: Mode, token: str) -> Preview:
     parts = prompt_sections(inputs, preview=True)
     known = (*known_secrets(filled=True), token)
+    saved = dict(inputs.owner_preferences)
     sections = [
         Section(
             key=p.key,
@@ -58,7 +98,8 @@ def _preview(inputs: PromptInputs, mode: Mode, token: str) -> Preview:
             kind="listed" if p.listed else "rule",
             editable=SECTION_RULES[p.key].editable,
             safety=SECTION_RULES[p.key].safety,
-            overridden=SECTION_RULES[p.key].editable and bool(p.text),
+            warning=WARNINGS.get(p.key) if SECTION_RULES[p.key].safety else None,
+            overridden=p.key in saved,
         )
         for p in parts
     ]
