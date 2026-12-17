@@ -864,6 +864,19 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 3), .completed, "a second tap folds them back")
     }
 
+    /// Item 3139: use the same chat and run for both sides of the check. Opening the steps replaces the live
+    /// status with a fold button, so the bubble must then be visible to the test, not just hidden from accessibility.
+    @MainActor
+    func testTheLiveLineReplacesTheTypingBubble() {
+        let app = launch("n2-thinking", defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-toolCallMode", "hideAll"])
+        let line = app.buttons["work.line"]
+        let typing = app.descendants(matching: .any)["chat.typing"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertFalse(typing.exists)
+        line.tap()
+        XCTAssertTrue(typing.waitForExistence(timeout: 5))
+    }
+
     /// Item 2240: with the steps opened from the live line while the model thinks, the stream's "Thinking" row stands
     /// alone; the line under it only folds the steps back (the owner's shot of two "Thinking" rows, 2026-11-30).
     func testWithTheStepsOpenTheThinkingIsSaidOnce() {

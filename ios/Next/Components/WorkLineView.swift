@@ -117,6 +117,25 @@ func workLineMoves(_ now: WorkNow) -> Bool {
     }
 }
 
+/// What actually stands under this run (item 3139). The fold button has the live line's tap target, not its status.
+enum ChatWorkLine: Equatable, Sendable {
+    case live
+    case fold
+    case waiting(words: String, canEnd: Bool)
+    case none
+}
+
+/// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
+/// always need the live line, even with steps visible (item 1919). The answer in sight speaks for itself.
+func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
+    if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
+        return .waiting(words: words, canEnd: step.tool == "wait_until")
+    }
+    if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
+    if now == .writing { return .none }
+    return linesTheWork || now == .queued || now == .typing ? .live : .none
+}
+
 /// The live line: the bot's face, the words shimmering with "…", a soft fade when the words change.
 /// It is a button: beside the steps a tap shows the chat's steps, a second folds them back; with "Show steps" off (a
 /// `speaker`) it opens the chat's This chat sheet, whose switch shows them (item 2128: off shows no step at all).
