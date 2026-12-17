@@ -294,6 +294,35 @@ final class ChatRulesTests: XCTestCase {
         ])
     }
 
+    func testMarkdownHelperBoundariesKeepNestingFencesTablesAndQuoteFlush() {
+        let markdown: String = [
+            "- top",
+            "  * nested",
+            "\t+ tabbed",
+            "          1) capped",
+            "> note",
+            "  after quote",
+            "- - -",
+            "| A | B |",
+            "|---|---|",
+            "| 1 | 2 | 3 |",
+            "~~~",
+            "plain",
+            "~~~",
+        ].joined(separator: "\n")
+        XCTAssertEqual(markdownBlocks(markdown), [
+            .listItem(depth: 0, number: nil, text: "top"),
+            .listItem(depth: 1, number: nil, text: "nested"),
+            .listItem(depth: 2, number: nil, text: "tabbed"),
+            .listItem(depth: 4, number: 1, text: "capped"),
+            .quote("note"),
+            .paragraph("after quote"),
+            .rule,
+            .table(header: ["A", "B"], rows: [["1", "2"]]),
+            .code(language: "", text: "plain"),
+        ])
+    }
+
     func testAHelpersTitleIsItsFirstSentenceWithoutIdsAndAtMostFortyCharacters() {
         XCTAssertEqual(shortTitle("wait for the test, then say done"), "Wait for the test, then say done")
         XCTAssertEqual(shortTitle("Check run_ab12cd for errors. Then report."), "Check for errors")

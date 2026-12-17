@@ -54,108 +54,155 @@ public func readGrowing(_ previous: GrowingMarkdown?, _ text: String) -> Growing
     return GrowingMarkdown(text: text, blocks: blocks, starts: starts)
 }
 
+private typealias LinedBlock = (block: MarkdownBlock, line: Int)
+
+/// Lines of a paragraph or block quote still being gathered, with the index of its opening line.
+private enum OpenBlock {
+    case paragraph(line: Int, lines: [String])
+    case quote(line: Int, lines: [String])
+}
+
 /// The blocks of `markdown` with the index of the line each begins on.
-private func linedBlocks(_ markdown: String) -> [(block: MarkdownBlock, line: Int)] {
-    var blocks: [(block: MarkdownBlock, line: Int)] = []
-    var paragraph: [String] = []
-    var paragraphLine: Int = 0
-    var quote: [String] = []
-    var quoteLine: Int = 0
+private func linedBlocks(_ markdown: String) -> [LinedBlock] {
     let lines: [String] = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+    var blocks: [LinedBlock] = []
+    var open: OpenBlock? = nil
     var index: Int = 0
-
-    func flushParagraph() {
-        if !paragraph.isEmpty { blocks.append((.paragraph(paragraph.joined(separator: "\n")), paragraphLine)) }
-        paragraph = []
-    }
-    func flushQuote() {
-        if !quote.isEmpty { blocks.append((.quote(quote.joined(separator: "\n")), quoteLine)) }
-        quote = []
-    }
-
     while index < lines.count {
         let line: String = lines[index]
         let trimmed: String = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-            flushParagraph()
-            flushQuote()
-            let start: Int = index
-            let fence: String = String(trimmed.prefix(3))
-            let language: String = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-            var code: [String] = []
-            index += 1
-            while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
-                code.append(lines[index])
-                index += 1
-            }
-            blocks.append((.code(language: language, text: code.joined(separator: "\n")), start))
-            index += 1
-            continue
-        }
         if trimmed.isEmpty {
-            flushParagraph()
-            flushQuote()
+            if let pending: OpenBlock = open { blocks.append(finishedBlock(pending)) }
+            open = nil
             index += 1
-            continue
-        }
-        if let heading: (Int, String) = headingOf(trimmed) {
-            flushParagraph()
-            flushQuote()
-            blocks.append((.heading(level: heading.0, text: heading.1), index))
+        } else if let standalone = standaloneBlockOf(lines, at: index, line: line, trimmed: trimmed) {
+            if let pending: OpenBlock = open { blocks.append(finishedBlock(pending)) }
+            open = nil
+            blocks.append((block: standalone.block, line: index))
+            index = standalone.next
+        } else if trimmed.hasPrefix(">") {
+            let next = quoteLine(open, trimmed: trimmed, at: index)
+            if let flushed: LinedBlock = next.flushed { blocks.append(flushed) }
+            open = next.open
             index += 1
-            continue
-        }
-        if isRule(trimmed) {
-            flushParagraph()
-            flushQuote()
-            blocks.append((.rule, index))
+        } else {
+            let next = plainLine(open, last: blocks.last, line: line, trimmed: trimmed, at: index)
+            if let flushed: LinedBlock = next.flushed { blocks.append(flushed) }
+            if let continued: LinedBlock = next.continued { blocks[blocks.count - 1] = continued }
+            open = next.open
             index += 1
-            continue
         }
-        if trimmed.hasPrefix(">") {
-            flushParagraph()
-            if quote.isEmpty { quoteLine = index }
-            quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-            index += 1
-            continue
-        }
-        if trimmed.hasPrefix("|"), index + 1 < lines.count, isTableRule(lines[index + 1]) {
-            flushParagraph()
-            flushQuote()
-            let start: Int = index
-            let header: [String] = cells(trimmed)
-            var rows: [[String]] = []
-            index += 2
-            while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
-                let row: [String] = cells(lines[index].trimmingCharacters(in: .whitespaces))
-                rows.append(Array((row + Array(repeating: "", count: max(0, header.count - row.count))).prefix(header.count)))
-                index += 1
-            }
-            blocks.append((.table(header: header, rows: rows), start))
-            continue
-        }
-        if let item: (Int?, String) = listItemOf(trimmed) {
-            flushParagraph()
-            flushQuote()
-            let indent: Int = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-            blocks.append((.listItem(depth: min(indent / 2, 4), number: item.0, text: item.1), index))
-            index += 1
-            continue
-        }
-        flushQuote()
-        // A line that continues a list item (indented, no marker) belongs to the item.
-        if paragraph.isEmpty, let last = blocks.last, case .listItem(let depth, let number, let text) = last.block, line.hasPrefix("  ") {
-            blocks[blocks.count - 1] = (.listItem(depth: depth, number: number, text: text + "\n" + trimmed), last.line)
-            index += 1
-            continue
-        }
-        if paragraph.isEmpty { paragraphLine = index }
-        paragraph.append(trimmed)
+    }
+    if let pending: OpenBlock = open { blocks.append(finishedBlock(pending)) }
+    return blocks
+}
+
+/// Turns an open paragraph or block quote into its finished `MarkdownBlock` paired with its opening line index.
+private func finishedBlock(_ open: OpenBlock) -> LinedBlock {
+    switch open {
+    case .paragraph(let line, let lines):
+        return (block: .paragraph(lines.joined(separator: "\n")), line: line)
+    case .quote(let line, let lines):
+        return (block: .quote(lines.joined(separator: "\n")), line: line)
+    }
+}
+
+/// Returns the updated quote state for a `>` line, flushing an open paragraph first when a quote begins right under it.
+private func quoteLine(_ open: OpenBlock?, trimmed: String, at line: Int) -> (flushed: LinedBlock?, open: OpenBlock) {
+    let text: String = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+    if case .quote(let start, let lines) = open {
+        return (flushed: nil, open: .quote(line: start, lines: lines + [text]))
+    }
+    return (flushed: open.map { finishedBlock($0) }, open: .quote(line: line, lines: [text]))
+}
+
+/// Returns the paragraph state with `text` added, continuing an open paragraph or starting a new one at `line`.
+private func paragraphLine(_ open: OpenBlock?, text: String, at line: Int) -> OpenBlock {
+    if case .paragraph(let start, let lines) = open {
+        return .paragraph(line: start, lines: lines + [text])
+    }
+    return .paragraph(line: line, lines: [text])
+}
+
+/// Resolves a non-empty plain line into any flushed quote, an updated trailing list item, or the next paragraph state.
+private func plainLine(
+    _ open: OpenBlock?, last: LinedBlock?, line: String, trimmed: String, at index: Int
+) -> (flushed: LinedBlock?, continued: LinedBlock?, open: OpenBlock?) {
+    var flushed: LinedBlock? = nil
+    var active: OpenBlock? = open
+    if let pending: OpenBlock = active, case .quote = pending {
+        flushed = finishedBlock(pending)
+        active = nil
+    }
+    let effectiveLast: LinedBlock? = flushed ?? last
+    if active == nil, let continued: LinedBlock = continuedListItem(effectiveLast, line: line, trimmed: trimmed) {
+        return (flushed: flushed, continued: continued, open: nil)
+    }
+    return (flushed: flushed, continued: nil, open: paragraphLine(active, text: trimmed, at: index))
+}
+
+/// Reads a block starting on `lines[index]` that closes any open paragraph or quote (fenced code, heading, rule,
+/// table, or list item, in precedence order), returning the block and the next line index to inspect.
+private func standaloneBlockOf(
+    _ lines: [String], at index: Int, line: String, trimmed: String
+) -> (block: MarkdownBlock, next: Int)? {
+    if let code = fencedCodeOf(lines, from: index, trimmed: trimmed) { return code }
+    if let heading: (Int, String) = headingOf(trimmed) {
+        return (block: .heading(level: heading.0, text: heading.1), next: index + 1)
+    }
+    if isRule(trimmed) { return (block: .rule, next: index + 1) }
+    if let table = tableOf(lines, from: index, trimmed: trimmed) { return table }
+    if let item: MarkdownBlock = listBlockOf(line: line, trimmed: trimmed) {
+        return (block: item, next: index + 1)
+    }
+    return nil
+}
+
+/// Reads a fenced code block opening at `start` (` ``` ` or `~~~`) through its closing fence or the end of `lines` so
+/// an unfinished streamed answer still shows its code, returning the block and the next line index.
+private func fencedCodeOf(_ lines: [String], from start: Int, trimmed: String) -> (block: MarkdownBlock, next: Int)? {
+    guard trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") else { return nil }
+    let fence: String = String(trimmed.prefix(3))
+    let language: String = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+    var code: [String] = []
+    var index: Int = start + 1
+    while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+        code.append(lines[index])
         index += 1
     }
-    flushParagraph()
-    flushQuote()
-    return blocks
+    return (block: .code(language: language, text: code.joined(separator: "\n")), next: index + 1)
+}
+
+/// Reads a pipe table whose header is `lines[start]` and whose rule is `lines[start + 1]`, normalizing each body row
+/// to the header's column count and returning the block with the first line index after the table.
+private func tableOf(_ lines: [String], from start: Int, trimmed: String) -> (block: MarkdownBlock, next: Int)? {
+    guard trimmed.hasPrefix("|"), start + 1 < lines.count, isTableRule(lines[start + 1]) else { return nil }
+    let header: [String] = cells(trimmed)
+    var rows: [[String]] = []
+    var index: Int = start + 2
+    while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
+        let row: [String] = cells(lines[index].trimmingCharacters(in: .whitespaces))
+        rows.append(Array((row + Array(repeating: "", count: max(0, header.count - row.count))).prefix(header.count)))
+        index += 1
+    }
+    return (block: .table(header: header, rows: rows), next: index)
+}
+
+/// Reads a bullet or ordered list item from `line` (`trimmed` stripped of horizontal whitespace), measuring its
+/// nesting depth (`0...4`) from leading spaces and tabs so nested items indent under their parent.
+private func listBlockOf(line: String, trimmed: String) -> MarkdownBlock? {
+    guard let item: (Int?, String) = listItemOf(trimmed) else { return nil }
+    let indent: Int = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+    return .listItem(depth: min(indent / 2, 4), number: item.0, text: item.1)
+}
+
+/// Returns `last` with `trimmed` appended on a new line when `line` is two-space indented and `last` is a list item,
+/// so a wrapped continuation line without its own marker stays inside that item.
+private func continuedListItem(_ last: LinedBlock?, line: String, trimmed: String) -> LinedBlock? {
+    guard line.hasPrefix("  "), let last, case .listItem(let depth, let number, let text) = last.block else {
+        return nil
+    }
+    return (block: .listItem(depth: depth, number: number, text: text + "\n" + trimmed), line: last.line)
 }
 
 private func headingOf(_ line: String) -> (Int, String)? {
