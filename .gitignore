@@ -54,3 +54,6 @@ roadmap/INDEX.md
 # The native Mac workspace
 desktop/.build/
 desktop/.swiftpm/
+
+# Dot Pair's build output (item 3137)
+pair/.build/

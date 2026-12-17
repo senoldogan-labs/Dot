@@ -1,5 +1,5 @@
-"""Which browser test files a change can break (item 3040): the tests a pull request runs on the owner's Mac right
-before it merges (scripts/merge_pr.py), and the night's whole run (scripts/browser_local.py).
+"""Which browser test files a change can break (item 3040): the tests to run by hand for a change
+(`scripts/browser_local.py plan`; since item 3190 no browser test runs before a merge), and the night's whole run.
 
 A browser test is one the browser suite runs: ``-m "browser and not live and not internet and not hosted and not
 desktop"`` (:data:`MARKS`). The unit of selection is the test file, as the gate's (scripts/test_impact.py), whose rules
