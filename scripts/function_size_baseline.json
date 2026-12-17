@@ -101,12 +101,6 @@
       "name": "Store.create_run",
       "lines": 153,
       "statements": 17
-    },
-    {
-      "file": "src/dotagent/policy/shell.py",
-      "name": "_read",
-      "lines": 128,
-      "statements": 104
     }
   ],
   "javascript": [

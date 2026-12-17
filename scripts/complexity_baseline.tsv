@@ -48,7 +48,6 @@ src/dotagent/policy/shell.py::_assess_reader	14
 src/dotagent/policy/shell.py::_assess_simple	13
 src/dotagent/policy/shell.py::_closing_paren	18
 src/dotagent/policy/shell.py::_names_by_a_built_name	12
-src/dotagent/policy/shell.py::_read	24
 src/dotagent/policy/shell.py::_read_switches	15
 src/dotagent/policy/shell.py::_walked_roots	17
 src/dotagent/previews/paths.py::_in_workspace	13
