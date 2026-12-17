@@ -96,7 +96,6 @@ src/dotagent/server/routes_data.py::memories_router	30
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_data.py::schedules_router	21
 src/dotagent/server/routes_files.py::files_router	21
-src/dotagent/server/routes_gallery.py::gallery_router	20
 src/dotagent/server/routes_keys.py::keys_router	25
 src/dotagent/server/routes_mcp.py::mcp_router	98
 src/dotagent/server/routes_mcp.py::mcp_router.add_server	11
@@ -110,7 +109,6 @@ src/dotagent/server/routes_runs.py::runs_router	56
 src/dotagent/server/routes_system.py::system_router	81
 src/dotagent/server/routes_talk.py::talk_router	14
 src/dotagent/server/routes_teach.py::teach_router	15
-src/dotagent/server/routes_threads.py::threads_router	28
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_vaultitems.py::vault_items_router	14
 src/dotagent/server/routes_voice.py::voice_router	12
