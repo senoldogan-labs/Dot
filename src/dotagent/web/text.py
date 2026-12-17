@@ -14,6 +14,7 @@ from dotagent.core.text import without_trailing_blanks
 from dotagent.core.types import FrozenModel
 
 type DocumentKind = Literal["html", "pdf", "text", "binary"]
+type _PieceKind = Literal["text", "raw", "marker", "break"]
 type _TokenKind = Literal["text", "raw", "marker", "break", "link_open", "link_close"]
 
 
@@ -27,6 +28,16 @@ class ReadablePage(FrozenModel):
 class _Token:
     kind: _TokenKind
     value: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RenderState:
+    # The index of the last part that holds more than white space: a link has words when one stands after its own part,
+    # which is asked once per link without joining what follows it (item 692).
+    last_words: int = -1
+    last: str = ""
+    newlines: int = 0
+    at_marker: bool = False
 
 
 _HTML_TYPES: frozenset[str] = frozenset({"text/html", "application/xhtml+xml"})
@@ -230,55 +241,79 @@ def _trailing_newlines(value: str, before: int) -> int:
     return before + len(value) if not stripped else len(value) - len(stripped)
 
 
+def _closed_link(href: str, start: int, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """The closing Markdown tail for a link opened at ``start``, or ``None`` when no words stood inside it."""
+    if state.last_words <= start:
+        return None, state
+    return f"]({href})", _RenderState(last_words=index, last=state.last, newlines=0, at_marker=state.at_marker)
+
+
+def _render_break(value: str, state: _RenderState) -> tuple[str | None, _RenderState]:
+    """The missing line breaks ``value`` asks for at this point, suppressed right after a list marker."""
+    missing: int = int(value) - state.newlines
+    if missing <= 0 or state.at_marker:
+        return None, state
+    newlines: int = state.newlines + missing
+    return "\n" * missing, _RenderState(last_words=state.last_words, last="\n", newlines=newlines, at_marker=False)
+
+
+def _render_marker(value: str, state: _RenderState, index: int) -> tuple[str, _RenderState]:
+    """A list item marker and the state that keeps the item's first line on the marker's line."""
+    last_words: int = index if value.strip() else state.last_words
+    return value, _RenderState(last_words=last_words, last=" ", newlines=0, at_marker=True)
+
+
+def _render_raw(value: str, state: _RenderState, index: int) -> tuple[str, _RenderState]:
+    """Literal preformatted or structural text and the state after appending it."""
+    last_words: int = index if value.strip() else state.last_words
+    newlines: int = _trailing_newlines(value, state.newlines)
+    last: str = value[-1:] or state.last
+    return value, _RenderState(last_words=last_words, last=last, newlines=newlines, at_marker=False)
+
+
+def _render_text(value: str, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """Normalised inline text with leading spaces dropped at the start or after whitespace."""
+    trimmed: str = value.lstrip(" ") if state.last in ("", " ", "\n") else value
+    if not trimmed:
+        return None, state
+    last_words: int = index if trimmed.strip() else state.last_words
+    return trimmed, _RenderState(last_words=last_words, last=trimmed[-1], newlines=0, at_marker=False)
+
+
+def _render_piece(kind: _PieceKind, value: str, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """The piece a non-link token appends at ``index`` and the state after it."""
+    match kind:
+        case "break":
+            return _render_break(value, state)
+        case "marker":
+            return _render_marker(value, state, index)
+        case "raw":
+            return _render_raw(value, state, index)
+        case "text":
+            return _render_text(value, state, index)
+
+
 def _render(tokens: Sequence[_Token]) -> str:
     """Text from tokens. A break asks for at least that many line breaks at this point rather than adding them, and
     the first line of a list item stays on the line of its marker."""
     parts: list[str] = []
     open_links: list[int] = []
-    # The index of the last part that holds more than white space: a link has words when one stands after its own part,
-    # which is asked once per link without joining what follows it (item 692).
-    last_words: int = -1
-    last: str = ""
-    newlines: int = 0
-    at_marker: bool = False
+    state: _RenderState = _RenderState()
     for token in tokens:
-        match token.kind:
-            case "link_open":
-                open_links.append(len(parts))
-                parts.append("")
-            case "link_close":
-                if open_links:
-                    start: int = open_links.pop()
-                    if last_words > start:
-                        parts[start] = "["
-                        parts.append(f"]({token.value})")
-                        last_words = len(parts) - 1
-                        newlines = 0
-            case "break":
-                missing: int = int(token.value) - newlines
-                if missing > 0 and not at_marker:
-                    parts.append("\n" * missing)
-                    newlines += missing
-                    last = "\n"
-            case "marker":
-                parts.append(token.value)
-                if token.value.strip():
-                    last_words = len(parts) - 1
-                newlines, last, at_marker = 0, " ", True
-            case "raw":
-                parts.append(token.value)
-                if token.value.strip():
-                    last_words = len(parts) - 1
-                newlines = _trailing_newlines(token.value, newlines)
-                last = token.value[-1:] or last
-                at_marker = False
-            case "text":
-                value: str = token.value.lstrip(" ") if last in ("", " ", "\n") else token.value
-                if value:
-                    parts.append(value)
-                    if value.strip():
-                        last_words = len(parts) - 1
-                    newlines, last, at_marker = 0, value[-1], False
+        if token.kind == "link_open":
+            open_links.append(len(parts))
+            parts.append("")
+        elif token.kind == "link_close":
+            if open_links:
+                start: int = open_links.pop()
+                tail, state = _closed_link(token.value, start, state, len(parts))
+                if tail is not None:
+                    parts[start] = "["
+                    parts.append(tail)
+        else:
+            piece, state = _render_piece(token.kind, token.value, state, len(parts))
+            if piece is not None:
+                parts.append(piece)
     joined: str = "".join(parts)
     return _BLANK_RUNS.sub("\n\n", without_trailing_blanks(joined)).strip()
 

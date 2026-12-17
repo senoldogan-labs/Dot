@@ -75,9 +75,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "Custom providers (`[providers.*]`, item 1949)": Place(
         "docs/models.md", "src/dotagent/server/static/js/views/keys.js"
     ),
-    "Flight search (`search_flights`, items 2146 and 2171)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/tools.js"
-    ),
     "Loading a browser extension (`browser_extension_load`, item 2322)": Place(
         "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
     ),
