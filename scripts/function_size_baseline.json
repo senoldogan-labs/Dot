@@ -19,12 +19,6 @@
       "statements": 1
     },
     {
-      "file": "src/dotagent/server/routes_runs.py",
-      "name": "runs_router",
-      "lines": 613,
-      "statements": 4
-    },
-    {
       "file": "src/dotagent/server/routes_system.py",
       "name": "system_router",
       "lines": 288,
@@ -59,12 +53,6 @@
       "name": "run_daemon",
       "lines": 273,
       "statements": 127
-    },
-    {
-      "file": "src/dotagent/server/routes_data.py",
-      "name": "schedules_router",
-      "lines": 203,
-      "statements": 5
     },
     {
       "file": "src/dotagent/agent/manager.py",
