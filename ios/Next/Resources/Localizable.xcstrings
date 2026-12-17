@@ -7052,6 +7052,17 @@
         }
       }
     },
+    "Dot needs this for its desktop tools on your Mac.": {
+      "comment": "System: what a missing Mac grant enables",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un Mac'indeki masaüstü araçları için buna ihtiyacı var."
+          }
+        }
+      }
+    },
     "Dot needs you": {
       "comment": "Live viewer: banner over the picture while Dot waits on the owner's answer (web watch.dotNeedsYou)\nPush kind: an approval or a question waits",
       "localizations": {
@@ -9272,6 +9283,17 @@
         }
       }
     },
+    "Grant these on your Mac in System Settings › Privacy & Security. This phone cannot grant them.": {
+      "comment": "System: missing Mac grants are given on the Mac, not from the phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunları Mac'inde Sistem Ayarları › Gizlilik ve Güvenlik bölümünden ver. Bu telefon bunları veremez."
+          }
+        }
+      }
+    },
     "Graphite": {
       "comment": "Appearance › Theme: neutral greys with a white action, the default",
       "localizations": {
@@ -11001,6 +11023,28 @@
         }
       }
     },
+    "Lets Dot see and control apps on your Mac.": {
+      "comment": "System: what the Accessibility grant enables",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un Mac'indeki uygulamaları görmesini ve denetlemesini sağlar."
+          }
+        }
+      }
+    },
+    "Lets Dot see your Mac's screen.": {
+      "comment": "System: what the Screen Recording grant enables",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un Mac'inin ekranını görmesini sağlar."
+          }
+        }
+      }
+    },
     "Library": {
       "comment": "Bot chat menu: the files and pages this bot made",
       "localizations": {
@@ -11511,6 +11555,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'e kısa bakış"
+          }
+        }
+      }
+    },
+    "Mac permissions missing": {
+      "comment": "System section: Mac privacy grants Dot does not have",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksik Mac izinleri"
           }
         }
       }

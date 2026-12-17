@@ -5,6 +5,23 @@ private var systemPlace: String {
     String(localized: "Settings › System", comment: "Where on the Mac: the System page")
 }
 
+/// One Mac privacy permission still missing (item 3285): the daemon's pane name and its title for it.
+struct MissingPermission: Equatable, Identifiable {
+    let pane: String
+    let title: String
+    var id: String { pane }
+}
+
+/// The missing panes in the daemon's order, each once, titled as the daemon titles it; a pane the daemon sent no
+/// title for keeps its own name. Empty when every grant is there.
+func missingPermissions(_ view: PermissionsView) -> [MissingPermission] {
+    var seen: Set<String> = []
+    return view.panes.compactMap { pane in
+        guard seen.insert(pane).inserted else { return nil }
+        return MissingPermission(pane: pane, title: view.titles[pane] ?? pane)
+    }
+}
+
 struct SystemChecksPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var checks: Loadable<[SystemCheck]> = .loading
@@ -57,7 +74,7 @@ private enum RestartProgress: Equatable {
 struct SystemRestartRow: View {
     let reconnected: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
-    @State private var availability: Loadable<RestartAvailability> = .loading
+    @State private var availability: Loadable<PermissionsView> = .loading
     @State private var confirming: Bool = false
     @State private var progress: RestartProgress = .idle
 
@@ -66,27 +83,30 @@ struct SystemRestartRow: View {
     }
 
     var body: some View {
-        GroupedSection(header: nil, footer: nil) {
-            NavigationRow(systemImage: "stethoscope",
-                          title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist"),
-                          description: nil, detail: nil) { SystemChecksPage() }
-            switch availability {
-            case .loaded(let permissions):
-                if permissions.service {
-                    Button { confirming = true } label: {
-                        ListRow(systemImage: "arrow.clockwise", title: title, description: nil, accessory: .none)
+        Group {
+            GroupedSection(header: nil, footer: nil) {
+                NavigationRow(systemImage: "stethoscope",
+                              title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist"),
+                              description: nil, detail: nil) { SystemChecksPage() }
+                switch availability {
+                case .loaded(let permissions):
+                    if permissions.service {
+                        Button { confirming = true } label: {
+                            ListRow(systemImage: "arrow.clockwise", title: title, description: nil, accessory: .none)
+                        }
+                        .buttonStyle(RowPressStyle())
+                        .disabled(progress.busy)
+                    } else if let problem = permissions.serviceProblem {
+                        FailureBanner(failure: .other(problem), macPlace: systemPlace, retry: { Task { await load() } })
                     }
-                    .buttonStyle(RowPressStyle())
-                    .disabled(progress.busy)
-                } else if let problem = permissions.serviceProblem {
-                    FailureBanner(failure: .other(problem), macPlace: systemPlace, retry: { Task { await load() } })
+                case .failed(let failure):
+                    FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await load() } })
+                case .loading:
+                    EmptyView()
                 }
-            case .failed(let failure):
-                FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await load() } })
-            case .loading:
-                EmptyView()
+                restartStatus
             }
-            restartStatus
+            missingSection
         }
         .task { await load() }
         .confirmationDialog(
@@ -119,8 +139,38 @@ struct SystemRestartRow: View {
         }
     }
 
+    /// The Mac grants Dot is missing, by the daemon's titles (item 3285): nothing when all are granted. Read only:
+    /// granting happens on the Mac, so the phone neither asks macOS nor opens a pane there.
+    @ViewBuilder private var missingSection: some View {
+        if case .loaded(let permissions) = availability {
+            let missing: [MissingPermission] = missingPermissions(permissions)
+            if !missing.isEmpty {
+                GroupedSection(
+                    header: String(localized: "Mac permissions missing", comment: "System section: Mac privacy grants Dot does not have"),
+                    footer: String(localized: "Grant these on your Mac in System Settings › Privacy & Security. This phone cannot grant them.", comment: "System: missing Mac grants are given on the Mac, not from the phone")
+                ) {
+                    ForEach(missing) { permission in
+                        ListRow(systemImage: "lock.shield", title: permission.title,
+                                description: enables(permission.pane), accessory: .none)
+                    }
+                }
+            }
+        }
+    }
+
+    private func enables(_ pane: String) -> String {
+        switch pane {
+        case "accessibility":
+            String(localized: "Lets Dot see and control apps on your Mac.", comment: "System: what the Accessibility grant enables")
+        case "screen_recording":
+            String(localized: "Lets Dot see your Mac's screen.", comment: "System: what the Screen Recording grant enables")
+        default:
+            String(localized: "Dot needs this for its desktop tools on your Mac.", comment: "System: what a missing Mac grant enables")
+        }
+    }
+
     private func load() async {
-        availability = await model.read { api throws(DaemonRequestError) in try await api.restartAvailability() }
+        availability = await model.read { api throws(DaemonRequestError) in try await api.desktopPermissions() }
     }
 
     private func restart() async {

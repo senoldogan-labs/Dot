@@ -388,7 +388,7 @@
                 return (200, #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":true}"#)
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
-            case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
+            case ("GET", "/api/desktop/permissions"): return (200, #"{"program":"Dot","accessibility":false,"input_events":true,"screen_recording":false,"panes":["accessibility","screen_recording"],"titles":{"accessibility":"Accessibility","screen_recording":"Screen & System Audio Recording"},"service":true,"service_problem":null}"#)
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)

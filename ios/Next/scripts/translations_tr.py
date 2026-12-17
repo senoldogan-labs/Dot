@@ -20,6 +20,12 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    # Item 3285: missing Mac permissions on the phone's System page.
+    "Mac permissions missing": "Eksik Mac izinleri",
+    "Grant these on your Mac in System Settings › Privacy & Security. This phone cannot grant them.": "Bunları Mac'inde Sistem Ayarları › Gizlilik ve Güvenlik bölümünden ver. Bu telefon bunları veremez.",
+    "Lets Dot see and control apps on your Mac.": "Dot'un Mac'indeki uygulamaları görmesini ve denetlemesini sağlar.",
+    "Lets Dot see your Mac's screen.": "Dot'un Mac'inin ekranını görmesini sağlar.",
+    "Dot needs this for its desktop tools on your Mac.": "Dot'un Mac'indeki masaüstü araçları için buna ihtiyacı var.",
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın.",
     "Task finished.": "Görev tamamlandı.",
     "Made an image.": "Bir görsel oluşturdu.",

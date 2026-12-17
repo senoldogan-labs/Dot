@@ -22,9 +22,11 @@ The frequency labels below are estimates, not measured usage. A one-time setup s
   (`docs/operations.md:41–68,83–102`; `src/dotagent/dot_app.c`). A phone cannot grant the Mac's
   [Accessibility](https://support.apple.com/en-ie/guide/mac-help/mh43185/mac) or
   [Screen Recording](https://support.apple.com/en-euro/guide/mac-help/mchld6aa7d23/mac) permission. The backend reports Mac status and missing panes
-  (`src/dotagent/server/routes_system.py:835–864`); the phone’s response type decodes only service state and problem
-  (`ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+System.swift:10–16`). Explain why a permission is needed and guide the
-  owner to the Mac. Do not broaden access or promise existing grants will carry over.
+  (`src/dotagent/server/routes_system.py:835–864`); since item 3285 the phone decodes that answer whole
+  (`PermissionsView` in `ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+System.swift`) and its Health and version
+  page names each missing pane by the daemon's title, says what it enables, and guides the owner to grant it on the
+  Mac in System Settings › Privacy & Security, read-only. Granting itself still needs the Mac. Do not broaden
+  access or promise existing grants will carry over.
 - **P0: Ordinary use wherever it starts.** Preserve chat, live watching, owner approval, stopping and recovery on the
   phone, and keep the selected chat and its work when the link drops. A phone key deliberately limited by the daemon
   should show the limit rather than silently claim success. These are exit checks.
