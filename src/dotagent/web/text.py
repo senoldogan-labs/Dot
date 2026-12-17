@@ -119,6 +119,8 @@ _LIST_TAGS: frozenset[str] = frozenset({"ul", "ol", "li"})
 _TABLE_TAGS: frozenset[str] = frozenset({"tr", "td", "th"})
 _INLINE_TAGS: frozenset[str] = frozenset({"a", "img", "code"})
 _METADATA_TAGS: frozenset[str] = frozenset({"title", "base", "meta"})
+_CLOSE_DOUBLE_BREAKS: frozenset[str] = _PARAGRAPH_TAGS | _HEADINGS
+_CLOSE_SINGLE_BREAKS: frozenset[str] = _LINE_TAGS | _LIST_TAGS | {"tr"}
 _MAIN_TAGS: frozenset[str] = frozenset({"main", "article"})
 _UNUSABLE_LINKS: tuple[str, ...] = ("#", "javascript:", "data:", "tel:", "sms:", "about:", "vbscript:")
 _LINK_SCHEMES: frozenset[str] = frozenset({"http", "https", "mailto"})
@@ -224,6 +226,24 @@ def _tag_break(tag: str) -> int:
     if tag in _LINE_TAGS or tag == "br":
         return 1
     return 0
+
+
+def _close_break(tag: str) -> int:
+    """The line breaks a closing block, heading, row or list tag asks for, or ``0`` for other tags."""
+    if tag in _CLOSE_DOUBLE_BREAKS:
+        return 2
+    if tag in _CLOSE_SINGLE_BREAKS:
+        return 1
+    return 0
+
+
+def _close_code(tag: str, pre_depth: int) -> tuple[int, _Token | None, int]:
+    """Updated ``pre`` depth, closing token and trailing break count for ``</pre>`` or ``</code>``."""
+    if tag == "pre" and pre_depth > 0:
+        return pre_depth - 1, _Token("raw", "\n```"), 2
+    if tag == "code" and pre_depth == 0:
+        return 0, _Token("text", "`"), 0
+    return pre_depth, None, 0
 
 
 def _meta_description(attributes: dict[str, str]) -> str:
@@ -468,32 +488,35 @@ class _Reader(HTMLParser):
             self._main_stack.pop()
 
     def _close(self, tag: str) -> None:
-        if tag in ("li", "ul", "ol"):
-            self._pending_item = None
-        if tag in _HEADINGS:
-            self._in_heading = False
-            self._break(2)
-        elif tag in _PARAGRAPH_TAGS:
-            self._break(2)
-        elif tag in _LINE_TAGS or tag in ("tr", "li"):
-            self._break(1)
-        elif tag in ("ul", "ol"):
-            if self._list_stack:
-                self._list_stack.pop()
-            self._break(1)
-        elif tag == "pre" and self._pre_depth:
-            self._pre_depth -= 1
-            self._emit(_Token("raw", "\n```"))
-            self._break(2)
-        elif tag == "code" and not self._pre_depth:
-            self._emit(_Token("text", "`"))
-        elif tag == "a" and self._link_stack:
-            href: str = self._link_stack.pop()
-            if href:
-                self._emit(_Token("link_close", href))
+        if lines := _close_break(tag):
+            self._close_structure(tag, lines)
+        elif tag in ("pre", "code"):
+            self._close_code_tag(tag)
+        elif tag == "a":
+            self._close_link()
         elif tag == "title" and self._in_title:
             self._in_title = False
             self._title_done = True
+
+    def _close_structure(self, tag: str, lines: int) -> None:
+        if tag in _LIST_TAGS:
+            self._pending_item = None
+            if tag in ("ul", "ol") and self._list_stack:
+                self._list_stack.pop()
+        elif tag in _HEADINGS:
+            self._in_heading = False
+        self._break(lines)
+
+    def _close_code_tag(self, tag: str) -> None:
+        self._pre_depth, token, lines = _close_code(tag, self._pre_depth)
+        if token is not None:
+            self._emit(token)
+        if lines:
+            self._break(lines)
+
+    def _close_link(self) -> None:
+        if self._link_stack and (href := self._link_stack.pop()):
+            self._emit(_Token("link_close", href))
 
     def handle_data(self, data: str) -> None:
         visible: str = _INVISIBLE.sub("", data)
