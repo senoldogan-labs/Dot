@@ -335,10 +335,10 @@ struct ChatListView: View {
             }
             let grouped: ChatListSections = chatListSections(rows)
             section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
-            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou)
-            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working)
-            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent)
-            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork)
+            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, identifier: "chats.section.needsYou")
+            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working, identifier: "chats.section.working")
+            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent, identifier: "chats.section.recent")
+            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, identifier: "chats.section.dotsWork")
             let hidden: Int = hiddenRows.count
             if hidden > 0, !selecting, query.isEmpty {
                 Button { showsHidden = true } label: {
@@ -409,7 +409,7 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.pinPicked")
                 Spacer()
                 Text(String(localized: "\(pickedRows.count) selected", comment: "Chat list select mode: how many chats are checked")).textRole(.footnote).foregroundStyle(Tone.secondary)
-                    .accessibilityIdentifier("chats.pickedCount").accessibilityValue("\(pickedRows.count)")
+                    .accessibilityIdentifier("chats.pickedCount")
                 Spacer()
                 Button(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", role: .destructive) { deletingPicked = true }
                     .tint(Tone.failure)
@@ -466,7 +466,7 @@ struct ChatListView: View {
         listStatus(model)
     }
 
-    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow], identifier: String? = nil) -> some View {
+    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow], identifier: String) -> some View {
         if !rows.isEmpty {
             Section {
                 ForEach(rows, id: \.summary.id) { row in
@@ -508,7 +508,7 @@ struct ChatListView: View {
                         }
                 }
             } header: {
-                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier ?? "")
+                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)
             }
         }
     }

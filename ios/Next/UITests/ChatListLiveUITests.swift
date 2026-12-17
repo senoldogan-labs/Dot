@@ -28,6 +28,11 @@ final class ChatListLiveUITests: XCTestCase {
         any(app, "chats.row." + thread).firstMatch
     }
 
+    /// The rows checked in select mode: a checked row carries the selected trait (`chats.row.<thread_id>`).
+    private func picked(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND selected == true"))
+    }
+
     private func listThread(_ name: String) throws -> String {
         try XCTUnwrap(ProcessInfo.processInfo.environment[name], "scripts/e2e_chats.sh names the seeded chats")
     }
@@ -48,6 +53,20 @@ final class ChatListLiveUITests: XCTestCase {
         XCTAssertTrue(fresh.waitForExistence(timeout: 5), "Start fresh in the menu")
         fresh.tap()
         XCTAssertTrue(empty.waitForExistence(timeout: 15), "the empty chat")
+    }
+
+    /// A suggestion card on Dot's empty chat fills an editable draft and sends nothing: the chat stays the empty one
+    /// and the cards give way to the draft.
+    func testANewChatsSuggestionFillsAnEditableDraftWithoutSending() throws {
+        let app: XCUIApplication = try launch()
+        openNewChat(app)
+        let starter: XCUIElement = app.buttons["chatStarter.week"]
+        XCTAssertTrue(starter.waitForExistence(timeout: 10))
+        starter.tap()
+        let field: XCUIElement = any(app, "composer.field").firstMatch
+        XCTAssertTrue((field.value as? String)?.contains("Help me make a simple plan for the week.") == true)
+        XCTAssertTrue(any(app, "botNewChat").firstMatch.exists, "a suggestion must not start a chat")
+        XCTAssertFalse(starter.exists, "the owner has an editable draft now")
     }
 
     /// A new chat with a model, level and approval mode picked before its first message: the run starts on them (the
@@ -99,11 +118,13 @@ final class ChatListLiveUITests: XCTestCase {
     /// daemon for its next follow-up (the script reads the chat's choices on the daemon's side).
     func testAChatKeepsTheModeAndGoalModePickedInItsSettings() throws {
         let app: XCUIApplication = try launch()
-        // Dot on the home opens Dot's newest chat: the script makes "[test] choices" last.
-        let dot: XCUIElement = app.buttons["home.bot.dot"]
-        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
-        dot.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '[test] choices'")).firstMatch.waitForExistence(timeout: 30), "the chat opens")
+        // The task's chat is found by its thread id in Dot's chats list (item 3310): the daemon renames a chat after
+        // its first message, so no visible title keeps the "[test] choices" words.
+        let choices: String = try listThread("DOTNEXT_E2E_CHOICES")
+        openChatsList(app)
+        let chat: XCUIElement = row(app, choices)
+        XCTAssertTrue(chat.waitForExistence(timeout: 20), "the task's chat row, by thread id")
+        chat.tap()
         let chip: XCUIElement = app.buttons["composer.model"]
         XCTAssertTrue(chip.waitForExistence(timeout: 15))
         chip.tap()
@@ -158,14 +179,14 @@ final class ChatListLiveUITests: XCTestCase {
         app.buttons["chats.select"].tap()
         row(app, one).tap()
         row(app, two).tap()
-        XCTAssertEqual(app.staticTexts["chats.pickedCount"].value as? String, "2", "two chats checked")
+        XCTAssertEqual(picked(app).count, 2, "two chats checked")
         app.buttons["chats.pinPicked"].tap()
         XCTAssertTrue(any(app, "chats.section.pinned").firstMatch.waitForExistence(timeout: 15), "the pinned chats have their section")
 
         app.buttons["chats.select"].tap()
         row(app, one).tap()
         row(app, two).tap()
-        XCTAssertEqual(app.staticTexts["chats.pickedCount"].value as? String, "2", "two chats checked")
+        XCTAssertEqual(picked(app).count, 2, "two chats checked")
         app.buttons["chats.deletePicked"].tap()
         let confirm: XCUIElement = app.buttons["chats.confirmDelete"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))

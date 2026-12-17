@@ -59,7 +59,7 @@ wait $grant 2>/dev/null || echo "note  the microphone was not granted ahead; the
 
 # A UI test that fails fails the script (its xcodebuild's status, not the filter's).
 run_test() {
-    if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_E2E_MODEL="$label" TEST_RUNNER_DOTNEXT_E2E_LIST_ONE="$list_one" TEST_RUNNER_DOTNEXT_E2E_LIST_TWO="$list_two" xcodebuild test \
+    if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_E2E_MODEL="$label" TEST_RUNNER_DOTNEXT_E2E_LIST_ONE="$list_one" TEST_RUNNER_DOTNEXT_E2E_LIST_TWO="$list_two" TEST_RUNNER_DOTNEXT_E2E_CHOICES="$choices_thread" xcodebuild test \
         -project "$ios/Dot.xcodeproj" -scheme DotNext -destination "id=$udid" -configuration Debug CODE_SIGN_IDENTITY=- \
         -derivedDataPath "$derived" -only-testing:"DotNextUITests/ChatListLiveUITests/$1" >"$t/test-$1.log" 2>&1; then
         echo "FAIL  the UI test $1" >&2
@@ -69,8 +69,10 @@ run_test() {
 }
 
 fail=0
+# A check runs at the end of a pipe, in a subshell, where fail=1 is lost: a failed check leaves a mark file instead,
+# read before the script exits (item 3310).
 check() {
-    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; fail=1; fi
+    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; touch "$t/check-failed"; fi
 }
 # The two chats are there before the test, so their absence after it proves the delete (item 3310). They are Dot's
 # own (actor_id null, so they stand in Dot's profile list), and the daemon has renamed them after their first
@@ -105,6 +107,7 @@ curl -fsS -H "$main" "$base/api/runs?limit=5" | python3 -c '
 import json,sys
 for r in json.load(sys.stdin):
     if r["goal"].startswith("[test] Reply"): print("      run", r["id"], r["model"], r["effort"], r["approvals"], r["status"])'
+run_test testANewChatsSuggestionFillsAnEditableDraftWithoutSending
 run_test testTheMicrophoneTurnsTheComposerIntoARecorder
 # The "[test]" chats go with the throwaway home; deleted here too, as the owner asked of test chats.
 ids=$(curl -fsS -H "$main" "$base/api/threads" | python3 -c "
@@ -115,4 +118,5 @@ print(json.dumps({'ids':[r['id'] for r in json.load(sys.stdin) if r['id'] in kno
 if [ "$ids" != '{"ids": []}' ]; then
     curl -fsS -X DELETE -H "$main" -H "Content-Type: application/json" -d "$ids" "$base/api/threads" >/dev/null
 fi
+if [ -e "$t/check-failed" ]; then fail=1; fi
 exit $fail
