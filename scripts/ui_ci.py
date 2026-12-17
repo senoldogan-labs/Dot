@@ -20,9 +20,11 @@ roadmap/3039.md. The aim is the least that would have caught the break, not the 
   the chat screens the chat parts, and what the whole app shares (the model, the design, the engine, the project file)
   runs :data:`IOS_CANARY`. The compile (the job `build`) runs for any native change, as since item 3013
   (:func:`ios_build`).
-- Smoke tests on macOS: the files the gate's selection chose for the pull request (scripts/test_impact.py `plan`, from
-  the map main's full run left in the Actions cache), when the change can affect them at all (scripts/python_ci.py);
-  every smoke test when the selection is everything (:func:`smoke_from_plan`).
+- Smoke tests on macOS: of the files the gate's selection chose for the pull request (scripts/test_impact.py `plan`,
+  from the map main's full run left in the Actions cache; every smoke file when the selection is everything), those
+  that hold a test only macOS runs, and only those tests (`--macos-smoke-only`), when the change can affect them at
+  all (scripts/python_ci.py; :func:`smoke_from_plan`). The gate runs the rest on Linux in the same pull request, as
+  main's push splits them (item 3199).
 
 Main's copy of this script decides for a pull request (the merge's first parent), as the gate's does, so that a branch
 cannot narrow its own selection; the pull request that adds it uses its own. :func:`touches` is the coarse question
@@ -38,6 +40,7 @@ Commands (stdout is ``$GITHUB_OUTPUT`` lines, the reasons go to stderr). Stdlib 
 - ``report``: reads the changed paths on stdin; prints what the pull request would cost, in runner-minutes.
 """
 
+import ast
 import importlib.util
 import json
 import sys
@@ -208,11 +211,40 @@ def smoke_affected(paths: list[str]) -> bool:
     return bool(python_ci.runs_python_gate(paths))
 
 
-def smoke_from_plan(plan: dict[str, object]) -> tuple[bool, list[str]]:
+def macos_smoke_files(smoke: Path) -> frozenset[str]:
+    """The smoke test files that hold a test only macOS runs (``--macos-smoke-only``, tests/smoke/linux_smoke.py
+    ``needs_macos``): a file tests/smoke/linux_macos_only.tsv names a test of, and a file Linux cannot import
+    (``MACOS_IMPORTS``, read from the source, as this script installs nothing), as paths from the checkout's root."""
+    names: set[str] = set()
+    for line in (smoke / "linux_macos_only.tsv").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            names.add(line.split("::", 1)[0])
+    module: ast.Module = ast.parse((smoke / "linux_smoke.py").read_text(encoding="utf-8"))
+    imports: list[ast.expr] = [
+        node.value
+        for node in module.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "MACOS_IMPORTS"
+        and node.value is not None
+    ]
+    if len(imports) != 1:
+        raise ValueError(f"{smoke / 'linux_smoke.py'} holds {len(imports)} MACOS_IMPORTS assignments, not one")
+    held: object = ast.literal_eval(imports[0])
+    if not isinstance(held, dict):
+        raise ValueError(f"MACOS_IMPORTS in {smoke / 'linux_smoke.py'} is not a dict literal")
+    names.update(str(name) for name in held)
+    return frozenset(f"tests/smoke/{name}" for name in names)
+
+
+def smoke_from_plan(plan: dict[str, object], macos: frozenset[str]) -> tuple[bool, list[str]]:
     """Whether the smoke tests run on macOS for a pull request, and the files, from scripts/test_impact.py's ``plan``:
-    every one when the selection is everything (an empty list), else the smoke files the gate's shards hold."""
+    of the smoke files the gate's selection chose (every one when the selection is everything), those that hold a test
+    only macOS runs (``macos``, :func:`macos_smoke_files`). The gate's Linux `tests` run the rest of the selection on
+    the same pull request, and the night runs every smoke test on macOS (item 3199): a pull request whose selection
+    holds no macOS-only test spends no macOS runner."""
     if plan.get("full") is True:
-        return True, []
+        return bool(macos), sorted(macos)
     matrix: object = plan.get("matrix")
     include: object = matrix.get("include") if isinstance(matrix, dict) else None
     if not isinstance(include, list):
@@ -221,7 +253,8 @@ def smoke_from_plan(plan: dict[str, object]) -> tuple[bool, list[str]]:
     for shard in include:
         if isinstance(shard, dict) and shard.get("suite") == "smoke":
             files.update(str(shard.get("files", "")).split())
-    return bool(files), sorted(files)
+    chosen: list[str] = sorted(files & macos)
+    return bool(chosen), chosen
 
 
 # What a merge waits for.
@@ -280,8 +313,8 @@ def main(arguments: list[str]) -> None:
             f"build={'true' if ios_build(paths) else 'false'}\n"
         )
     elif command == "smoke-plan":
-        run, files = smoke_from_plan(json.loads(sys.stdin.read()))
-        print(f"smoke on macOS: {'every file' if run and not files else f'{len(files)} files'}", file=sys.stderr)
+        run, files = smoke_from_plan(json.loads(sys.stdin.read()), macos_smoke_files(Path("tests/smoke")))
+        print(f"smoke on macOS: {len(files)} files with a macOS-only test", file=sys.stderr)
         sys.stdout.write(f"run={'true' if run else 'false'}\nfiles={' '.join(files)}\n")
     elif command == "smoke-affected":
         sys.stdout.write("true\n" if smoke_affected(_paths()) else "false\n")
