@@ -106,7 +106,10 @@ unproven until a real firing proves it again (item 3133).
 
 The morning brief's twin at the end of the day (item 930), after Codync's lead bot, which checks in at 09:00 and 18:00
 to follow up on what is open and offer the next step. Scheduled tasks › Evening check-in is one line: its time and its
-switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). On, Dot
+switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
+brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
+the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
+showing the card's time, and saving the card does not quietly replace that schedule (item 3133). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the objectives and work orders, the runs that failed), and one part of its
