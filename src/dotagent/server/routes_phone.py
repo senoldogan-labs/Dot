@@ -273,13 +273,11 @@ async def _forget_live_activity(ctx: ServerContext, http: Request, token: str | 
     return Response(status_code=204)
 
 
-def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    # The code that is good now; one at a time, held only in memory.
-    pairing_code: _Pairing = _Pairing()
-    # One set-up and one switch at a time: a second press waits for the first and finds what it did.
-    setting_up: asyncio.Lock = asyncio.Lock()
-    switching: asyncio.Lock = asyncio.Lock()
+def _add_phone_reach(
+    router: APIRouter, ctx: ServerContext, pairing_code: _Pairing, setting_up: asyncio.Lock, switching: asyncio.Lock
+) -> None:
+    """Register how a phone reaches Dot: its addresses, Tailscale set-up and sign-in, the QR codes and keeping the
+    Mac awake."""
 
     @router.get("/phone")
     async def phone() -> PhoneView:
@@ -317,6 +315,11 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         config file that cannot be changed leaves it as it was."""
         return await _keep_awake(ctx, switching, request)
 
+
+def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhones, pairing_code: _Pairing) -> None:
+    """Register pairing a phone: the code on screen, trading it for a key of the phone's own, the list of the phones
+    that hold one and removing one."""
+
     @router.post("/phone/pairing")
     async def pairing() -> PairingView:
         """A new pairing code, in place of the one before."""
@@ -340,6 +343,11 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         device and the web push subscriptions its key registered go (item 1311), and its performance record (item
         1926)."""
         return await _remove_phone(ctx, phones, phone_id)
+
+
+def _add_phone_push(router: APIRouter, ctx: ServerContext, phones: PairedPhones) -> None:
+    """Register what a paired phone keeps for its pushes: its APNs and Live Activity tokens, its push-to-start
+    token and which kinds of push it is told."""
 
     @router.post("/phone/apns", status_code=204)
     async def register_apns(registration: ApnsRegistration, http: Request) -> Response:
@@ -387,4 +395,15 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         (a newer activity's stays); and with none when it opens and has no activity at all, which forgets any."""
         return await _forget_live_activity(ctx, http, token)
 
+
+def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    # The code that is good now; one at a time, held only in memory.
+    pairing_code: _Pairing = _Pairing()
+    # One set-up and one switch at a time: a second press waits for the first and finds what it did.
+    setting_up: asyncio.Lock = asyncio.Lock()
+    switching: asyncio.Lock = asyncio.Lock()
+    _add_phone_reach(router, ctx, pairing_code, setting_up, switching)
+    _add_phone_pairing(router, ctx, phones, pairing_code)
+    _add_phone_push(router, ctx, phones)
     return router
