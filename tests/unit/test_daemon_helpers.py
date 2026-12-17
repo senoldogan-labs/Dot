@@ -1,6 +1,6 @@
 """Pure helpers extracted from ``run_daemon`` (item 3370): snapshot page addresses and restart exit status."""
 
-from dotagent.server.daemon import RESTART_CODE, _DaemonStop, _daemon_exit_code, _snapshot_addresses
+from dotagent.server.daemon import RESTART_CODE, _daemon_exit_code, _DaemonStop, _snapshot_addresses
 
 
 def test_snapshot_addresses_include_local_loopback_localhost_and_reach_hosts() -> None:
