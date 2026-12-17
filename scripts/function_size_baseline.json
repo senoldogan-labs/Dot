@@ -51,8 +51,8 @@
     {
       "file": "src/dotagent/server/routes_browser.py",
       "name": "browser_router",
-      "lines": 344,
-      "statements": 5
+      "lines": 211,
+      "statements": 6
     },
     {
       "file": "src/dotagent/claude_code/run.py",
@@ -113,12 +113,6 @@
       "name": "_new_tasks",
       "lines": 177,
       "statements": 4
-    },
-    {
-      "file": "src/dotagent/server/routes_websearch.py",
-      "name": "websearch_router",
-      "lines": 173,
-      "statements": 3
     },
     {
       "file": "src/dotagent/browser/driver.py",
