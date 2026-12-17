@@ -81,7 +81,9 @@ async def test_sampler_deltas_cpu_caches_static_values_and_propagates_errors(tmp
             (484, 286, 2230, 0),  # second call delta: 200 / 1000 = 20.0%
             (500, 300, 2400, 0),  # an hour later: a fresh window starts here
             (530, 320, 2450, 0),  # fresh window delta: 50 / 100 = 50.0%, not the hour's average
-            (530, 320, 2450, 0),  # no CPU time passed: an error, not a made-up reading
+            # No CPU time passes however long the read waits out its rounds (item 3095): still an error, not a
+            # made-up reading, after the ten waits.
+            *[(530, 320, 2450, 0)] * 11,
         ]
     )
     slept: list[float] = []
@@ -127,6 +129,7 @@ async def test_sampler_deltas_cpu_caches_static_values_and_propagates_errors(tmp
 
     with pytest.raises(MachStatsError):
         await sampler.read()
+    assert slept == [0.05] * 12  # the two fresh windows' waits and the ten rounds the stuck read waited out
 
     host.fail_cpu = True
     with pytest.raises(MachStatsError):
@@ -152,6 +155,37 @@ def test_libsystem_wrapper_raises_specific_error_on_mach_and_sysctl_failure() ->
         wrapper.page_size()
     with pytest.raises(MachStatsError, match="memory could not be read"):
         wrapper.memory_total_bytes()
+
+
+async def test_a_first_sample_waits_for_the_ticks_to_move_and_gives_up_after_ten_rounds(tmp_path: Path) -> None:
+    """Item 3095: the kernel's tick counters can lag a sample's sleep on an idle Mac (and two readings taken at
+    once land in the same counter update), so a read waits out a bounded number of rounds for them to move
+    before it errors; the sampler test above holds the error when they never move."""
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    def sampler(host: _FakeMachHost) -> MacStatsSampler:
+        return MacStatsSampler(
+            host=host,
+            first_sample_s=0.05,
+            sleep=fake_sleep,
+            clock=lambda: 1000.0,
+            home_fn=lambda: tmp_path,
+            volume_fn=lambda _home: "Macintosh HD",
+        )
+
+    host = _FakeMachHost(ticks=[(100, 50, 850, 0), (100, 50, 850, 0), (100, 50, 850, 0), (200, 100, 1700, 0)])
+    first = await sampler(host).read()
+    assert first.cpu_percent == cpu_percent_from_ticks((100, 50, 850, 0), (200, 100, 1700, 0))
+    assert slept == [0.05, 0.05, 0.05]
+
+    slept.clear()
+    stuck = _FakeMachHost(ticks=[(100, 50, 850, 0)] * 12)
+    with pytest.raises(MachStatsError):
+        await sampler(stuck).read()
+    assert slept == [0.05] * 11
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="direct libSystem Mach calls run on macOS only")

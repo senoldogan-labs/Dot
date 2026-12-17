@@ -630,10 +630,14 @@ def _check_speed(ref: ModelRef, speed: Speed) -> None:
 
 
 def goal_mode_asked(goal: str, mode: RunMode, goal_mode: bool | None) -> bool | None:
-    """The goal mode of a run a person starts: on for a task or research run whose goal asks it to keep going until it
-    is done (item 132), on every model, whatever was chosen; otherwise as chosen. A delegated run, a resumed run and one
-    that an answer starts do not come here: they keep the goal mode they are given."""
-    return True if mode != "chat" and keep_going_ask(goal) is not None else goal_mode
+    """The goal mode of a run a person starts: as chosen when they chose (``goal_mode`` given), so turning it off for
+    the run stands even when the goal asks it to keep going until it is done (item 3128); when nothing was chosen, on
+    for a task or research run whose goal asks that (item 132), on every model, and otherwise the configured default
+    (``None``). A delegated run, a resumed run and one that an answer starts do not come here: they keep the goal mode
+    they are given."""
+    if goal_mode is not None:
+        return goal_mode
+    return True if mode != "chat" and keep_going_ask(goal) is not None else None
 
 
 async def _uncancelled[T](work: Coroutine[object, object, T]) -> T:
@@ -1186,7 +1190,8 @@ class RunManager:
         An ``effort`` that is given has to be one of the levels the model offers, and ``speed`` can be ``fast`` only
         for a model with fast mode (item 223). ``goal_mode`` is for task and research runs: asking for it on a chat is
         refused, and the configured default does not apply to a chat. A task or research run whose goal asks it to
-        keep going until it is done runs in goal mode whatever was chosen (see :func:`goal_mode_asked`).
+        keep going until it is done runs in goal mode when none was chosen; an explicit off stands (see
+        :func:`goal_mode_asked`, item 3128).
         """
         return await self.start_picked(
             goal,
