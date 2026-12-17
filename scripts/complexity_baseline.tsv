@@ -72,7 +72,6 @@ src/dotagent/tools/recon.py::_tls	11
 src/dotagent/tools/recon.py::technology	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
-src/dotagent/tools/schedule.py::_create_tool	11
 src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
