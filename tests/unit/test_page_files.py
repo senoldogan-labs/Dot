@@ -672,3 +672,14 @@ def test_the_web_addresses_of_a_pages_media_are_found_and_the_rest_are_not() -> 
         "https://a.example/favicon.ico",
     )
     assert page_files.remote_media("<p>No media</p>") == ()
+
+
+def test_srcset_helpers_keep_parenthesis_depth_and_trailing_commas() -> None:
+    assert page_files._srcset_start(" , ,\ta.png", 0) == 5
+    assert page_files._srcset_address("a.png,,, b.png", 0) == (5, 8)
+    assert page_files._srcset_after_descriptors(" ) , b.png", 0) == 4
+    assert page_files._srcset_after_descriptors(" ((1px, 2px), 3px), b.png", 0) == 19
+    assert page_files._srcset_after_descriptors(" (1px, b.png", 0) == 12
+    raw: str = "a.png,,, b.png ) , c.png ((1px, 2px), 3px), d.png (1px, not-a-url.png"
+    found: list[str] = [raw[start:end] for start, end in page_files._srcset_urls(raw)]
+    assert found == ["a.png", "b.png", "c.png", "d.png"]
