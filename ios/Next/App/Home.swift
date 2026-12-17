@@ -438,7 +438,7 @@ struct HomeList: View {
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
                 Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
-                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots)).padding(.horizontal, Space.gutter)
+                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
                 .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
