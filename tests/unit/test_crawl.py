@@ -140,3 +140,28 @@ def test_robots_report_and_placed_reads_keep_readable_hosts_and_start_redirects(
     skipped, kept_scope, note = web_crawl._place_read(moved_page, 1, prefix)
     assert isinstance(skipped, web_crawl.SkippedPage) and "redirect led to it" in skipped.reason
     assert (kept_scope, note) == (prefix, "")
+
+
+def test_read_helpers_decide_rendering_decode_text_and_assemble_pages() -> None:
+    shell: bytes = b"<html><script></script><script></script><script></script><p>hi</p></html>"
+    assert web_crawl._needs_render("html", "always", b"<p>full</p>", 5000)
+    assert not web_crawl._needs_render("pdf", "always", shell, 10)
+    assert web_crawl._needs_render("html", "auto", shell, 10)
+    assert not web_crawl._needs_render("html", "never", shell, 10)
+    doc = web_crawl.FetchedDocument(
+        url=f"{SITE}/notes.txt",
+        status=200,
+        media_type="text/plain",
+        charset="utf-8",
+        body=b"plain text body",
+        truncated=False,
+        redirected_from=(),
+    )
+    extracted = web_crawl._extract_text(doc)
+    assert extracted.kind == "text"
+    assert extracted.page.text == "plain text body"
+    assert extracted.links == ()
+    kept = web_crawl._crawled_page(doc, 1, extracted, "", "no browser", 10)
+    assert (kept.text, kept.rendered, kept.truncated, kept.problem) == ("plain text", False, True, "no browser")
+    shown = web_crawl._crawled_page(doc, 1, extracted, "rendered text", "", 10)
+    assert (shown.text, shown.rendered, shown.truncated, shown.problem) == ("rendered t", True, True, "")
