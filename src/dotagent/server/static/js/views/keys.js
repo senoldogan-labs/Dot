@@ -1,14 +1,14 @@
-// Providers: the model providers Dot signs in with and the typed judge's service (item 373): the providers down the
-// left side, each with its mark, its name and the state of its key; the one chosen on the right, with the key it takes,
-// the models it brings and, for TypeSafe, the judge's switch. The page never receives a key back from the daemon: only
-// where the one in use comes from and its last four characters.
+// Providers: the model providers Dot signs in with (item 373): the providers down the left side, each with its mark,
+// its name and the state of its key; the one chosen on the right, with the key it takes and the models it brings. The
+// typed judge asks with the Google key and has no row or switch here (item 3191; its switch is on the phone). The page
+// never receives a key back from the daemon: only where the one in use comes from and its last four characters.
 
 import { experimentalBadge } from "../experimental.js";
 import { api } from "../api.js";
 import { el, modelName } from "../dom.js";
 import { icon } from "../icons.js";
 import { PHONE } from "../layout.js";
-import { errorPanel, loadingPanel, switchSetting } from "../panels.js";
+import { errorPanel, loadingPanel } from "../panels.js";
 import { providerLabel, providerMark, providerOf } from "../providers.js";
 import { forgetModels, getSnapshot, loadModels, onChange, refresh } from "../state.js";
 import { attempt, confirmDialog, detailsFold, formDialog, toast } from "../ui.js";
@@ -17,7 +17,7 @@ import { t } from "../i18n.js";
 import { onModelsChanged, pullBlock } from "../ollamapull.js";
 
 // What the key of each provider is for and where it is made. `needed`: the models of the provider work only with a key
-// (Ollama's run through the app on this Mac and need none; the typed judge is off unless the configuration names it).
+// (Ollama's run through the app on this Mac and need none).
 const PROVIDERS = {
   openai: {
     use: t("views.keys.theGptModels"),
@@ -55,13 +55,6 @@ const PROVIDERS = {
     site: "ollama.com",
     needed: false,
   },
-  typesafe: {
-    use:
-      t("views.keys.typesafeUse"),
-    page: "https://console.typesafe.ai",
-    site: "console.typesafe.ai",
-    needed: false,
-  },
 };
 const SOURCES = {
   environment: t("views.keys.setWhenDotWasStarted"),
@@ -83,10 +76,6 @@ const MODELS_SHOWN = 8;
 // A key as the daemon takes one: printable characters without spaces.
 const KEY_PATTERN = /^[!-~]+$/;
 const KEY_CHARS = 1000;
-// The provider whose key the typed judge signs in with.
-const JUDGE_SERVICE = "typesafe";
-// The typed judge as the daemon last reported it (item 255): `{ provider, key_name, key_set }`, read with the keys.
-let judge = null;
 // The models of every provider as the daemon last listed them (item 373), read with the keys and again after a key is
 // saved or removed: a provider without a key answers with its error instead. `modelsProblem` is why the list could not
 // be read, null once it was.
@@ -329,8 +318,7 @@ function buildProvider(initial, isDisposed, host) {
     outcome,
   );
 
-  // The models this provider brings, named as the pickers name them, with what each one takes; the judge's service
-  // brings none.
+  // The models this provider brings, named as the pickers name them, with what each one takes.
   const modelCount = el("span", { class: "provider-count" });
   const modelBox = el("div", { class: "provider-models" });
   const filter = el("input", {
@@ -344,15 +332,12 @@ function buildProvider(initial, isDisposed, host) {
   });
   const showAll = el("button", { class: "provider-show-all", type: "button", hidden: true });
   let expanded = false;
-  const modelsSection =
-    view.provider === JUDGE_SERVICE
-      ? null
-      : el(
-          "section",
-          { class: "provider-section" },
-          el("div", { class: "provider-section-head" }, el("h3", { class: "provider-section-title" }, t("views.keys.models"), modelCount), filter),
-          modelBox,
-        );
+  const modelsSection = el(
+    "section",
+    { class: "provider-section" },
+    el("div", { class: "provider-section-head" }, el("h3", { class: "provider-section-title" }, t("views.keys.models"), modelCount), filter),
+    modelBox,
+  );
 
   /** The rows the filter lets through, the first few of them unless Show all was pressed or something is typed. */
   function filterModels() {
@@ -374,30 +359,10 @@ function buildProvider(initial, isDisposed, host) {
   });
   filter.addEventListener("input", filterModels);
 
-  const judgeSwitch =
-    view.provider !== JUDGE_SERVICE
-      ? null
-      : switchSetting({
-          label: t("views.keys.extraCheckerTypesafe"),
-          hint: t("views.keys.asksTypesafeWhatAButton"),
-          read: () => judge !== null && judge.provider === "typesafe",
-          write: async (on) => {
-            judge = await api.put("/judge", { provider: on ? "typesafe" : "none" });
-            toast(
-              "ok",
-              on ? t("views.keys.theExtraCheckerAnswersFrom") : t("views.keys.theExtraCheckerIsOff"),
-            );
-          },
-          onToggled: () => judgeSwitch.paint(),
-        });
-  const judgeSection =
-    judgeSwitch === null
-      ? null
-      : el("section", { class: "provider-section" }, el("h3", { class: "provider-section-title" }, t("views.keys.extraChecker")), judgeSwitch.element);
 
   auth.hidden = view.name === "";
   const ownSection = about.custom === null ? null : customSection(about.custom, host);
-  const panel = el("div", { class: "provider-panel" }, head, ownSection, auth, modelsSection, judgeSection);
+  const panel = el("div", { class: "provider-panel" }, head, ownSection, auth, modelsSection);
   // A model pulled into the Ollama on this Mac (item 2203) is listed at once.
   onModelsChanged(panel, () => void readModels().then(paint));
 
@@ -413,9 +378,6 @@ function buildProvider(initial, isDisposed, host) {
   let modelsShown = "";
 
   function paintModels() {
-    if (modelsSection === null) {
-      return;
-    }
     const entry = modelsOf(view.provider);
     // Drawn again only when something it shows changed: the models, why they could not be read, and the models of the
     // roles their chips name. A stream event that changes none of them leaves the rows as they are.
@@ -507,10 +469,6 @@ function buildProvider(initial, isDisposed, host) {
       ? t("views.keys.dotWasStartedWithName", { name: view.name })
       : t("views.keys.dotWasStartedWithName2", { name: view.name });
     check.hidden = !set;
-    if (judgeSwitch !== null) {
-      judgeSwitch.paint();
-      judgeSwitch.toggle.disabled = !set || judge === null || !judge.key_set;
-    }
     edit.className = set ? "btn" : "btn primary";
     edit.replaceChildren(icon(set ? "pencil" : "plus"), set ? t("views.keys.replaceKey") : t("views.keys.addKey"));
     remove.hidden = !view.saved;
@@ -647,7 +605,7 @@ export function mount(root, ctx) {
     let found;
     let own;
     try {
-      [found, judge, own] = await Promise.all([api.get("/keys"), api.get("/judge"), api.get("/providers/custom")]);
+      [found, own] = await Promise.all([api.get("/keys"), api.get("/providers/custom")]);
     } catch (error) {
       if (!disposed) {
         holder.replaceChildren(errorPanel(error, () => attempt(retry)));
