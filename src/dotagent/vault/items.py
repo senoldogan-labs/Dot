@@ -14,7 +14,8 @@ import contextlib
 import re
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal
 
@@ -201,6 +202,182 @@ def _clean_fields(fields: Mapping[str, str], allowed: tuple[str, ...]) -> dict[s
             raise InvalidValueError("The phone number does not look right.", {})
         cleaned[name] = value
     return cleaned
+
+
+@dataclass(frozen=True, slots=True)
+class _MatchedLogin:
+    """A login of an export that matches one already in the vault, with when that record was last changed."""
+
+    item_id: str
+    key: tuple[str, str]
+    login: ParsedLogin
+    seen_at: float
+
+
+@dataclass(frozen=True, slots=True)
+class _BatchImportResult:
+    """What keeping the batches of new logins wrote, and whether and why it stopped early."""
+
+    imported: int
+    stopped: str | None
+    refused: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _RenewResult:
+    """What comparing already-saved logins updated, named and skipped."""
+
+    updated: int
+    renewed: tuple[str, ...]
+    skipped: dict[str, int]
+
+
+_RENEW_SKIP_REASONS: dict[str, str] = {"same": ALREADY_SAVED, "no_room": NO_ROOM}
+
+
+def _saved_logins(records: Iterable[VaultRecord]) -> dict[tuple[str, str], VaultRecord]:
+    """The first saved login of each site and username (a second saved by hand for the same pair stays as it is)."""
+    saved: dict[tuple[str, str], VaultRecord] = {}
+    for listed in records:
+        if listed.kind == "login":
+            saved.setdefault((site_label(listed.website or ""), (listed.username or "").lower()), listed)
+    return saved
+
+
+def _partition_import_logins(
+    logins: Sequence[ParsedLogin],
+    saved: Mapping[tuple[str, str], VaultRecord],
+) -> tuple[tuple[ParsedLogin, ...], tuple[_MatchedLogin, ...]]:
+    """Split exported ``logins`` into new ones to add and already-saved ones to compare (item 791)."""
+    wanted: list[ParsedLogin] = []
+    matched: list[_MatchedLogin] = []
+    for login in logins:
+        key: tuple[str, str] = (site_label(login.website), login.username.lower())
+        found: VaultRecord | None = saved.get(key)
+        if found is None:
+            wanted.append(login)
+        else:
+            matched.append(_MatchedLogin(item_id=found.id, key=key, login=login, seen_at=found.updated_at))
+    return tuple(wanted), tuple(matched)
+
+
+def _login_secret_parts(login: ParsedLogin) -> dict[str, SecretStr]:
+    """The Keychain secret parts of an imported ``login``, kept in ``SecretStr``."""
+    parts: dict[str, SecretStr] = {"password": login.password}
+    if login.notes is not None:
+        parts["notes"] = login.notes
+    return parts
+
+
+def _prepare_import_batch(
+    batch: Sequence[ParsedLogin],
+    used: frozenset[str],
+    now: float,
+    make_id: Callable[[str], str],
+) -> tuple[list[VaultRecord], dict[str, dict[str, SecretStr]], frozenset[str]]:
+    """The records, Keychain secret entries and updated id set for one batch of new logins."""
+    taken: set[str] = set(used)
+    records: list[VaultRecord] = []
+    entries: dict[str, dict[str, SecretStr]] = {}
+    for login in batch:
+        item_id: str = make_id("vlt")
+        while item_id in taken:
+            item_id = make_id("vlt")
+        taken.add(item_id)
+        records.append(
+            VaultRecord(
+                id=item_id,
+                kind="login",
+                label=site_label(login.website),
+                website=login.website,
+                username=login.username or None,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        entries[item_id] = _login_secret_parts(login)
+    return records, entries, frozenset(taken)
+
+
+def _renew_skip_reason(outcome: str) -> str:
+    """The skip reason reported when renewing a saved login ends with ``outcome``."""
+    return _RENEW_SKIP_REASONS.get(outcome, CHANGED_MEANWHILE)
+
+
+def _build_import_report(parsed: ParsedExport, added: _BatchImportResult, compared: _RenewResult) -> ImportReport:
+    """Assemble the ``ImportReport`` from the parsed export, batch writes and renewal results."""
+    return ImportReport(
+        format=FORMAT_NAMES[parsed.format],
+        rows=parsed.rows,
+        imported=added.imported,
+        skipped=[Skipped(reason=reason, count=count) for reason, count in compared.skipped.items()],
+        notes_left_out=parsed.notes_left_out,
+        stopped=added.stopped,
+        updated=compared.updated,
+        updated_logins=list(compared.renewed[:_NAMED_UPDATES]),
+    )
+
+
+async def _store_imported_batches(
+    store: Store,
+    secrets: SecretStore,
+    take_back: Callable[[Iterable[str]], Awaitable[None]],
+    wanted: Sequence[ParsedLogin],
+    used: frozenset[str],
+    now: float,
+) -> _BatchImportResult:
+    """Keep ``wanted`` logins a batch at a time: Keychain first, database after, rolling back a failed batch."""
+    imported: int = 0
+    for start in range(0, len(wanted), _IMPORT_BATCH):
+        records, entries, used = _prepare_import_batch(wanted[start : start + _IMPORT_BATCH], used, now, new_id)
+        try:
+            await secrets.put_many(entries)
+        except (VaultStoreError, InvalidValueError) as error:
+            refused: bool = isinstance(error, VaultStoreError)
+            # The Keychain's prompt runs its lines one by one: those before the one that failed are kept, and have
+            # no record, so that nothing would list or remove them. They are taken back. An item too big for a
+            # word of the prompt (``parse_export`` leaves out the notes that make it so) ends the import the same
+            # way, with how many went in, and not with an error that loses what the batches before it did.
+            await take_back(entries)
+            return _BatchImportResult(imported=imported, stopped=error.message, refused=refused)
+        try:
+            await store.add_vault_items(records)
+        except Exception:
+            await take_back(entries)
+            raise
+        imported += len(records)
+    return _BatchImportResult(imported=imported, stopped=None, refused=False)
+
+
+async def _renew_matched_logins(
+    renew: Callable[[str, tuple[str, str], float, ParsedLogin, float], Awaitable[str]],
+    matched: Sequence[_MatchedLogin],
+    initial_skipped: Mapping[str, int],
+    answering: bool,
+    now: float,
+) -> _RenewResult:
+    """Compare already-saved logins one by one, stopping Keychain reads after the first refusal (item 791)."""
+    skipped: dict[str, int] = dict(initial_skipped)
+    updated: int = 0
+    renewed: list[str] = []
+    for item in matched:
+        if not answering:
+            skipped[UNCOMPARED] = skipped.get(UNCOMPARED, 0) + 1
+            continue
+        try:
+            outcome: str = await renew(item.item_id, item.key, item.seen_at, item.login, now)
+        except VaultStoreError as error:
+            log.warning("vault_import_not_compared", error=error.message)
+            answering = False
+            skipped[UNCOMPARED] = skipped.get(UNCOMPARED, 0) + 1
+            continue
+        if outcome == "updated":
+            updated += 1
+            renewed.append(f"{item.key[0]} · {item.login.username}" if item.login.username else item.key[0])
+        else:
+            reason: str = _renew_skip_reason(outcome)
+            skipped[reason] = skipped.get(reason, 0) + 1
+    return _RenewResult(updated=updated, renewed=tuple(renewed), skipped=skipped)
 
 
 class VaultItems:
@@ -588,104 +765,12 @@ class VaultItems:
         """Keep the logins of a CSV export. The text is read in memory and dropped; what is left out is counted by its
         reason, and a Keychain that ends the import part way is told with how many went in."""
         parsed: ParsedExport = parse_export(text)
-        # The first saved login of a site and username: one row of the file is one login, counted once in the report (a
-        # second the owner saved by hand for the same pair is left as it is).
-        saved: dict[tuple[str, str], VaultRecord] = {}
-        for listed in await self._store.list_vault_items():
-            if listed.kind == "login":
-                saved.setdefault((site_label(listed.website or ""), (listed.username or "").lower()), listed)
-        skipped: dict[str, int] = dict(parsed.skipped)
-        wanted: list[ParsedLogin] = []
-        # A login already saved is looked at once the new ones are kept (item 791): one whose password the file has
-        # changed takes the new one, so that a file exported again from the browser brings the vault up to date.
-        # Each with when it was last changed as the import began: one changed since is the owner's, and left alone.
-        matched: list[tuple[str, tuple[str, str], ParsedLogin, float]] = []
-        refused: bool = False
-        for login in parsed.logins:
-            key: tuple[str, str] = (site_label(login.website), login.username.lower())
-            found: VaultRecord | None = saved.get(key)
-            if found is None:
-                wanted.append(login)
-            else:
-                matched.append((found.id, key, login, found.updated_at))
+        saved: dict[tuple[str, str], VaultRecord] = _saved_logins(await self._store.list_vault_items())
+        wanted, matched = _partition_import_logins(parsed.logins, saved)
         now: float = self._clock()
-        used: set[str] = {record.id for record in await self._store.list_vault_items()}
-        imported: int = 0
-        stopped: str | None = None
-        for start in range(0, len(wanted), _IMPORT_BATCH):
-            batch = wanted[start : start + _IMPORT_BATCH]
-            records: list[VaultRecord] = []
-            entries: dict[str, dict[str, SecretStr]] = {}
-            for login in batch:
-                item_id: str = new_id("vlt")
-                while item_id in used:
-                    item_id = new_id("vlt")
-                used.add(item_id)
-                records.append(
-                    VaultRecord(
-                        id=item_id,
-                        kind="login",
-                        label=site_label(login.website),
-                        website=login.website,
-                        username=login.username or None,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-                parts: dict[str, SecretStr] = {"password": login.password}
-                if login.notes is not None:
-                    parts["notes"] = login.notes
-                entries[item_id] = parts
-            try:
-                await self._secrets.put_many(entries)
-            except (VaultStoreError, InvalidValueError) as error:
-                refused = isinstance(error, VaultStoreError)
-                # The Keychain's prompt runs its lines one by one: those before the one that failed are kept, and have
-                # no record, so that nothing would list or remove them. They are taken back. An item too big for a
-                # word of the prompt (``parse_export`` leaves out the notes that make it so) ends the import the same
-                # way, with how many went in, and not with an error that loses what the batches before it did.
-                stopped = error.message
-                await self._take_back(entries)
-                break
-            try:
-                await self._store.add_vault_items(records)
-            except Exception:
-                await self._take_back(entries)
-                raise
-            imported += len(records)
-        updated: int = 0
-        renewed: list[str] = []
-        # Each saved login is renewed on its own, under its lock and read again there, as an edit is (the review of
-        # item 791): one removed or changed meanwhile is left alone. The first Keychain that refuses or does not
-        # answer ends it, and a Keychain that ended the new logins is not asked at all: the rest are counted, not lost.
-        answering: bool = not refused
-        for item_id, key, login, seen_at in matched:
-            if not answering:
-                skipped[UNCOMPARED] = skipped.get(UNCOMPARED, 0) + 1
-                continue
-            try:
-                outcome: str = await self._renew(item_id, key, seen_at, login, now)
-            except VaultStoreError as error:
-                log.warning("vault_import_not_compared", error=error.message)
-                answering = False
-                skipped[UNCOMPARED] = skipped.get(UNCOMPARED, 0) + 1
-                continue
-            if outcome == "updated":
-                updated += 1
-                renewed.append(f"{key[0]} · {login.username}" if login.username else key[0])
-            else:
-                reason: str = (
-                    ALREADY_SAVED if outcome == "same" else NO_ROOM if outcome == "no_room" else CHANGED_MEANWHILE
-                )
-                skipped[reason] = skipped.get(reason, 0) + 1
-        log.info("vault_import", rows=parsed.rows, imported=imported, updated=updated, stopped=stopped is not None)
-        return ImportReport(
-            format=FORMAT_NAMES[parsed.format],
-            rows=parsed.rows,
-            imported=imported,
-            skipped=[Skipped(reason=reason, count=count) for reason, count in skipped.items()],
-            notes_left_out=parsed.notes_left_out,
-            stopped=stopped,
-            updated=updated,
-            updated_logins=renewed[:_NAMED_UPDATES],
-        )
+        used: frozenset[str] = frozenset(record.id for record in await self._store.list_vault_items())
+        added = await _store_imported_batches(self._store, self._secrets, self._take_back, wanted, used, now)
+        compared = await _renew_matched_logins(self._renew, matched, parsed.skipped, not added.refused, now)
+        stopped: bool = added.stopped is not None
+        log.info("vault_import", rows=parsed.rows, imported=added.imported, updated=compared.updated, stopped=stopped)
+        return _build_import_report(parsed, added, compared)
