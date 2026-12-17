@@ -73,7 +73,6 @@ from dotagent.llm.opencode_go import GoUsage, OpenCodeGoProvider
 from dotagent.llm.openrouter import KeyStatus, OpenRouterProvider, listed_id
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatProvider, ModelInfo
-from dotagent.llm.typesafe import NoulQuestion, TypeSafeClient
 from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_installed
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
@@ -83,7 +82,7 @@ from dotagent.phone.ports import phone_ports
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
 from dotagent.scheduler.timing import resolve_zone
-from dotagent.secrets import require_secret, resolve_secret
+from dotagent.secrets import resolve_secret
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.office import (
     CLOUD_STORAGE,
@@ -459,20 +458,6 @@ async def _check_ollama_search(config: AppConfig) -> CheckResult:
     return _result("ollama web search", True, True, f"a test search with this key worked; results: {len(hits)}")
 
 
-async def _check_typesafe_key(config: JudgeConfig) -> CheckResult:
-    """TypeSafe's key, with one small judgment: its API reference documents no other call to check a key with."""
-    try:
-        key: str = await asyncio.to_thread(require_secret, config.api_key_env, "the typed judge")
-        client: TypeSafeClient = TypeSafeClient(config, key)
-        try:
-            await client.nouls("A key check.", (NoulQuestion(id="check", instructions="Is this a key check?"),))
-        finally:
-            await client.aclose()
-    except (ConfigError, ProviderError) as exc:
-        return _result("typesafe api", False, True, exc.message)
-    return _result("typesafe api", True, True, f"{config.model} answers with this key")
-
-
 def _judge_row(config: JudgeConfig, present: bool) -> CheckResult:
     """The typed judge: off, or the service it asks and whether its key is set (nothing is asked here); and whether
     the judge_items tool is offered, which only needs the key."""
@@ -499,13 +484,12 @@ async def check_provider_key(
 ) -> CheckResult:
     """Ask ``provider`` whether it takes the key in use now, through connectors made for this check alone. The calls
     for OpenAI, OpenCode Go, Anthropic, OpenRouter and Google cost nothing; Ollama's key is for its hosted web search,
-    so it is checked with one search, and TypeSafe's, the typed judge's, with one small judgment. A provider of
+    so it is checked with one search. The typed judge asks with the google key (item 3191), so the google check is
+    its check too. A provider of
     ``custom`` (the ones in use, item 1949) is asked for its list of models when it lists them, else one word of
     its first model, a call of a few tokens."""
     if provider == "ollama":
         return await _check_ollama_search(config)
-    if provider == "typesafe":
-        return await _check_typesafe_key(config.judge)
     own: CustomProviderConfig | None = custom.get(provider)
     if own is not None:
         return await _check_custom_key(provider, own)
