@@ -35,7 +35,7 @@ from dotagent.server.views import (
     sent_choices,
 )
 from dotagent.store.db import Store
-from dotagent.store.models import QueuedMessage, RunRecord, ThreadRecord
+from dotagent.store.models import ModeAudit, QueuedMessage, RunMode, RunRecord, ThreadRecord
 
 log = get_logger(__name__)
 
@@ -127,172 +127,197 @@ class MessageReceipt(FrozenModel):
     steered_run_id: str | None = None
 
 
-def queue_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
+async def _receipt(ctx: ServerContext, kind: SendingKind, key: str, thread_id: str | None) -> MessageReceipt:
+    """Check a keyed send without placing it again, including when its old claim could be retaken."""
     store: Store = ctx.runtime.store
+    target: str | None = await sent_target(store, kind, key)
+    if target is None:
+        return MessageReceipt(accepted=False)
+    if kind == "steer":
+        return MessageReceipt(accepted=True, steered_run_id=target)
+    # A confirmed message may have since been deleted; its receipt still proves the send happened.
+    with suppress(NotFoundError):
+        if kind == "run":
+            return MessageReceipt(accepted=True, run=await store.get_run(target))
+        if thread_id is not None:
+            return MessageReceipt(accepted=True, queue=await queue_receipt(ctx, thread_id, target))
+    return MessageReceipt(accepted=True)
 
-    async def view(thread_id: str) -> QueueView:
-        return await queue_view(ctx, thread_id)
+
+async def _place_queued(
+    ctx: ServerContext,
+    thread_id: str,
+    request: QueueMessageRequest,
+    files: tuple[StoredAttachment, ...],
+    mode: RunMode,
+    mode_audit: ModeAudit,
+) -> tuple[str, RunRecord | None]:
+    """Where a message sent to a chat's queue goes (item 3116): routed to its task, started beside the run at work,
+    steered into it, or queued here; and the run it started beside, when it started one."""
+    store: Store = ctx.runtime.store
+    # The pages name the agent of an agent's chat with each of its messages: the chat's own, not another's.
+    own_agent: str | None = (await store.get_thread(thread_id)).agent_id
+    plain: bool = request.agent_id in (None, own_agent) and request.once is None and not _picked(request)
+    # A chat with several tasks (item 2012) sends a plain message where it belongs: a stop, a quote, `/new`, or
+    # the open task the main model names; what nothing settles is queued here, as before.
+    if plain and ctx.runtime.config.agent.chat_tasks > 1:
+        routed: RoutedMessage | None = await ctx.manager.route_message(
+            thread_id,
+            request.text,
+            files,
+            mode,
+            request.model,
+            request.effort,
+            request.speed,
+            request.approvals,
+            request.goal_mode,
+            UI_SOURCE,
+            mode_audit=mode_audit,
+        )
+        if routed is not None:
+            return _ROUTED + routed.model_dump_json(), None
+    # A request of its own, sent while the chat's run works, starts at once in a chat of its own (item 915):
+    # not one for an agent, for one message's level, or with picks, which the queue carries to its run.
+    elif plain:
+        beside: RunRecord | None = await ctx.manager.start_beside(
+            thread_id,
+            request.text,
+            files,
+            mode,
+            request.model,
+            request.effort,
+            request.speed,
+            request.approvals,
+            request.goal_mode,
+            UI_SOURCE,
+            mode_audit=mode_audit,
+        )
+        if beside is not None:
+            return beside.id, beside
+    # Steer (item 2441): what the router left here goes into the run at work, as a steer did before routing.
+    if request.steer:
+        into: str | None = ctx.manager.steer_at_work(thread_id, request.text, files)
+        if into is not None:
+            return _STEERED + into, None
+    # What starts here, where it was sent, waits for a free task of a chat with several (item 2012).
+    await ctx.manager.hold_for_free_task(thread_id)
+    message: QueuedMessage = await ctx.manager.queue(
+        thread_id,
+        request.text,
+        files,
+        mode,
+        request.model,
+        request.effort,
+        request.speed,
+        request.once,
+        picks_of(request.plugins, request.skills, request.accounts, request.plan_first),
+        request.approvals,
+        request.goal_mode,
+        request.agent_id,
+        UI_SOURCE,
+        mode_audit=mode_audit,
+    )
+    return message.id, None
+
+
+async def _queue_message(ctx: ServerContext, thread_id: str, sent: QueueMessageRequest) -> QueueView:
+    """Put a message at the end of the chat's queue; with no run at work there it starts at once, unless the queue
+    is held. A choice the message leaves out is the chat's (item 2071: the iPhone sends none). The message sent
+    again with its ``key`` is not queued twice (:func:`send_once`). Sent with ``steer`` (item 2441), it is routed
+    as any message is, and where the router leaves it here it goes into the run at work rather than the queue."""
+    store: Store = ctx.runtime.store
+    chosen: MessageChoices = await ctx.manager.chat_message_choices(
+        thread_id, sent_choices(sent), sent.model_fields_set
+    )
+    request: QueueMessageRequest = sent.model_copy(update=chosen.model_dump())
+    if request.model is not None:
+        parse_model_ref(request.model)
+    files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
+
+    # The message's own words settle Auto. Preserve the same decision down whichever path starts the run.
+    mode, mode_audit = resolve_mode_with_reason(request.mode, request.text)
+
+    # The moment the message came in, for the cards it answers (item 2683), and whether this sending placed it: a
+    # message sent again with its key placed nothing and answers nothing new (item 2697).
+    sent_at: float = time.time()
+    placed: bool = False
+    started: RunRecord | None = None
+
+    async def queue() -> str:
+        nonlocal placed, started
+        target, started = await _place_queued(ctx, thread_id, request, files, mode, mode_audit)
+        placed = True
+        return target
+
+    target: str = await send_once(store, "queue", request.key, queue)
+    # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
+    # retry queue the message twice (item 2697). Only a message delivered to its run answers now: one left in the
+    # queue answers when it reaches a run, so deleting or moving it leaves its card open (item 2697).
+    if placed:
+        await close_answered_cards(ctx.manager, _answered_task(target, thread_id), request.text, sent_at, UI_SOURCE)
+    return await queue_receipt(ctx, thread_id, target, started)
+
+
+async def _edit_queued(ctx: ServerContext, message_id: str, request: QueueEditRequest) -> QueueView:
+    """Change a queued message's text, and the files it carries when the request names them (item 376), checked
+    as a new message's are; a request that names none leaves its files as they were."""
+    if request.attachments is None:
+        return await queue_view(ctx, await ctx.manager.edit_queued(message_id, request.text))
+    files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
+    return await queue_view(ctx, await ctx.manager.edit_queued_with_files(message_id, request.text, files))
+
+
+def _register_queue_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The receipt, a chat's queue, and one queued message's edit, removal and order (item 3116)."""
+    store: Store = ctx.runtime.store
 
     @router.get("/outbox/receipt")
     async def receipt(
         kind: SendingKind, key: Annotated[str, Query(min_length=1, max_length=128)], thread_id: str | None = None
     ) -> MessageReceipt:
-        """Check a keyed send without placing it again, including when its old claim could be retaken."""
-        target: str | None = await sent_target(store, kind, key)
-        if target is None:
-            return MessageReceipt(accepted=False)
-        if kind == "steer":
-            return MessageReceipt(accepted=True, steered_run_id=target)
-        # A confirmed message may have since been deleted; its receipt still proves the send happened.
-        with suppress(NotFoundError):
-            if kind == "run":
-                return MessageReceipt(accepted=True, run=await store.get_run(target))
-            if thread_id is not None:
-                return MessageReceipt(accepted=True, queue=await queue_receipt(ctx, thread_id, target))
-        return MessageReceipt(accepted=True)
+        return await _receipt(ctx, kind, key, thread_id)
 
     @router.get("/threads/{thread_id}/queue")
     async def get_queue(thread_id: str) -> QueueView:
         """The queue of a chat; 404 for no chat."""
         await store.get_thread(thread_id)
-        return await view(thread_id)
+        return await queue_view(ctx, thread_id)
 
     @router.post("/threads/{thread_id}/queue", status_code=201)
     async def queue_message(thread_id: str, sent: QueueMessageRequest) -> QueueView:
-        """Put a message at the end of the chat's queue; with no run at work there it starts at once, unless the queue
-        is held. A choice the message leaves out is the chat's (item 2071: the iPhone sends none). The message sent
-        again with its ``key`` is not queued twice (:func:`send_once`). Sent with ``steer`` (item 2441), it is routed
-        as any message is, and where the router leaves it here it goes into the run at work rather than the queue."""
-        chosen: MessageChoices = await ctx.manager.chat_message_choices(
-            thread_id, sent_choices(sent), sent.model_fields_set
-        )
-        request: QueueMessageRequest = sent.model_copy(update=chosen.model_dump())
-        if request.model is not None:
-            parse_model_ref(request.model)
-        files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
-
-        # The message's own words settle Auto. Preserve the same decision down whichever path starts the run.
-        mode, mode_audit = resolve_mode_with_reason(request.mode, request.text)
-
-        # The moment the message came in, for the cards it answers (item 2683), and whether this sending placed it: a
-        # message sent again with its key placed nothing and answers nothing new (item 2697).
-        sent_at: float = time.time()
-        placed: bool = False
-        started: RunRecord | None = None
-
-        async def queue() -> str:
-            nonlocal placed
-            target: str = await place()
-            placed = True
-            return target
-
-        async def place() -> str:
-            nonlocal started
-            # The pages name the agent of an agent's chat with each of its messages: the chat's own, not another's.
-            own_agent: str | None = (await store.get_thread(thread_id)).agent_id
-            plain: bool = request.agent_id in (None, own_agent) and request.once is None and not _picked(request)
-            # A chat with several tasks (item 2012) sends a plain message where it belongs: a stop, a quote, `/new`, or
-            # the open task the main model names; what nothing settles is queued here, as before.
-            if plain and ctx.runtime.config.agent.chat_tasks > 1:
-                routed: RoutedMessage | None = await ctx.manager.route_message(
-                    thread_id,
-                    request.text,
-                    files,
-                    mode,
-                    request.model,
-                    request.effort,
-                    request.speed,
-                    request.approvals,
-                    request.goal_mode,
-                    UI_SOURCE,
-                    mode_audit=mode_audit,
-                )
-                if routed is not None:
-                    return _ROUTED + routed.model_dump_json()
-            # A request of its own, sent while the chat's run works, starts at once in a chat of its own (item 915):
-            # not one for an agent, for one message's level, or with picks, which the queue carries to its run.
-            elif plain:
-                beside: RunRecord | None = await ctx.manager.start_beside(
-                    thread_id,
-                    request.text,
-                    files,
-                    mode,
-                    request.model,
-                    request.effort,
-                    request.speed,
-                    request.approvals,
-                    request.goal_mode,
-                    UI_SOURCE,
-                    mode_audit=mode_audit,
-                )
-                if beside is not None:
-                    started = beside
-                    return beside.id
-            # Steer (item 2441): what the router left here goes into the run at work, as a steer did before routing.
-            if request.steer:
-                into: str | None = ctx.manager.steer_at_work(thread_id, request.text, files)
-                if into is not None:
-                    return _STEERED + into
-            # What starts here, where it was sent, waits for a free task of a chat with several (item 2012).
-            await ctx.manager.hold_for_free_task(thread_id)
-            message: QueuedMessage = await ctx.manager.queue(
-                thread_id,
-                request.text,
-                files,
-                mode,
-                request.model,
-                request.effort,
-                request.speed,
-                request.once,
-                picks_of(request.plugins, request.skills, request.accounts, request.plan_first),
-                request.approvals,
-                request.goal_mode,
-                request.agent_id,
-                UI_SOURCE,
-                mode_audit=mode_audit,
-            )
-            return message.id
-
-        target: str = await send_once(store, "queue", request.key, queue)
-        # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
-        # retry queue the message twice (item 2697). Only a message delivered to its run answers now: one left in the
-        # queue answers when it reaches a run, so deleting or moving it leaves its card open (item 2697).
-        if placed:
-            await close_answered_cards(ctx.manager, _answered_task(target, thread_id), request.text, sent_at, UI_SOURCE)
-        return await queue_receipt(ctx, thread_id, target, started)
+        return await _queue_message(ctx, thread_id, sent)
 
     @router.patch("/queue/{message_id}")
     async def edit_queued(message_id: str, request: QueueEditRequest) -> QueueView:
-        """Change a queued message's text, and the files it carries when the request names them (item 376), checked
-        as a new message's are; a request that names none leaves its files as they were."""
-        if request.attachments is None:
-            return await view(await ctx.manager.edit_queued(message_id, request.text))
-        files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
-        return await view(await ctx.manager.edit_queued_with_files(message_id, request.text, files))
+        return await _edit_queued(ctx, message_id, request)
 
     @router.delete("/queue/{message_id}")
     async def remove_queued(message_id: str) -> QueueView:
-        return await view(await ctx.manager.remove_queued(message_id))
+        return await queue_view(ctx, await ctx.manager.remove_queued(message_id))
 
     @router.put("/threads/{thread_id}/queue")
     async def order_queue(thread_id: str, request: QueueOrderRequest) -> QueueView:
         """Put the queue in the order given, which names each of its messages once."""
         await ctx.manager.order_queue(thread_id, request.ids)
-        return await view(thread_id)
+        return await queue_view(ctx, thread_id)
+
+
+def _register_queued_run_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """Steering, starting or moving a queued message or a run, and resuming a held queue (item 3116)."""
+    store: Store = ctx.runtime.store
 
     @router.post("/queue/{message_id}/steer")
     async def steer_queued(message_id: str) -> QueueView:
         """Send a queued message to the run at work on its chat now, and take it out of the queue; 409 when no run
         works there."""
-        return await view(await ctx.manager.steer_queued(message_id))
+        return await queue_view(ctx, await ctx.manager.steer_queued(message_id))
 
     @router.post("/queue/{message_id}/now")
     async def send_queued_now(message_id: str) -> QueueView:
         """Start a queued message as its chat's next run now (item 2106): the run at work there is stopped and the
         message starts in its place, the rest of the queue after it, also in a chat with no run left; 409 for a run
         another process drives or one still starting."""
-        return await view(await ctx.manager.send_queued_now(message_id))
+        return await queue_view(ctx, await ctx.manager.send_queued_now(message_id))
 
     @router.post("/queue/{message_id}/move")
     async def move_queued(message_id: str, request: MoveRequest) -> RoutedMessage:
@@ -313,6 +338,11 @@ def queue_router(ctx: ServerContext) -> APIRouter:
         run left."""
         await store.get_thread(thread_id)
         await ctx.manager.resume_queue(thread_id)
-        return await view(thread_id)
+        return await queue_view(ctx, thread_id)
 
+
+def queue_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    _register_queue_routes(router, ctx)
+    _register_queued_run_routes(router, ctx)
     return router

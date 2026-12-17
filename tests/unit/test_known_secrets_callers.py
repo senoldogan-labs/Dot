@@ -79,7 +79,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "claude_code/renew.py:seed_parts": (True,),
     "server/diagnostics.py:read_tail": (True,),
     "terminal/session.py:_loggable": (True,),
-    "server/routes_runs.py:runs_router.run_changes_view": (True,),
+    "server/routes_runs.py:_run_changes_view": (True,),
     # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
     "server/routes_prompt.py:_preview": (True,),
     # What goes to the owner's phone.

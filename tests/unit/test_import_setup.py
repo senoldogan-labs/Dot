@@ -560,21 +560,24 @@ def test_server_helpers_cover_entries_endpoints_oauth_warnings_and_config_refusa
 def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    (tmp_path / "case-probe").write_text("", encoding="utf-8")
+    case_insensitive = (tmp_path / "CASE-PROBE").exists()
     home = tmp_path / "home"
     workspace = home / ".openclaw" / "workspace"
     workspace.mkdir(parents=True)
+    primary = workspace / "MEMORY.md"
     legacy = workspace / "memory.md"
     legacy.write_text("legacy note\n", encoding="utf-8")
     identity = workspace / "IDENTITY.md"
     identity.write_text("identity note\n", encoding="utf-8")
     broken_soul = workspace / "SOUL.md"
     broken_soul.symlink_to(tmp_path / "missing.md")
+    expected_memory = primary if case_insensitive else legacy
     assert _workspace_note_files(workspace) == (
-        (legacy, "memory"),
+        (expected_memory, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
-    primary = workspace / "MEMORY.md"
     primary.write_text("primary note\n", encoding="utf-8")
     assert _workspace_note_files(workspace) == (
         (primary, "memory"),

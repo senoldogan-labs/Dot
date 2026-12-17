@@ -517,60 +517,95 @@ def _rejection(tool: McpTool, error: McpRejected, nonce: str) -> ToolResult | No
     return _with_heard(rejected, tool, _rejected_heard(error), nonce, url)
 
 
+def _tool_spec(tool: McpTool) -> ToolSpec:
+    """The model-facing specification of ``tool``."""
+    return ToolSpec(
+        name=tool.exposed_name,
+        description=f"[MCP server {tool.server}] {_clip(tool.description, _DESCRIPTION_CHARS)}",
+        parameters=tool_parameters(tool),
+    )
+
+
+def _with_flags(action: ActionInfo, flags: Sequence[Flag]) -> ActionInfo:
+    """``action`` with any extra ``flags`` appended without duplicates."""
+    if not flags:
+        return action
+    return action.model_copy(update={"flags": tuple(dict.fromkeys((*action.flags, *flags)))})
+
+
+def _prepare_action(tool: McpTool, raw: JsonObject, ctx: ToolContext) -> tuple[JsonObject, ActionInfo]:
+    """Check ``raw`` when ``tool`` belongs to a built-in server and classify the call."""
+    arguments: JsonObject = raw
+    flags: tuple[Flag, ...] = ()
+    if tool.server in ctx.runtime.builtin_names:
+        arguments, flags = checked_builtin_call(tool, raw, ctx.runtime.config)
+    return arguments, _with_flags(classify_mcp_call(tool, arguments), flags)
+
+
+def _fenced_error(tool: McpTool, error: McpError, nonce: str) -> tuple[ToolResult, bool] | None:
+    """The fenced error result for ``error`` and whether its unconfirmed send waits as a draft, or ``None`` when
+    ``error`` is raised as it was (a silent rejection, or an error of Dot's own words alone such as a timeout)."""
+    if isinstance(error, McpRejected):
+        rejection: ToolResult | None = _rejection(tool, error, nonce)
+        if rejection is None:
+            return None
+        return rejection, _hold_send(tool, _rejected_heard(error), _capability_line(error))
+    # An error of Dot's own words alone (a timeout) is raised as it was; one that carries the server's or its
+    # library's words, or its stderr, comes back fenced.
+    if SERVER_WORD_FIELDS.isdisjoint(error.context):
+        return None
+    return _lost(tool, error, nonce), False
+
+
+async def _render_answered(tool: McpTool, answered: McpAnswer, nonce: str, context: ToolContext) -> ToolResult:
+    """Render a server's answer with known secrets masked and any elicitations shown before it."""
+    config: AppConfig = context.runtime.config
+    rendered: ToolResult = await render_call_result(
+        tool.server,
+        tool.remote_name,
+        masked_mcp_result(answered.result),
+        _text_budget(context.output_chars),
+        config.desktop.screenshot_max_edge,
+        config.desktop.jpeg_quality,
+        nonce,
+        context.workspace,
+    )
+    return _with_heard(rendered, tool, answered.elicitations, nonce, None)
+
+
+async def _run_call(hub: McpHub, tool: McpTool, arguments: JsonObject, context: ToolContext) -> ToolResult:
+    """Run one prepared MCP call, fencing server errors and keeping unconfirmed sends as drafts."""
+    nonce: str = secrets.token_hex(_NONCE_BYTES)
+    try:
+        answered: McpAnswer = await hub.call(tool, arguments)
+    except McpError as error:
+        fenced: tuple[ToolResult, bool] | None = _fenced_error(tool, error, nonce)
+        if fenced is None:
+            raise
+        failure, hold = fenced
+        if hold:
+            return await kept_send(context, tool.server, arguments, failure, REFUSED_SEND)
+        return failure
+    shown: ToolResult = await _render_answered(tool, answered, nonce, context)
+    if _hold_send(tool, answered.elicitations, ""):
+        return await kept_send(context, tool.server, arguments, shown, DECLINED_SEND)
+    return shown
+
+
 def _register(hub: McpHub, tool: McpTool) -> RegisteredTool:
     read_only: bool = tool.hints.read_only is True
-    parameters: JsonObject = tool_parameters(tool)
+    spec: ToolSpec = _tool_spec(tool)
 
     async def prepare(raw: JsonObject, ctx: ToolContext) -> PreparedCall:
-        arguments: JsonObject = raw
-        flags: tuple[Flag, ...] = ()
-        if tool.server in ctx.runtime.builtin_names:
-            arguments, flags = checked_builtin_call(tool, raw, ctx.runtime.config)
-        action: ActionInfo = classify_mcp_call(tool, arguments)
-        if flags:
-            action = action.model_copy(update={"flags": tuple(dict.fromkeys((*action.flags, *flags)))})
+        arguments, action = _prepare_action(tool, raw, ctx)
 
         async def run(context: ToolContext) -> ToolResult:
-            nonce: str = secrets.token_hex(_NONCE_BYTES)
-            try:
-                answered: McpAnswer = await hub.call(tool, arguments)
-            except McpRejected as error:
-                rejection: ToolResult | None = _rejection(tool, error, nonce)
-                if rejection is None:
-                    raise
-                if _hold_send(tool, _rejected_heard(error), _capability_line(error)):
-                    return await kept_send(context, tool.server, arguments, rejection, REFUSED_SEND)
-                return rejection
-            except McpError as error:
-                # An error of Dot's own words alone (a timeout) is raised as it was; one that carries the server's
-                # or its library's words, or its stderr, comes back fenced.
-                if SERVER_WORD_FIELDS.isdisjoint(error.context):
-                    raise
-                return _lost(tool, error, nonce)
-            config: AppConfig = context.runtime.config
-            rendered: ToolResult = await render_call_result(
-                tool.server,
-                tool.remote_name,
-                masked_mcp_result(answered.result),
-                _text_budget(context.output_chars),
-                config.desktop.screenshot_max_edge,
-                config.desktop.jpeg_quality,
-                nonce,
-                context.workspace,
-            )
-            shown: ToolResult = _with_heard(rendered, tool, answered.elicitations, nonce, None)
-            if _hold_send(tool, answered.elicitations, ""):
-                return await kept_send(context, tool.server, arguments, shown, DECLINED_SEND)
-            return shown
+            return await _run_call(hub, tool, arguments, context)
 
         return PreparedCall(action=action, run=run)
 
     return RegisteredTool(
-        spec=ToolSpec(
-            name=tool.exposed_name,
-            description=f"[MCP server {tool.server}] {_clip(tool.description, _DESCRIPTION_CHARS)}",
-            parameters=parameters,
-        ),
+        spec=spec,
         modes=ALL_MODES if read_only else ACTING_MODES,
         parallel_safe=read_only,
         timeout_s=tool.startup_timeout_s + tool.call_timeout_s + _TIMEOUT_MARGIN_S,
