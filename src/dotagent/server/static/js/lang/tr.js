@@ -657,7 +657,6 @@ const CORE = {
   "tools.scopeAdd": "Kapsam kaydet",
   "tools.scopeList": "Kapsamları listele",
   "tools.searchChats": "Sohbetlerde ara",
-  "tools.searchFlights": "Uçuş ara",
   "tools.securityScan": "Sayfa formlarını test et",
   "tools.sendToChat": "Sohbete not gönder",
   "tools.skillSave": "Beceri kaydet",

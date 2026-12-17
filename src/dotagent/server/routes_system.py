@@ -335,6 +335,189 @@ def proof_router(token: str, phones: PairedPhones) -> APIRouter:
     return router
 
 
+async def _switch_sandbox(ctx: ServerContext, request: SandboxRequest, http: Request) -> SandboxView:
+    if not request.sandbox:
+        refuse_from_a_phone(http.scope, "switch the safe box of Dot's commands off")
+    before: bool = ctx.runtime.sandbox.on
+    await ctx.runtime.sandbox.switch(request.sandbox)
+    try:
+        await asyncio.to_thread(set_shell_sandbox, config_path(), request.sandbox)
+    except (ConfigError, OSError):
+        await ctx.runtime.sandbox.switch(before)
+        raise
+    return SandboxView(sandbox=ctx.runtime.sandbox.on)
+
+
+async def _found_elsewhere_now(ctx: ServerContext, config: AppConfig) -> FoundElsewhere:
+    catalog: SkillCatalog = await asyncio.to_thread(
+        load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
+    )
+    added: AddedServers = await asyncio.to_thread(read_added_servers, added_servers_path())
+    has: DotHas = dot_has(config, catalog, ctx.runtime.plugins.plugins, added)
+    return await asyncio.to_thread(found_elsewhere, Path.home(), has, SKILL_COPY_LIMIT)
+
+
+async def _add_found_elsewhere(found: FoundElsewhere, wanted: ElsewhereItem) -> None:
+    context: dict[str, str] = {"kind": wanted.kind, "agent": wanted.agent, "name": wanted.name}
+    if wanted.kind == "skill":
+        skill: FoundSkill | None = next(
+            (item for item in found.skills if (item.agent, item.name) == (wanted.agent, wanted.name)), None
+        )
+        if skill is None:
+            raise ElsewhereError(f"no skill {wanted.name} of {wanted.agent} is found on this Mac", context)
+        await asyncio.to_thread(add_skill, skills_dir(), skill, SKILL_COPY_LIMIT)
+        return
+    server: FoundServer | None = next(
+        (item for item in found.servers if (item.agent, item.name) == (wanted.agent, wanted.name)), None
+    )
+    if server is None:
+        raise ElsewhereError(f"no connected app {wanted.name} of {wanted.agent} is found on this Mac", context)
+    await asyncio.to_thread(add_server, added_servers_path(), Path.home(), server)
+
+
+async def _change_elsewhere(
+    ctx: ServerContext, config: AppConfig, change: ElsewhereChange, http: Request
+) -> FoundElsewhere:
+    if change.added and change.kind == "server":
+        refuse_from_a_phone(http.scope, "add a connected app")
+    if change.added:
+        await _add_found_elsewhere(
+            await _found_elsewhere_now(ctx, config),
+            ElsewhereItem(kind=change.kind, agent=change.agent, name=change.name),
+        )
+    elif change.kind == "skill":
+        await asyncio.to_thread(remove_skill, skills_dir(), change.agent, change.name)
+    else:
+        await asyncio.to_thread(remove_server, added_servers_path(), change.agent, change.name)
+    log.info("elsewhere_changed", kind=change.kind, agent=change.agent, name=change.name, added=change.added)
+    return await _found_elsewhere_now(ctx, config)
+
+
+async def _import_elsewhere(
+    ctx: ServerContext, config: AppConfig, request: ElsewhereImport, http: Request
+) -> ElsewhereImported:
+    if any(item.kind == "server" for item in request.items):
+        refuse_from_a_phone(http.scope, "add a connected app")
+    found: FoundElsewhere = await _found_elsewhere_now(ctx, config)
+    added: list[ElsewhereItem] = []
+    refused: list[ElsewhereRefusal] = []
+    for item in request.items:
+        try:
+            await _add_found_elsewhere(found, item)
+        except ElsewhereError as error:
+            refused.append(ElsewhereRefusal(item=item, reason=error.message))
+            continue
+        added.append(item)
+    log.info("elsewhere_imported", asked=len(request.items), added=len(added), refused=len(refused))
+    return ElsewhereImported(added=tuple(added), refused=tuple(refused), found=await _found_elsewhere_now(ctx, config))
+
+
+async def _service() -> tuple[bool, str | None]:
+    """Whether this daemon is the service's own process (launchd's job runs Dot.app's launcher, the daemon's
+    parent), so that a stop has launchd start it again; and why that could not be told, when launchd did not
+    answer, which the page shows and the log keeps."""
+    try:
+        job: JobState | None = await inspect_job(os.getuid())
+    except ServiceError as error:
+        log.warning("launchd_unanswered", error=error.message, context=error.context)
+        return False, error.message
+    return service_runs(job, (os.getpid(), os.getppid())), None
+
+
+async def _permissions_view(granted: Permissions) -> PermissionsView:
+    service, problem = await _service()
+    return PermissionsView(
+        program=str(responsible_program()),
+        accessibility=granted.accessibility,
+        input_events=granted.post_event,
+        screen_recording=granted.screen_recording,
+        panes=list(missing_panes(granted)),
+        titles=dict(PANE_TITLES),
+        service=service,
+        service_problem=problem,
+    )
+
+
+async def _restart_daemon(ctx: ServerContext) -> RestartView:
+    service, problem = await _service()
+    if problem is not None:
+        raise ConfigError(
+            "Dot could not tell whether it starts again by itself, so it was not stopped", {"error": problem}
+        )
+    if not service:
+        raise ConfigError(
+            "Dot was not started the way that lets it start itself again: close it and open it again yourself, or "
+            "set it up to start by itself (in Terminal: dotx service install)",
+            {},
+        )
+    ctx.restart()
+    return RestartView(restarting=True)
+
+
+async def _image_file(name: str) -> FileResponse:
+    if _IMAGE_NAME.fullmatch(name) is None:
+        raise NotFoundError("image not found", {"name": name})
+    path: Path = screenshots_dir() / name
+    if not await asyncio.to_thread(path.is_file):
+        raise NotFoundError("image not found", {"name": name})
+    return FileResponse(path)
+
+
+def _asking_phone(phones: PairedPhones, http: Request) -> Phone | None:
+    """The paired phone whose key made ``http``, ``None`` for the installation's token; a phone removed since the
+    guard let its request in is refused."""
+    phone_state: object = getattr(http.state, PHONE_STATE, None)
+    if not isinstance(phone_state, str):
+        return None
+    phone: Phone | None = next((paired for paired in phones.listed() if paired.id == phone_state), None)
+    if phone is None:
+        raise NotFoundError("that phone is not paired", {})
+    return phone
+
+
+async def _switch_free_now(
+    ctx: ServerContext, phones: PairedPhones, request: FreeModeRequest, http: Request
+) -> FreeModeView:
+    phone: Phone | None = _asking_phone(phones, http)
+    if request.free and phone is not None:
+        if not request.confirmed:
+            raise PhoneRefused(
+                "a phone switches free mode on only after its app has shown what free mode means and you said yes "
+                "to it: update the Dot app, or switch it on on your Mac",
+                {"phone": True},
+            )
+        await ctx.runtime.notify(
+            "Free mode is being switched on",
+            f"Your {phone.name} asked to switch it on: from the next step tasks ask you nothing but a payment, "
+            "which still waits for your own yes; a task you started by voice "
+            "still waits for your tap before it sends, posts, puts live or deletes. If this was not you, switch it "
+            "off in Settings › Rules and remove the phone in Settings › Devices.",
+        )
+        # The phone may have been removed while the notification was shown.
+        phone = _asking_phone(phones, http)
+    # A phone is told by the key the guard checked, never by a header; the other sources are the headers' hint.
+    source: FreeModeSource = free_mode_source(
+        phone is not None,
+        http.headers.get("origin"),
+        http.headers.get("sec-fetch-site"),
+        http.headers.get("user-agent", ""),
+    )
+    await asyncio.to_thread(set_free_mode, config_path(), request.free)
+    ctx.runtime.approvals.switch_free(request.free)
+    log.info(
+        "free_mode_set",
+        on=request.free,
+        by="phone" if phone is not None else "mac",
+        phone=phone.id if phone is not None else None,
+        phone_name=phone.name if phone is not None else None,
+        source=source,
+    )
+    # Kept in the store (item 2627), so that a switch, and a phone's above all, can be read back after the fact.
+    switched: FreeModeSwitched = FreeModeSwitched(on=request.free, source=source)
+    await ctx.runtime.bus.emit(SYSTEM_RUN_ID, FREE_MODE_SWITCHED_EVENT, switched.model_dump(), True)
+    return FreeModeView(free=ctx.runtime.approvals.free)
+
+
 def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
     """The daemon's own routes; ``pages`` is what the pages it serves are
     (``dotagent.server.kept_pages.pages_build``)."""
@@ -542,59 +725,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         with who made it and stored as a ``free_mode_switched`` event of Dot itself with where it came from (item
         2627)."""
         async with switching_free:
-            return await switch_free_now(request, http)
-
-    def asking_phone(http: Request) -> Phone | None:
-        """The paired phone whose key made ``http``, ``None`` for the installation's token; a phone removed since the
-        guard let its request in is refused."""
-        phone_state: object = getattr(http.state, PHONE_STATE, None)
-        if not isinstance(phone_state, str):
-            return None
-        phone: Phone | None = next((paired for paired in phones.listed() if paired.id == phone_state), None)
-        if phone is None:
-            raise NotFoundError("that phone is not paired", {})
-        return phone
-
-    async def switch_free_now(request: FreeModeRequest, http: Request) -> FreeModeView:
-        """:func:`switch_free_mode` under its lock."""
-        phone: Phone | None = asking_phone(http)
-        if request.free and phone is not None:
-            if not request.confirmed:
-                raise PhoneRefused(
-                    "a phone switches free mode on only after its app has shown what free mode means and you said yes "
-                    "to it: update the Dot app, or switch it on on your Mac",
-                    {"phone": True},
-                )
-            await ctx.runtime.notify(
-                "Free mode is being switched on",
-                f"Your {phone.name} asked to switch it on: from the next step tasks ask you nothing but a payment, "
-                "which still waits for your own yes; a task you started by voice "
-                "still waits for your tap before it sends, posts, puts live or deletes. If this was not you, switch it "
-                "off in Settings › Rules and remove the phone in Settings › Devices.",
-            )
-            # The phone may have been removed while the notification was shown.
-            phone = asking_phone(http)
-        # A phone is told by the key the guard checked, never by a header; the other sources are the headers' hint.
-        source: FreeModeSource = free_mode_source(
-            phone is not None,
-            http.headers.get("origin"),
-            http.headers.get("sec-fetch-site"),
-            http.headers.get("user-agent", ""),
-        )
-        await asyncio.to_thread(set_free_mode, config_path(), request.free)
-        ctx.runtime.approvals.switch_free(request.free)
-        log.info(
-            "free_mode_set",
-            on=request.free,
-            by="phone" if phone is not None else "mac",
-            phone=phone.id if phone is not None else None,
-            phone_name=phone.name if phone is not None else None,
-            source=source,
-        )
-        # Kept in the store (item 2627), so that a switch, and a phone's above all, can be read back after the fact.
-        switched: FreeModeSwitched = FreeModeSwitched(on=request.free, source=source)
-        await ctx.runtime.bus.emit(SYSTEM_RUN_ID, FREE_MODE_SWITCHED_EVENT, switched.model_dump(), True)
-        return FreeModeView(free=ctx.runtime.approvals.free)
+            return await _switch_free_now(ctx, phones, request, http)
 
     @router.get("/recon/runs-add-scopes")
     async def runs_add_scopes() -> RunsAddScopesView:
@@ -631,16 +762,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         262): the config file keeps it as ``[shell] sandbox``. Switching it on where its profiles do not start is
         refused, and so is a config file that cannot be changed: the sandbox is then as it was. Switching it off is done
         on the Mac (item 678)."""
-        if not request.sandbox:
-            refuse_from_a_phone(http.scope, "switch the safe box of Dot's commands off")
-        before: bool = ctx.runtime.sandbox.on
-        await ctx.runtime.sandbox.switch(request.sandbox)
-        try:
-            await asyncio.to_thread(set_shell_sandbox, config_path(), request.sandbox)
-        except (ConfigError, OSError):
-            await ctx.runtime.sandbox.switch(before)
-            raise
-        return SandboxView(sandbox=ctx.runtime.sandbox.on)
+        return await _switch_sandbox(ctx, request, http)
 
     async def learned_list() -> LearnedSkillsView:
         """The learned skills as the page shows them now (item 585: which rest, and after how many days)."""
@@ -713,38 +835,12 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         catalog: SkillCatalog = await asyncio.to_thread(load_catalog, roots)
         return left_out_view(catalog.problems, roots)
 
-    async def found_now() -> FoundElsewhere:
-        catalog: SkillCatalog = await asyncio.to_thread(
-            load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
-        )
-        added: AddedServers = await asyncio.to_thread(read_added_servers, added_servers_path())
-        has: DotHas = dot_has(config, catalog, ctx.runtime.plugins.plugins, added)
-        return await asyncio.to_thread(found_elsewhere, Path.home(), has, SKILL_COPY_LIMIT)
-
-    async def add_found(found: FoundElsewhere, wanted: ElsewhereItem) -> None:
-        """Add the skill or the MCP server ``wanted`` names, as ``found`` has it."""
-        context: dict[str, str] = {"kind": wanted.kind, "agent": wanted.agent, "name": wanted.name}
-        if wanted.kind == "skill":
-            skill: FoundSkill | None = next(
-                (item for item in found.skills if (item.agent, item.name) == (wanted.agent, wanted.name)), None
-            )
-            if skill is None:
-                raise ElsewhereError(f"no skill {wanted.name} of {wanted.agent} is found on this Mac", context)
-            await asyncio.to_thread(add_skill, skills_dir(), skill, SKILL_COPY_LIMIT)
-            return
-        server: FoundServer | None = next(
-            (item for item in found.servers if (item.agent, item.name) == (wanted.agent, wanted.name)), None
-        )
-        if server is None:
-            raise ElsewhereError(f"no connected app {wanted.name} of {wanted.agent} is found on this Mac", context)
-        await asyncio.to_thread(add_server, added_servers_path(), Path.home(), server)
-
     @router.get("/skills/elsewhere")
     async def skills_elsewhere() -> FoundElsewhere:
         """The skills and MCP servers of the Mac's other agents (item 164), read from their files; Dot does not use
         them until the owner adds them (item 165). Each says whether Dot has it already, whether the owner added it
         from here, or why it cannot be added."""
-        return await found_now()
+        return await _found_elsewhere_now(ctx, config)
 
     @router.put("/skills/elsewhere")
     async def change_elsewhere(change: ElsewhereChange, http: Request) -> FoundElsewhere:
@@ -752,16 +848,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         copied into Dot's skills folder, offered to runs from their next look at the skills; a server is started from
         Dot's next start. One is taken back by its agent and its name, whether or not the agent still has it. What is
         found after it. A server is added on the Mac (item 678): Dot starts it with its command outside the sandbox."""
-        if change.added and change.kind == "server":
-            refuse_from_a_phone(http.scope, "add a connected app")
-        if change.added:
-            await add_found(await found_now(), ElsewhereItem(kind=change.kind, agent=change.agent, name=change.name))
-        elif change.kind == "skill":
-            await asyncio.to_thread(remove_skill, skills_dir(), change.agent, change.name)
-        else:
-            await asyncio.to_thread(remove_server, added_servers_path(), change.agent, change.name)
-        log.info("elsewhere_changed", kind=change.kind, agent=change.agent, name=change.name, added=change.added)
-        return await found_now()
+        return await _change_elsewhere(ctx, config, change, http)
 
     @router.post("/skills/elsewhere/import")
     async def import_elsewhere(request: ElsewhereImport, http: Request) -> ElsewhereImported:
@@ -769,20 +856,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         as the one scan before them found it, as ``PUT /skills/elsewhere`` adds one; one that cannot be added (taken by
         an item before it, changed, gone) is told with its reason and the others go on. What it added, what it could
         not, and what is found after it. Servers are added on the Mac (item 678)."""
-        if any(item.kind == "server" for item in request.items):
-            refuse_from_a_phone(http.scope, "add a connected app")
-        found: FoundElsewhere = await found_now()
-        added: list[ElsewhereItem] = []
-        refused: list[ElsewhereRefusal] = []
-        for item in request.items:
-            try:
-                await add_found(found, item)
-            except ElsewhereError as error:
-                refused.append(ElsewhereRefusal(item=item, reason=error.message))
-                continue
-            added.append(item)
-        log.info("elsewhere_imported", asked=len(request.items), added=len(added), refused=len(refused))
-        return ElsewhereImported(added=tuple(added), refused=tuple(refused), found=await found_now())
+        return await _import_elsewhere(ctx, config, request, http)
 
     @router.get("/palette")
     async def palette() -> PaletteView:
@@ -820,30 +894,6 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         # Tools the hub already left out (mcp_tool_left_out): the same warn rows dotx doctor prints.
         return [*checks, *left_out_checks(ctx.runtime.mcp.omitted)]
 
-    async def _service() -> tuple[bool, str | None]:
-        """Whether this daemon is the service's own process (launchd's job runs Dot.app's launcher, the daemon's
-        parent), so that a stop has launchd start it again; and why that could not be told, when launchd did not
-        answer, which the page shows and the log keeps."""
-        try:
-            job: JobState | None = await inspect_job(os.getuid())
-        except ServiceError as error:
-            log.warning("launchd_unanswered", error=error.message, context=error.context)
-            return False, error.message
-        return service_runs(job, (os.getpid(), os.getppid())), None
-
-    async def _permissions_view(granted: Permissions) -> PermissionsView:
-        service, problem = await _service()
-        return PermissionsView(
-            program=str(responsible_program()),
-            accessibility=granted.accessibility,
-            input_events=granted.post_event,
-            screen_recording=granted.screen_recording,
-            panes=list(missing_panes(granted)),
-            titles=dict(PANE_TITLES),
-            service=service,
-            service_problem=problem,
-        )
-
     @router.get("/desktop/permissions")
     async def desktop_permissions() -> PermissionsView:
         """What macOS has granted the program it holds responsible for this daemon, asked without a prompt (item
@@ -867,19 +917,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         """Stop the daemon so that its service starts it again (item 409): a running process keeps the permissions it
         had when it started. Refused when nothing would start it again: a daemon run by hand, or one whose service
         launchd could not be asked about."""
-        service, problem = await _service()
-        if problem is not None:
-            raise ConfigError(
-                "Dot could not tell whether it starts again by itself, so it was not stopped", {"error": problem}
-            )
-        if not service:
-            raise ConfigError(
-                "Dot was not started the way that lets it start itself again: close it and open it again yourself, or "
-                "set it up to start by itself (in Terminal: dotx service install)",
-                {},
-            )
-        ctx.restart()
-        return RestartView(restarting=True)
+        return await _restart_daemon(ctx)
 
     @router.get("/failsafe")
     async def failsafe_state() -> FailsafeView:
@@ -899,12 +937,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
 
     @router.get("/images/{name}")
     async def image(name: str) -> FileResponse:
-        if _IMAGE_NAME.fullmatch(name) is None:
-            raise NotFoundError("image not found", {"name": name})
-        path: Path = screenshots_dir() / name
-        if not await asyncio.to_thread(path.is_file):
-            raise NotFoundError("image not found", {"name": name})
-        return FileResponse(path)
+        return await _image_file(name)
 
     return router
 

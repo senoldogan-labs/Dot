@@ -180,3 +180,10 @@ def test_why_a_script_is_held_to_act_names_what_it_did() -> None:
     assert acts("el.value = 'x'") == "assign: a member of el"
     assert acts("fetch(u, {method: 'POST'})") == "fetch: method"
     assert acts("location.replace(u)") == "call: replace with one argument"
+
+
+def test_template_braces_dot_numbers_and_ambiguous_slashes_scan_cleanly() -> None:
+    assert reads("return `v: ${{a: .5}.a}` // end")
+    assert [token.kind for token in script_tokens(".5 + a.b")] == ["num", "p", "id", "p", "id"]
+    with pytest.raises(Unreadable, match="slash"):
+        script_tokens("a / 'x' / b")

@@ -21,6 +21,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import closing
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -126,6 +127,18 @@ def perf_row(stage: PerfStage, name: str, seconds: Iterable[float]) -> PerfRow:
     )
 
 
+@dataclass(frozen=True)
+class _RunState:
+    """What one run's walk carries from event to event: when the run started and whether its first step call has been
+    seen, and the last tool result's timestamp, side-call seconds and hold flag."""
+
+    started: float | None = None
+    first_call: bool = False
+    last_result: float | None = None
+    side: float = 0.0
+    held: bool = False
+
+
 def _is_step(event: PerfEvent) -> bool:
     return event.kind == CALL_EVENT and event.purpose == "step"
 
@@ -135,49 +148,83 @@ def _began(event: PerfEvent) -> float:
     return event.ts - (event.seconds or 0.0)
 
 
+def _start_read_samples(event: PerfEvent) -> tuple[PerfSample, ...]:
+    """The ``start_read`` samples recorded by a :data:`START_READS_EVENT`."""
+    return tuple(PerfSample(stage="start_read", name=name, seconds=s) for name, s in event.reads.items())
+
+
+def _tool_result_samples(event: PerfEvent) -> tuple[PerfSample, ...]:
+    """The ``tool`` sample of a ``tool_result`` event, preferring ``ran_s`` over ``seconds``."""
+    ran: float | None = event.ran_s if event.ran_s is not None else event.seconds
+    if event.tool is None or ran is None:
+        return ()
+    return (PerfSample(stage="tool", name=event.tool, seconds=ran),)
+
+
+def _start_sample(began: float, state: _RunState) -> tuple[PerfSample, ...]:
+    """The ``start`` sample for the first step call after ``run_started``."""
+    if state.started is None or state.first_call:
+        return ()
+    return (PerfSample(stage="start", name="start → first model call", seconds=began - state.started),)
+
+
+def _gap_samples(began: float, state: _RunState) -> tuple[PerfSample, ...]:
+    """The ``gap`` and ``gap_daemon`` samples before a step call, left out when no tool ran or the run was held."""
+    if state.last_result is None or state.held:
+        return ()
+    gap: float = max(0.0, began - state.last_result)
+    daemon_gap: float = max(0.0, gap - state.side)
+    return (
+        PerfSample(stage="gap", name="between steps", seconds=gap),
+        PerfSample(stage="gap_daemon", name="between steps, less model side calls", seconds=daemon_gap),
+    )
+
+
+def _step_call_samples(event: PerfEvent, seconds: float, state: _RunState) -> tuple[PerfSample, ...]:
+    """The samples recorded when a step model call finishes: ``model``, optional ``first_token``, ``start`` and gaps."""
+    began: float = _began(event)
+    samples: list[PerfSample] = [PerfSample(stage="model", name=f"{event.model} · {event.purpose}", seconds=seconds)]
+    if event.first_token_seconds is not None:
+        samples.append(PerfSample(stage="first_token", name=str(event.model), seconds=event.first_token_seconds))
+    samples.extend(_start_sample(began, state))
+    samples.extend(_gap_samples(began, state))
+    return tuple(samples)
+
+
+def _call_event(state: _RunState, event: PerfEvent) -> tuple[_RunState, tuple[PerfSample, ...]]:
+    """The next state and samples after a :data:`CALL_EVENT` (a step call, a side call, or a stopped call)."""
+    if event.error == CANCELLED or event.seconds is None:
+        return state, ()
+    if not _is_step(event):
+        added_side: float = event.seconds if state.last_result is not None else 0.0
+        sample: PerfSample = PerfSample(stage="model", name=f"{event.model} · {event.purpose}", seconds=event.seconds)
+        return replace(state, side=state.side + added_side), (sample,)
+    next_state: _RunState = _RunState(started=state.started, first_call=state.first_call or state.started is not None)
+    return next_state, _step_call_samples(event, event.seconds, state)
+
+
+def _next_event(state: _RunState, event: PerfEvent) -> tuple[_RunState, tuple[PerfSample, ...]]:
+    """Advance ``state`` across one ``event`` and return the new state with any samples ``event`` records."""
+    if event.kind == "run_started":
+        return replace(state, started=event.ts, first_call=False), ()
+    if event.kind == START_READS_EVENT:
+        return state, _start_read_samples(event)
+    if event.kind == HOLD_EVENT:
+        return replace(state, held=True), ()
+    if event.kind == "tool_result":
+        return replace(state, last_result=event.ts, side=0.0, held=False), _tool_result_samples(event)
+    if event.kind == CALL_EVENT:
+        return _call_event(state, event)
+    return state, ()
+
+
 def run_samples(events: Sequence[PerfEvent]) -> list[PerfSample]:
     """The samples of one run's ``events``, in the order they were recorded."""
     samples: list[PerfSample] = []
-    started: float | None = None
-    first_call: bool = False
-    last_result: float | None = None
-    side: float = 0.0
-    held: bool = False
+    state: _RunState = _RunState()
     for event in events:
-        if event.kind == "run_started":
-            started, first_call = event.ts, False
-        elif event.kind == START_READS_EVENT:
-            samples.extend(PerfSample(stage="start_read", name=name, seconds=s) for name, s in event.reads.items())
-        elif event.kind == HOLD_EVENT:
-            held = True
-        elif event.kind == "tool_result":
-            last_result, side, held = event.ts, 0.0, False
-            ran: float | None = event.ran_s if event.ran_s is not None else event.seconds
-            if event.tool is not None and ran is not None:
-                samples.append(PerfSample(stage="tool", name=event.tool, seconds=ran))
-        elif event.kind == CALL_EVENT and event.error != CANCELLED and event.seconds is not None:
-            samples.append(PerfSample(stage="model", name=f"{event.model} · {event.purpose}", seconds=event.seconds))
-            if _is_step(event) and event.first_token_seconds is not None:
-                samples.append(
-                    PerfSample(stage="first_token", name=str(event.model), seconds=event.first_token_seconds)
-                )
-            if not _is_step(event):
-                side += event.seconds if last_result is not None else 0.0
-                continue
-            if started is not None and not first_call:
-                first_call = True
-                samples.append(
-                    PerfSample(stage="start", name="start → first model call", seconds=_began(event) - started)
-                )
-            if last_result is not None and not held:
-                gap: float = max(0.0, _began(event) - last_result)
-                samples.append(PerfSample(stage="gap", name="between steps", seconds=gap))
-                samples.append(
-                    PerfSample(
-                        stage="gap_daemon", name="between steps, less model side calls", seconds=max(0.0, gap - side)
-                    )
-                )
-            last_result, side, held = None, 0.0, False
+        state, recorded = _next_event(state, event)
+        samples.extend(recorded)
     return samples
 
 

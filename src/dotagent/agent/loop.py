@@ -281,6 +281,7 @@ from dotagent.core.errors import (
     StoreError,
     ToolInputError,
 )
+from dotagent.core.first_word import PROMPT_BUILT, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import agent_folder, playbooks_dir
@@ -2456,6 +2457,7 @@ async def _prompt_inputs(
         group_purposes=facts.purposes,
     )
     collected = collected.model_copy(update={"owner_instructions": owner})
+    mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
 

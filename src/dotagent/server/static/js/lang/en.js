@@ -668,7 +668,6 @@ const CORE = {
   "tools.scopeAdd": "Register scope",
   "tools.scopeList": "List scopes",
   "tools.searchChats": "Search chats",
-  "tools.searchFlights": "Search flights",
   "tools.securityScan": "Test page forms",
   "tools.sendToChat": "Note to chat",
   "tools.skillSave": "Save skill",

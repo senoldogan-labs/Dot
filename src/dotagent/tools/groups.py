@@ -103,8 +103,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     # so neither costs every run its schema in core (item 2769).
     "judge_items": "judge",
     "code_fetch": "codes",
-    # Flight quotes are looked up on demand (items 2145 and 2146), so the core group does not carry their schema.
-    "search_flights": "travel",
 }
 _PURPOSES: dict[str, str] = {
     "mcp_resources": "list and read resources from connected MCP servers",
@@ -134,7 +132,6 @@ _PURPOSES: dict[str, str] = {
     "todos": "your own list of work to do for the owner later, on your own while the Mac is idle, and their objectives",
     "skills": "saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way",
     "video": "watching a video file or a video link: frames of what it shows and a transcript of what is said",
-    "travel": "flight quotes from Kiwi.com for exact dates, airports, passengers, bags and cabin",
     "judge": "have a small typed model answer one question about every item of a list and rank it",
     "codes": "the one-time code of the newest message in the owner's Mail or Messages, for a sign-in that asks for one",
     "proof": "a check (a test run, a command) that must exit 0 before the run counts as done, when the owner names one",
