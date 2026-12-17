@@ -10,6 +10,7 @@ import { clip, el, joined } from "./dom.js";
 import { icon } from "./icons.js";
 import { field, inlineError, segmented } from "./panels.js";
 import { attempt, formDialog, toast } from "./ui.js";
+import { experimentalBadge } from "./experimental.js";
 import { t } from "./i18n.js";
 
 const DAYS = [
@@ -107,7 +108,7 @@ export function mountBrief(ctx, onSaved) {
       "div",
       { class: "brief-head" },
       el("span", { class: "brief-mark", "aria-hidden": "true" }, icon("sun")),
-      el("div", { class: "grow" }, el("h2", { class: "panel-title" }, t("briefcard.morningBrief")), summary),
+      el("div", { class: "grow" }, el("h2", { class: "panel-title" }, t("briefcard.morningBrief"), " ", experimentalBadge()), summary),
       toggle,
       settingsButton,
     ),
