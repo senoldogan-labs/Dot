@@ -1,12 +1,12 @@
-"""The judge_items tool: one question about every item of a list, answered by TypeSafe's System One model in one request
+"""The judge_items tool: one question about every item of a list, answered by Gemini Decision 2 in one request
 and handed back ranked, so the main model reads a short ordered list instead of weighing each item in its own words.
 
-Without levels every item gets the probability of yes to the question (a Noul of TypeSafe's); with two to ten ordered
+Without levels every item gets the probability of yes to the question (a Noul); with two to ten ordered
 levels every item gets its expected level and the likeliest one (a Score). The ids stay in the code: the state of a
 request holds the items by id (``{"candidates": {id: text}}``), and each item's question names its path, so the
 question carries the whole meaning. A list longer than ``[judge] items_per_request`` goes in several requests.
 
-The tool shares the :class:`dotagent.agent.judge.TypeSafeService` of the runtime with the typed judge, so an outage
+The tool shares the :class:`dotagent.agent.judge.JudgeService` of the runtime with the typed judge, so an outage
 pauses both, and it is offered when the key named by ``[judge] api_key_env`` is saved, whatever ``[judge] provider``
 says. The ranking is a probability, not a fact: the decision stays with the main model.
 """
@@ -16,10 +16,10 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 
-from dotagent.agent.judge import TypeSafeService
+from dotagent.agent.judge import JudgeService
 from dotagent.core.errors import ProviderError
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.typesafe import MAX_LEVELS, MIN_LEVELS, NoulQuestion, ScoreAnswer, ScoreQuestion
+from dotagent.llm.decisions import MAX_LEVELS, MIN_LEVELS, NoulQuestion, ScoreAnswer, ScoreQuestion
 from dotagent.policy.types import ActionInfo
 from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, fail, make_tool, ok
 from dotagent.tools.context import ToolContext
@@ -90,7 +90,7 @@ class JudgeItemsArgs(ToolArgs):
 
 
 class Judged(FrozenModel):
-    """TypeSafe's answer about one item: the probability of yes, or the expected level with the likeliest level."""
+    """The service's answer about one item: the probability of yes, or the expected level with the likeliest level."""
 
     id: str
     value: float
@@ -169,7 +169,7 @@ def render(question: str, judged: Sequence[Judged], texts: dict[str, str], level
     return "\n".join([head, *lines])
 
 
-async def _judge(service: TypeSafeService, args: JudgeItemsArgs, run_id: str) -> tuple[tuple[Judged, ...], int] | None:
+async def _judge(service: JudgeService, args: JudgeItemsArgs, run_id: str) -> tuple[tuple[Judged, ...], int] | None:
     """Every item judged, and the number of requests it took; ``None`` while the service is paused."""
     judged: list[Judged] = []
     groups: tuple[tuple[Item, ...], ...] = batches(args.items, service.config.items_per_request)
@@ -199,29 +199,29 @@ def build_judge_items_tool() -> RegisteredTool:
             tool=JUDGE_ITEMS_TOOL,
             kind="network",
             risk="low",
-            summary=f"Judge {len(args.items)} items with TypeSafe: {shown}",
+            summary=f"Judge {len(args.items)} items with Gemini: {shown}",
             target=urlsplit(ctx.runtime.config.judge.base_url).netloc,
             flags=(),
         )
 
     async def run(args: JudgeItemsArgs, ctx: ToolContext) -> ToolResult:
-        service: TypeSafeService | None = ctx.runtime.typesafe
+        service: JudgeService | None = ctx.runtime.judge_service
         if service is None:
             return fail(
-                f"judge_items has no TypeSafe service: save the key {ctx.runtime.config.judge.api_key_env} and "
+                f"judge_items has no judge service: save the key {ctx.runtime.config.judge.api_key_env} and "
                 "restart Dot. Judge the items yourself."
             )
         try:
             found: tuple[tuple[Judged, ...], int] | None = await _judge(service, args, ctx.run_id)
         except ProviderError as error:
             return fail(
-                "TypeSafe rejected the request or answered outside its reference, so the items were not judged "
+                "The service rejected the request or answered outside its reference, so the items were not judged "
                 f"(a judge_error note in the timeline has the details): {error.message}. Judge the items yourself, "
                 "or ask again with a plainer question or plainer levels."
             )
         if found is None:
             return fail(
-                "TypeSafe is unavailable for a while (a judge_unavailable note in the timeline says why). Judge the "
+                "The service is unavailable for a while (a judge_unavailable note in the timeline says why). Judge the "
                 "items yourself."
             )
         judged, requests = found
