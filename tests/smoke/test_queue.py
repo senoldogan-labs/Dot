@@ -15,6 +15,8 @@ task, one that reached a run too late (item 2737).
 No network and no model service is used: the scripted model ends each run with its first reply, which the test lets go.
 """
 
+# Test-change: Item 3251: a run a passing error of the model service ended is tried once more on its own, so the model
+# of the failed-run tests refuses with a lasting error (a 403), which still leaves the run failed and holds its queue.
 # Test-change: The owner's decision of 2026-12-07 (item 2772): a message sent while a run works is always a steer, so
 # the composer's Queue choice, its menu of both ways and the setting are gone, and the tests that queued a message by
 # sending it now put it in the queue as the server does for what cannot steer.
@@ -49,7 +51,7 @@ from dotagent.agent.loop import AgentRun, RunOutcome
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager
 from dotagent.agent.owed import OutcomeAssessment, assessment_of
 from dotagent.config import load_default_config
-from dotagent.core.errors import InvalidValueError, ProviderProtocolError, RunConflict, StoreError
+from dotagent.core.errors import InvalidValueError, ProviderAccessError, RunConflict, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -107,8 +109,9 @@ _TURNS: int = 16
 
 @dataclass
 class _Reply:
-    """A reply the model was asked for: it goes when ``go`` is set, as an error of the model service if ``fails``;
-    ``live`` is false once its run stopped waiting."""
+    """A reply the model was asked for: it goes when ``go`` is set, as a lasting refusal of the model service if
+    ``fails`` (a passing error is tried once more on its own, item 3251, so it would not leave the run failed); ``live``
+    is false once its run stopped waiting."""
 
     go: asyncio.Event
     fails: bool
@@ -131,7 +134,7 @@ class _GatedModel(ScriptedProvider):
         finally:
             reply.live = False
         if reply.fails:
-            raise ProviderProtocolError("the scripted model service failed", {"provider": _PROVIDER})
+            raise ProviderAccessError("the scripted model service refused the key", 403, {"provider": _PROVIDER})
         return await super().complete(request, sink)
 
     async def asked(self) -> _Reply:
@@ -147,7 +150,7 @@ class _GatedModel(ScriptedProvider):
         (await self.asked()).go.set()
 
     async def fail(self) -> None:
-        """Let the next reply a run waits for go as an error of the model service."""
+        """Let the next reply a run waits for go as a lasting refusal of the model service."""
         reply: _Reply = await self.asked()
         reply.fails = True
         reply.go.set()
