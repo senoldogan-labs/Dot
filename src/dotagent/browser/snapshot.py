@@ -516,14 +516,8 @@ _PRESSED_BY_PARTS: frozenset[str] = frozenset(
 )
 
 
-def refs_at_point(lines: Sequence[SnapshotLine], x: float, y: float) -> tuple[str, ...]:
-    """The refs of the elements a click at the viewport pixel (``x``, ``y``) may land on, as the snapshot drew the page
-    (the code review of 2026-11-19, B2-01; a click at a pixel is judged by them, as a click on a ref is): of the boxes
-    holding the point, in an iframe too (its boxes count from where the frame stands), each that holds no other of
-    them, put in the place of the nearest control above it (a button's icon presses the button), the smallest first.
-    The snapshot does not say which of two boxes that overlap is on top, so both are named. Empty when no box holds the
-    point (a canvas)."""
-    parents: list[int | None] = _parents(lines)
+def _holding_point(lines: Sequence[SnapshotLine], x: float, y: float) -> list[int]:
+    """Indices of the lines with a ref whose non-empty box holds the viewport pixel (``x``, ``y``)."""
     holding: list[int] = []
     for index, (line, origin) in enumerate(zip(lines, _page_origins(lines), strict=True)):
         box: Box | None = line.box
@@ -533,27 +527,47 @@ def refs_at_point(lines: Sequence[SnapshotLine], x: float, y: float) -> tuple[st
         top: float = origin[1] + box.y
         if left <= x < left + box.width and top <= y < top + box.height:
             holding.append(index)
+    return holding
+
+
+def _ancestors_of(indexes: Sequence[int], parents: Sequence[int | None]) -> set[int]:
+    """Indices of every strict ancestor of the lines at ``indexes``."""
     above: set[int] = set()
-    for index in holding:
+    for index in indexes:
         parent: int | None = parents[index]
         while parent is not None:
             above.add(parent)
             parent = parents[parent]
+    return above
+
+
+def _pressed_control(lines: Sequence[SnapshotLine], parents: Sequence[int | None], index: int) -> int:
+    """Index of the nearest pressable control with a ref at or above ``index``, or ``index`` itself."""
+    parent: int | None = index
+    while parent is not None:
+        if lines[parent].role in _PRESSED_BY_PARTS and lines[parent].ref is not None:
+            return parent
+        parent = parents[parent]
+    return index
+
+
+def refs_at_point(lines: Sequence[SnapshotLine], x: float, y: float) -> tuple[str, ...]:
+    """The refs of the elements a click at the viewport pixel (``x``, ``y``) may land on, as the snapshot drew the page
+    (the code review of 2026-11-19, B2-01; a click at a pixel is judged by them, as a click on a ref is): of the boxes
+    holding the point, in an iframe too (its boxes count from where the frame stands), each that holds no other of
+    them, put in the place of the nearest control above it (a button's icon presses the button), the smallest first.
+    The snapshot does not say which of two boxes that overlap is on top, so both are named. Empty when no box holds the
+    point (a canvas)."""
+    parents: list[int | None] = _parents(lines)
+    holding: list[int] = _holding_point(lines, x, y)
+    above: set[int] = _ancestors_of(holding, parents)
     found: dict[str, float] = {}
     for index in holding:
         if index in above:
             continue
-        chosen: int = index
-        parent = index
-        while parent is not None:
-            if lines[parent].role in _PRESSED_BY_PARTS and lines[parent].ref is not None:
-                chosen = parent
-                break
-            parent = parents[parent]
-        chosen_box: Box | None = lines[chosen].box
-        ref: str | None = lines[chosen].ref
-        if ref is not None and chosen_box is not None and ref not in found:
-            found[ref] = chosen_box.width * chosen_box.height
+        chosen: SnapshotLine = lines[_pressed_control(lines, parents, index)]
+        if chosen.ref is not None and chosen.box is not None and chosen.ref not in found:
+            found[chosen.ref] = chosen.box.width * chosen.box.height
     return tuple(sorted(found, key=lambda ref: found[ref]))
 
 
