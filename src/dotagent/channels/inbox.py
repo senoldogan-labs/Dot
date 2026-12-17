@@ -73,6 +73,68 @@ def _media(file: RowFile) -> AttachmentKind | None:
     return "video" if file.uti.startswith(("public.movie", "public.video", "com.apple.quicktime")) else None
 
 
+def _byte_limit(media: AttachmentKind | None, room: int) -> int:
+    """The most bytes one file may hold, bounded by its kind and the message's remaining ``room``."""
+    return min(room, MAX_ATTACHMENT_BYTES if media is None else MAX_MEDIA_BYTES)
+
+
+def _stat_unread(mode: int, actual_size: int, expected_size: int, limit: int) -> Unread | None:
+    """Why an opened file's stat says it cannot be read yet, or ``None`` when its bytes may be read."""
+    if not stat.S_ISREG(mode):
+        return "elsewhere"
+    if actual_size > limit:
+        return "too_large"
+    if actual_size == 0 or actual_size < expected_size:
+        return "coming"
+    return None
+
+
+def _needs_drawing(file: RowFile) -> bool:
+    """Whether ``file`` is an image format that macOS draws as PNG before a model or Pillow reads it."""
+    return _suffix(file) in _DRAWN_SUFFIXES or (file.mime.startswith("image/") and file.mime not in _AS_THEY_ARE)
+
+
+def _media_type(media: AttachmentKind, name: str, declared: str) -> str:
+    """The media type for a video or audio attachment; a type Messages left empty is named from the kind."""
+    return declared or f"{media}/{Path(name).suffix.lstrip('.').casefold() or 'unknown'}"
+
+
+def _read_bytes(path: Path, expected_size: int, limit: int) -> bytes | Unread:
+    """Read up to ``limit`` bytes from regular file ``path`` without following links, or why it is not read.
+    Blocking."""
+    try:
+        descriptor: int = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "coming"
+    except OSError:
+        return "elsewhere"
+    try:
+        status: os.stat_result = os.fstat(descriptor)
+        reason: Unread | None = _stat_unread(status.st_mode, status.st_size, expected_size, limit)
+        if reason is not None:
+            return reason
+        with os.fdopen(descriptor, "rb", closefd=False) as opened:
+            data: bytes = opened.read(limit + 1)
+    finally:
+        os.close(descriptor)
+    if len(data) > limit:
+        return "too_large"
+    return data
+
+
+def _package(file: RowFile, name: str, media: AttachmentKind | None, data: bytes) -> Incoming | Unread:
+    """Wrap read ``data`` as :class:`Incoming`, drawing non-standard images through macOS as PNG first."""
+    if media is not None:
+        # Kept as it came, for watch_video (item 1213); a type Messages left empty is said by the kind.
+        return Incoming(name, _media_type(media, name, file.mime), data)
+    if _needs_drawing(file):
+        drawn: bytes = drawn_by_macos(data)
+        if drawn is data:
+            return "unreadable"
+        return Incoming(f"{Path(name).stem}.png", "image/png", drawn)
+    return Incoming(name, file.mime, data)
+
+
 def where_it_is(file: RowFile, root: Path, home: Path) -> Path | None:
     """The file ``file`` names, its links resolved, when it lies in ``root`` (the folder of attachments); ``None`` when
     it is elsewhere. ``~`` is ``home``. Blocking."""
@@ -95,38 +157,10 @@ def read_file(file: RowFile, root: Path, home: Path, room: int) -> Incoming | Un
     if file.sticker:
         return "unreadable"
     media: AttachmentKind | None = _media(file)
-    limit: int = min(room, MAX_ATTACHMENT_BYTES if media is None else MAX_MEDIA_BYTES)
     path: Path | None = where_it_is(file, root, home)
     if path is None:
         return "elsewhere"
-    try:
-        descriptor: int = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except FileNotFoundError:
-        return "coming"
-    except OSError:
-        return "elsewhere"
-    try:
-        status: os.stat_result = os.fstat(descriptor)
-        if not stat.S_ISREG(status.st_mode):
-            return "elsewhere"
-        if status.st_size > limit:
-            return "too_large"
-        if status.st_size == 0 or status.st_size < file.size:
-            return "coming"
-        with os.fdopen(descriptor, "rb", closefd=False) as opened:
-            data: bytes = opened.read(limit + 1)
-    finally:
-        os.close(descriptor)
-    if len(data) > limit:
-        return "too_large"
-    name: str = file.name or path.name
-    media_type: str = file.mime
-    if media is not None:
-        # Kept as it came, for watch_video (item 1213); a type Messages left empty is said by the kind.
-        return Incoming(name, media_type or f"{media}/{Path(name).suffix.lstrip('.').casefold() or 'unknown'}", data)
-    if _suffix(file) in _DRAWN_SUFFIXES or (media_type.startswith("image/") and media_type not in _AS_THEY_ARE):
-        drawn: bytes = drawn_by_macos(data)
-        if drawn is data:
-            return "unreadable"
-        return Incoming(f"{Path(name).stem}.png", "image/png", drawn)
-    return Incoming(name, media_type, data)
+    loaded: bytes | Unread = _read_bytes(path, file.size, _byte_limit(media, room))
+    if not isinstance(loaded, bytes):
+        return loaded
+    return _package(file, file.name or path.name, media, loaded)
