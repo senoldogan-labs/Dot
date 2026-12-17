@@ -109,7 +109,8 @@ to follow up on what is open and offer the next step. Scheduled tasks › Evenin
 switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
 brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
 the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
-showing the card's time, and saving the card does not quietly replace that schedule (item 3133). On, Dot
+showing the card's time, so you see it before a change on the card replaces that schedule with the card's time
+(item 3133). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the objectives and work orders, the runs that failed), and one part of its
