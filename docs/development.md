@@ -54,7 +54,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   what every test sees (a conftest, the lock, `pyproject.toml`, the gate). Main's push
   runs every test, so a test the selection missed is caught there. `uv run python scripts/test_impact.py plan --map
   <map> --base origin/main` prints what a branch would run. Main's run waits six minutes on Linux before it
-  asks for a macOS runner, so a newer push replaces it (item 2714), and it runs the Linux smoke shards on the merged
+  asks for a macOS runner, so a newer push replaces it (item 2714); that macOS runner is Dot's own Mac, on a runner
+  labelled `dot-mac-main` that only main's runs ask for and that is served first (item 3410), and it runs the Linux smoke shards on the merged
   tip, the unit tests and the smoke tests that need macOS. Separate from the gate, `ios.yml` compiles the iPhone app
   and its test bundles on a review-ready pull request from this repository that changes native files, the workflow
   itself or the chat shard checker (item 3013), checks the String Catalog, and runs the UI test parts those files reach
