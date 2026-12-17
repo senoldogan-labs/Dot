@@ -476,10 +476,7 @@ def _notify_tool() -> RegisteredTool:
 
     return make_tool(
         name=NOTIFY_TOOL,
-        description=(
-            "Tell the user something now, e.g. when a long task needs attention: it reaches them where they are, "
-            "on their phone, and a tap opens this run."
-        ),
+        description="Tell the user now, e.g. when a long task needs attention; a tap opens this run.",
         args_model=NotifyArgs,
         modes=ALL_MODES,
         parallel_safe=True,
