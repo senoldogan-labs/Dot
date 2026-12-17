@@ -130,6 +130,12 @@ START_AT_ONCE: frozenset[str] = frozenset({"background"})
 START_CHECK_S: float = 5.0
 # What APNs answers a push it took.
 _APNS_OK: int = 200
+# How long an end APNs did not take waits before it goes again (item 3246). Until APNs takes the end, or says its token
+# is gone, the activity stays stored: a forgotten one was never ended and stood "Working" on the phone for hours.
+END_RETRY_S: float = 30.0
+# The answers of APNs after which a push may go through when sent again: an old provider token, too many pushes, and
+# its own fault.
+_TRIED_AGAIN: frozenset[int] = frozenset({403, 429, 500, 503})
 
 
 def approval_answerable(event: EventRecord) -> str | None:
@@ -263,6 +269,8 @@ class ApnsWatch:
         self._started: dict[str, tuple[float, frozenset[str]]] = {}
         # When the rows at work were last read for a start.
         self._start_checked_at: float = 0.0
+        # When an end failed that goes again after :data:`END_RETRY_S`, while one did (item 3246).
+        self._end_failed_at: float | None = None
 
     async def _forget_if_gone(self, device: ApnsDevice, reply: ApnsReply) -> None:
         if gone(reply):
@@ -381,10 +389,12 @@ class ApnsWatch:
     async def _tell(self, priority: PushPriority, now: float) -> None:
         """Tell every phone's activity the rows as they stand: an update where the app gave the activity's token, and
         the end once no row is left, but to one opened less than :data:`OPEN_WAIT_S` ago, which :meth:`flush` ends then
-        if no row came. A phone whose app opened none is told nothing (item 1096)."""
+        if no row came. A phone whose app opened none is told nothing (item 1096). An end that did not go through goes
+        again (:meth:`_end`, item 3246)."""
         fleet: FleetState = fleet_state(self._rows)
         self._told_at = now
         self._due = False
+        self._end_failed_at = None
         activities: dict[str, LiveActivity] = {
             activity.phone_id: activity for activity in await self._store.live_activities_of(FLEET_ID)
         }
@@ -398,23 +408,42 @@ class ApnsWatch:
                 await self._store.delete_live_activity(FLEET_ID, device.phone_id)
                 activity = None
             if self._sender.topic == DOT_NEXT_TOPIC and activity is not None and state.rows and state.active == 0:
-                await self._send(device, activity.token, _AT_ONCE, live_end_payload(state, now))
-                await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+                await self._end(device, activity.token, state, now)
             elif not state.rows:
                 if activity is not None and now - activity.created_at < OPEN_WAIT_S:
                     opened: float = activity.created_at
                     self._empty_at = opened if self._empty_at is None else min(self._empty_at, opened)
                 elif activity is not None:
-                    await self._send(device, activity.token, _AT_ONCE, live_end_payload(state, now))
-                    await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+                    await self._end(device, activity.token, state, now)
             elif activity is not None:
-                await self._send(device, activity.token, priority, live_update_payload(state, now))
+                reply: ApnsReply | None = await self._send(
+                    device, activity.token, priority, live_update_payload(state, now)
+                )
+                if reply is not None and gone(reply):
+                    await self._store.delete_live_activity(FLEET_ID, device.phone_id)
 
-    async def _send(self, device: ApnsDevice, token: str, priority: PushPriority, payload: JsonObject) -> None:
+    async def _end(self, device: ApnsDevice, token: str, state: FleetState, now: float) -> None:
+        """End ``device``'s activity, and forget it unless the end may go through when sent again (item 3246): no answer
+        or one of :data:`_TRIED_AGAIN` keeps it stored, and :meth:`flush` sends the end again after
+        :data:`END_RETRY_S`, until :data:`ACTIVITY_LIFE_S` says iOS has ended it."""
+        reply: ApnsReply | None = await self._send(device, token, _AT_ONCE, live_end_payload(state, now))
+        if reply is None or reply.status in _TRIED_AGAIN:
+            self._end_failed_at = now
+            return
+        await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+
+    async def _send(
+        self, device: ApnsDevice, token: str, priority: PushPriority, payload: JsonObject
+    ) -> ApnsReply | None:
+        """Send a push to an activity; what APNs answered, or ``None`` when it could not be reached."""
         try:
-            await self._sender.send(device.environment, token, "liveactivity", priority, payload)
+            reply: ApnsReply = await self._sender.send(device.environment, token, "liveactivity", priority, payload)
         except DotError as error:
             log.warning("apns_live_update_failed", phone=device.phone_id, error=error.message)
+            return None
+        if reply.status != _APNS_OK:
+            log.warning("apns_live_push_refused", phone=device.phone_id, status=reply.status, reason=reply.reason)
+        return reply
 
     async def _start_where_none_shows(self, now: float) -> None:
         """Start the Live Activity by push (item 1425, iOS 17.2 and later) on every phone whose app gave its
@@ -585,9 +614,10 @@ class ApnsWatch:
         waited: bool = self._empty_at is not None and now - self._empty_at >= OPEN_WAIT_S
         if waited:
             self._empty_at = None
+        end_again: bool = self._end_failed_at is not None and now - self._end_failed_at >= END_RETRY_S
         if gone_rows or waited or (self._due and now - self._told_at >= PROGRESS_EVERY_S):
             await self._tell(_WHEN_IT_SUITS, now)
-        elif ended_rows:
+        elif ended_rows or end_again:
             await self._tell(_AT_ONCE, now)
         if self._rows and now - self._start_checked_at >= START_CHECK_S:
             await self._start_where_none_shows(now)

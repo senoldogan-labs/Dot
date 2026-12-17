@@ -450,7 +450,6 @@ const TOOL_WORDS = {
   scope_add: "tools.scopeAdd",
   scope_list: "tools.scopeList",
   search_chats: "tools.searchChats",
-  search_flights: "tools.searchFlights",
   security_scan: "tools.securityScan",
   send_to_chat: "tools.sendToChat",
   skill_save: "tools.skillSave",
