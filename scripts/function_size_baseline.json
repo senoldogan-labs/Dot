@@ -51,8 +51,8 @@
     {
       "file": "src/dotagent/server/routes_browser.py",
       "name": "browser_router",
-      "lines": 344,
-      "statements": 5
+      "lines": 211,
+      "statements": 6
     },
     {
       "file": "src/dotagent/claude_code/run.py",
@@ -115,12 +115,6 @@
       "statements": 4
     },
     {
-      "file": "src/dotagent/server/routes_websearch.py",
-      "name": "websearch_router",
-      "lines": 173,
-      "statements": 3
-    },
-    {
       "file": "src/dotagent/browser/driver.py",
       "name": "run_step",
       "lines": 158,
@@ -131,12 +125,6 @@
       "name": "_run_checked",
       "lines": 157,
       "statements": 88
-    },
-    {
-      "file": "src/dotagent/tools/terminal.py",
-      "name": "build_terminal_tools",
-      "lines": 155,
-      "statements": 1
     },
     {
       "file": "src/dotagent/store/db.py",
