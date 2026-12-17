@@ -13,7 +13,20 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
-from dotagent.agent.orders import FRESH_AFTER, MOST_PER_RUN, MOST_RETURNS, WorkDesk
+from dotagent.agent.orders import (
+    FRESH_AFTER,
+    MOST_ATTEMPTS,
+    MOST_PER_RUN,
+    MOST_RETURNS,
+    CloseVerdict,
+    EscalateVerdict,
+    RetryVerdict,
+    WorkDesk,
+    close_verdict,
+    closed_words,
+    plan_verdict,
+    reassign_verdict,
+)
 from dotagent.agent.work_report import WorkReport
 from dotagent.core.errors import InvalidValueError, RunConflict, ToolInputError
 from dotagent.events import EventBus, Subscription
@@ -22,6 +35,7 @@ from dotagent.runtime import Runtime
 from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_EMERGENCY_STOP
 from dotagent.store.models import (
+    DOT_AGENT,
     OPEN_WORK_ORDERS,
     AgentRecord,
     ObjectiveNote,
@@ -29,6 +43,7 @@ from dotagent.store.models import (
     RunRecord,
     RunStatus,
     WorkOrderRecord,
+    WorkOrderStatus,
 )
 from dotagent.tools.context import DelegateOutcome
 
@@ -984,3 +999,53 @@ async def test_an_order_that_comes_back_while_the_lead_is_at_rest_starts_a_run_o
     await _settle(desk, second)
     assert len(desk.runs.woken) == 1 and desk.runs.told == []
     assert (await desk.store.get_work_order(second.id)).status == "in_review"
+
+
+def _sample_order(status: WorkOrderStatus = "in_review", attempts: int = 1) -> WorkOrderRecord:
+    return WorkOrderRecord(
+        id="wo_1",
+        agent_id="agt_scout",
+        title="Check the export",
+        brief="Find why it fails.",
+        acceptance="A line number.",
+        objective_id=None,
+        status=status,
+        attempts=attempts,
+        run_ids=("run_1",),
+        run_id="run_lead",
+        thread_id="thr_lead",
+        lead_run_id="run_lead",
+        due_at=None,
+        tainted=False,
+        note="",
+        created_at=1.0,
+        updated_at=2.0,
+    )
+
+
+def test_verdict_helpers_cover_missing_reassignment_agent_attempt_cap_and_closed_orders() -> None:
+    reviewing: WorkOrderRecord = _sample_order("in_review", attempts=2)
+    missing_agent = reassign_verdict(reviewing, None)
+    assert isinstance(missing_agent, ToolInputError)
+    assert missing_agent.message == "reassign needs to_agent: the agent that takes the order over"
+    assert missing_agent.context == {}
+
+    capped: WorkOrderRecord = _sample_order("in_review", attempts=MOST_ATTEMPTS)
+    capped_verdict = plan_verdict(capped, "reassign", "Try another.", "", DOT_AGENT)
+    assert capped_verdict == EscalateVerdict(why=f"it had {MOST_ATTEMPTS} attempts already")
+    assert reassign_verdict(reviewing, DOT_AGENT) == RetryVerdict(to_agent=DOT_AGENT)
+
+    cancel_move: CloseVerdict = close_verdict("cancel", "")
+    assert cancel_move == CloseVerdict(
+        status="cancelled",
+        expected=OPEN_WORK_ORDERS,
+        note="cancelled",
+        why="it is over already",
+        needs_evidence=False,
+    )
+    closed: WorkOrderRecord = _sample_order("cancelled")
+    already_over = closed_words(None, closed, cancel_move)
+    assert isinstance(already_over, ToolInputError)
+    assert already_over.message == "it is over already: it is cancelled now"
+    assert already_over.context == {"order_id": "wo_1"}
+    assert closed_words(closed, reviewing, cancel_move) == "Work order wo_1 is cancelled."

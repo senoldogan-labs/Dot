@@ -15,7 +15,6 @@ const LABELS = {
   opencode: "OpenCode",
   claude_code: "Claude Code",
   ollama: "Ollama",
-  typesafe: "TypeSafe",
 };
 
 // The providers with a mark of their own under static/icons/providers (item 108), OpenCode's free models wearing OpenCode

@@ -9,7 +9,7 @@ newest first by pages, at most so many and for so long, and the rules are matche
 import asyncio
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import get_args
 
 from dotagent.agent.authorization import StepDecision
@@ -351,16 +351,57 @@ def _read_by_the_daemon(rule: RuleRecord, earlier: Sequence[RuleRecord]) -> bool
     return rule.behavior == "handoff" and not any(other.behavior == "handoff" for other in earlier)
 
 
+def _ordered_enabled_rules(rules: Sequence[RuleRecord]) -> tuple[tuple[RuleRecord, ...], dict[str, int]]:
+    """Enabled rules in position order and each rule's 1-based page number among all rules, switched off too."""
+    ordered: list[RuleRecord] = sorted(rules, key=lambda rule: rule.position)
+    numbers: dict[str, int] = {rule.id: index + 1 for index, rule in enumerate(ordered)}
+    enabled: tuple[RuleRecord, ...] = tuple(rule for rule in ordered if rule.enabled)
+    return enabled, numbers
+
+
+def _fitting_rules(
+    action: ActionInfo, step: StepRow, enabled: Sequence[RuleRecord], numbers: Mapping[str, int]
+) -> tuple[tuple[RuleRecord, ...], str | None]:
+    """The rules of ``enabled`` that ``action`` fits, in order, or the message for the first rule whose pattern cannot
+    be read or times out."""
+    fitting: list[RuleRecord] = []
+    for rule in enabled:
+        try:
+            fits: bool = match_rule(action, [rule]) is not None
+        except ConfigError as error:
+            return (), _slow_rule(numbers[rule.id], step, error, _read_by_the_daemon(rule, fitting))
+        if fits:
+            fitting.append(rule)
+    return tuple(fitting), None
+
+
+def _deciding_rule(fitting: Sequence[RuleRecord]) -> RuleRecord:
+    """The rule among ``fitting`` (non-empty, in rule order) that decides a step: the first that hands off, else the
+    first (item 481)."""
+    return next((rule for rule in fitting if rule.behavior == "handoff"), fitting[0])
+
+
+def _record_usage(tally: UsageTally, step: StepRow, fitting: Sequence[RuleRecord]) -> None:
+    """Count ``step`` for every rule of ``fitting`` (non-empty, in rule order): each rule's fit and newest time, the
+    deciding rule shadowing the others, and what the deciding rule did with the step."""
+    decider: RuleRecord = _deciding_rule(fitting)
+    for rule in fitting:
+        kept: RuleTally = tally.rules[rule.id]
+        kept.fits += 1
+        if kept.last_fit_at is None:
+            kept.last_fit_at = step.at
+        if rule.id != decider.id:
+            kept.shadowed_by[decider.id] += 1
+    _count_ruled(tally.rules[decider.id], step, decider.behavior)
+
+
 def tally_usage(tally: UsageTally, rules: Sequence[RuleRecord], steps: Sequence[StepRow], deadline: float) -> int:
     """Count ``steps`` (newest first) for each enabled rule of ``rules`` until the monotonic ``deadline`` passes, and
     say how many were counted (one at least): which rules a step fits, and the one of them that decides it, as the
     policy picks it (:func:`dotagent.policy.engine.ruling_rule`: the first that hands off, else the first in their
     order, item 481). A pattern that takes too long on one stops the count there, with the problem said, as the daemon
     refuses a step whose rules it has to read that far."""
-    ordered: list[RuleRecord] = sorted(rules, key=lambda rule: rule.position)
-    # A rule's number as the page shows it: its place among all the rules, those switched off too.
-    numbers: dict[str, int] = {rule.id: index + 1 for index, rule in enumerate(ordered)}
-    enabled: list[RuleRecord] = [rule for rule in ordered if rule.enabled]
+    enabled, numbers = _ordered_enabled_rules(rules)
     counted: int = 0
     for step in steps:
         if counted > 0 and time.monotonic() > deadline:
@@ -371,26 +412,12 @@ def tally_usage(tally: UsageTally, rules: Sequence[RuleRecord], steps: Sequence[
         action: ActionInfo | None = _action(step)
         if action is None:
             continue
-        fitting: list[RuleRecord] = []
-        for rule in enabled:
-            try:
-                fits: bool = match_rule(action, [rule]) is not None
-            except ConfigError as error:
-                tally.problem = _slow_rule(numbers[rule.id], step, error, _read_by_the_daemon(rule, fitting))
-                return counted
-            if fits:
-                fitting.append(rule)
-        if not fitting:
-            continue
-        decider: RuleRecord = next((rule for rule in fitting if rule.behavior == "handoff"), fitting[0])
-        for rule in fitting:
-            kept: RuleTally = tally.rules[rule.id]
-            kept.fits += 1
-            if kept.last_fit_at is None:
-                kept.last_fit_at = step.at
-            if rule.id != decider.id:
-                kept.shadowed_by[decider.id] += 1
-        _count_ruled(tally.rules[decider.id], step, decider.behavior)
+        fitting, problem = _fitting_rules(action, step, enabled, numbers)
+        if problem is not None:
+            tally.problem = problem
+            return counted
+        if fitting:
+            _record_usage(tally, step, fitting)
     return counted
 
 
