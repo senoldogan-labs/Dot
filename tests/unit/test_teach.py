@@ -9,6 +9,8 @@ import pytest
 from dotagent import teach as teach_module
 from dotagent.agent.playbooks import list_playbooks
 from dotagent.browser.teach import FULL_NOTE, MAX_STEPS, Recording, TaughtStep, taught_step
+from dotagent.core.errors import NotFoundError
+from dotagent.server.routes_teach import _recorded, _recording_state, _stopped
 from dotagent.teach import TaughtSkill, save_taught_skill
 
 
@@ -141,3 +143,48 @@ def test_the_page_a_recording_starts_on_is_its_first_step_once() -> None:
     recording.opened("https://example.com/invoices")
     recording.take({"page": page}, _reported(kind="page", label="https://example.com/invoices"))
     assert [step.line for step in recording.steps] == ["Opened https://example.com/invoices"]
+
+
+def test_recorded_and_stopped_helpers_return_the_chats_recording_or_refuse() -> None:
+    """Item 3212: the teach route helpers pick only the requested chat's recording and refuse anything else."""
+    page = object()
+    recording: Recording = Recording(thread_id="thr_a", page=page, tab_index=0)
+    assert _recorded(recording, "thr_a") is recording
+    with pytest.raises(NotFoundError, match="nothing is being recorded"):
+        _recorded(None, "thr_a")
+    with pytest.raises(NotFoundError, match="nothing is being recorded"):
+        _recorded(recording, "thr_b")
+
+    stopped: dict[str, Recording] = {"thr_a": recording}
+    assert _stopped(stopped, "thr_a") is recording
+    with pytest.raises(NotFoundError, match="no recorded task waits"):
+        _stopped(stopped, "thr_b")
+
+
+def test_recording_state_helper_shapes_live_and_stopped_steps_for_the_chat() -> None:
+    """Item 3212: _recording_state reports a live recording only for its own chat alongside any stopped steps."""
+    page = object()
+    live: Recording = Recording(thread_id="thr_a", page=page, tab_index=0)
+    live.opened("https://example.com/invoices")
+    live.take({"page": page}, _reported(kind="click", label="Download"))
+    before: Recording = Recording(thread_id="thr_a", page=page, tab_index=0)
+    before.opened("https://example.com/old")
+
+    assert _recording_state(live, before, "thr_a") == {
+        "recording": True,
+        "steps": ["Opened https://example.com/invoices", 'Clicked "Download"'],
+        "address": "https://example.com/invoices",
+        "stopped": ["Opened https://example.com/old"],
+    }
+    assert _recording_state(live, before, "thr_b") == {
+        "recording": False,
+        "steps": [],
+        "address": "",
+        "stopped": ["Opened https://example.com/old"],
+    }
+    assert _recording_state(None, None, "thr_a") == {
+        "recording": False,
+        "steps": [],
+        "address": "",
+        "stopped": [],
+    }
