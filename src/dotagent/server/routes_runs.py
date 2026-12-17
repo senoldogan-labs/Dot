@@ -754,7 +754,9 @@ async def _decide_approval(ctx: ServerContext, approval_id: str, request: Decisi
 
 
 async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str, str] | None:
-    """The chat and kind a remembered permit holds for, or ``None`` when the run is gone (item 866)."""
+    """The chat and the kind a "don't ask again" of the card ``record`` holds for (item 866), the refusal of a card
+    that may never hold (a step never remembered, a chat of Dot's initiative), or ``None`` for one whose run no
+    longer works here."""
     store: Store = ctx.runtime.store
     refused = InvalidValueError("this card cannot hold for the rest of the chat", {"approval_id": record.id})
     flags: object = record.args.get("flags")
