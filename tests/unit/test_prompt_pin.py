@@ -2,6 +2,8 @@
 same bytes while only what it lists moves, each note says every difference from the instructions and only when it is
 news, and the rules, a history written anew and differences grown long write the instructions again."""
 
+from hashlib import sha256
+from itertools import product
 from pathlib import Path
 
 from dotagent.agent.loop import notes_again
@@ -262,3 +264,19 @@ def test_after_a_compaction_the_differences_are_handed_again_unless_the_note_is_
     assert notes_again("started", "", since, ["a summary"], "recalled") == f"started\n\n{since}\n\nrecalled"
     assert notes_again("started", "goal\nstarted", since, ["goal", _under(since)], "") == ""
     assert notes_again("started", "goal\nstarted", "", ["goal", "started"], "") == ""
+
+
+def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
+    bot = _bot("Scout").model_copy(update={"role": "Research", "instructions": "Cite sources."})
+    tools = ["shell", "help_find", "browser_open", "calendar_events", "browser_create_login", "message_agent"]
+    fixed = {"today_text": "Monday", "home": "/Users/owner", "user": "owner", "os_version": "26.0"}
+    digest = sha256()
+    for mode, style, approvals, agent in product(
+        ("chat", "task", "research"), ("full", "lean"), ("ask", "yolo"), (None, bot)
+    ):
+        inputs = _inputs(tools, [], [bot], approvals).model_copy(
+            update={**fixed, "mode": mode, "style": style, "preset": "balanced", "goal_mode": True, "agent": agent}
+        )
+        digest.update((build_system_prompt(inputs) + "\0" + rules_digest(rules_text(inputs), "")).encode())
+    # Captured on 03d553e before these four optional preferences were rendered.
+    assert digest.hexdigest() == "0d0dff2eca8bbe4aaf7a590a34deaf85cb9cc3bcfc326b015bfcf4fd62c9452b"
