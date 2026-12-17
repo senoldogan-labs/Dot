@@ -17,6 +17,7 @@ from dotagent import cli_ui
 from dotagent.cli_ui import ApprovalPayload, TerminalUi, UiOptions
 from dotagent.config import ServerConfig, load_default_config
 from dotagent.core.errors import PaymentNotProven
+from dotagent.core.types import JsonObject
 from dotagent.store.models import ApprovalRecord, EventRecord
 
 _ARRIVES_S: float = 5.0
@@ -221,3 +222,51 @@ async def test_terminal_streams_keep_line_breaks_and_show_direction_controls(
         )
     await ui.handle(EventRecord(id=4, run_id="run_1", ts=0, kind="run_finished", data={"needs": ""}))
     assert capsys.readouterr().err == "one\ntwo\nthree<U+202E>four\\x0d"
+
+
+def test_notice_lines_render_each_single_line_event_with_its_colour() -> None:
+    judge_text: str = (
+        "  ⚠ the typed judge cannot answer (rate limit) for 3 min; the patterns and the goal checker decide alone"
+    )
+    cases: tuple[tuple[str, JsonObject, tuple[str, str]], ...] = (
+        ("policy", {"verdict": "ask", "summary": "run ls", "reason": "shell"}, ("  ⚠ ask: run ls (shell)", "33")),
+        (
+            "answer_paths",
+            {"missing": ["/tmp/a.txt", "/tmp/b.txt"]},
+            ("  ◎ the answer names paths that do not exist, back to work: /tmp/a.txt, /tmp/b.txt", "33"),
+        ),
+        ("memories", {"ids": ["m1"]}, ("  ◆ 1 saved note in context", "2")),
+        ("memories", {"ids": ["m1", "m2"]}, ("  ◆ 2 saved notes in context", "2")),
+        ("compacted", {}, ("  ⇲ older context summarised", "2")),
+        ("steer", {"text": "focus on src/"}, ("  ✎ focus on src/", "35")),
+        (
+            "model_switched",
+            {"from": "m1", "to": "m2", "reason": "timeout"},
+            ("  ⇄ m1 cannot answer (timeout); on m2 now", "33"),
+        ),
+        (
+            "embedding_failed",
+            {"purpose": "skills", "error": "offline"},
+            ("  ⚠ skills listed by their words alone: the embedding service failed (offline)", "33"),
+        ),
+        ("judge_error", {"error": "bad schema"}, ("  ⚠ TypeSafe rejected a request: bad schema", "33")),
+        (
+            "takeover",
+            {"source": "web", "url": "https://example.com"},
+            ("  ✋ you took the browser over at https://example.com; the run waits", "33"),
+        ),
+        (
+            "handback",
+            {"source": "web", "held_s": 12.4},
+            ("  ✋ you gave the browser back after 12 s; the run goes on", "33"),
+        ),
+        ("judge_unavailable", {"reason": "rate limit", "until": 1_180.0, "error": "429"}, (judge_text, "33")),
+    )
+    for kind, data, expected in cases:
+        assert cli_ui._notice_line(kind, data, _SERVER, now=1_000.0) == expected
+    shown = cli_ui._notice_line("page_shown", {"page_id": "p1", "title": "Summary"}, _SERVER, now=1_000.0)
+    assert shown is not None and shown[1] == "36" and "page “Summary”:" in shown[0] and "/p1" in shown[0]
+    helper_data: JsonObject = {"model": "fast", "reason": "down", "until": 1_120.0}
+    helper = cli_ui._notice_line("helper_unavailable", helper_data, _SERVER, now=1_000.0)
+    assert helper is not None and helper[1] == "33" and "helper" in helper[0] and "cannot answer" in helper[0]
+    assert cli_ui._notice_line("unknown_event", {}, _SERVER, now=1_000.0) is None

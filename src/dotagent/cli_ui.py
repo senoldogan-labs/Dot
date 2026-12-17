@@ -8,7 +8,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -404,6 +404,116 @@ class RuntimeDesk:
         await self._runtime.approvals.resolve(approval_id, approve, CLI_DECIDER, note, None)
 
 
+def _policy_line(data: JsonObject) -> tuple[str, str]:
+    policy = PolicyPayload.model_validate(data)
+    return f"  ⚠ {policy.verdict}: {policy.summary} ({policy.reason})", "33"
+
+
+def _answer_paths_line(data: JsonObject) -> tuple[str, str]:
+    missing: str = ", ".join(AnswerPathsPayload.model_validate(data).missing)
+    return f"  ◎ the answer names paths that do not exist, back to work: {missing}", "33"
+
+
+def _memories_line(data: JsonObject) -> tuple[str, str]:
+    recalled = MemoriesPayload.model_validate(data)
+    noun: str = "note" if len(recalled.ids) == 1 else "notes"
+    return f"  ◆ {len(recalled.ids)} saved {noun} in context", "2"
+
+
+def _compacted_line(_data: JsonObject) -> tuple[str, str]:
+    return "  ⇲ older context summarised", "2"
+
+
+def _steer_line(data: JsonObject) -> tuple[str, str]:
+    return f"  ✎ {NotePayload.model_validate(data).text}", "35"
+
+
+def _continued_line(data: JsonObject) -> tuple[str, str]:
+    continued = ContinuedPayload.model_validate(data)
+    fallback: str = continued.said or "ended by Dot"
+    exit_how: str = fallback if continued.returncode is None else f"exit code {continued.returncode}"
+    how: str = continued.signal or exit_how
+    session: str = "in a new session" if continued.fresh_session else "in its session"
+    text: str = (
+        f"  ↺ the program was cut off at {continued.cut_at} ({how}); Dot continued the run {session} "
+        f"({continued.attempt} of {continued.of})"
+    )
+    return text, "33"
+
+
+def _model_switched_line(data: JsonObject) -> tuple[str, str]:
+    switched = ModelSwitchedPayload.model_validate(data)
+    return f"  ⇄ {switched.previous} cannot answer ({switched.reason}); on {switched.to} now", "33"
+
+
+def _embedding_failed_line(data: JsonObject) -> tuple[str, str]:
+    lost = EmbeddingFailedPayload.model_validate(data)
+    found: str = "skills listed" if lost.purpose == "skills" else "notes recalled"
+    return f"  ⚠ {found} by their words alone: the embedding service failed ({lost.error})", "33"
+
+
+def _judge_error_line(data: JsonObject) -> tuple[str, str]:
+    rejected = JudgeErrorPayload.model_validate(data)
+    return f"  ⚠ TypeSafe rejected a request: {rejected.error}", "33"
+
+
+def _takeover_line(data: JsonObject) -> tuple[str, str]:
+    taken = TakeoverPayload.model_validate(data)
+    where: str = "" if taken.url is None else f" at {taken.url}"
+    return f"  ✋ you took the browser over{where}; the run waits", "33"
+
+
+def _handback_line(data: JsonObject) -> tuple[str, str]:
+    back = HandbackPayload.model_validate(data)
+    return f"  ✋ you gave the browser back after {back.held_s:.0f} s; the run goes on", "33"
+
+
+_NOTICE_LINES: dict[str, Callable[[JsonObject], tuple[str, str]]] = {
+    "policy": _policy_line,
+    "answer_paths": _answer_paths_line,
+    "memories": _memories_line,
+    "compacted": _compacted_line,
+    "steer": _steer_line,
+    "claude_code_continued": _continued_line,
+    "model_switched": _model_switched_line,
+    "embedding_failed": _embedding_failed_line,
+    "judge_error": _judge_error_line,
+    "takeover": _takeover_line,
+    "handback": _handback_line,
+}
+
+
+def _notice_line(
+    kind: str,
+    data: JsonObject,
+    server: ServerConfig,
+    now: float | None = None,
+) -> tuple[str, str] | None:
+    """The text and ANSI colour code for a single-line notice event, or ``None`` when ``kind`` is not one."""
+    formatter: Callable[[JsonObject], tuple[str, str]] | None = _NOTICE_LINES.get(kind)
+    if formatter is not None:
+        return formatter(data)
+    if kind == "page_shown":
+        shown = PageShownPayload.model_validate(data)
+        address: str = page_address(server.host, server.port, shown.page_id)
+        return f"  ▣ page “{shown.title}”: {address}", "36"
+    if kind == "helper_unavailable":
+        helper = HelperUnavailablePayload.model_validate(data)
+        entry: Unavailable = Unavailable(model=helper.model, reason=helper.reason, until=helper.until)
+        at: float = time.time() if now is None else now
+        return f"  ⚠ helper {unavailable_text(entry, at)} cannot answer", "33"
+    if kind == "judge_unavailable":
+        judge = JudgeUnavailablePayload.model_validate(data)
+        at = time.time() if now is None else now
+        minutes: int = max(1, round((judge.until - at) / 60))
+        text: str = (
+            f"  ⚠ the typed judge cannot answer ({judge.reason}) for {minutes} min; the patterns and the "
+            "goal checker decide alone"
+        )
+        return text, "33"
+    return None
+
+
 class TerminalUi:
     """Writes run events to stderr and answers approval requests on the terminal, through ``desk``; ``server`` is the
     daemon's address, which the addresses of a run's pages name."""
@@ -465,19 +575,35 @@ class TerminalUi:
         data: JsonObject = event.data
         delegated: bool = event.run_id in self._delegated
         self._indent = _CHILD_INDENT if delegated else ""
+        if event.kind == "approval_requested":
+            await self._on_approval(ApprovalPayload.model_validate(data))
+            return
+        if self._handle_step_event(event, delegated) or self._handle_progress_event(event.kind, data):
+            return
+        notice: tuple[str, str] | None = _notice_line(event.kind, data, self._server)
+        if notice is not None:
+            self._line(self._paint(notice[0], notice[1]))
+
+    def _on_run_started(self, run_id: str, payload: RunStartedPayload) -> None:
+        if payload.parent_run_id is None:
+            self._line(self._paint(f"▶ {run_id} · {payload.model}", "36"))
+            return
+        self._delegated.add(run_id)
+        self._indent = _CHILD_INDENT
+        self._line(self._paint(f"↳ {run_id} · {payload.model}", "36"))
+
+    def _on_run_finished(self, data: JsonObject, delegated: bool) -> None:
+        if not delegated:
+            self._flush_return()
+            self._needs = RunFinishedPayload.model_validate(data).needs.strip()
+
+    def _handle_step_event(self, event: EventRecord, delegated: bool) -> bool:
+        data: JsonObject = event.data
         match event.kind:
             case "run_started":
-                payload = RunStartedPayload.model_validate(data)
-                if payload.parent_run_id is None:
-                    self._line(self._paint(f"▶ {event.run_id} · {payload.model}", "36"))
-                else:
-                    self._delegated.add(event.run_id)
-                    self._indent = _CHILD_INDENT
-                    self._line(self._paint(f"↳ {event.run_id} · {payload.model}", "36"))
+                self._on_run_started(event.run_id, RunStartedPayload.model_validate(data))
             case "run_finished":
-                if not delegated:
-                    self._flush_return()
-                    self._needs = RunFinishedPayload.model_validate(data).needs.strip()
+                self._on_run_finished(data, delegated)
             case "delta":
                 if not delegated:
                     self._on_delta(DeltaPayload.model_validate(data))
@@ -488,96 +614,29 @@ class TerminalUi:
                 self._line(f"  {self._paint('›', '36')} {self._paint(call.tool, '1')} {preview_args(call.args)}")
             case "tool_result":
                 self._on_tool_result(ToolResultPayload.model_validate(data))
-            case "policy":
-                policy = PolicyPayload.model_validate(data)
-                self._line(self._paint(f"  ⚠ {policy.verdict}: {policy.summary} ({policy.reason})", "33"))
+            case _:
+                return False
+        return True
+
+    def _handle_progress_event(self, kind: str, data: JsonObject) -> bool:
+        match kind:
             case "plan":
                 self._on_plan(PlanPayload.model_validate(data))
             case "limit_reached":
                 self._on_limit(LimitPayload.model_validate(data))
-            case "approval_requested":
-                await self._on_approval(ApprovalPayload.model_validate(data))
             case "question_left":
                 self._on_left_question(ApprovalPayload.model_validate(data))
             case "approval_auto":
                 self._on_auto_approval(AutoApprovalPayload.model_validate(data))
             case "goal_check":
                 self._on_goal_check(GoalCheckPayload.model_validate(data))
-            case "answer_paths":
-                missing: str = ", ".join(AnswerPathsPayload.model_validate(data).missing)
-                self._line(self._paint(f"  ◎ the answer names paths that do not exist, back to work: {missing}", "33"))
-            case "memories":
-                recalled = MemoriesPayload.model_validate(data)
-                noun: str = "note" if len(recalled.ids) == 1 else "notes"
-                self._line(self._paint(f"  ◆ {len(recalled.ids)} saved {noun} in context", "2"))
             case "stall":
                 self._on_stall(StallPayload.model_validate(data))
-            case "page_shown":
-                shown = PageShownPayload.model_validate(data)
-                address: str = page_address(self._server.host, self._server.port, shown.page_id)
-                self._line(self._paint(f"  ▣ page “{shown.title}”: {address}", "36"))
-            case "compacted":
-                self._line(self._paint("  ⇲ older context summarised", "2"))
-            case "steer":
-                self._line(self._paint(f"  ✎ {NotePayload.model_validate(data).text}", "35"))
             case "resumed":
                 self._on_resumed(ResumedPayload.model_validate(data))
-            case "claude_code_continued":
-                continued = ContinuedPayload.model_validate(data)
-                how: str = continued.signal or (
-                    f"exit code {continued.returncode}"
-                    if continued.returncode is not None
-                    else continued.said or "ended by Dot"
-                )
-                session: str = "in a new session" if continued.fresh_session else "in its session"
-                self._line(
-                    self._paint(
-                        f"  ↺ the program was cut off at {continued.cut_at} ({how}); Dot continued the run {session} "
-                        f"({continued.attempt} of {continued.of})",
-                        "33",
-                    )
-                )
-            case "model_switched":
-                switched = ModelSwitchedPayload.model_validate(data)
-                self._line(
-                    self._paint(
-                        f"  ⇄ {switched.previous} cannot answer ({switched.reason}); on {switched.to} now", "33"
-                    )
-                )
-            case "helper_unavailable":
-                helper = HelperUnavailablePayload.model_validate(data)
-                entry: Unavailable = Unavailable(model=helper.model, reason=helper.reason, until=helper.until)
-                self._line(self._paint(f"  ⚠ helper {unavailable_text(entry, time.time())} cannot answer", "33"))
-            case "embedding_failed":
-                lost = EmbeddingFailedPayload.model_validate(data)
-                found: str = "skills listed" if lost.purpose == "skills" else "notes recalled"
-                self._line(
-                    self._paint(f"  ⚠ {found} by their words alone: the embedding service failed ({lost.error})", "33")
-                )
-            case "judge_error":
-                rejected = JudgeErrorPayload.model_validate(data)
-                self._line(self._paint(f"  ⚠ TypeSafe rejected a request: {rejected.error}", "33"))
-            case "takeover":
-                taken = TakeoverPayload.model_validate(data)
-                where: str = "" if taken.url is None else f" at {taken.url}"
-                self._line(self._paint(f"  ✋ you took the browser over{where}; the run waits", "33"))
-            case "handback":
-                back = HandbackPayload.model_validate(data)
-                self._line(
-                    self._paint(f"  ✋ you gave the browser back after {back.held_s:.0f} s; the run goes on", "33")
-                )
-            case "judge_unavailable":
-                judge = JudgeUnavailablePayload.model_validate(data)
-                minutes: int = max(1, round((judge.until - time.time()) / 60))
-                self._line(
-                    self._paint(
-                        f"  ⚠ the typed judge cannot answer ({judge.reason}) for {minutes} min; the patterns and the "
-                        "goal checker decide alone",
-                        "33",
-                    )
-                )
             case _:
-                return
+                return False
+        return True
 
     def _on_delta(self, delta: DeltaPayload) -> None:
         if delta.kind == "reset":
