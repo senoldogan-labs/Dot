@@ -9,8 +9,8 @@
     {
       "file": "src/dotagent/agent/loop.py",
       "name": "run_agent",
-      "lines": 1046,
-      "statements": 508
+      "lines": 964,
+      "statements": 491
     },
     {
       "file": "src/dotagent/evals/catalog.py",
