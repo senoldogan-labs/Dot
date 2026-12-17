@@ -146,6 +146,7 @@ GET /api/diagnostics/programs
 GET /api/diagnostics/speed
 GET /api/diagnostics/stalls
 GET /api/doctor
+GET /api/doctor/full
 GET /api/drafts
 GET /api/drafts/{draft_id}
 GET /api/failsafe
@@ -312,6 +313,7 @@ POST /api/channels/progress
 POST /api/connections/{app_id}
 POST /api/desktop/permissions
 POST /api/desktop/permissions/open
+POST /api/doctor/full
 POST /api/drafts/{draft_id}/discard
 POST /api/drafts/{draft_id}/send
 POST /api/failsafe
