@@ -1,12 +1,15 @@
 """Problem reports from the phone (item 3138): kept on the Mac in a folder of their own, with copies of the pictures the
 phone uploaded first, written whole or not at all."""
 
+import asyncio
 import io
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import ValidationError
 
@@ -20,6 +23,9 @@ from dotagent.problem_reports import (
     keep_report,
     report_id,
 )
+from dotagent.server.app import create_app
+from dotagent.server.context import ServerContext
+from dotagent.server.phones import PairedPhones
 
 
 def _png() -> bytes:
@@ -94,3 +100,44 @@ def test_at_most_five_pictures_are_taken() -> None:
 def test_the_id_sorts_by_time() -> None:
     assert report_id(_NOW, "3fa9") == "20261217-0412-3fa9"
     assert report_id(datetime(2026, 12, 17, 4, 13, tzinfo=UTC), "0000") > report_id(_NOW, "ffff")
+
+
+async def test_a_paired_phone_sends_a_report_through_the_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The review of item 3138 asked for the route itself: a paired phone's report is kept (201), a body without the
+    app is refused (422), and the report lands in the Dot home's ``problem-reports`` folder."""
+    home: Path = tmp_path / "home"
+    workspace: Path = tmp_path / "workspace"
+    for name, folder in (("DOT_HOME", home), ("DOT_LOG_DIR", tmp_path / "logs"), ("DOT_CHROME_DIR", tmp_path / "c")):
+        await asyncio.to_thread(folder.mkdir)
+        monkeypatch.setenv(name, str(folder))
+    phones: PairedPhones = PairedPhones.load(tmp_path / "phones.json")
+    _, key = await phones.pair("Dot Next", 1000)
+    runtime = MagicMock()
+    runtime.config.server.reach = ()
+    runtime.config.server.hook_hosts = ()
+    runtime.config.voice.live = False
+    runtime.phone = None
+    runtime.workspace = workspace
+    ctx: ServerContext = ServerContext(
+        runtime=runtime,
+        manager=MagicMock(),
+        scheduler=None,
+        token="test-installation-token",
+        host="127.0.0.1",
+        port=18767,
+        started_at=0,
+        stopping=asyncio.Event(),
+        phones=phones,
+    )
+    picture: StoredAttachment = _picture(workspace, "screen.png")
+    body: dict[str, object] = _request("The chat froze", [picture.id]).model_dump()
+    phone: dict[str, str] = {"Authorization": f"Bearer {key}"}
+
+    with TestClient(create_app(ctx), base_url="http://127.0.0.1:18767") as client:
+        kept = client.post("/api/reports", json=body, headers=phone)
+        refused = client.post("/api/reports", json={"text": "x", "screen": "", "attachment_ids": []}, headers=phone)
+
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["pictures"] == 1
+    assert (home / "problem-reports" / kept.json()["id"] / "picture-1.png").read_bytes() == _PNG
+    assert refused.status_code == 422

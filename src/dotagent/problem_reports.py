@@ -101,7 +101,7 @@ def keep_report(folder: Path, workspace: Path, request: ProblemReportRequest, no
     )
     try:
         _fill(staging, uploads, report)
-    except OSError:
+    except BaseException:
         shutil.rmtree(staging)
         raise
     staging.rename(folder / identifier)

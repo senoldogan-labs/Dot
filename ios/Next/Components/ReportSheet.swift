@@ -138,7 +138,7 @@ struct ReportSheet: View {
                     Button(String(localized: "Send", comment: "Problem report: sends the report to the Mac (item 3138)")) {
                         guard let api else { return }
                         writing = false
-                        Task { await draft.send(api: api, screen: "") }
+                        Task { await draft.send(api: api) }
                     }
                     .disabled(api == nil || (draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.pictures.isEmpty))
                     .accessibilityIdentifier("report.send")
@@ -160,7 +160,7 @@ struct ReportSheet: View {
                         draft.failure = String(localized: "A picture from Photos could not be read.", comment: "Problem report: a picked picture is unreadable (item 3138)")
                         continue
                     }
-                    draft.add(jpeg: jpeg)
+                    draft.add(jpeg: jpeg, screen: "")
                 } catch {
                     draft.failure = String(localized: "A picture from Photos could not be read.", comment: "Problem report: a picked picture is unreadable (item 3138)")
                 }

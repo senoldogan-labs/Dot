@@ -17,11 +17,13 @@ extension UIWindow {
     }
 }
 
-/// One picture of a report: the JPEG that is sent, and the image its thumbnail draws.
+/// One picture of a report: the JPEG that is sent, the image its thumbnail draws, and the title of the screen it was
+/// taken on (empty for a picture from Photos).
 struct ReportPicture: Identifiable {
     let id: UUID
     let jpeg: Data
     let image: UIImage
+    let screen: String
 }
 
 /// The report being written (item 3138). It outlives the sheet: the owner closes it, goes to another screen, shakes
@@ -38,9 +40,18 @@ final class ReportDraft {
 
     var isFull: Bool { pictures.count >= maxReportPictures }
 
-    func add(jpeg: Data) {
+    func add(jpeg: Data, screen: String) {
         guard !isFull, let image: UIImage = UIImage(data: jpeg) else { return }
-        pictures.append(ReportPicture(id: UUID(), jpeg: jpeg, image: image))
+        pictures.append(ReportPicture(id: UUID(), jpeg: jpeg, image: image, screen: screen))
+    }
+
+    /// The screens the pictures were taken on, in order and each once: `Chats · Settings`.
+    var screens: String {
+        var seen: [String] = []
+        for picture in pictures where !picture.screen.isEmpty && !seen.contains(picture.screen) {
+            seen.append(picture.screen)
+        }
+        return String(seen.joined(separator: " · ").prefix(200))
     }
 
     func remove(_ id: UUID) {
@@ -56,7 +67,7 @@ final class ReportDraft {
     }
 
     /// Sends the report through `api`; once kept, the draft is emptied and the id is shown.
-    func send(api: DaemonAPI, screen: String) async {
+    func send(api: DaemonAPI) async {
         guard !sending else { return }
         sending = true
         failure = nil
@@ -67,7 +78,7 @@ final class ReportDraft {
             model: hardwareModel())
         do {
             let kept: ProblemReportView = try await api.sendReport(
-                text: text, screen: screen, app: app, jpegs: pictures.map(\.jpeg))
+                text: text, screen: screens, app: app, jpegs: pictures.map(\.jpeg))
             pictures = []
             text = ""
             sent = kept
@@ -85,6 +96,32 @@ func hardwareModel() -> String {
     return withUnsafeBytes(of: &info.machine) { raw in
         String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
     }
+}
+
+/// The title of the screen `window` shows: the top of the navigation stack that is on screen, under any sheet.
+@MainActor
+func visibleScreen(_ window: UIWindow) -> String {
+    guard let root: UIViewController = window.rootViewController else { return "" }
+    return screenTitle(root)
+}
+
+@MainActor
+private func screenTitle(_ controller: UIViewController) -> String {
+    if let presented: UIViewController = controller.presentedViewController, !presented.isBeingDismissed {
+        let inner: String = screenTitle(presented)
+        if !inner.isEmpty { return inner }
+    }
+    if let navigation: UINavigationController = controller as? UINavigationController,
+        let top: UIViewController = navigation.topViewController
+    {
+        let inner: String = screenTitle(top)
+        return inner.isEmpty ? (top.navigationItem.title ?? top.title ?? "") : inner
+    }
+    for child in controller.children where child.viewIfLoaded?.window != nil {
+        let inner: String = screenTitle(child)
+        if !inner.isEmpty { return inner }
+    }
+    return controller.navigationItem.title ?? ""
 }
 
 /// A JPEG of what `window` shows now, as the owner sees it, before the report's sheet covers it.
@@ -108,7 +145,7 @@ struct ShakeToReport: ViewModifier {
         content
             .onReceive(NotificationCenter.default.publisher(for: .dotShake)) { note in
                 guard enabled, !draft.shown, let window: UIWindow = note.object as? UIWindow else { return }
-                if let jpeg: Data = screenJPEG(window) { draft.add(jpeg: jpeg) }
+                if let jpeg: Data = screenJPEG(window) { draft.add(jpeg: jpeg, screen: visibleScreen(window)) }
                 draft.sent = nil
                 draft.shown = true
             }
