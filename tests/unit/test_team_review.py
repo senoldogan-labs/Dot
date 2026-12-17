@@ -15,7 +15,10 @@ from dotagent.agent.orders import WorkDesk
 from dotagent.agent.review import TeamReviewAnswer, TeamReviewer, TeamReviewRequest
 from dotagent.agent.team_load import MOST_OPEN_ORDERS
 from dotagent.agent.team_review import (
+    BEHIND_S,
+    FAILING_RUNS,
     IDLE_S,
+    MOST_FINDINGS,
     STUCK_S,
     ProposalDraft,
     SnapshotBot,
@@ -26,8 +29,14 @@ from dotagent.agent.team_review import (
     TeamFinding,
     TeamReviewState,
     TeamSnapshot,
+    behind_objective_findings,
     checked_proposals,
+    failing_bot_findings,
+    idle_bot_findings,
+    loads,
+    overloaded_bot_findings,
     review_due,
+    stuck_order_findings,
     team_findings,
 )
 from dotagent.core.errors import NotFoundError, ProviderProtocolError, RunConflict
@@ -392,3 +401,62 @@ def test_a_review_stored_before_the_routine_cap_went_still_loads() -> None:
     assert state.review is not None
     (finding,) = state.review.findings
     assert [reason.kind for reason in finding.reasons] == ["orders"]
+
+
+def test_finding_helpers_cover_boundaries_and_findings_cap() -> None:
+    past_due = SnapshotOrder(
+        id="wo_due",
+        agent_id="missing_bot",
+        title="Overdue",
+        status="working",
+        attempts=1,
+        updated_at=_NOW - 60,
+        due_at=_NOW - 1,
+    )
+    on_time = SnapshotOrder(
+        id="wo_ok",
+        agent_id="seller",
+        title="Due now",
+        status="working",
+        attempts=1,
+        updated_at=_NOW - STUCK_S + 1,
+        due_at=_NOW,
+    )
+    stuck = stuck_order_findings((past_due, on_time), {"seller": "Seller"}, _NOW)
+    assert [(f.subject_id, f.agent_name, f.count) for f in stuck] == [("wo_due", "", 0)]
+
+    too_few = _bot("few", "Few", _row("few", 0, 0, FAILING_RUNS - 1, FAILING_RUNS - 1, _NOW - _DAY), 30, False)
+    half_failed = _bot("half", "Half", _row("half", 0, 0, 4, 2, _NOW - _DAY), 30, False)
+    under_half = _bot("ok", "Ok", _row("ok", 0, 0, 3, 1, _NOW - _DAY), 30, False)
+    failing = failing_bot_findings((too_few, half_failed, under_half))
+    assert [(f.agent_id, f.count, f.limit) for f in failing] == [("half", 2, 4)]
+
+    overloaded_bot = _bot("busy", "Busy", _row("busy", MOST_OPEN_ORDERS + 2, 0, 1, 0, _NOW - _DAY), 30, False)
+    team_for_load = TeamSnapshot(now=_NOW, bots=(overloaded_bot, under_half), orders=(), objectives=(), routines=())
+    overloaded = overloaded_bot_findings(team_for_load.bots, loads(team_for_load))
+    assert [(f.agent_id, f.reasons[0].count) for f in overloaded] == [("busy", MOST_OPEN_ORDERS + 2)]
+
+    exact_behind = SnapshotObjective(id="obj_edge", title="Edge", updated_at=_NOW - BEHIND_S)
+    just_fresh = SnapshotObjective(id="obj_fresh", title="Fresh", updated_at=_NOW - BEHIND_S + 1)
+    behind = behind_objective_findings((exact_behind, just_fresh), _NOW)
+    assert [(f.subject_id, f.count) for f in behind] == [("obj_edge", 7)]
+
+    never_ran = _bot("quiet", "Quiet", _row("quiet", 0, 0, 0, 0, None), 12, False)
+    idle = idle_bot_findings((never_ran, under_half), _NOW)
+    assert [(f.agent_id, f.count) for f in idle] == [("quiet", 12)]
+
+    many_orders = tuple(
+        SnapshotOrder(
+            id=f"wo_{i}",
+            agent_id="seller",
+            title=f"Order {i}",
+            status="working",
+            attempts=1,
+            updated_at=_NOW - STUCK_S - i,
+            due_at=None,
+        )
+        for i in range(MOST_FINDINGS + 5)
+    )
+    capped = team_findings(TeamSnapshot(now=_NOW, bots=(), orders=many_orders, objectives=(), routines=()))
+    assert len(capped) == MOST_FINDINGS
+    assert [f.subject_id for f in capped[:2]] == ["wo_0", "wo_1"]

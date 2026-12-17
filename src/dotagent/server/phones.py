@@ -19,13 +19,13 @@ from pathlib import Path
 from dotagent.core.errors import ConfigError
 from dotagent.core.files import write_whole
 from dotagent.core.logs import get_logger
+from dotagent.core.secret_forms import PHONE_KEY_PATTERN
 
 log = get_logger(__name__)
 
 KEY_PREFIX: str = "phone."
 _ID_BYTES: int = 6
 _SECRET_BYTES: int = 32
-_KEY_PATTERN: re.Pattern[str] = re.compile(r"phone\.([0-9a-f]{12})\.([A-Za-z0-9_-]{43})")
 _ID_PATTERN: re.Pattern[str] = re.compile(r"[0-9a-f]{12}")
 # How many phones may hold a key at once; a pairing past them is refused until one is removed.
 MAX_PHONES: int = 20
@@ -54,7 +54,7 @@ def phone_id_of(key: str | None) -> str | None:
     """The id a phone's key names, or ``None`` when ``key`` is not shaped as one."""
     if key is None:
         return None
-    found: re.Match[str] | None = _KEY_PATTERN.fullmatch(key)
+    found: re.Match[str] | None = PHONE_KEY_PATTERN.fullmatch(key)
     return None if found is None else found.group(1)
 
 
