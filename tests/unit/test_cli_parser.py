@@ -1,5 +1,8 @@
 """The flags of ``dotx run`` and ``dotx prune`` as the parser takes and describes them (item 558)."""
 
+import argparse
+import hashlib
+
 import pytest
 
 from dotagent.cli import _action_arguments, _models_arguments, build_parser, parse_command
@@ -81,6 +84,26 @@ def test_models_arguments_folds_profile_and_provider_without_mutating() -> None:
     other_raw: dict[str, object] = {"name": "doctor", "models_action": None}
     assert _models_arguments(other_raw) == {"name": "doctor"}
     assert other_raw == {"name": "doctor", "models_action": None}
+
+
+def test_every_command_help_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3121: the command builders keep every parser's ``--help`` text byte-identical to the parser before the
+    split."""
+    monkeypatch.setenv("COLUMNS", "80")
+    texts: list[str] = []
+
+    def collect(parser: argparse.ArgumentParser, path: str) -> None:
+        texts.append(f"{path}\n{parser.format_help()}")
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, child in action.choices.items():
+                    collect(child, f"{path} {name}".strip())
+
+    collect(build_parser(), "")
+    assert len(texts) == 119
+    assert hashlib.sha256("\n".join(texts).encode()).hexdigest() == (
+        "c13e93a1606ce7df81d61be2d8e2620f6166c1d6541ecdee549e2c05ac94bef5"
+    )
 
 
 def test_action_arguments_folds_family_actions_and_drops_action_keys_without_mutating() -> None:
