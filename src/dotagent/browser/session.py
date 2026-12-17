@@ -1172,6 +1172,89 @@ def _note_main_status(page: Page, response: Response, statuses: list[int], docum
         documents.append(response)
 
 
+def _first_read_status(navigation: Navigation, url: str) -> int | None:
+    """The initial response status of a scratch read's ``navigation`` to ``url``, raising :class:`BrowserError` when
+    neither a status nor a redirect target was seen (the address started a download instead of a page)."""
+    if navigation.status is None and navigation.redirected_to is None:
+        raise BrowserError("the address started a download, not a page", {"url": url})
+    return navigation.status
+
+
+async def _settle_read_page(page: Page, config: BrowserConfig, first: int | None, ready: PageReady | None) -> None:
+    """Wait for a bot wall on ``page`` to reload when ``first`` is a challenge status, settle its DOM, and, when
+    ``ready`` names a late element, wait for that element to attach and settle the DOM again."""
+    if first in _CHALLENGE_STATUS:
+        with contextlib.suppress(PlaywrightError):
+            await page.wait_for_event("load", timeout=_CHALLENGE_WAIT_MS)
+    timeout_ms: int = _ms(config.navigation_timeout_s)
+    await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
+    if ready is None:
+        return
+    # Not there in time: the page is read as it is, and its reader tells what it lacks. There: what the page draws
+    # with it (the rest of a list drawn in batches) gets the same quiet window as the page did.
+    try:
+        await page.wait_for_selector(ready.selector, state="attached", timeout=ready.wait_ms)
+    except PlaywrightTimeoutError:
+        return
+    await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
+
+
+def _require_read_landing(
+    landed: str,
+    refused: _Refusal | None,
+    config: BrowserConfig,
+    server: ServerConfig,
+    phone_ports: tuple[int, ...],
+) -> None:
+    """Raise :class:`ForbiddenUrlError` when a scratch read ended on Chrome's error page for a ``refused`` request or
+    on an address ``landed`` that the browser URL rules forbid."""
+    if refused is not None and landed.startswith(_ERROR_PAGE):
+        raise ForbiddenUrlError(
+            "the page was sent to a URL that may not be opened; the request was refused",
+            refused.url,
+            refused.reason,
+            "document",
+        )
+    verdict: UrlVerdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, server, phone_ports)
+    if not verdict.allowed:
+        raise ForbiddenUrlError(
+            "the page ended up on a URL that may not be opened",
+            landed,
+            verdict.reason,
+            "document",
+        )
+
+
+async def _read_page_html(page: Page, url: str) -> str:
+    """Read the rendered HTML of ``page`` opened for ``url``, translating a Playwright failure to
+    :class:`BrowserError`."""
+    try:
+        return await page.content()
+    except PlaywrightError as error:
+        raise BrowserError(
+            "reading the page failed",
+            {"url": url, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+        ) from error
+
+
+def _rendered_document(
+    url: str,
+    landed: str,
+    html: str,
+    first: int | None,
+    statuses: Sequence[int],
+) -> RenderedDocument:
+    """Build the :class:`RenderedDocument` for ``url`` from ``landed``, ``html``, the initial ``first`` status and any
+    main-frame ``statuses`` heard on the tab, raising :class:`BrowserError` when no response status was seen."""
+    status: int | None = statuses[-1] if statuses else first
+    if status is None:
+        raise BrowserError(
+            "the page redirected and its answer was not seen, so it is not read as a page",
+            {"url": url, "landed": truncate_middle(landed, _LAUNCH_ERROR_CHARS)},
+        )
+    return RenderedDocument(url=landed, status=status, html=html)
+
+
 async def _close_given_up(launching: asyncio.Task[BrowserContext]) -> None:
     """Close the Chrome of a launch that was given up, once the launch is over; a launch that failed started none."""
     try:
@@ -3498,6 +3581,18 @@ class BrowserSession:
                 "document",
             )
 
+    async def _open_scratch_page(self) -> Page:
+        """Open a background scratch tab in the active browser context, raising :class:`BrowserError` when opening it
+        fails in Playwright."""
+        context: BrowserContext = await self._ensure_context()
+        try:
+            return await self._scratch_page(context)
+        except PlaywrightError as error:
+            raise BrowserError(
+                "opening a tab failed",
+                {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+            ) from error
+
     async def _read_page(self, url: str, public_only: bool, ready: PageReady | None) -> RenderedDocument:
         """Read ``url`` in a tab of its own, one no thread owns and that closes when the read is over: the address the
         page ended on, the status of its last main response and its HTML after JavaScript ran and the page settled. A
@@ -3506,13 +3601,7 @@ class BrowserSession:
         (items 98 and 340), which costs about 30 ms more to make than a tab."""
         self._require_allowed(url)
         config: BrowserConfig = self._config
-        context: BrowserContext = await self._ensure_context()
-        try:
-            page: Page = await self._scratch_page(context)
-        except PlaywrightError as error:
-            raise BrowserError(
-                "opening a tab failed", {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)}
-            ) from error
+        page: Page = await self._open_scratch_page()
         statuses: list[int] = []
         documents: list[Response] = []
         page.on("response", lambda response: _note_main_status(page, response, statuses, documents))
@@ -3522,58 +3611,17 @@ class BrowserSession:
                     self._public_only_pages.add(page)
                 await self._guard_hops(page)
             navigation: Navigation = await self._navigate_checked(page, url, config.navigation_attempts)
-            first: int | None = navigation.status
-            if first is None and navigation.redirected_to is None:
-                raise BrowserError("the address started a download, not a page", {"url": url})
-            if first in _CHALLENGE_STATUS:
-                with contextlib.suppress(PlaywrightError):
-                    await page.wait_for_event("load", timeout=_CHALLENGE_WAIT_MS)
-            await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, _ms(config.navigation_timeout_s))
-            if ready is not None:
-                # Not there in time: the page is read as it is, and its reader tells what it lacks. There: what the
-                # page draws with it (the rest of a list drawn in batches) gets the same quiet window as the page did.
-                try:
-                    await page.wait_for_selector(ready.selector, state="attached", timeout=ready.wait_ms)
-                except PlaywrightTimeoutError:
-                    pass
-                else:
-                    await wait_dom_quiet(
-                        page, config.settle_quiet_ms, config.settle_max_ms, _ms(config.navigation_timeout_s)
-                    )
+            first: int | None = _first_read_status(navigation, url)
+            await _settle_read_page(page, config, first, ready)
             landed: str = page.url
-            refused: _Refusal | None = self._refusals.pop(page, None)
-            if refused is not None and landed.startswith("chrome-error://"):
-                raise ForbiddenUrlError(
-                    "the page was sent to a URL that may not be opened; the request was refused",
-                    refused.url,
-                    refused.reason,
-                    "document",
-                )
-            verdict = check_browser_url(
-                landed, config.allowed_hosts, config.blocked_hosts, self._server, self._phone_ports
-            )
-            if not verdict.allowed:
-                raise ForbiddenUrlError(
-                    "the page ended up on a URL that may not be opened", landed, verdict.reason, "document"
-                )
+            _require_read_landing(landed, self._refusals.pop(page, None), config, self._server, self._phone_ports)
             if public_only:
                 await self._require_public(landed, documents)
-            try:
-                html: str = await page.content()
-            except PlaywrightError as error:
-                raise BrowserError(
-                    "reading the page failed", {"url": url, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)}
-                ) from error
+            html: str = await _read_page_html(page, url)
         finally:
             self._public_only_pages.discard(page)
             await self._discard_scratch(page)
-        status: int | None = statuses[-1] if statuses else first
-        if status is None:
-            raise BrowserError(
-                "the page redirected and its answer was not seen, so it is not read as a page",
-                {"url": url, "landed": truncate_middle(landed, _LAUNCH_ERROR_CHARS)},
-            )
-        return RenderedDocument(url=landed, status=status, html=html)
+        return _rendered_document(url, landed, html, first, statuses)
 
     async def render_image(self, html: str, width: int, height: int) -> bytes:
         """The PNG of ``html`` drawn in a quiet tab of ``width`` by ``height`` CSS pixels (``generate_image``'s drawn
