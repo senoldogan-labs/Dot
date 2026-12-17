@@ -1151,6 +1151,17 @@
         }
       }
     },
+    "%lld of %lld newer": {
+      "comment": "Maintenance: how many pinned packages have a newer upstream release",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld paketten %1$lld tanesi yeni"
+          }
+        }
+      }
+    },
     "%lld of %lld on": {
       "comment": "Activity: how many watchers are switched on, of all",
       "localizations": {
@@ -4571,6 +4582,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bugünün takvimine bak"
+          }
+        }
+      }
+    },
+    "Checked %@": {
+      "comment": "Maintenance: when updates were last checked (relative)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ denetlendi"
           }
         }
       }
@@ -12709,17 +12731,6 @@
         }
       }
     },
-    "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.": {
-      "comment": "Maintenance: why there is no switch to check provider updates",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni modeller bir model listesi açılınca görünür: Dot o an her yapay zekâ hizmetine sorar. Dot bir yapay zekâ programını kendi başına asla güncellemez; Claude Code kendini günceller."
-          }
-        }
-      }
-    },
     "New note": {
       "comment": "Memory: adds a note",
       "localizations": {
@@ -12789,6 +12800,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni · %lld satır"
+          }
+        }
+      }
+    },
+    "Newer waiting: %@": {
+      "comment": "Maintenance: managed programs with a newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sürüm bekliyor: %@"
           }
         }
       }
@@ -13482,6 +13504,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anahtar değiştiğinden ya da Dot başladığından beri denetlenmedi"
+          }
+        }
+      }
+    },
+    "Not checked yet": {
+      "comment": "Maintenance: before the daemon's first daily update check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz denetlenmedi"
           }
         }
       }
@@ -15815,6 +15848,17 @@
         }
       }
     },
+    "Pinned packages": {
+      "comment": "Maintenance: catalogue and lock packages pinned to fixed versions",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitlenen paketler"
+          }
+        }
+      }
+    },
     "Plain": {
       "comment": "Appearance › Dot's messages: no bubble, the words on the page at full width\nCall settings: the call screen's background is the theme's plain surface",
       "localizations": {
@@ -16230,6 +16274,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Profiller"
+          }
+        }
+      }
+    },
+    "Program updater": {
+      "comment": "Maintenance: the Mac daemon's daily program update schedule and check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Program güncelleyici"
           }
         }
       }
@@ -17352,6 +17407,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Şimdi yeniden başlatılsın mı?"
+          }
+        }
+      }
+    },
+    "Restart waiting until Dot is idle": {
+      "comment": "Maintenance: a deferred restart of Dot waits on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot boşa çıkana kadar yeniden başlatma bekliyor"
           }
         }
       }
@@ -23230,6 +23296,17 @@
         }
       }
     },
+    "Up to date": {
+      "comment": "Maintenance: checked items have no newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel"
+          }
+        }
+      }
+    },
     "Update Claude Code on the Mac with 'claude update'.": {
       "comment": "Maintenance: how to update an old Claude Code",
       "localizations": {
@@ -23347,6 +23424,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncellemeler"
+          }
+        }
+      }
+    },
+    "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.": {
+      "comment": "Maintenance: updates are installed on the Mac only and pins move with Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeler bu iPhone'dan değil, Mac'inde kurulur; sabitlenen paketler yalnızca Dot güncellemesiyle değişir."
           }
         }
       }

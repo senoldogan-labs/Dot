@@ -191,4 +191,19 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(
             idleSourceWords(pages), "Each time, Dot first reads, with no model: https://example.com/jobs.rss, https://example.com/b. It runs only when something there changed.")
     }
+
+    func testMaintenanceLabelsVersionsUpdaterPinsAndMacInstallBoundary() {
+        let updates = UpdatesFreshness(
+            scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
+            newerPrograms: ["Claude Code"], pinnedTotal: 5, pinnedNewer: 1, restartPending: true)
+        let rows = maintenanceUpdateRows(
+            dotVersion: "0.2.0", appVersion: "0.1.0 (1)", freshness: maintenanceFreshness(updates),
+            now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
+        XCTAssertEqual(rows.map(\.id), ["dotVersion", "appVersion", "programUpdater", "pinnedPackages"])
+        XCTAssertEqual(Set(rows.map(\.title)).count, 4, "versions, updater schedule and pins have distinct labels")
+        XCTAssertTrue(rows[0].detail == "0.2.0" && rows[0].description?.contains("idle") == true)
+        XCTAssertTrue(rows[2].detail == "04:30" && rows[2].description?.contains("Claude Code") == true && rows[2].description?.contains("1 hour ago") == true)
+        XCTAssertEqual(rows[3].detail, "1 of 5 newer")
+        XCTAssertTrue(maintenanceUpdateInstallWords(english).contains("Mac"))
+    }
 }

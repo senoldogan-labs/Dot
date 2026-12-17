@@ -72,12 +72,44 @@ struct PerformanceRow: Identifiable, Equatable, Sendable {
     let detail: String
 }
 
-/// Settings › System › Maintenance (the owner's T3 reference): the Mac, with Dot's version and the provider programs'
-/// against what Dot was measured on, and whether interrupted tasks continue after an update or a restart (`[agent]
-/// resume`). There is no switch to check provider updates: Dot reads each provider's models live when a model list opens, and
-/// it never updates a provider's program on its own (Claude Code updates itself).
+/// One row of the updates section (item 3394).
+struct MaintenanceUpdateRow: Identifiable, Equatable, Sendable {
+    let id: String, symbol: String, title: String, description: String?, detail: String
+}
+
+func maintenanceUpdateInstallWords(_ locale: Locale = .current) -> String { String(localized: "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.", bundle: wordsBundle(locale), locale: locale, comment: "Maintenance: updates are installed on the Mac only and pins move with Dot") }
+
+/// Labelled rows for Dot's Mac version, this app's version, the daily updater schedule/check, and pinned packages (pure).
+func maintenanceUpdateRows(dotVersion: String, appVersion: String, freshness: MaintenanceFreshness, now: Date, locale: Locale) -> [MaintenanceUpdateRow] {
+    let bundle: Bundle = wordsBundle(locale)
+    let relative: RelativeDateTimeFormatter = { let fmt = RelativeDateTimeFormatter(); fmt.locale = locale; fmt.dateTimeStyle = .named; return fmt }()
+    let notChecked: String = String(localized: "Not checked yet", bundle: bundle, locale: locale, comment: "Maintenance: before the daemon's first daily update check")
+    let upToDate: String = String(localized: "Up to date", bundle: bundle, locale: locale, comment: "Maintenance: checked items have no newer version waiting")
+    let restartNote: String? = freshness.restartWaiting ? String(localized: "Restart waiting until Dot is idle", bundle: bundle, locale: locale, comment: "Maintenance: a deferred restart of Dot waits on the Mac") : nil
+    let (updaterDetail, updaterNote): (String, String?) = switch freshness.updater {
+    case .unavailable: ("—", nil)
+    case .off: (String(localized: "Off", bundle: bundle, locale: locale, comment: "This Mac: Tailscale is off"), nil)
+    case .unreadable(let time): (time, String(localized: "Unknown", bundle: bundle, locale: locale, comment: "Devices: the phone count is not available"))
+    case .notCheckedYet(let time): (time, notChecked)
+    case .checked(let at, let time, _, let newerPrograms):
+        (time, String(localized: "Checked \(relative.localizedString(for: Date(timeIntervalSince1970: at), relativeTo: now))", bundle: bundle, locale: locale, comment: "Maintenance: when updates were last checked (relative)") + " · " + (newerPrograms.isEmpty ? upToDate : String(localized: "Newer waiting: \(newerPrograms.joined(separator: ", "))", bundle: bundle, locale: locale, comment: "Maintenance: managed programs with a newer version waiting")))
+    }
+    let pinsDetail: String = switch freshness.pins {
+    case .notCheckedYet: notChecked
+    case .checked(let newer, let total): newer == 0 ? upToDate : String(localized: "\(newer) of \(total) newer", bundle: bundle, locale: locale, comment: "Maintenance: how many pinned packages have a newer upstream release")
+    }
+    return [
+        MaintenanceUpdateRow(id: "dotVersion", symbol: "laptopcomputer", title: String(localized: "Dot version", bundle: bundle, locale: locale, comment: "This Mac: the daemon's version"), description: restartNote, detail: dotVersion),
+        MaintenanceUpdateRow(id: "appVersion", symbol: "iphone", title: String(localized: "Dot Next version", bundle: bundle, locale: locale, comment: "System: the app's version"), description: nil, detail: appVersion),
+        MaintenanceUpdateRow(id: "programUpdater", symbol: "clock.arrow.circlepath", title: String(localized: "Program updater", bundle: bundle, locale: locale, comment: "Maintenance: the Mac daemon's daily program update schedule and check"), description: updaterNote, detail: updaterDetail),
+        MaintenanceUpdateRow(id: "pinnedPackages", symbol: "pin", title: String(localized: "Pinned packages", bundle: bundle, locale: locale, comment: "Maintenance: catalogue and lock packages pinned to fixed versions"), description: nil, detail: pinsDetail),
+    ]
+}
+
+/// Settings › System › Maintenance: versions, updater check, pinned packages, Mac-only install note, and `[agent] resume`.
 struct MaintenancePage: View {
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<MaintenancePicture> = .loading
     @State private var problem: SettingsFailure?
 
@@ -99,8 +131,12 @@ struct MaintenancePage: View {
                 }
                 GroupedSection(
                     header: String(localized: "Updates", comment: "Maintenance section: updates and restarts"),
-                    footer: String(localized: "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.", comment: "Maintenance: why there is no switch to check provider updates")
+                    footer: maintenanceUpdateInstallWords(locale)
                 ) {
+                    ForEach(maintenanceUpdateRows(dotVersion: picture.health?.version ?? picture.status.version, appVersion: appVersionWords(), freshness: maintenanceFreshness(picture.programs?.updates), now: Date(), locale: locale)) { row in
+                        ListRow(systemImage: row.symbol, title: row.title, description: row.description, accessory: .detail(row.detail))
+                            .accessibilityIdentifier("updates.\(row.id)")
+                    }
                     ToggleRow(
                         systemImage: "arrow.uturn.forward", title: String(localized: "Continue after restart", comment: "Maintenance: resume interrupted tasks after a restart"),
                         description: String(localized: "Resume interrupted tasks after an update or restart.", comment: "Maintenance: what continue after restart does"), isOn: resumeBinding(picture))

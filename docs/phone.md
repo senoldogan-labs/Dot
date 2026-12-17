@@ -82,8 +82,10 @@ whose code comes back to the Mac's daemon, which keeps the sign-in, and is autho
 out (item 2459); its row's pill says Connect, Connecting, Connected or Authorize, and the search lists apps, skills and
 installed plugins (items 2460 and 2473), as the web's Connect apps page does. A service connected there is offered to the
 next task without a restart of Dot. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
-your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows Dot's version and
-the provider programs' (Claude Code, OpenCode) against the versions Dot was measured on, and **Continue after restart**,
+your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows Dot's version
+(with whether a deferred restart waits on the Mac), Dot Next's version, the daily **Program updater** schedule and last
+check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
+a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before

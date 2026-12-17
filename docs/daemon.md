@@ -1242,7 +1242,8 @@ programs Dot starts, Claude Code and OpenCode, are read with their versions for 
 where each is on the owner's PATH (or that it is not), the version its `--version` says, and how Dot fares on it, by
 the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and `unknown` for
 OpenCode, of which Dot keeps no such list (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
-`version`, `support`, `why`). **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
+`version`, `support`, `why`, and `updates` with `[updates]`'s `schedule_time` and `auto_install`, `checked_at`,
+`newer_programs`, `pinned_total`, `pinned_newer`, `restart_pending` and `state_problem`, item 3394). **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
 24 hours or 7 days, read from what the runs recorded: per stage, each row's count (n), its 50th, 95th and 99th
 percentiles, its longest and how many took over 3 s. The stages: a run's start to its first model call; each read of that
 start (`start_reads`: the model's profile, the agent, the agents, the accounts, the skills, the notes, the last call of
