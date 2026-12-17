@@ -14,10 +14,8 @@ src/dotagent/browser/session.py::BrowserSession._observe_sent	12
 src/dotagent/browser/session.py::BrowserSession._run_one	12
 src/dotagent/browser/session.py::BrowserSession._sight_or_still	14
 src/dotagent/browser/session.py::BrowserSession._start_own	11
-src/dotagent/browser/snapshot.py::refs_at_point	11
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
-src/dotagent/cli_ui.py::TerminalUi.handle	32
 src/dotagent/codemode/tool.py::_headline	11
 src/dotagent/desktop/actions.py::_on_the_mac	17
 src/dotagent/desktop/ax.py::snapshot	12
@@ -28,7 +26,6 @@ src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/llm/antigravity.py::build_request_body	12
 src/dotagent/llm/router.py::ModelRouter._create	11
-src/dotagent/notify/apns_watch.py::ApnsWatch.on_event	16
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
 src/dotagent/opencode/run.py::_Follow.seen	16
@@ -47,9 +44,8 @@ src/dotagent/scheduler/runner.py::Scheduler._start_due	14
 src/dotagent/scheduler/runner.py::Scheduler.stop	12
 src/dotagent/server/bodylimit.py::BodyLimit.__call__	11
 src/dotagent/server/daemon.py::run_daemon	14
-src/dotagent/server/routes_agents.py::agents_router	55
+src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
-src/dotagent/server/routes_files.py::files_router	21
 src/dotagent/server/routes_mcp.py::mcp_router	72
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
 src/dotagent/server/routes_system.py::system_router	54
