@@ -66,7 +66,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "mcp/masking.py:masked_error": (True,),
     "mcp/masking.py:masked_mcp_result": (True,),
     "mcp/masking.py:masked_mcp_text": (True,),
-    "opencode/run.py:_Follow.seen": (True,),
+    "opencode/run.py:_Follow._step_started": (True,),
     "opencode/run.py:_Follow.tool": (True,),
     "opencode/run.py:_Follow.step_ended": (True,),
     "claude_code/run.py:_Follow.reply": (True,),
