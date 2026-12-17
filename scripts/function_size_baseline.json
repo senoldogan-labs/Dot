@@ -121,12 +121,6 @@
       "statements": 91
     },
     {
-      "file": "src/dotagent/agent/executor.py",
-      "name": "_run_checked",
-      "lines": 157,
-      "statements": 88
-    },
-    {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
       "lines": 153,
