@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from structlog.testing import capture_logs
 
+from dotagent.claude_code.session import ClaudeAccount
 from dotagent.claude_code.versions import (
     CLAUDE_VERSIONS,
     VersionRange,
@@ -22,7 +23,6 @@ from dotagent.core.errors import ClaudeCodeBrokenVersion
 from dotagent.llm import claude_code
 from dotagent.llm.claude_code import ClaudeCodeProvider
 from dotagent.opencode.bridge import ToolBridge
-from dotagent.repair.claude import ClaudeAccount
 
 BROKEN: VersionRange = VersionRange(low=(2, 1, 400), high=(2, 1, 402), support="broken", why="its stream drops results")
 

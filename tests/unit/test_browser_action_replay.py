@@ -5,6 +5,7 @@ stood in for, as they are someone else's module: a replay is read by the calls i
 """
 
 import asyncio
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from dotagent.browser.site_action_store import audit_of, site_actions_dir, write_next
+from dotagent.browser.site_action_store import site_actions_dir, write_next
 from dotagent.browser.site_actions import (
     Draft,
     Locator,
@@ -196,7 +197,9 @@ async def test_a_replay_takes_a_batch_as_through_only_when_the_tally_counts_ever
     assert [name for name, _ in nested.calls] == ["browser_snapshot", "browser_act"], nested.calls
     assert result.is_error
     assert "failed at batch 1" in result.text
-    assert [line.event for line in audit_of(site_actions_dir(), "127.0.0.1", "open-twice")] == ["failed"]
+    audit_path = site_actions_dir() / "127.0.0.1" / "open-twice" / "audit.jsonl"
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(raw)["event"] for raw in lines if raw.strip()] == ["failed"]
 
 
 async def test_a_replay_refuses_a_saved_batch_the_batch_cap_would_cut_before_it_sends_anything(
