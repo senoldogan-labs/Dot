@@ -112,6 +112,16 @@ extension DaemonAPI {
         try await send("POST", "/api/memories/trash/\(id)/restore", body: nil)
     }
 
+    /// `GET /api/memories/embeddings` (item 3398): `[memory] embed_enabled` and whether a restart is needed.
+    public func memoryEmbeddings() async throws(DaemonRequestError) -> MemoryEmbeddingsView {
+        try await get("/api/memories/embeddings", query: [])
+    }
+
+    /// `PUT /api/memories/embeddings` (item 3398): switches `[memory] embed_enabled` in `config.toml`; takes effect on restart.
+    public func setMemoryEmbeddings(_ on: Bool) async throws(DaemonRequestError) -> MemoryEmbeddingsView {
+        try await send("PUT", "/api/memories/embeddings", body: Self.json(MemoryEmbeddingsBody(embedEnabled: on)))
+    }
+
     // MARK: Agents (item 1774)
 
     public func agentList() async throws(DaemonRequestError) -> [AgentListItem] { try await get("/api/agents", query: []) }
@@ -126,3 +136,10 @@ extension DaemonAPI {
 
 /// The body of `PUT /api/memories/{id}/pin`.
 private struct NotePinBody: Encodable { let pinned: Bool }
+
+/// The body of `PUT /api/memories/embeddings` (item 3398).
+private struct MemoryEmbeddingsBody: Encodable {
+    let embedEnabled: Bool
+
+    enum CodingKeys: String, CodingKey { case embedEnabled = "embed_enabled" }
+}

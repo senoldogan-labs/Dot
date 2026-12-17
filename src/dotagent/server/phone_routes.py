@@ -168,6 +168,7 @@ GET /api/mcp/servers
 GET /api/mcp/servers/{name}/offered
 GET /api/memories
 GET /api/memories/about-you
+GET /api/memories/embeddings
 GET /api/memories/owner
 GET /api/memories/proposals
 GET /api/memories/proposed
@@ -441,6 +442,7 @@ PUT /api/desktop-app
 PUT /api/initiative
 PUT /api/mcp/servers/{name}/allow
 PUT /api/mcp/servers/{name}/switch
+PUT /api/memories/embeddings
 PUT /api/memories/owner
 PUT /api/memories/{memory_id}/pin
 PUT /api/phone/access

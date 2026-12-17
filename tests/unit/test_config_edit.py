@@ -19,11 +19,13 @@ from dotagent.config_edit import (
     set_default_model,
     set_embeddings,
     set_judge_provider,
+    set_memory_setting,
     set_resume,
     set_setting,
     set_shell_sandbox,
     with_browser_mode,
     with_browser_setting,
+    with_memory_setting,
 )
 from dotagent.core.errors import ConfigError
 from dotagent.core.types import JsonObject
@@ -308,6 +310,29 @@ def test_whether_the_notes_are_found_by_meaning_is_written_under_memory(tmp_path
     assert path.read_text(encoding="utf-8") == '[models]\nmain = "openai:gpt-5.5"\n\n[memory]\nembed_enabled = false\n'
     set_embeddings(path, True)
     assert tomllib.loads(path.read_text(encoding="utf-8"))["memory"] == {"embed_enabled": True}
+
+
+def test_memory_setting_edit_keeps_valid_toml_comments_and_other_keys_untouched(tmp_path: Path) -> None:
+    """Item 3398: typed ``[memory] embed_enabled`` edits keep TOML valid, comments intact and other keys untouched."""
+    assert with_memory_setting("", "embed_enabled", False) == "[memory]\nembed_enabled = false\n"
+    initial: str = (
+        '# owner config\n[models]\nmain = "ollama:qwen3"\n\n'
+        '[memory]\nembed_provider = "ollama"\nembed_enabled = true  # by meaning\nembed_model = "bge-m3"\n'
+    )
+    path: Path = tmp_path / "config.toml"
+    path.write_text(initial, encoding="utf-8")
+    set_memory_setting(path, "embed_enabled", False)
+    written: str = path.read_text(encoding="utf-8")
+    assert "# owner config" in written and "embed_enabled = false  # by meaning" in written
+    assert tomllib.loads(written) == {
+        "models": {"main": "ollama:qwen3"},
+        "memory": {"embed_provider": "ollama", "embed_enabled": False, "embed_model": "bge-m3"},
+    }
+    set_memory_setting(path, "embed_enabled", True)
+    assert tomllib.loads(path.read_text(encoding="utf-8"))["memory"]["embed_enabled"] is True
+    not_bool = 1
+    with pytest.raises(ConfigError, match="boolean"):
+        set_memory_setting(path, "embed_enabled", not_bool)
 
 
 def test_progress_is_written_under_channels_beside_the_switch_of_the_channel_and_the_comments_stay(

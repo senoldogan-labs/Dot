@@ -161,6 +161,8 @@
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
+        /// `[memory] embed_enabled` as the fixture's Mac keeps it (item 3398).
+        nonisolated(unsafe) static var memoryEmbeddings: Bool = true
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -269,6 +271,14 @@
                 return (200, #"{"owner_lines":["I answer mail in the morning."],"updated_at":\#(now - 3600)}"#)
             case ("PUT", "/api/memories/owner"):
                 return (200, #"{"owner_lines":["I answer mail in the morning.","I work from Oulu."],"updated_at":\#(now)}"#)
+            case ("GET", "/api/memories/embeddings"), ("PUT", "/api/memories/embeddings"):
+                if method == "PUT", let body = sentBody(),
+                    let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                    let on = object["embed_enabled"] as? Bool
+                {
+                    Self.memoryEmbeddings = on
+                }
+                return (200, #"{"embed_enabled":\#(Self.memoryEmbeddings),"active":true,"restart_needed":\#(!Self.memoryEmbeddings)}"#)
             case ("GET", "/api/skills/elsewhere"): return (200, elsewhere(added: false))
             case ("PUT", "/api/skills/elsewhere"): return (200, elsewhere(added: true))
             case ("GET", "/api/snapshots"), ("POST", "/api/snapshots/settings"):
