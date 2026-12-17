@@ -410,6 +410,149 @@ async def _instructions_written(ctx: ServerContext, request: BotInstructionsRequ
     return await write_instructions(ctx.runtime.router, ref, question, secrets_held)
 
 
+def _review_view(store: Store, reviews: set[asyncio.Task[None]], state: TeamReviewState) -> TeamReviewView:
+    """The team review as its card shows it: settings, when the next is due, whether one runs, the newest review."""
+    # Off: none is due; on and never tried, or due already (a try that failed counts as the period's): now, at
+    # the scheduler's next tick.
+    due: float | None = None
+    if state.every != "off":
+        now: float = time.time()
+        due = now if state.last_at is None else max(now, state.last_at + REVIEW_PERIODS[state.every])
+    return TeamReviewView(
+        manager=state.manager,
+        every=state.every,
+        last_at=state.last_at,
+        next_at=due,
+        running=team_review_service.running(store) or any(not task.done() for task in reviews),
+        review=state.review,
+        error=state.error,
+    )
+
+
+async def _reviewed(ctx: ServerContext) -> None:
+    """A review the owner asked for, in the background: its failure is stored as the state's error, and logged."""
+    try:
+        await team_review_service.review(
+            ctx.runtime,
+            time.time(),
+            lambda: team_review_service.reviewer_of(ctx.runtime, time.time()),
+        )
+    except DotError as error:
+        log.warning("team_review_failed", error=error.message, context=error.context)
+
+
+async def _team_review_run(ctx: ServerContext, reviews: set[asyncio.Task[None]]) -> TeamReviewView:
+    """Start a team review in the background and answer with its card; 409 while one is under way."""
+    store: Store = ctx.runtime.store
+    if team_review_service.running(store) or any(not task.done() for task in reviews):
+        raise RunConflict("a review of the team is under way", {})
+    task: asyncio.Task[None] = asyncio.create_task(_reviewed(ctx), name="team-review")
+    reviews.add(task)
+    task.add_done_callback(reviews.discard)
+    return _review_view(store, reviews, await team_review_service.load(store))
+
+
+async def _template_imported(ctx: ServerContext, request: TemplateImport) -> BotDraft:
+    """The draft of a pasted or fetched profile; a web page, a long file and an unreadable address are refused."""
+    known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+    if request.url.strip() == "":
+        return draft_of_text(request.text, "", known_now)
+    address: str = profile_address(request.url)
+    try:
+        document: FetchedDocument = await ctx.runtime.web.get(address, _PROFILE_BYTES)
+        if document.status >= 400:
+            raise InvalidValueError(
+                f"the address answered HTTP {document.status}", {"url": address, "status": document.status}
+            )
+        if not readable_type(document.media_type):
+            raise InvalidValueError(
+                "the address is a web page, not a profile's file: give the address of its raw file, or paste its text",
+                {"url": document.url, "media_type": document.media_type},
+            )
+        if document.truncated:
+            raise InvalidValueError(
+                "the file is too long to be a bot's profile", {"url": document.url, "limit": _PROFILE_BYTES}
+            )
+        text: str = decode_body(document.body, document.charset)
+    except WebError as exc:
+        # An address refused by the address rules, or one that could not be reached: the owner's to change.
+        raise InvalidValueError(f"the address could not be read: {exc.message}", exc.context) from exc
+    return draft_of_text(text, document.url, known_now)
+
+
+async def _template_matched(ctx: ServerContext, request: TemplateMatchRequest) -> TemplateMatch:
+    """The ready-made bots that fit the owner's need, best first, and a one-job bot for just that."""
+    secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    return await match_templates(
+        ctx.runtime.router,
+        parse_model_ref(ctx.runtime.main_model.current()),
+        request.need,
+        request.language,
+        (*TEMPLATES, *catalogue()),
+        secrets_held,
+    )
+
+
+async def _template_used(ctx: ServerContext, template_id: str, use: TemplateUse | None) -> AgentRecord:
+    """An agent made from a template, with the owner's answers to its questions in its instructions."""
+    chosen: AgentTemplate = find_any_template(template_id)
+    request: AgentRequest = _template_request(chosen)
+    if use is not None and any(answer.strip() for answer in use.answers):
+        known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+        request = request.model_copy(update={"instructions": with_answers(chosen, use.answers, known_now)})
+    return await _created(ctx, request)
+
+
+async def _joined(store: Store, record: AgentRecord) -> AgentRecord:
+    """``record`` able to message its teammates: ``message_agent`` added to the tools it names."""
+    return await store.update_agent(
+        record.id,
+        record.name,
+        record.role,
+        record.instructions,
+        record.effort,
+        record.approvals,
+        (*record.tools, MESSAGE_AGENT_TOOL),
+        record.look,
+    )
+
+
+async def _team_used(ctx: ServerContext, team_id: str) -> TeamUse:
+    """A team's agents made or kept, each able to message its teammates, and the team record itself."""
+    store: Store = ctx.runtime.store
+    chosen: AgentTeam = find_team(team_id)
+    agents: list[AgentRecord] = await store.list_agents()
+    have_them: list[AgentRecord] = []
+    to_make: list[AgentRequest] = []
+    for template in (find_template(member) for member in chosen.members):
+        have: AgentRecord | None = find_agent(agents, template.name)
+        if have is None:
+            to_make.append(_checked(_template_request(template), _known(ctx)))
+        else:
+            have_them.append(have)
+    made: list[AgentRecord] = [await _saved(store, request) for request in to_make]
+    joined: list[str] = [record.name for record in have_them if _cannot_message(record)]
+    kept: list[AgentRecord] = [
+        await _joined(store, record) if _cannot_message(record) else record for record in have_them
+    ]
+    by_name: dict[str, AgentRecord] = {record.name.casefold(): record for record in [*made, *kept]}
+    members: list[AgentRecord] = [by_name[find_template(each).name.casefold()] for each in chosen.members]
+    team: TeamRecord | None = await store.find_ready_team(chosen.id)
+    if team is None:
+        team = await store.create_team(chosen.name, chosen.purpose, [member.id for member in members], chosen.id)
+        await store.mark_made_with_team(team.id, [record.id for record in made])
+        return TeamUse(made=made, kept=kept, joined=joined, team=team, created=True, added=[])
+    lacking: list[AgentRecord] = [member for member in members if member.id not in team.agents]
+    if lacking:
+        team = await store.update_team(
+            team.id, team.name, team.purpose, [*team.agents, *(member.id for member in lacking)]
+        )
+    await store.mark_made_with_team(team.id, [record.id for record in made])
+    return TeamUse(
+        made=made, kept=kept, joined=joined, team=team, created=False, added=[member.name for member in lacking]
+    )
+
+
 def _add_work_order_answer(router: APIRouter, ctx: ServerContext) -> None:
     """``POST /api/work-orders/{id}/answer``, the owner's answer to an escalated work order (item 3047)."""
 
@@ -441,64 +584,35 @@ def agents_router(ctx: ServerContext) -> APIRouter:
 
     reviews: set[asyncio.Task[None]] = set()
 
-    def review_view(state: TeamReviewState) -> TeamReviewView:
-        # Off: none is due; on and never tried, or due already (a try that failed counts as the period's): now, at
-        # the scheduler's next tick.
-        due: float | None = None
-        if state.every != "off":
-            now: float = time.time()
-            due = now if state.last_at is None else max(now, state.last_at + REVIEW_PERIODS[state.every])
-        return TeamReviewView(
-            manager=state.manager,
-            every=state.every,
-            last_at=state.last_at,
-            next_at=due,
-            running=team_review_service.running(store) or any(not task.done() for task in reviews),
-            review=state.review,
-            error=state.error,
-        )
-
     @router.get("/team-review")
     async def team_review() -> TeamReviewView:
         """The manager review of the team (item 2068): its settings, the newest review and its proposals."""
-        return review_view(await team_review_service.load(store))
+        return _review_view(store, reviews, await team_review_service.load(store))
 
     @router.put("/team-review")
     async def set_team_review(settings: TeamReviewSettings) -> TeamReviewView:
         """Choose the bot that reviews the team and how often (``off`` until the owner turns it on)."""
-        return review_view(await team_review_service.configure(store, settings.manager, settings.every))
-
-    async def reviewed() -> None:
-        """A review the owner asked for, in the background: its failure is stored as the state's error, and logged."""
-        try:
-            await team_review_service.review(
-                ctx.runtime,
-                time.time(),
-                lambda: team_review_service.reviewer_of(ctx.runtime, time.time()),
-            )
-        except DotError as error:
-            log.warning("team_review_failed", error=error.message, context=error.context)
+        return _review_view(
+            store, reviews, await team_review_service.configure(store, settings.manager, settings.every)
+        )
 
     @router.post("/team-review/run", status_code=202)
     async def run_team_review() -> TeamReviewView:
         """Review the team now, whatever its settings say; 409 while a review is under way."""
-        if team_review_service.running(store) or any(not task.done() for task in reviews):
-            raise RunConflict("a review of the team is under way", {})
-        task: asyncio.Task[None] = asyncio.create_task(reviewed(), name="team-review")
-        reviews.add(task)
-        task.add_done_callback(reviews.discard)
-        return review_view(await team_review_service.load(store))
+        return await _team_review_run(ctx, reviews)
 
     @router.post("/team-review/proposals/{proposal_id}/accept")
     async def accept_team_proposal(proposal_id: str) -> TeamReviewView:
         """Make the change a proposal of the newest review proposes, as the owner's own; 409 for one that no longer
         fits the team or was decided already, 404 for one that is not there."""
-        return review_view(await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time()))
+        return _review_view(
+            store, reviews, await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time())
+        )
 
     @router.post("/team-review/proposals/{proposal_id}/skip")
     async def skip_team_proposal(proposal_id: str) -> TeamReviewView:
         """Skip a proposal: nothing changes but its card."""
-        return review_view(await team_review_service.skip(store, proposal_id, time.time()))
+        return _review_view(store, reviews, await team_review_service.skip(store, proposal_id, time.time()))
 
     @router.get("/work-orders")
     async def list_work_orders() -> list[WorkOrderView]:
@@ -540,31 +654,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         draft in the new bot's form, changes it and saves it, and its tools are the ones its words lean on, never every
         tool. An address is read by the web tools' client: public addresses only, every redirect checked as the first
         request, the time the web tools have and a size limit; a web page is refused (its raw file is read)."""
-        known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
-        if request.url.strip() == "":
-            return draft_of_text(request.text, "", known_now)
-        address: str = profile_address(request.url)
-        try:
-            document: FetchedDocument = await ctx.runtime.web.get(address, _PROFILE_BYTES)
-            if document.status >= 400:
-                raise InvalidValueError(
-                    f"the address answered HTTP {document.status}", {"url": address, "status": document.status}
-                )
-            if not readable_type(document.media_type):
-                raise InvalidValueError(
-                    "the address is a web page, not a profile's file: give the address of its raw file, or paste its "
-                    "text",
-                    {"url": document.url, "media_type": document.media_type},
-                )
-            if document.truncated:
-                raise InvalidValueError(
-                    "the file is too long to be a bot's profile", {"url": document.url, "limit": _PROFILE_BYTES}
-                )
-            text: str = decode_body(document.body, document.charset)
-        except WebError as exc:
-            # An address refused by the address rules, or one that could not be reached: the owner's to change.
-            raise InvalidValueError(f"the address could not be read: {exc.message}", exc.context) from exc
-        return draft_of_text(text, document.url, known_now)
+        return await _template_imported(ctx, request)
 
     @router.post("/agent-templates/match")
     async def match_need(request: TemplateMatchRequest) -> TemplateMatch:
@@ -572,26 +662,13 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         why each fits, and a one-job bot for just that, its name and the questions it asks: one call of the main model,
         with no tool, the owner's sentence fenced as data and the secrets Dot holds masked from it. Nothing is made: a
         pick is used as its card's Use makes it, and the one-job bot goes through the new-bot form."""
-        secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        return await match_templates(
-            ctx.runtime.router,
-            parse_model_ref(ctx.runtime.main_model.current()),
-            request.need,
-            request.language,
-            (*TEMPLATES, *catalogue()),
-            secrets_held,
-        )
+        return await _template_matched(ctx, request)
 
     @router.post("/agent-templates/{template_id}/use", status_code=201)
     async def use_template(template_id: str, use: TemplateUse | None = None) -> AgentRecord:
         """An agent made from a template, Dot's own or the catalogue's: a copy, which the owner then changes as any
         agent, with what the owner answered its questions in its instructions (item 876)."""
-        chosen: AgentTemplate = find_any_template(template_id)
-        request: AgentRequest = _template_request(chosen)
-        if use is not None and any(answer.strip() for answer in use.answers):
-            known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
-            request = request.model_copy(update={"instructions": with_answers(chosen, use.answers, known_now)})
-        return await _created(ctx, request)
+        return await _template_used(ctx, template_id, use)
 
     @router.get("/agent-teams")
     async def agent_teams() -> list[AgentTeam]:
@@ -612,48 +689,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         The team is then the owner's (item 610): a record of the agents, in the team's order, made when the owner has
         none from this ready team and found, completed with the members it lacked, when they have. The owner may
         have renamed it or taken an agent out; a Use brings the missing members back and keeps the rest as it is."""
-        chosen: AgentTeam = find_team(team_id)
-        agents: list[AgentRecord] = await store.list_agents()
-        have_them: list[AgentRecord] = []
-        to_make: list[AgentRequest] = []
-        for template in (find_template(member) for member in chosen.members):
-            have: AgentRecord | None = find_agent(agents, template.name)
-            if have is None:
-                to_make.append(_checked(_template_request(template), _known(ctx)))
-            else:
-                have_them.append(have)
-        made: list[AgentRecord] = [await _saved(store, request) for request in to_make]
-        joined: list[str] = [record.name for record in have_them if _cannot_message(record)]
-        kept: list[AgentRecord] = [await _joined(record) if _cannot_message(record) else record for record in have_them]
-        by_name: dict[str, AgentRecord] = {record.name.casefold(): record for record in [*made, *kept]}
-        members: list[AgentRecord] = [by_name[find_template(each).name.casefold()] for each in chosen.members]
-        team: TeamRecord | None = await store.find_ready_team(chosen.id)
-        if team is None:
-            team = await store.create_team(chosen.name, chosen.purpose, [member.id for member in members], chosen.id)
-            await store.mark_made_with_team(team.id, [record.id for record in made])
-            return TeamUse(made=made, kept=kept, joined=joined, team=team, created=True, added=[])
-        lacking: list[AgentRecord] = [member for member in members if member.id not in team.agents]
-        if lacking:
-            team = await store.update_team(
-                team.id, team.name, team.purpose, [*team.agents, *(member.id for member in lacking)]
-            )
-        await store.mark_made_with_team(team.id, [record.id for record in made])
-        return TeamUse(
-            made=made, kept=kept, joined=joined, team=team, created=False, added=[member.name for member in lacking]
-        )
-
-    async def _joined(record: AgentRecord) -> AgentRecord:
-        """``record`` able to message its teammates: ``message_agent`` added to the tools it names."""
-        return await store.update_agent(
-            record.id,
-            record.name,
-            record.role,
-            record.instructions,
-            record.effort,
-            record.approvals,
-            (*record.tools, MESSAGE_AGENT_TOOL),
-            record.look,
-        )
+        return await _team_used(ctx, team_id)
 
     @router.post("/agents/import", status_code=201)
     async def import_agent(file: AgentFile) -> AgentRecord:
