@@ -1,9 +1,6 @@
-// DotNext's themes from the web's (item 2282): every theme of the web's Settings › Appearance but Graphite (the phone's
-// own hand-made family, `Palette.light` and its siblings) mapped onto the phone's `Palette` roles, for light, dark and
-// the two Increase Contrast steps, and written as `ios/Next/Design/ThemePalettes.swift`. The web's colours are read
-// from its own sources: the looks (Neutral, Paper) from `css/themes.css`, the palettes through `paletteTokens` of
-// `js/appearance/tokens.js`, so a palette the web changes changes here at the next run, and `tests/js/phonethemes.test.js`
-// fails until it is run.
+// Build Dot Next's light, dark and Increase Contrast palettes from its own seed colours (items 2282 and 3404).
+// The script and its inputs under themes/ do not read the web interface. Graphite remains hand-made in Swift.
+// While both interfaces exist, tests/js/phonethemes.test.js checks the seed colours against the web.
 //
 // A hue the web names (the page, the cards, the inks, the action, the warning and the failure) is kept; only its
 // lightness moves, and only where a phone rule needs it: a card that is not lighter than the page in light, a nested
@@ -12,19 +9,13 @@
 //
 // Usage: node ios/Next/scripts/theme_palettes.mjs        (writes the Swift file)
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("../../../", import.meta.url);
-const STATIC = new URL("src/dotagent/server/static/", ROOT);
-const OUTPUT = new URL("ios/Next/Design/ThemePalettes.swift", ROOT);
+import { contrast, luminance, mix, oklchToRgb, readableOn, rgb, rgbToOklch, toHex } from "./themes/colour.mjs";
+import { themeSeeds } from "./themes/seeds.mjs";
 
-const { PALETTES } = await import(new URL("js/appearance/palettes.js", STATIC).href);
-const { MORE_PALETTES } = await import(new URL("js/appearance/palettes-more.js", STATIC).href);
-const { paletteTokens } = await import(new URL("js/appearance/tokens.js", STATIC).href);
-const { contrast, luminance, mix, oklchToRgb, parseColour, readableOn, rgbToOklch, toHex } = await import(
-  new URL("js/appearance/colour.js", STATIC).href
-);
+const OUTPUT = new URL("../Design/ThemePalettes.swift", import.meta.url);
 
 /** The web's themes in its own order (theme.js `THEMES`), as the phone's `AppTheme` cases name them. */
 export const THEME_IDS = [
@@ -73,14 +64,6 @@ const INCREASED = {
   onAction: 4.5,
 };
 
-function rgb(value) {
-  const parsed = parseColour(value);
-  if (parsed === null) {
-    throw new Error(`not a colour: ${value}`);
-  }
-  return parsed.rgb;
-}
-
 /** A colour rounded to the hex it is written as, so that every measure is of what the Swift file holds. */
 function rounded(colour) {
   return rgb(toHex(colour));
@@ -92,37 +75,6 @@ function withLightness(colour, lightness) {
 
 function stepped(colour, step) {
   return withLightness(colour, rgbToOklch(colour).L + step);
-}
-
-/** The light or dark value of each `light-dark()` token of a look's block in themes.css (`selector` opens it). */
-function lookTokens(css, selector, scheme) {
-  // The block of the selector that declares the page's colour (`:root` opens other blocks too).
-  const block = css
-    .split(`\n${selector} {`)
-    .slice(1)
-    .map((rest) => rest.slice(0, rest.indexOf("\n}")))
-    .find((body) => /^\s*--bg:/m.test(body));
-  if (block === undefined) {
-    throw new Error(`no block ${selector} declaring --bg in themes.css`);
-  }
-  const tokens = {};
-  for (const match of block.matchAll(/^\s*(--[a-z0-9-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\);/gim)) {
-    tokens[match[1]] = scheme === "light" ? match[2] : match[3];
-  }
-  return tokens;
-}
-
-/** The web's tokens of a theme for a scheme, as `#rrggbb`. */
-function webTokens(id, scheme) {
-  if (id === "neutral" || id === "paper") {
-    const css = readFileSync(new URL("css/themes.css", STATIC), "utf8");
-    return lookTokens(css, id === "neutral" ? ":root" : ':root[data-theme="paper"]', scheme);
-  }
-  const palette = PALETTES[id] ?? MORE_PALETTES[id];
-  if (palette === undefined) {
-    throw new Error(`the web has no theme ${id}`);
-  }
-  return paletteTokens(palette[scheme]);
 }
 
 /** `colour` solved to read at `least` on every one of `surfaces`, moved in lightness away from the worst one; null when no lightness does. */
@@ -210,7 +162,7 @@ const NORMAL_LEAST = { text: TEXT, secondary: TEXT, tertiary: TEXT, glyph: GLYPH
 
 /** A palette of a theme for a scheme, the Increase Contrast step too, with the roles moved from the web's own colour. */
 function palettes(id, scheme) {
-  const tokens = webTokens(id, scheme);
+  const tokens = themeSeeds(id, scheme);
   const surface = surfaces(tokens, scheme);
   const ink = inks(tokens, surface, scheme, NORMAL_LEAST, solvedOn);
   const normal = { ...surface, ...ink, separatorOpacity: 0.06 };

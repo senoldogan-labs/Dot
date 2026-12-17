@@ -374,8 +374,8 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
    delivery/rewind receipts separately from caches (`W/datacache.js:28–32`). Keep exactly-once behavior on retry
    and reconnect. Offer owner-controlled drain, retention or discard; never copy credentials or replay ambiguous work.
    Verify interrupted sends and web-only drafts before removing a route or storage reader.
-5. **Move shared resources before deleting the SPA.** Phone theme generation depends on web appearance modules and
-   CSS (`ios/Next/scripts/theme_palettes.mjs:19–26,118`), and the share extension uses the generated palette
+5. **Move shared resources before deleting the SPA.** Phone theme generation now owns its inputs in
+   `ios/Next/scripts/themes/` (item 3404); its generator needs no web files and the share extension uses the same palette
    (`ios/project.yml:199–203`); app icon/logo sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py:15,30–38`).
    Account callbacks use static styles and logos (`src/dotagent/server/callback_page.py:30–38,81–85,239`;
    `src/dotagent/server/routes_mcp.py:934–935`); shown pages have an independent route
