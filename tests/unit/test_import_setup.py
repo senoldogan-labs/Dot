@@ -21,6 +21,17 @@ from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import AddedServer
 from dotagent.importers import ImportInto, apply_import, inspect_import, render_import
 from dotagent.importers.json5 import Json5Error, loads
+from dotagent.importers.read import (
+    _already_planned,
+    _build_server,
+    _daily_memory_files,
+    _endpoint,
+    _openclaw_note_files,
+    _prepare_server,
+    _server_entry,
+    _workspace_note_files,
+)
+from dotagent.importers.types import ImportProblem, PlannedServer
 from dotagent.mcp.connected import read_connected
 from dotagent.secrets import parse_env_file
 from dotagent.store.db import Store
@@ -510,3 +521,98 @@ def test_a_secret_beside_a_variable_leaves_the_server_out_and_each_variable_is_n
     assert outcome.plan.server_named("mixed").refusal is not None
     assert SECRET not in outcome.model_dump_json()
     assert {secret.env_name for secret in outcome.plan.secrets} == {"MCP_TWO_FIRST", "MCP_TWO_SECOND"}
+
+
+def test_server_helpers_cover_entries_endpoints_oauth_warnings_and_config_refusals() -> None:
+    assert _server_entry("notes", "bad") == ImportProblem(path="notes", reason="cannot be read as it is written")
+    checked = _server_entry("Notes_App", {"command": "npx", 1: "ignored"})
+    assert checked == ("notes-app", {"command": "npx"})
+    bad_cmd = _endpoint("notes", {"command": "FOO=1"})
+    assert isinstance(bad_cmd, PlannedServer) and bad_cmd.runs_command is True
+    assert bad_cmd.refusal == "its command is not a program Dot can name"
+    bad_url = _endpoint("docs", {"url": "https:///mcp"})
+    assert isinstance(bad_url, PlannedServer) and bad_url.runs_command is False
+    assert bad_url.refusal == "its URL names no host"
+    cmd_end = _endpoint("notes", {"command": "npx"})
+    url_end = _endpoint("docs", {"url": "https://example.com/a b"})
+    assert not isinstance(cmd_end, PlannedServer) and not isinstance(url_end, PlannedServer)
+    assert _already_planned("notes", cmd_end).enabled is False
+    assert _already_planned("docs", url_end).enabled is True
+    used_before = frozenset({"MCP_DOCS_CLIENT_ID"})
+    entry: dict[str, object] = {
+        "url": "https://example.com/a b",
+        "transport": "sse",
+        "enabled": False,
+        "oauth": {"client_id": SECRET, "client_secret": "prefix-${OTHER}"},
+    }
+    prepared, used_after = _prepare_server("docs", url_end, entry, {}, used_before)
+    assert used_before == frozenset({"MCP_DOCS_CLIENT_ID"})
+    assert "MCP_DOCS_CLIENT_ID_2" in used_after
+    assert not isinstance(prepared, PlannedServer)
+    assert prepared.held == ()
+    assert prepared.transport == "sse" and prepared.enabled is False
+    assert prepared.warnings == ("its sign-in client was not copied; enter it on the Mac",)
+    refused_plan, write = _build_server("docs", url_end, prepared)
+    assert write is None
+    assert refused_plan.refusal == "Dot cannot keep it as it is written"
+
+
+def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    workspace = home / ".openclaw" / "workspace"
+    workspace.mkdir(parents=True)
+    legacy = workspace / "memory.md"
+    legacy.write_text("legacy note\n", encoding="utf-8")
+    identity = workspace / "IDENTITY.md"
+    identity.write_text("identity note\n", encoding="utf-8")
+    broken_soul = workspace / "SOUL.md"
+    broken_soul.symlink_to(tmp_path / "missing.md")
+    assert _workspace_note_files(workspace) == (
+        (legacy, "memory"),
+        (broken_soul, "instructions"),
+        (identity, "instructions"),
+    )
+    primary = workspace / "MEMORY.md"
+    primary.write_text("primary note\n", encoding="utf-8")
+    assert _workspace_note_files(workspace) == (
+        (primary, "memory"),
+        (broken_soul, "instructions"),
+        (identity, "instructions"),
+    )
+    daily = workspace / "memory"
+    daily.mkdir()
+    second = daily / "2026-12-02.md"
+    first = daily / "2026-12-01.md"
+    second.write_text("second\n", encoding="utf-8")
+    first.write_text("first\n", encoding="utf-8")
+    (daily / ".hidden.md").write_text("hidden\n", encoding="utf-8")
+    (daily / "notes.txt").write_text("text\n", encoding="utf-8")
+    assert _daily_memory_files(home, daily) == (((first, "memory"), (second, "memory")), None)
+    linked_daily = workspace / "linked-memory"
+    linked_daily.symlink_to(daily, target_is_directory=True)
+    assert _daily_memory_files(home, linked_daily) == ((), None)
+    outside_daily = tmp_path / "outside-memory"
+    outside_daily.mkdir()
+    (outside_daily / "2026-12-03.md").write_text("outside\n", encoding="utf-8")
+    assert _daily_memory_files(home, outside_daily) == ((), None)
+    real_iterdir = Path.iterdir
+
+    def fail_daily(self: Path):
+        if self == daily:
+            raise PermissionError("blocked")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", fail_daily)
+    assert _daily_memory_files(home, daily) == (
+        (),
+        ImportProblem(path=".openclaw/workspace/memory", reason="cannot be read (PermissionError)"),
+    )
+    outside_workspace = tmp_path / "outside-work"
+    outside_workspace.mkdir()
+    (home / ".openclaw" / "openclaw.json").write_text(
+        json.dumps({"agents": {"defaults": {"workspace": str(outside_workspace)}}}),
+        encoding="utf-8",
+    )
+    assert _openclaw_note_files(home) == ((), None)
