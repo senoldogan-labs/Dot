@@ -35,7 +35,6 @@ src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
 src/dotagent/opencode/run.py::_Follow.seen	16
 src/dotagent/opencode/run.py::_Follow.tool	14
-src/dotagent/plugins/gallery.py::unpack	13
 src/dotagent/policy/shell.py::_applescript_findings	11
 src/dotagent/policy/shell.py::_assess_git	12
 src/dotagent/policy/shell.py::_assess_reader	14
