@@ -90,7 +90,6 @@ src/dotagent/store/endings.py::_failed_ending	11
 src/dotagent/store/stored_schemas.py::_compare	36
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
-src/dotagent/tools/browser_actions.py::_replay	11
 src/dotagent/tools/files.py::_search_files_tool	11
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/mcp.py::_register	11
