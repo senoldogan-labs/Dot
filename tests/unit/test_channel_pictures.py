@@ -407,3 +407,21 @@ def test_a_picture_is_what_it_was_when_it_was_looked_at(world: Layout) -> None:
     made: Path = world.make(world.workspace / "chart.png")
     (picture,) = world.finder.find("chart.png").pictures
     assert picture == Picture(picture.path, "chart.png", "png", made.stat().st_size)
+
+
+def test_path_scanning_helpers_respect_covered_spans_and_length_bounds() -> None:
+    assert pictures_module._inside(5, [(5, 10)]) is True
+    assert pictures_module._inside(10, [(5, 10)]) is False
+    assert pictures_module._inside(0, []) is False
+
+    line: str = "![x](/skip/a.png) see ~/one.png and file:///two.png and a/b.png"
+    covered: list[tuple[int, int]] = [(0, 17)]
+    starts: list[int] = pictures_module._path_starts(line, covered)
+    assert [line[pos : pos + 4] for pos in starts] == ["~/on", "file"]
+
+    too_long: int = pictures_module._MAX_PATH_CHARS + 50
+    assert list(pictures_module._candidate_starts([0, 5, 10, 20, 30], done=10, end=25)) == [10, 20]
+    assert list(pictures_module._candidate_starts([0, 60, too_long], done=0, end=too_long)) == [60]
+
+    rel_line: str = "![x](img.png) a.png sub/b.jpg"
+    assert [rel_line[s:e] for s, e in pictures_module._relative_spans(rel_line, [(0, 13)])] == ["a.png", "sub/b.jpg"]

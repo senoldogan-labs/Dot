@@ -569,6 +569,61 @@ def _fetch_acts(script: Script, opened: int) -> str | None:
     return None
 
 
+def _bracket_call_acts(script: Script, callee: int) -> str | None:
+    """Why a call after the bracket or punctuator at ``callee`` is held to act, or ``None``."""
+    text: str = script.tokens[callee].text
+    if text == ")":
+        group: int = script.match[callee]
+        # A function written in place and called at once; what a call's own arguments hold is not that.
+        if not _value_ends(_at(script, group - 1)) and _writes_function(script, group + 1):
+            return None
+        return "call of what a bracket holds"
+    if text in ("]", "}"):
+        return "call through a computed member"
+    return None
+
+
+def _member_call_acts(script: Script, callee: int, opened: int, names: Names) -> str | None:
+    """Why the call of the member at ``callee`` whose arguments open at ``opened`` is held to act, or ``None``."""
+    name: str = script.tokens[callee].text
+    if name in OWN_METHODS:
+        return None if _own_receiver(script, callee - 2, names) else f"call: {name}"
+    if name == "replace" and len(_arguments(script, opened)) != 2:
+        return "call: replace with one argument"
+    return None if name in READ_METHODS else f"call: {name}"
+
+
+def _declares_function(script: Script, callee: int) -> bool:
+    """Whether the identifier at ``callee`` is the name of a ``function`` or ``function*`` declaration."""
+    before: Token | None = _at(script, callee - 1)
+    return _named(before, "function") or (_is(before, "*") and _named(_at(script, callee - 2), "function"))
+
+
+def _timer_acts(script: Script, opened: int, name: str, names: Names) -> str | None:
+    """Why a timer call of ``name`` whose arguments open at ``opened`` is held to act, or ``None``."""
+    first: int = opened + 1
+    given: Token | None = _at(script, first)
+    own: bool = given is not None and given.kind == "id" and given.text in names.functions | names.parameters
+    allowed: bool = _writes_function(script, first) or (own and _is(_at(script, first + 1), ",", ")"))
+    return None if allowed else f"{name}: no function of the script's own"
+
+
+def _name_call_acts(script: Script, callee: int, opened: int, names: Names) -> str | None:
+    """Why a non-member ``(`` after the identifier at ``callee`` is held to act, or ``None``."""
+    name: str = script.tokens[callee].text
+    if name in _NOT_CALLS or _declares_function(script, callee):
+        return None
+    if name in names.functions or name in names.parameters:
+        return None
+    if name not in READ_GLOBALS:
+        return f"call: {name}"
+    if name in _TIMERS:
+        return _timer_acts(script, opened, name, names)
+    if name == "fetch":
+        return _fetch_acts(script, opened)
+    return None
+
+
 def _call_acts(script: Script, opened: int, names: Names) -> str | None:
     """Why the call whose arguments open at ``opened`` is held to act, or ``None``."""
     callee: int = opened - 1 - (1 if _is(_at(script, opened - 1), "?.") else 0)
@@ -578,41 +633,10 @@ def _call_acts(script: Script, opened: int, names: Names) -> str | None:
     if before.kind == "str":
         return "call of a text"
     if before.kind == "p":
-        if before.text == ")":
-            group: int = script.match[callee]
-            # A function written in place and called at once; what a call's own arguments hold is not that.
-            if not _value_ends(_at(script, group - 1)) and _writes_function(script, group + 1):
-                return None
-            return "call of what a bracket holds"
-        if before.text in ("]", "}"):
-            return "call through a computed member"
-        return None
-    name: str = before.text
+        return _bracket_call_acts(script, callee)
     if _is_member(script, callee):
-        if name in OWN_METHODS:
-            return None if _own_receiver(script, callee - 2, names) else f"call: {name}"
-        if name == "replace" and len(_arguments(script, opened)) != 2:
-            return "call: replace with one argument"
-        return None if name in READ_METHODS else f"call: {name}"
-    if name in _NOT_CALLS:
-        return None
-    if _named(_at(script, callee - 1), "function") or (
-        _is(_at(script, callee - 1), "*") and _named(_at(script, callee - 2), "function")
-    ):
-        return None
-    if name in names.functions or name in names.parameters:
-        return None
-    if name not in READ_GLOBALS:
-        return f"call: {name}"
-    if name in _TIMERS:
-        first: int = opened + 1
-        given: Token | None = _at(script, first)
-        own: bool = given is not None and given.kind == "id" and given.text in names.functions | names.parameters
-        if not (_writes_function(script, first) or (own and _is(_at(script, first + 1), ",", ")"))):
-            return f"{name}: no function of the script's own"
-    if name == "fetch":
-        return _fetch_acts(script, opened)
-    return None
+        return _member_call_acts(script, callee, opened, names)
+    return _name_call_acts(script, callee, opened, names)
 
 
 def _assign_acts(script: Script, index: int, names: Names) -> str | None:

@@ -169,6 +169,33 @@ def _prose(text: str) -> Iterator[tuple[int, str]]:
         offset += len(line) + 1
 
 
+def _inside(position: int, covered: Sequence[tuple[int, int]]) -> bool:
+    """Whether ``position`` falls inside any ``(begin, finish)`` span of ``covered``."""
+    return any(begin <= position < finish for begin, finish in covered)
+
+
+def _path_starts(line: str, covered: Sequence[tuple[int, int]]) -> list[int]:
+    """The positions in ``line`` outside ``covered`` where a path may start."""
+    return [found.start() for found in _START.finditer(line) if not _inside(found.start(), covered)]
+
+
+def _candidate_starts(starts: Sequence[int], done: int, end: int) -> Iterator[int]:
+    """The positions in ``starts`` that may begin a path ending at ``end`` after ``done``, longest first."""
+    for start in starts:
+        if start < done or end - start > _MAX_PATH_CHARS:
+            continue
+        if start >= end:
+            break
+        yield start
+
+
+def _relative_spans(line: str, covered: Sequence[tuple[int, int]]) -> Iterator[tuple[int, int]]:
+    """The ``(start, end)`` spans of workspace-relative image names in ``line`` outside ``covered``."""
+    for found in _RELATIVE.finditer(line):
+        if not _inside(found.start(), covered):
+            yield found.start(), found.end()
+
+
 def _kernel(path: Path) -> Path | None:
     """``path`` as the kernel names the place it reaches (the folders on it in the letter case they are stored in), or
     ``None`` when it names none."""
@@ -236,33 +263,35 @@ class Pictures:
         """The paths in ``line`` outside ``covered`` that name a file. A path in words may hold spaces, so it is tried
         from each place a path may start up to the end of each image name, the longest first; the first that is a file
         is the one the words name. Then the names with no folder, which are in the workspace."""
+        yield from self._rooted_paths(line, covered, budget)
+        yield from self._relative_paths(line, covered, budget)
 
-        def inside(position: int) -> bool:
-            return any(begin <= position < finish for begin, finish in covered)
-
-        starts: list[int] = [found.start() for found in _START.finditer(line) if not inside(found.start())]
+    def _rooted_paths(
+        self, line: str, covered: list[tuple[int, int]], budget: list[int]
+    ) -> Iterator[tuple[int, int, Picture | Left]]:
+        """The rooted paths in ``line`` outside ``covered`` that name a file, longest start first for each ending."""
+        starts: list[int] = _path_starts(line, covered)
         done: int = 0
         for ending in _END.finditer(line):
             end: int = ending.end()
-            if end <= done or inside(end - 1):
+            if end <= done or _inside(end - 1, covered):
                 continue
-            for start in starts:
-                if start < done or end - start > _MAX_PATH_CHARS:
-                    continue
-                if start >= end:
-                    break
-                outcome = self._look(line[start:end], budget)
+            for start in _candidate_starts(starts, done, end):
+                outcome: Picture | Left | None = self._look(line[start:end], budget)
                 if outcome is not None:
                     covered.append((start, end))
                     done = end
                     yield start, end, outcome
                     break
-        for found in _RELATIVE.finditer(line):
-            if inside(found.start()):
-                continue
-            outcome = self._look(found.group(), budget)
+
+    def _relative_paths(
+        self, line: str, covered: Sequence[tuple[int, int]], budget: list[int]
+    ) -> Iterator[tuple[int, int, Picture | Left]]:
+        """The workspace-relative image names in ``line`` outside ``covered`` that name a file."""
+        for start, end in _relative_spans(line, covered):
+            outcome: Picture | Left | None = self._look(line[start:end], budget)
             if outcome is not None:
-                yield found.start(), found.end(), outcome
+                yield start, end, outcome
 
     # ----- one file --------------------------------------------------------------------------
 

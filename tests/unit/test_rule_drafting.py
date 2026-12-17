@@ -299,3 +299,10 @@ async def test_words_that_make_no_rule_are_answered_with_the_models_reason() -> 
     with pytest.raises(InvalidValueError, match="about the weather"):
         await drafter(WORDS)
     assert len(calls) == 1
+
+
+def test_a_long_description_is_trimmed_to_the_limit() -> None:
+    mentions: list[str] = [f"{'word' * 10}-{index}" for index in range(6)]
+    rule: DraftedRule = rule_from_draft(_draft("write_file", "preapproved", [], mentions), TOOLS)
+    assert len(rule.description) == 300
+    assert rule.description.endswith("…")
