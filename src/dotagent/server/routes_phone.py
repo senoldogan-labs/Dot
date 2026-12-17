@@ -56,135 +56,169 @@ def asking_phone(http: Request) -> str:
     return phone
 
 
+class _Pairing:
+    """The code that is good now; one at a time, held only in memory."""
+
+    def __init__(self) -> None:
+        self.current: PairingCode | None = None
+
+
+async def _written_reach() -> tuple[str, ...]:
+    return tuple((await asyncio.to_thread(load_user_config)).server.reach)
+
+
+async def _view(ctx: ServerContext) -> PhoneView:
+    running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
+    return PhoneView(
+        addresses=[f"https://{name}/" for name in running],
+        tailnet=await tailnet_state(ctx.port, running, await _written_reach()),
+        keep_awake=ctx.runtime.awake.on,
+    )
+
+
+async def _set_up_tailnet(ctx: ServerContext, setting_up: asyncio.Lock) -> PhoneView:
+    async with setting_up:
+        state: TailnetState = (await _view(ctx)).tailnet
+        if not state.installed:
+            raise PhoneSetupError(
+                "Tailscale is not on this Mac: install it from tailscale.com, open it and sign in", {}
+            )
+        if not state.running or state.name is None:
+            raise PhoneSetupError("Tailscale is not running signed in: open it on this Mac and sign in", {})
+        if not state.served:
+            await serve_daemon(ctx.port, ctx.token)
+            log.info("phone_tailnet_served", port=ctx.port)
+        if not state.written:
+            reach: list[str] = [*await _written_reach(), state.name]
+            await asyncio.to_thread(set_setting, config_path(), "server", "reach", reach)
+            log.info("phone_tailnet_reach_written")
+        return await _view(ctx)
+
+
+async def _open_tailscale_app(ctx: ServerContext) -> PhoneView:
+    state: TailnetState = (await _view(ctx)).tailnet
+    await open_tailscale(state.installed)
+    log.info("phone_tailscale_opened", installed=state.installed)
+    return await _view(ctx)
+
+
+async def _phone_qr(ctx: ServerContext, code: Literal["tailscale", "dot"]) -> Response:
+    running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
+    if code == "dot" and not running:
+        raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
+    text: str = DOWNLOAD_PAGE if code == "tailscale" else f"https://{running[0]}/"
+    # Core Image makes it: imported here, on the event loop's thread, before a worker draws it (the module binds its
+    # transform as it loads, which two workers at once must not do), and so that the server loads where Core Image
+    # is not (item 1270).
+    from dotagent.qr import qr_png
+
+    png: bytes = await asyncio.to_thread(qr_png, text)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def _pair_qr(ctx: ServerContext, current: PairingCode | None, http: Request) -> Response:
+    refuse_from_a_phone(http.scope, "show the picture of a sign-in code")
+    running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
+    if not running:
+        raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
+    if current is None or current.expires_at <= time.time():
+        raise PhoneSetupError("there is no sign-in code on screen: show one first", {})
+    link: str = "dotnext://pair?" + urlencode({"host": f"https://{running[0]}", "code": current.code})
+    from dotagent.qr import qr_png
+
+    png: bytes = await asyncio.to_thread(qr_png, link)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def _keep_awake(ctx: ServerContext, switching: asyncio.Lock, request: AwakeRequest) -> PhoneView:
+    async with switching:
+        before: bool = ctx.runtime.awake.on
+        await ctx.runtime.awake.switch(request.on)
+        try:
+            await asyncio.to_thread(set_setting, config_path(), "server", "keep_awake", request.on)
+        except (ConfigError, OSError):
+            await ctx.runtime.awake.switch(before)
+            raise
+    return await _view(ctx)
+
+
+async def _issue_pairing(pairing: _Pairing) -> PairingView:
+    pairing.current = new_code(time.time())
+    log.info("phone_pairing_issued", expires_at=pairing.current.expires_at)
+    return PairingView(code=shown_code(pairing.current), expires_at=pairing.current.expires_at)
+
+
+async def _pair(phones: PairedPhones, pairing: _Pairing, request: PairRequest, http: Request) -> PairedView:
+    outcome: Redeemed = redeem(pairing.current, request.code, time.time())
+    if outcome.matched:
+        phones.check_room()
+    pairing.current = outcome.left
+    if not outcome.matched:
+        log.warning("phone_pairing_refused", code_left=outcome.left is not None)
+        raise PairingRefused(
+            "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac",
+            {"tries_left": 0 if outcome.left is None else outcome.left.tries_left},
+        )
+    _, key = await phones.pair(http.headers.get("user-agent"), time.time())
+    log.info("phone_paired")
+    return PairedView(token=key)
+
+
 def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     # The code that is good now; one at a time, held only in memory.
-    current: PairingCode | None = None
+    pairing_code: _Pairing = _Pairing()
     # One set-up and one switch at a time: a second press waits for the first and finds what it did.
     setting_up: asyncio.Lock = asyncio.Lock()
     switching: asyncio.Lock = asyncio.Lock()
 
-    async def written_reach() -> tuple[str, ...]:
-        """``[server] reach`` as the config file has it now, which the daemon takes up at its next start."""
-        return tuple((await asyncio.to_thread(load_user_config)).server.reach)
-
-    async def view() -> PhoneView:
-        running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
-        return PhoneView(
-            addresses=[f"https://{name}/" for name in running],
-            tailnet=await tailnet_state(ctx.port, running, await written_reach()),
-            keep_awake=ctx.runtime.awake.on,
-        )
-
     @router.get("/phone")
     async def phone() -> PhoneView:
-        return await view()
+        return await _view(ctx)
 
     @router.post("/phone/tailnet")
     async def set_up_tailnet() -> PhoneView:
         """Set up what a phone needs to reach Dot through Tailscale (item 271): ``tailscale serve`` for this daemon's
         port, and the Mac's name in ``[server] reach``, which the daemon takes up at its next start. The name is never
         logged."""
-        async with setting_up:
-            state: TailnetState = (await view()).tailnet
-            if not state.installed:
-                raise PhoneSetupError(
-                    "Tailscale is not on this Mac: install it from tailscale.com, open it and sign in", {}
-                )
-            if not state.running or state.name is None:
-                raise PhoneSetupError("Tailscale is not running signed in: open it on this Mac and sign in", {})
-            if not state.served:
-                await serve_daemon(ctx.port, ctx.token)
-                log.info("phone_tailnet_served", port=ctx.port)
-            if not state.written:
-                reach: list[str] = [*await written_reach(), state.name]
-                await asyncio.to_thread(set_setting, config_path(), "server", "reach", reach)
-                log.info("phone_tailnet_reach_written")
-            return await view()
+        return await _set_up_tailnet(ctx, setting_up)
 
     @router.post("/phone/tailscale")
     async def open_tailscale_app() -> PhoneView:
         """Tailscale's page in the Mac App Store while it is not on this Mac, to install it, else its app, to sign in
         (item 421)."""
-        state: TailnetState = (await view()).tailnet
-        await open_tailscale(state.installed)
-        log.info("phone_tailscale_opened", installed=state.installed)
-        return await view()
+        return await _open_tailscale_app(ctx)
 
     @router.get("/phone/qr/{code}")
     async def phone_qr(code: Literal["tailscale", "dot"]) -> Response:
         """A QR code a phone's camera opens (item 421): Tailscale's download page, or Dot's address on the tailnet once
         the daemon answers to it (422 before)."""
-        running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
-        if code == "dot" and not running:
-            raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
-        text: str = DOWNLOAD_PAGE if code == "tailscale" else f"https://{running[0]}/"
-        # Core Image makes it: imported here, on the event loop's thread, before a worker draws it (the module binds its
-        # transform as it loads, which two workers at once must not do), and so that the server loads where Core Image
-        # is not (item 1270).
-        from dotagent.qr import qr_png
-
-        png: bytes = await asyncio.to_thread(qr_png, text)
-        return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+        return await _phone_qr(ctx, code)
 
     @router.get("/phone/pair-qr")
     async def pair_qr(http: Request) -> Response:
         """A QR code of ``dotnext://pair?host=<Dot's address>&code=<the code on screen>``: the iPhone's camera opens Dot
         Next with both filled, and one tap pairs it. It draws only the code that is good now, made by ``/phone/pairing``
         (none: 422), never words of the caller's; a phone's key is refused, as it can make no code."""
-        refuse_from_a_phone(http.scope, "show the picture of a sign-in code")
-        running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
-        if not running:
-            raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
-        if current is None or current.expires_at <= time.time():
-            raise PhoneSetupError("there is no sign-in code on screen: show one first", {})
-        link: str = "dotnext://pair?" + urlencode({"host": f"https://{running[0]}", "code": current.code})
-        from dotagent.qr import qr_png
-
-        png: bytes = await asyncio.to_thread(qr_png, link)
-        return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+        return await _pair_qr(ctx, pairing_code.current, http)
 
     @router.post("/phone/awake")
     async def keep_awake(request: AwakeRequest) -> PhoneView:
         """Whether the daemon keeps the Mac awake while it charges (item 271): at once, and kept in the config file; a
         config file that cannot be changed leaves it as it was."""
-        async with switching:
-            before: bool = ctx.runtime.awake.on
-            await ctx.runtime.awake.switch(request.on)
-            try:
-                await asyncio.to_thread(set_setting, config_path(), "server", "keep_awake", request.on)
-            except (ConfigError, OSError):
-                await ctx.runtime.awake.switch(before)
-                raise
-        return await view()
+        return await _keep_awake(ctx, switching, request)
 
     @router.post("/phone/pairing")
     async def pairing() -> PairingView:
         """A new pairing code, in place of the one before."""
-        nonlocal current
-        current = new_code(time.time())
-        log.info("phone_pairing_issued", expires_at=current.expires_at)
-        return PairingView(code=shown_code(current), expires_at=current.expires_at)
+        return await _issue_pairing(pairing_code)
 
     @router.post("/phone/pair")
     async def pair(request: PairRequest, http: Request) -> PairedView:
         """A key of the phone's own (item 670), for the code that is good now; the code is used up by it. Needs no
         token. The room for one more phone is asked only of the right code, which stays good when there is none: a
         wrong one learns nothing of how many phones are paired."""
-        nonlocal current
-        outcome: Redeemed = redeem(current, request.code, time.time())
-        if outcome.matched:
-            phones.check_room()
-        current = outcome.left
-        if not outcome.matched:
-            log.warning("phone_pairing_refused", code_left=outcome.left is not None)
-            raise PairingRefused(
-                "that sign-in code is wrong, used or out of date; ask for a new one in Settings › Devices on your Mac",
-                {"tries_left": 0 if outcome.left is None else outcome.left.tries_left},
-            )
-        _, key = await phones.pair(http.headers.get("user-agent"), time.time())
-        log.info("phone_paired")
-        return PairedView(token=key)
+        return await _pair(phones, pairing_code, request, http)
 
     @router.get("/phone/phones")
     async def paired_phones() -> PhoneDevicesView:

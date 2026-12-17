@@ -1,5 +1,7 @@
 # Recon: what a site says about itself
 
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
 The `recon` tool (item 776) is where a security engineer starts, without a browser and without touching the site: it
 reads the addresses a name has, the TLS certificate it gives, the HTTP answer and its headers, and the technology its
 headers and its page name. From those it writes the findings a site's owner should fix. With `depth = "ports"` it also

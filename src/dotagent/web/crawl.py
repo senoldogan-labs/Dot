@@ -12,7 +12,7 @@ callable the tool hands in so that this module does not depend on the browser.
 import asyncio
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -393,6 +393,90 @@ async def _read_side_by_side(state: _Crawl, urls: Sequence[str], depth: int) -> 
     return [read.result() for read in reads]
 
 
+type _PageOutcome = CrawledPage | SkippedPage
+
+
+class _BatchOutcome(FrozenModel):
+    """What one batch of reads adds to the crawl, and the ``scope`` after any start redirect."""
+
+    scope: Scope
+    pages: tuple[CrawledPage, ...]
+    skipped: tuple[SkippedPage, ...]
+    notes: tuple[str, ...]
+
+
+async def _robots_batch(state: _Crawl, urls: Sequence[str], mode: RobotsMode) -> tuple[list[str], list[SkippedPage]]:
+    """Split ``urls`` by ``robots.txt`` under ``mode``: the addresses to fetch, and those ``"obey"`` leaves out."""
+    fetchable: list[str] = []
+    skipped: list[SkippedPage] = []
+    for url in urls:
+        if mode == "obey" and not await state.allowed(url):
+            skipped.append(SkippedPage(url=url, reason="robots.txt disallows it"))
+        else:
+            if mode == "report":
+                await state.allowed(url)
+            fetchable.append(url)
+    return fetchable, skipped
+
+
+def _start_scope(scope: Scope, final_url: str) -> tuple[Scope, str]:
+    """The scope after the start address resolved to ``final_url``, and the note when it moved to another origin."""
+    if _origin(final_url) == _origin(scope.url):
+        return scope, ""
+    # The start address ended on another origin after its redirects: on the same site, the crawl goes on from there,
+    # where its links are (example.com -> https://www.example.com/). A start that stayed where it was keeps its scope.
+    moved: Scope | None = rebased(scope, final_url)
+    if moved is None:
+        note: str = (
+            f"The start address redirected to {final_url}, another site: its links are outside the "
+            f"scope ({scope.url}) and were not followed."
+        )
+        return scope, note
+    return moved, f"The start address redirected to {final_url}; the scope moved to {moved.url}."
+
+
+def _place_read(result: _PageOutcome, depth: int, scope: Scope) -> tuple[_PageOutcome, Scope, str]:
+    """Classify one read at ``depth``: keep it, or skip a deeper page whose redirect left ``scope``."""
+    if isinstance(result, SkippedPage):
+        return result, scope, ""
+    if depth == 0:
+        next_scope, note = _start_scope(scope, result.url)
+        return result, next_scope, note
+    if depth > 0 and not in_scope(result.url, scope):
+        reason: str = f"a redirect led to it from inside the scope ({scope.url})"
+        return SkippedPage(url=result.url, reason=reason), scope, ""
+    return result, scope, ""
+
+
+def _partition_reads(results: Sequence[_PageOutcome], depth: int, scope: Scope) -> _BatchOutcome:
+    """Split a batch's reads at ``depth`` into kept pages, skipped pages and start-redirect notes."""
+    pages: list[CrawledPage] = []
+    skipped: list[SkippedPage] = []
+    notes: list[str] = []
+    for result in results:
+        placed, scope, note = _place_read(result, depth, scope)
+        if note:
+            notes.append(note)
+        if isinstance(placed, SkippedPage):
+            skipped.append(placed)
+        else:
+            pages.append(placed)
+    return _BatchOutcome(scope=scope, pages=tuple(pages), skipped=tuple(skipped), notes=tuple(notes))
+
+
+def _outside_hosts(links: Sequence[str], scope: Scope) -> Counter[str]:
+    """How many distinct ``links`` of a level point to each host outside ``scope``."""
+    return Counter(_host_of(link) for link in set(links) if not in_scope(link, scope))
+
+
+def _robots_report(robots: Mapping[str, RobotFileParser | None], disallowed: Sequence[str]) -> RobotsReport:
+    """What ``robots.txt`` said across the hosts visited and the addresses it disallowed, each once."""
+    return RobotsReport(
+        hosts=tuple(host for host, rules in robots.items() if rules is not None),
+        disallowed=tuple(dict.fromkeys(disallowed)),
+    )
+
+
 async def crawl(
     web: WebClient,
     config: WebConfig,
@@ -424,42 +508,18 @@ async def crawl(
     while frontier and len(pages) < max_pages and depth <= max_depth:
         batch: list[str] = frontier[: max_pages - len(pages)]
         frontier = frontier[len(batch) :]
-        fetchable: list[str] = []
-        for url in batch:
-            if config.crawl.robots == "obey" and not await state.allowed(url):
-                skipped.append(SkippedPage(url=url, reason="robots.txt disallows it"))
-            else:
-                if config.crawl.robots == "report":
-                    await state.allowed(url)
-                fetchable.append(url)
-        for result in await _read_side_by_side(state, fetchable, depth):
-            if isinstance(result, SkippedPage):
-                skipped.append(result)
-                continue
-            if depth == 0 and _origin(result.url) != _origin(scope.url):
-                # The start address ended on another origin after its redirects: on the same site, the crawl goes on
-                # from there, where its links are (example.com -> https://www.example.com/). A start that stayed
-                # where it was keeps the scope it has.
-                moved: Scope | None = rebased(scope, result.url)
-                if moved is None:
-                    notes.append(
-                        f"The start address redirected to {result.url}, another site: its links are outside the "
-                        f"scope ({scope.url}) and were not followed."
-                    )
-                elif moved != scope:
-                    notes.append(f"The start address redirected to {result.url}; the scope moved to {moved.url}.")
-                    scope = moved
-            elif depth > 0 and not in_scope(result.url, scope):
-                skipped.append(
-                    SkippedPage(url=result.url, reason=f"a redirect led to it from inside the scope ({scope.url})")
-                )
-                continue
-            pages.append(result)
-            seen.setdefault(normalized(result.url), None)
-            next_links.extend(result.links)
+        fetchable, disallowed = await _robots_batch(state, batch, config.crawl.robots)
+        skipped.extend(disallowed)
+        outcome: _BatchOutcome = _partition_reads(await _read_side_by_side(state, fetchable, depth), depth, scope)
+        scope = outcome.scope
+        pages.extend(outcome.pages)
+        skipped.extend(outcome.skipped)
+        notes.extend(outcome.notes)
+        seen.update(dict.fromkeys(normalized(page.url) for page in outcome.pages))
+        next_links.extend(link for page in outcome.pages for link in page.links)
         if not frontier:
             depth += 1
-            outside.update(_host_of(link) for link in set(next_links) if not in_scope(link, scope))
+            outside.update(_outside_hosts(next_links, scope))
             frontier = list(plan_frontier(next_links, scope, tuple(seen)))
             seen.update(dict.fromkeys(frontier))
             next_links = []
@@ -470,10 +530,7 @@ async def crawl(
         scope=scope,
         pages=tuple(pages),
         skipped=tuple(skipped),
-        robots=RobotsReport(
-            hosts=tuple(host for host, rules in state.robots.items() if rules is not None),
-            disallowed=tuple(dict.fromkeys(state.disallowed)),
-        ),
+        robots=_robots_report(state.robots, state.disallowed),
         frontier_left=left,
         seconds=time.monotonic() - started,
         notes=tuple(notes),
