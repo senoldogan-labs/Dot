@@ -53,7 +53,6 @@ src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/impossible/entries.py::parse_entries	11
 src/dotagent/llm/antigravity.py::build_request_body	12
-src/dotagent/llm/codec_responses.py::fold_responses_event	13
 src/dotagent/llm/router.py::ModelRouter._create	11
 src/dotagent/mcp/signin.py::found_server	13
 src/dotagent/notify/apns_watch.py::ApnsWatch.on_event	16
