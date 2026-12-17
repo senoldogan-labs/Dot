@@ -26,6 +26,11 @@ from dotagent.core.types import FrozenModel
 # watching, and its delta would be the average load since then, not the load now).
 KEEP_S: float = 2.0
 _FIRST_SAMPLE_S: float = 0.1
+# How often a sample re-reads while the kernel's tick counters have not moved yet (item 3095: they lag a
+# _FIRST_SAMPLE_S sleep on an idle Mac, and two readings taken at once ordinarily land in the same counter
+# update, which failed the live sampler's reads). Waiting out the rounds still errors, so a stuck backend is
+# told as it is.
+_TICK_WAIT_ROUNDS: int = 10
 _FRESH_S: float = 10.0
 _PERCENT_MAX: float = 100.0
 _UINT32_MASK: int = 0xFFFFFFFF
@@ -289,6 +294,11 @@ class MacStatsSampler:
             previous = host.cpu_ticks()
             await self._sleep(self._first_sample_s)
         current: CpuTicks = host.cpu_ticks()
+        rounds: int = _TICK_WAIT_ROUNDS
+        while current == previous and rounds > 0:
+            rounds -= 1
+            await self._sleep(self._first_sample_s)
+            current = host.cpu_ticks()
         self._prev_cpu = current
         self._prev_cpu_at = self._clock()
         if current == previous:
