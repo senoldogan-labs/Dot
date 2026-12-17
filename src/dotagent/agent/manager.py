@@ -176,6 +176,7 @@ from dotagent.core.errors import (
     StoreError,
     failure_kind,
 )
+from dotagent.core.first_word import bind_run
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, playbooks_dir, run_owners_dir
 from dotagent.core.text import redact_json, redact_known, truncate_middle, truncate_tail
@@ -6069,11 +6070,13 @@ class RunManager:
         (:meth:`close_runs_of_dead_commands`) and stores the run then; a run of a process that lives keeps the refusal.
         A ``dotx`` command leaves that to the daemon, as it leaves what follows such an end (a chat's queue)."""
         try:
-            return await store_run()
+            run: RunRecord = await store_run()
         except RunConflict:
             if self._leaves_queues or await self.close_runs_of_dead_commands() == 0:
                 raise
-            return await store_run()
+            run = await store_run()
+        bind_run(run.id, run.thread_id, run.source, run.mode)
+        return run
 
     async def _end_unstarted(self, run: RunRecord) -> None:
         """End a run whose start failed after it was stored, before its task was registered: failed, stored as every

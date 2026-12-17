@@ -66,7 +66,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   for those screens. The end-to-end settings job also runs the daemon walk against its throwaway local daemon and
   scripted model. `smoke-macos.yml` runs all the offline smoke tests (where a break only macOS shows in a
   portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). The
-  macOS smoke job prepares the bundled browsers for the offline cases that use them. A
+  macOS smoke job prepares the bundled browsers for the offline cases that use them. It runs on Dot's own Mac (runner
+  labels `self-hosted, macOS, ARM64, dot-mac`): one job per boot on a fresh single-use runner, as a standard user that
+  holds no credentials and is wiped after the job; no runner is registered while a fork's job asks for it. A
   branch's whole night before it merges: `gh workflow run ios.yml --ref <branch>` and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml
@@ -87,6 +89,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   150 lines and 100 statements, and every JavaScript one at Biome's cognitive complexity of 50; a function already over
   is on `scripts/function_size_baseline.json` and can only shrink. When one is under every limit, delete its entry, or
   write the baseline again with `--write-baseline` (item 3081).
+- Both ratchets also run on main's push: `checks` runs the function size check and, on a push, the complexity check
+  against the tree's own baseline. So `scripts/merge_pr.py` does not send a pull request back to main when main has
+  since edited only `scripts/complexity_baseline.tsv` or `scripts/function_size_baseline.json` (item 3254): two edits
+  at the same place conflict and the merge refuses, and a bad combination of two clean ones shows on main at once.
 - Tests prefer real calls to mocks; unit tests cover pure functions. A scripted or fixture pass proves the harness, not
   a model: only `live` runs and the model evaluations of [Measuring the agent](operations.md#measuring-the-agent) do.
 - A browser test makes what it needs, as the browser suite runs on several workers and a file runs alone on one; one that saves a note sets
