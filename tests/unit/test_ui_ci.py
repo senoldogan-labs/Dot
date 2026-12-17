@@ -287,6 +287,19 @@ def test_the_ui_workflows_run_for_a_pull_request_with_a_select_job_and_no_privil
     )
 
 
+def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
+    """Item 3214: the macOS smoke job runs on the self-hosted Mac (labels dot-mac), and only after `select` said so,
+    which a fork's or a draft's pull request never does."""
+    jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
+    assert jobs["smoke"]["runs-on"] == ["self-hosted", "macOS", "ARM64", "dot-mac"]
+    assert jobs["smoke"]["needs"] == ["select"]
+    assert "needs.select.outputs.run == 'true'" in jobs["smoke"]["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in jobs["smoke"]["if"]
+    for name, job in jobs.items():
+        if name != "smoke":
+            assert "self-hosted" not in str(job.get("runs-on")), name
+
+
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:
     concurrency = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["concurrency"]
     assert "github.ref" in concurrency["group"]
@@ -314,7 +327,10 @@ def test_no_browser_test_runs_on_github_for_a_pull_request() -> None:
 
 def test_the_smoke_job_runs_for_the_night_or_the_files_a_pull_request_reaches() -> None:
     jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
-    assert jobs["smoke"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.run == 'true' }}"
+    assert jobs["smoke"]["if"] == (
+        "${{ github.event_name != 'pull_request' || (needs.select.outputs.run == 'true'"
+        " && github.event.pull_request.head.repo.full_name == github.repository) }}"
+    )
     assert jobs["smoke"]["env"]["FILES"] == "${{ needs.select.outputs.files }}"
     assert (
         jobs["report"]["if"]

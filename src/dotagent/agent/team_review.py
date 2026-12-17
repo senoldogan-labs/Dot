@@ -13,7 +13,7 @@ Three kinds of change: move work orders to another bot (as the lead's ``reassign
 new ones that take its routines, and switch a routine off.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from pydantic import Field, field_validator
@@ -243,13 +243,12 @@ def loads(snapshot: TeamSnapshot) -> dict[str, BotLoad]:
     return {bot.id: bot_load(bot.row) for bot in snapshot.bots}
 
 
-def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
-    """What the review finds in ``snapshot``, with no model: stuck orders first, then overloaded and failing bots,
-    objectives behind and idle bots, at most :data:`MOST_FINDINGS`."""
-    now: float = snapshot.now
-    names: dict[str, str] = {bot.id: bot.name for bot in snapshot.bots}
+def stuck_order_findings(
+    orders: Sequence[SnapshotOrder], names: Mapping[str, str], now: float
+) -> tuple[TeamFinding, ...]:
+    """Open work orders past their due time or unmoved for :data:`STUCK_S`."""
     found: list[TeamFinding] = []
-    for order in snapshot.orders:
+    for order in orders:
         late: bool = order.due_at is not None and order.due_at < now
         if late or now - order.updated_at >= STUCK_S:
             found.append(
@@ -264,16 +263,33 @@ def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
                     reasons=(),
                 )
             )
-    by_load: dict[str, BotLoad] = loads(snapshot)
-    for bot in snapshot.bots:
+    return tuple(found)
+
+
+def overloaded_bot_findings(bots: Sequence[SnapshotBot], by_load: Mapping[str, BotLoad]) -> tuple[TeamFinding, ...]:
+    """Bots whose load carries at least one overload reason."""
+    found: list[TeamFinding] = []
+    for bot in bots:
         reasons: tuple[OverloadReason, ...] = by_load[bot.id].reasons
         if reasons:
             found.append(_about(bot, "overloaded", 0, 0, reasons))
-    for bot in snapshot.bots:
+    return tuple(found)
+
+
+def failing_bot_findings(bots: Sequence[SnapshotBot]) -> tuple[TeamFinding, ...]:
+    """Bots whose runs this week failed half the time or more over at least :data:`FAILING_RUNS` runs."""
+    found: list[TeamFinding] = []
+    for bot in bots:
         row: BotLoadRow = bot.row
         if row.runs >= FAILING_RUNS and 2 * row.failed >= row.runs:
             found.append(_about(bot, "failing", row.failed, row.runs, ()))
-    for objective in snapshot.objectives:
+    return tuple(found)
+
+
+def behind_objective_findings(objectives: Sequence[SnapshotObjective], now: float) -> tuple[TeamFinding, ...]:
+    """Active objectives with no progress for :data:`BEHIND_S`."""
+    found: list[TeamFinding] = []
+    for objective in objectives:
         if now - objective.updated_at >= BEHIND_S:
             found.append(
                 TeamFinding(
@@ -287,11 +303,33 @@ def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
                     reasons=(),
                 )
             )
-    for bot in snapshot.bots:
+    return tuple(found)
+
+
+def idle_bot_findings(bots: Sequence[SnapshotBot], now: float) -> tuple[TeamFinding, ...]:
+    """Bots that have sat idle for :data:`IDLE_S`."""
+    found: list[TeamFinding] = []
+    for bot in bots:
         if _idle(bot, now):
             since: float = bot.row.last_run_at if bot.row.last_run_at is not None else bot.created_at
             found.append(_about(bot, "idle_bot", _days(now - since), 0, ()))
-    return tuple(found[:MOST_FINDINGS])
+    return tuple(found)
+
+
+def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
+    """What the review finds in ``snapshot``, with no model: stuck orders first, then overloaded and failing bots,
+    objectives behind and idle bots, at most :data:`MOST_FINDINGS`."""
+    now: float = snapshot.now
+    names: dict[str, str] = {bot.id: bot.name for bot in snapshot.bots}
+    by_load: dict[str, BotLoad] = loads(snapshot)
+    found: tuple[TeamFinding, ...] = (
+        *stuck_order_findings(snapshot.orders, names, now),
+        *overloaded_bot_findings(snapshot.bots, by_load),
+        *failing_bot_findings(snapshot.bots),
+        *behind_objective_findings(snapshot.objectives, now),
+        *idle_bot_findings(snapshot.bots, now),
+    )
+    return found[:MOST_FINDINGS]
 
 
 def _about(
