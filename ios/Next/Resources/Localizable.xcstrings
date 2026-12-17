@@ -3931,6 +3931,17 @@
         }
       }
     },
+    "Built in": {
+      "comment": "Connect apps: section header for capabilities included with Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik"
+          }
+        }
+      }
+    },
     "Built-in microphone": {
       "comment": "Settings › Voice: the phone's own microphone",
       "localizations": {
@@ -4901,6 +4912,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Renk ve yazı"
+          }
+        }
+      }
+    },
+    "Comes with Dot: searches the web, reads pages and maps sites.": {
+      "comment": "Connect apps: what built-in web research does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
           }
         }
       }
@@ -22933,6 +22955,17 @@
         }
       }
     },
+    "Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search.": {
+      "comment": "Connect apps: what turning off built-in web research does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
+          }
+        }
+      }
+    },
     "Type on the page": {
       "comment": "Live viewer: shows the keyboard that types on the page",
       "localizations": {
@@ -24003,6 +24036,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Web"
+          }
+        }
+      }
+    },
+    "Web research": {
+      "comment": "Connect apps: switch for the built-in web research connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web araştırması"
           }
         }
       }

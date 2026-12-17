@@ -2932,3 +2932,9 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3397: built-in web research switch in Connect apps.
+TR["Built in"] = "Yerleşik"
+TR["Web research"] = "Web araştırması"
+TR["Comes with Dot: searches the web, reads pages and maps sites."] = "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
+TR["Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search."] = "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."

@@ -407,6 +407,25 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy instructions"].exists)
     }
 
+    /// Item 3397: Connect apps shows Dot's built-in web research toggle with what turning it off means, and switches it
+    /// off and back on against the typed daemon route.
+    func testBuiltInWebResearchSwitchTurnsOffAndOn() {
+        let app: XCUIApplication = launch("settings-connect-apps")
+        XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
+        let toggle: XCUIElement = app.switches["connect.webResearch"]
+        for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "1", "on by default")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Turning this off stops built-in web research now")).firstMatch.exists)
+        toggle.tap()
+        let off: XCTestExpectation = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed, "switched off")
+        toggle.tap()
+        let on: XCTestExpectation = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "switched back on")
+    }
+
     func testAScheduleIsPausedWithItsSwitch() {
         let app: XCUIApplication = launch("settings-schedules")
         XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
