@@ -452,31 +452,6 @@ Dot made or you opened with it); Calendar `calendar.calendarlist.readonly` and `
 Gmail's server has tools that send (`send_message`, `reply`, `forward`): their calls are a message sent for you, which
 the mode asks about as it asks about any ([Safety](safety.md)); a draft is not one.
 
-**Google site reporting (Experimental).** Settings › Connect apps lists Google Ads, Google Analytics 4 and Google Search Console.
-Each Add dialog explains how to make a Desktop OAuth client in your own Google Cloud project and how to generate
-Application Default Credentials (ADC) in a separate Google Cloud CLI configuration directory. Dot stores the ADC
-file's absolute path through the connector's credential field. The credential file stays on the Mac where you
-created it. DotNext shows the setup steps and directs you to the Mac to connect. Disconnect removes the stored path.
-To revoke the OAuth grant, use your Google account's third-party connections.
-
-- **Google Ads** starts Google's [local MCP server](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server)
-  (`google-ads-mcp==0.0.6`). Google offers `adwords` for API access. Sign in as a read-only Ads user.
-  The [API access level belongs to the Google Cloud project](https://developers.google.com/google-ads/api/docs/api-policy/developer-token);
-  Google sunset developer tokens on September 9, 2026. Dot's configuration enables customer discovery,
-  search and field metadata. It disables `manage_labels`, `manage_label_associations`, `create_asset` and
-  `upload_video_asset` at the server. Campaign, bidding and budget operations are outside the tools Dot exposes.
-- **Google Analytics 4** starts Google's [local Analytics MCP server](https://developers.google.com/analytics/devguides/MCP)
-  (`analytics-mcp==1.1.0`) with `analytics.readonly`. The Google user needs Analytics Viewer access. Dot keeps
-  `create_property_annotation`, `create_custom_dimension` and `create_key_event` disabled.
-- **Google Search Console** uses Dot's local adapter for Google's [Search Analytics API](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
-  It takes `webmasters.readonly` and calls only `searchAnalytics.query`. Property changes (`sites.add`,
-  `sites.delete`) and sitemap submissions and deletions are outside the connector.
-
-Ask Dot for a site report with the site, GA4 property and dates. The `site-report` skill reads traffic and key
-events, Search Console clicks and impressions with top queries and pages, and spend and conversions from a verified
-Ads account. It compares equal periods by default, cross-checks linked GA4 and Ads data over the same scope, and
-cites the property, dates and query for each figure. It reports masked, missing or incomparable data explicitly.
-
 **With your own OAuth client** (item 2111): a server whose authorization server registers no client (Google's, Slack's,
 Zoom's) signs in with one you register with the service. A service of the list that takes one says how to make it and
 asks for its client ID and secret in its dialog; **Add connected app** has **Sign in with an app you registered with the service**,
