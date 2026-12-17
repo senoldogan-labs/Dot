@@ -117,7 +117,6 @@ src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/browser_actions.py::_replay	11
 src/dotagent/tools/files.py::_search_files_tool	11
-src/dotagent/tools/files.py::_walk	12
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/mcp.py::_register	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
