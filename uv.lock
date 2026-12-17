@@ -303,7 +303,7 @@ wheels = [
 [[package]]
 name = "cadence-voice"
 version = "0.4.0"
-source = { git = "https://github.com/senoldogann/cadence-voice?rev=3262c09ce40f706cfde96cb097d5ea7d4de727c0#3262c09ce40f706cfde96cb097d5ea7d4de727c0" }
+source = { git = "https://github.com/senoldogann/cadence-voice?rev=e7071cf8b8505cde7008d64b61e6b3e1e53137a9#e7071cf8b8505cde7008d64b61e6b3e1e53137a9" }
 
 [package.optional-dependencies]
 voice = [
@@ -745,7 +745,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
-    { name = "cadence-voice", extras = ["voice"], marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", git = "https://github.com/senoldogann/cadence-voice?rev=3262c09ce40f706cfde96cb097d5ea7d4de727c0" },
+    { name = "cadence-voice", extras = ["voice"], marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", git = "https://github.com/senoldogann/cadence-voice?rev=e7071cf8b8505cde7008d64b61e6b3e1e53137a9" },
     { name = "croniter", specifier = ">=6.2.4" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "dotagent-web-research", specifier = "==1.4.9" },
