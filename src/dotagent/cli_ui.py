@@ -8,7 +8,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Literal, Protocol, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -404,6 +404,143 @@ class RuntimeDesk:
         await self._runtime.approvals.resolve(approval_id, approve, CLI_DECIDER, note, None)
 
 
+# One-line events: a pure function per kind returns the line to write; ``handle`` writes it (item 3379).
+_PaintFn = Callable[[str, str], str]
+_LineFn = Callable[[EventRecord, _PaintFn, ServerConfig, float], str]
+_HandlerFn = Callable[["TerminalUi", EventRecord, bool], Awaitable[None] | None]
+
+
+def _run_started_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    payload: RunStartedPayload = RunStartedPayload.model_validate(event.data)
+    mark: str = "▶" if payload.parent_run_id is None else "↳"
+    return paint(f"{mark} {event.run_id} · {payload.model}", "36")
+
+
+def _tool_call_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    call: ToolCallPayload = ToolCallPayload.model_validate(event.data)
+    return f"  {paint('›', '36')} {paint(call.tool, '1')} {preview_args(call.args)}"
+
+
+def _policy_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    policy: PolicyPayload = PolicyPayload.model_validate(event.data)
+    return paint(f"  ⚠ {policy.verdict}: {policy.summary} ({policy.reason})", "33")
+
+
+def _answer_paths_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    missing: str = ", ".join(AnswerPathsPayload.model_validate(event.data).missing)
+    return paint(f"  ◎ the answer names paths that do not exist, back to work: {missing}", "33")
+
+
+def _memories_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    recalled: MemoriesPayload = MemoriesPayload.model_validate(event.data)
+    noun: str = "note" if len(recalled.ids) == 1 else "notes"
+    return paint(f"  ◆ {len(recalled.ids)} saved {noun} in context", "2")
+
+
+def _page_shown_line(event: EventRecord, paint: _PaintFn, server: ServerConfig, _now: float) -> str:
+    shown: PageShownPayload = PageShownPayload.model_validate(event.data)
+    address: str = page_address(server.host, server.port, shown.page_id)
+    return paint(f"  ▣ page “{shown.title}”: {address}", "36")
+
+
+def _compacted_line(_event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    return paint("  ⇲ older context summarised", "2")
+
+
+def _steer_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    return paint(f"  ✎ {NotePayload.model_validate(event.data).text}", "35")
+
+
+def _continued_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    continued: ContinuedPayload = ContinuedPayload.model_validate(event.data)
+    how: str = continued.signal or (
+        f"exit code {continued.returncode}" if continued.returncode is not None else continued.said or "ended by Dot"
+    )
+    session: str = "in a new session" if continued.fresh_session else "in its session"
+    return paint(
+        f"  ↺ the program was cut off at {continued.cut_at} ({how}); Dot continued the run {session} "
+        f"({continued.attempt} of {continued.of})",
+        "33",
+    )
+
+
+def _model_switched_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    switched: ModelSwitchedPayload = ModelSwitchedPayload.model_validate(event.data)
+    return paint(f"  ⇄ {switched.previous} cannot answer ({switched.reason}); on {switched.to} now", "33")
+
+
+def _helper_unavailable_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, now: float) -> str:
+    helper: HelperUnavailablePayload = HelperUnavailablePayload.model_validate(event.data)
+    entry: Unavailable = Unavailable(model=helper.model, reason=helper.reason, until=helper.until)
+    return paint(f"  ⚠ helper {unavailable_text(entry, now)} cannot answer", "33")
+
+
+def _embedding_failed_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    lost: EmbeddingFailedPayload = EmbeddingFailedPayload.model_validate(event.data)
+    found: str = "skills listed" if lost.purpose == "skills" else "notes recalled"
+    return paint(f"  ⚠ {found} by their words alone: the embedding service failed ({lost.error})", "33")
+
+
+def _judge_error_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    rejected: JudgeErrorPayload = JudgeErrorPayload.model_validate(event.data)
+    return paint(f"  ⚠ The judge service rejected a request: {rejected.error}", "33")
+
+
+def _takeover_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    taken: TakeoverPayload = TakeoverPayload.model_validate(event.data)
+    where: str = "" if taken.url is None else f" at {taken.url}"
+    return paint(f"  ✋ you took the browser over{where}; the run waits", "33")
+
+
+def _handback_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, _now: float) -> str:
+    back: HandbackPayload = HandbackPayload.model_validate(event.data)
+    return paint(f"  ✋ you gave the browser back after {back.held_s:.0f} s; the run goes on", "33")
+
+
+def _judge_unavailable_line(event: EventRecord, paint: _PaintFn, _server: ServerConfig, now: float) -> str:
+    judge: JudgeUnavailablePayload = JudgeUnavailablePayload.model_validate(event.data)
+    minutes: int = max(1, round((judge.until - now) / 60))
+    return paint(
+        f"  ⚠ the typed judge cannot answer ({judge.reason}) for {minutes} min; the patterns and the "
+        "goal checker decide alone",
+        "33",
+    )
+
+
+_LINE_EVENTS: dict[str, _LineFn] = {
+    "run_started": _run_started_line,
+    "tool_call": _tool_call_line,
+    "policy": _policy_line,
+    "answer_paths": _answer_paths_line,
+    "memories": _memories_line,
+    "page_shown": _page_shown_line,
+    "compacted": _compacted_line,
+    "steer": _steer_line,
+    "claude_code_continued": _continued_line,
+    "model_switched": _model_switched_line,
+    "helper_unavailable": _helper_unavailable_line,
+    "embedding_failed": _embedding_failed_line,
+    "judge_error": _judge_error_line,
+    "takeover": _takeover_line,
+    "handback": _handback_line,
+    "judge_unavailable": _judge_unavailable_line,
+}
+_STATEFUL_EVENTS: dict[str, _HandlerFn] = {
+    "run_finished": lambda ui, e, delegated: ui._on_run_finished(e.data, delegated),
+    "delta": lambda ui, e, delegated: None if delegated else ui._on_delta(DeltaPayload.model_validate(e.data)),
+    "assistant": lambda ui, e, _d: ui._on_assistant(AssistantPayload.model_validate(e.data), e.run_id),
+    "tool_result": lambda ui, e, _d: ui._on_tool_result(ToolResultPayload.model_validate(e.data)),
+    "plan": lambda ui, e, _d: ui._on_plan(PlanPayload.model_validate(e.data)),
+    "limit_reached": lambda ui, e, _d: ui._on_limit(LimitPayload.model_validate(e.data)),
+    "approval_requested": lambda ui, e, _d: ui._on_approval(ApprovalPayload.model_validate(e.data)),
+    "question_left": lambda ui, e, _d: ui._on_left_question(ApprovalPayload.model_validate(e.data)),
+    "approval_auto": lambda ui, e, _d: ui._on_auto_approval(AutoApprovalPayload.model_validate(e.data)),
+    "goal_check": lambda ui, e, _d: ui._on_goal_check(GoalCheckPayload.model_validate(e.data)),
+    "stall": lambda ui, e, _d: ui._on_stall(StallPayload.model_validate(e.data)),
+    "resumed": lambda ui, e, _d: ui._on_resumed(ResumedPayload.model_validate(e.data)),
+}
+
+
 class TerminalUi:
     """Writes run events to stderr and answers approval requests on the terminal, through ``desk``; ``server`` is the
     daemon's address, which the addresses of a run's pages name."""
@@ -462,122 +599,23 @@ class TerminalUi:
         return self._streamed_text.strip() == text.strip() and text.strip() != ""
 
     async def handle(self, event: EventRecord) -> None:
-        data: JsonObject = event.data
         delegated: bool = event.run_id in self._delegated
         self._indent = _CHILD_INDENT if delegated else ""
-        match event.kind:
-            case "run_started":
-                payload = RunStartedPayload.model_validate(data)
-                if payload.parent_run_id is None:
-                    self._line(self._paint(f"▶ {event.run_id} · {payload.model}", "36"))
-                else:
-                    self._delegated.add(event.run_id)
-                    self._indent = _CHILD_INDENT
-                    self._line(self._paint(f"↳ {event.run_id} · {payload.model}", "36"))
-            case "run_finished":
-                if not delegated:
-                    self._flush_return()
-                    self._needs = RunFinishedPayload.model_validate(data).needs.strip()
-            case "delta":
-                if not delegated:
-                    self._on_delta(DeltaPayload.model_validate(data))
-            case "assistant":
-                self._on_assistant(AssistantPayload.model_validate(data), event.run_id)
-            case "tool_call":
-                call = ToolCallPayload.model_validate(data)
-                self._line(f"  {self._paint('›', '36')} {self._paint(call.tool, '1')} {preview_args(call.args)}")
-            case "tool_result":
-                self._on_tool_result(ToolResultPayload.model_validate(data))
-            case "policy":
-                policy = PolicyPayload.model_validate(data)
-                self._line(self._paint(f"  ⚠ {policy.verdict}: {policy.summary} ({policy.reason})", "33"))
-            case "plan":
-                self._on_plan(PlanPayload.model_validate(data))
-            case "limit_reached":
-                self._on_limit(LimitPayload.model_validate(data))
-            case "approval_requested":
-                await self._on_approval(ApprovalPayload.model_validate(data))
-            case "question_left":
-                self._on_left_question(ApprovalPayload.model_validate(data))
-            case "approval_auto":
-                self._on_auto_approval(AutoApprovalPayload.model_validate(data))
-            case "goal_check":
-                self._on_goal_check(GoalCheckPayload.model_validate(data))
-            case "answer_paths":
-                missing: str = ", ".join(AnswerPathsPayload.model_validate(data).missing)
-                self._line(self._paint(f"  ◎ the answer names paths that do not exist, back to work: {missing}", "33"))
-            case "memories":
-                recalled = MemoriesPayload.model_validate(data)
-                noun: str = "note" if len(recalled.ids) == 1 else "notes"
-                self._line(self._paint(f"  ◆ {len(recalled.ids)} saved {noun} in context", "2"))
-            case "stall":
-                self._on_stall(StallPayload.model_validate(data))
-            case "page_shown":
-                shown = PageShownPayload.model_validate(data)
-                address: str = page_address(self._server.host, self._server.port, shown.page_id)
-                self._line(self._paint(f"  ▣ page “{shown.title}”: {address}", "36"))
-            case "compacted":
-                self._line(self._paint("  ⇲ older context summarised", "2"))
-            case "steer":
-                self._line(self._paint(f"  ✎ {NotePayload.model_validate(data).text}", "35"))
-            case "resumed":
-                self._on_resumed(ResumedPayload.model_validate(data))
-            case "claude_code_continued":
-                continued = ContinuedPayload.model_validate(data)
-                how: str = continued.signal or (
-                    f"exit code {continued.returncode}"
-                    if continued.returncode is not None
-                    else continued.said or "ended by Dot"
-                )
-                session: str = "in a new session" if continued.fresh_session else "in its session"
-                self._line(
-                    self._paint(
-                        f"  ↺ the program was cut off at {continued.cut_at} ({how}); Dot continued the run {session} "
-                        f"({continued.attempt} of {continued.of})",
-                        "33",
-                    )
-                )
-            case "model_switched":
-                switched = ModelSwitchedPayload.model_validate(data)
-                self._line(
-                    self._paint(
-                        f"  ⇄ {switched.previous} cannot answer ({switched.reason}); on {switched.to} now", "33"
-                    )
-                )
-            case "helper_unavailable":
-                helper = HelperUnavailablePayload.model_validate(data)
-                entry: Unavailable = Unavailable(model=helper.model, reason=helper.reason, until=helper.until)
-                self._line(self._paint(f"  ⚠ helper {unavailable_text(entry, time.time())} cannot answer", "33"))
-            case "embedding_failed":
-                lost = EmbeddingFailedPayload.model_validate(data)
-                found: str = "skills listed" if lost.purpose == "skills" else "notes recalled"
-                self._line(
-                    self._paint(f"  ⚠ {found} by their words alone: the embedding service failed ({lost.error})", "33")
-                )
-            case "judge_error":
-                rejected = JudgeErrorPayload.model_validate(data)
-                self._line(self._paint(f"  ⚠ The judge service rejected a request: {rejected.error}", "33"))
-            case "takeover":
-                taken = TakeoverPayload.model_validate(data)
-                where: str = "" if taken.url is None else f" at {taken.url}"
-                self._line(self._paint(f"  ✋ you took the browser over{where}; the run waits", "33"))
-            case "handback":
-                back = HandbackPayload.model_validate(data)
-                self._line(
-                    self._paint(f"  ✋ you gave the browser back after {back.held_s:.0f} s; the run goes on", "33")
-                )
-            case "judge_unavailable":
-                judge = JudgeUnavailablePayload.model_validate(data)
-                minutes: int = max(1, round((judge.until - time.time()) / 60))
-                self._line(
-                    self._paint(
-                        f"  ⚠ the typed judge cannot answer ({judge.reason}) for {minutes} min; the patterns and the "
-                        "goal checker decide alone",
-                        "33",
-                    )
-                )
-            case _:
-                return
+        line: _LineFn | None = _LINE_EVENTS.get(event.kind)
+        if line is not None:
+            if event.kind == "run_started" and RunStartedPayload.model_validate(event.data).parent_run_id is not None:
+                self._delegated.add(event.run_id)
+                self._indent = _CHILD_INDENT
+            self._line(line(event, self._paint, self._server, time.time()))
+            return
+        handler: _HandlerFn | None = _STATEFUL_EVENTS.get(event.kind)
+        if handler is not None and (result := handler(self, event, delegated)) is not None:
+            await result
+
+    def _on_run_finished(self, data: JsonObject, delegated: bool) -> None:
+        if not delegated:
+            self._flush_return()
+            self._needs = RunFinishedPayload.model_validate(data).needs.strip()
 
     def _on_delta(self, delta: DeltaPayload) -> None:
         if delta.kind == "reset":
