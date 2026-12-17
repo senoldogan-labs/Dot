@@ -234,6 +234,7 @@ GET /api/standing-orders/agenda
 GET /api/standing-orders/unscheduled
 GET /api/status
 GET /api/stream
+GET /api/system/backups
 GET /api/system/stats
 GET /api/teach/{thread_id}
 GET /api/teach/{thread_id}/screencast

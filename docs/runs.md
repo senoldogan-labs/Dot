@@ -27,7 +27,10 @@ run does is still what you asked.
 and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
 The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
 `/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
-they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+they grant no permissions. The same routes accept `owner_persona`, `owner_style` and `owner_workflow` as additional
+preferences, not replacements for built-in guidance. The limit is 20,000 Unicode characters per key and 40,000 total.
+Use `editable` for edit access; `safety` labels protected rule sections. Invalid saved text returns 422 naming the
+section; runs omit that text while keeping valid siblings. Replace or reset the invalid preference.
 
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
@@ -631,7 +634,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
   the scheduler starts it once more as a new run of the schedule, unless it sent something out (item 1206, see
   [Schedules](memory-and-schedules.md)); that run's page shows a line saying it is a try, with the way to the run it
-  tries again. A queue held because the daemon crashed stays held while that
+  tries again. A run of yours that a passing error of the model service ended (a provider error, a timeout) is
+  tried once more on its own at once, as a resumed run, when it had made no tool call with a side effect (nothing
+  written, sent, paid, posted or deleted, no work handed to a helper, no question asked) and left no call without
+  a result, so nothing it already did is done twice; the try is not tried again, a run that did any of those waits
+  for you, and so does every other end (a lasting error, the plan's limit, a stall, a limit, the goal check's no).
+  `[agent] resume = "off"` leaves that run to you too (item 3251). A queue held because the daemon crashed stays held while that
   resumed run works, and opens when the resumed run ends done; a queue held because a run failed stays held until you
   resume it. So does the queue of a chat whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
