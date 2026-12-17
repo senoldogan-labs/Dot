@@ -141,7 +141,6 @@ src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
 src/dotagent/vault/items.py::VaultItems.import_logins	15
-src/dotagent/voice/talk_session.py::_talk	15
 src/dotagent/watchdog.py::look	11
 src/dotagent/web/crawl.py::_Crawl.read	11
 src/dotagent/web/crawl.py::crawl	12
