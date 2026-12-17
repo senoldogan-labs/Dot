@@ -71,7 +71,7 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("browser_fill_login", "browser"),
         ("draft_message", "drafts"),
         ("watch_video", "video"),
-        # Offered once configured (TypeSafe's key, [policy] code_sources): not a schema every run carries (item 2769).
+        # Offered once configured (the judge's key, [policy] code_sources): not a schema every run carries (item 2769).
         ("judge_items", "judge"),
         ("code_fetch", "codes"),
         ("mail_search", "accounts"),
