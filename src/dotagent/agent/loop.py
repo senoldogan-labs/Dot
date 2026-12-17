@@ -68,6 +68,7 @@ from dotagent.agent.helpers import (
     Unavailable,
     current_roster,
     paused_model,
+    roster_for,
     unavailable_text,
 )
 from dotagent.agent.judge import ClaimJudgment, TypeSafeService, claim_refused, claim_state, describe_claim
@@ -85,6 +86,7 @@ from dotagent.agent.limits import (
 )
 from dotagent.agent.loop_state import KeptLoopState, LoopState, load_loop_state, remember_loop_state
 from dotagent.agent.owed import OwedCheck, emit_outcome_reminder, missing_of, outcome_note, waits_on_owner
+from dotagent.agent.owner_instructions import read_instructions, run_instructions
 from dotagent.agent.owner_words import reviewed, said_text
 from dotagent.agent.peers import peers_note
 from dotagent.agent.picks import PICKS_EVENT, owner_server_groups, picked_groups, picks_event_data, with_picks
@@ -333,6 +335,7 @@ from dotagent.memory.service import (
 from dotagent.oauth.providers import PROVIDERS
 from dotagent.oauth.tokens import Account
 from dotagent.phone.asks import WAKEABLE_TOOLS
+from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -341,7 +344,7 @@ from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
 from dotagent.secrets import known_secrets
-from dotagent.server import REVIEW_SOURCE
+from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.skills.catalog import load_skills, unreported
 from dotagent.skills.types import SKILL_TOOL, Skill, SkillCatalog
 from dotagent.store.db import Store
@@ -2375,10 +2378,30 @@ def turn_skills(facts: PromptFacts) -> list[Skill]:
     return [*best, *rest][:_TURN_SKILLS_MOST]
 
 
+@dataclass(frozen=True)
+class _Preview:
+    mode: RunMode
+    approvals: ApprovalMode
+    goal_mode: bool
+    source: str = UI_SOURCE
+    id: str = "preview"
+    agent_id: None = None
+    once: None = None
+
+
+type _PromptRun = RunRecord | _Preview
+
+
 async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence[ToolSpec]) -> PromptInputs:
     """What the system prompt of ``agent``'s run is built from, for ``tools``."""
-    runtime: Runtime = agent.runtime
-    run: RunRecord = agent.run
+    address = devtools_address(facts.browser.config)
+    owner = await asyncio.to_thread(run_instructions)
+    return await _prompt_inputs(agent.runtime, agent.run, facts, tools, address, owner)
+
+
+async def _prompt_inputs(
+    runtime: Runtime, run: _PromptRun, facts: PromptFacts, tools: Sequence[ToolSpec], address: str | None, owner: str
+) -> PromptInputs:
     record: AgentRecord | None = facts.agent_record
     names: AssistantView = runtime.assistant.view()
     tool_names: list[str] = [spec.name for spec in tools]
@@ -2426,12 +2449,13 @@ async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence
             *(account_lines(list(facts.signed_in)) if tools_in(tool_names, ACCOUNTS_GROUP) else ()),
             *owner_prompt_lines(await owner_section(runtime.store)),
         ),
-        devtools_address(facts.browser.config),
+        address,
         runtime.config.agent.prompt,
         facts.lead,
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
+    collected = collected.model_copy(update={"owner_instructions": owner})
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
 
@@ -3466,7 +3490,7 @@ SKIPPED_SKILL_FIX: str = (
 )
 
 
-async def run_skills(runtime: Runtime, run: RunRecord) -> SkillCatalog:
+async def run_skills(runtime: Runtime, run: _PromptRun) -> SkillCatalog:
     """The skills ``run`` is offered (its agent's, item 1022), the same for a run of Dot's own loop and one on the
     owner's Claude plan (item 1068); a skill that could not be read is left out and logged once per process while its
     file stays as it is (item 1305), and stays in the catalog's problems, which Doctor shows."""
@@ -3494,7 +3518,7 @@ async def run_helpers(runtime: Runtime, model: str) -> tuple[str, ...]:
 
 async def withheld_tools(
     runtime: Runtime,
-    run: RunRecord,
+    run: _PromptRun,
     team: Sequence[AgentRecord],
     offered: frozenset[str],
     signed_in: bool,
@@ -3711,13 +3735,29 @@ async def _resolve_run_specs(
         specs = tuple(spec for spec in specs if spec.name != REACT_TOOL)
     uses_helpers: bool = any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs)
     helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if uses_helpers else ()
+    return await _offered_specs(
+        runtime, run, team, specs, helpers, bool(reads.signed_in), bool(reads.skills.skills), surface, surface_reason
+    )
+
+
+async def _offered_specs(
+    runtime: Runtime,
+    run: _PromptRun,
+    team: Sequence[AgentRecord],
+    specs: tuple[ToolSpec, ...],
+    helpers: tuple[str, ...],
+    signed_in: bool,
+    has_skills: bool,
+    surface: Literal["full", "grouped"],
+    surface_reason: str,
+) -> _ResolvedSpecs:
     withheld: frozenset[str] = await withheld_tools(
         runtime,
         run,
         team,
         frozenset(spec.name for spec in specs),
-        bool(reads.signed_in),
-        bool(reads.skills.skills),
+        signed_in,
+        has_skills,
         helpers,
     )
     specs = tuple(spec for spec in specs if spec.name not in withheld)
@@ -3739,6 +3779,50 @@ async def _resolve_run_specs(
         grouped=grouped,
         callable_tools=_run_tools(runtime.registry, run.mode, specs),
     )
+
+
+async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs:
+    """A fresh tool-capable owner run with no thread, recalls, provider requests or keychain checks."""
+    config = runtime.config
+    model = runtime.main_model.current()
+    run = _Preview(mode, config.policy.approvals, mode != "chat" and config.agent.goal_mode)
+    team = tuple(await runtime.store.list_agents())
+    accounts = tuple(await runtime.accounts.accounts())
+    skills = await run_skills(runtime, run)
+    listing = listed_skills(skills.skills, "", [], config.skills.listed)
+    specs = specs_for_mode(runtime.registry, mode)
+    # Preview the configured helpers, not their keys. A real run checks availability.
+    helpers: tuple[str, ...] = ()
+    if any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs):
+        choices = config.models.helpers
+        roster = roster_for(choices, {parse_model_ref(m).provider for m in choices}, runtime.router.paused(time.time()))
+        helpers = tuple(m for m in roster.available if m != model)
+    profile = await runtime.store.model_profile(model, PROFILE_RUNS)
+    surface, reason = surface_for(config.agent, scaffold_for(config.agent, profile))
+    offered = await _offered_specs(
+        runtime, run, team, specs, helpers, bool(accounts), bool(skills.skills), surface, reason
+    )
+    held = await asyncio.to_thread(known_secrets, filled=False)
+    free = runtime.approvals.free
+    ask = can_ask_user(run.source, None, run.approvals, free)
+    facts = PromptFacts(
+        can_ask=ask,
+        declined=declines_questions(run.approvals, free),
+        questions=question_mode(config.agent.questions, ask, True),
+        thread=ThreadRecord(id="", title="", source=run.source, created_at=0, updated_at=0, team_id=None),
+        lead=None,
+        listing=listing,
+        fitting=listing,
+        browser=runtime.browser,
+        purposes=runtime.mcp.purposes(held) if config.agent.mcp_purposes else {},
+        agent_record=None,
+        team=team,
+        signed_in=accounts,
+        helpers=helpers,
+        held=held,
+        subject="",
+    )
+    return await _prompt_inputs(runtime, run, facts, offered.specs, None, await asyncio.to_thread(read_instructions))
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,12 @@ boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that 
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a
 run does is still what you asked.
 
+`GET /api/prompt` previews a new tool-capable chat (`mode` also accepts `task` and `research`). It masks known secrets
+and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
+The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
+`/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
+they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
 (item 2670), on a line of 1.6 (25.6 px, item 2920; the answers' size and the code under it follow Settings › Appearance),
