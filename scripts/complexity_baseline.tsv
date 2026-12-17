@@ -32,7 +32,6 @@ src/dotagent/claude_code/run.py::_Follow.settle	14
 src/dotagent/claude_code/run.py::run_in_claude_code	24
 src/dotagent/claude_code/stream.py::_stream_event	13
 src/dotagent/cli_ui.py::TerminalUi.handle	32
-src/dotagent/codemode/runner.py::run_code	15
 src/dotagent/codemode/tool.py::_headline	11
 src/dotagent/config_edit.py::_array_end	11
 src/dotagent/connections/directory.py::_way_view	19
