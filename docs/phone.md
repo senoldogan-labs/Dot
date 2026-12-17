@@ -89,8 +89,10 @@ them. Open a rule to see what it matches and how often it decided a step in the 
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
 you can save it. Add rules that let Dot proceed without asking and manage existing rules in the Mac's **Settings › Rules**.
 Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and the extra
-checker (`PUT /api/judge`, which needs the TypeSafe key); either stands greyed once on, as switching one off is done on
-the Mac (the daemon refuses a phone's off, item 678). **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
+checker (`PUT /api/judge`, which needs the Google key); the sandbox stands greyed once on, as switching it off is done
+on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a phone switch the extra checker off
+as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
+as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
 **Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
@@ -700,8 +702,9 @@ without asking, which would outlast its removal (item 678, 403): add a connected
 command at each start of the daemon), but a service of the list that signs in with Dot's own client and takes no key,
 no client and no address (item 2459: its server runs nothing on the Mac, the sign-in is yours to give in the sheet, and
 Disconnect on either side takes it back), unless it moves money or would replace a server you added on the Mac (item
-2483), or one another agent of the Mac set up, switch Dot's safe box for commands or its
-extra checker (the typed judge) off, add or switch on a rule that lets steps through
+2483), or one another agent of the Mac set up, switch Dot's safe box for commands off
+(the extra checker, the typed judge, may be switched off from the phone: the owner's decision of 2026-12-17, item
+3191), add or switch on a rule that lets steps through
 (allow, pre-approved), delete or
 switch off a rule that asks, delete or switch off an allow rule that a pre-approved rule after it would stand in for
 (an allow rule asks of a run that read outside content where a pre-approved one does not; item 981), or move any rule; what narrows (a rule that asks, the safe box on) it still does. Free mode (item 922) is yours to switch
@@ -984,8 +987,11 @@ Dot Next's QR code.
 
 DotNext registers APNs and Live Activity tokens using its paired key and the existing phone routes. Its lock-screen
 card shows running tasks, each task's live line and its elapsed time. Tapping it opens the task's chat. The daemon
-updates the card and ends it when the last run ends. A long task on the Mac can start a card by push, with the silent
-announcement Apple requires for remote starts.
+updates the card and ends it when the last run ends. An end that APNs did not take (out of reach, busy, or its own
+fault) goes again every 30 seconds until it does; an end APNs refuses for good, such as a gone token, is not sent again.
+When the app is open and its live list shows no task at work, it ends a card none of whose rows started in the last
+minute itself, so a lost end cannot leave the card saying "Working". A long task on the Mac can start a card by push, with
+the silent announcement Apple requires for remote starts.
 
 DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
 found blocked. The app opens the chat so the owner can read an ask before answering. The phone's language selects the

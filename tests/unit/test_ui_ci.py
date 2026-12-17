@@ -198,7 +198,10 @@ def test_every_part_costs_the_minutes_the_night_measured() -> None:
     assert (four, page) == (95.5, 45.5)
 
 
-def test_the_smoke_tests_run_on_macos_for_what_the_gate_selected() -> None:
+def test_the_smoke_tests_run_on_macos_for_the_macos_only_files_the_gate_selected() -> None:
+    """Item 3199: a pull request's smoke run on macOS holds only the selected files that have a macOS-only test; the
+    gate's Linux `tests` run the others, and a selection with none of them spends no macOS runner."""
+    macos = frozenset({"tests/smoke/a.py", "tests/smoke/c.py", "tests/smoke/d.py"})
     plan = {
         "full": False,
         "matrix": {
@@ -209,14 +212,28 @@ def test_the_smoke_tests_run_on_macos_for_what_the_gate_selected() -> None:
             ]
         },
     }
-    assert ui_ci.smoke_from_plan(plan) == (True, ["tests/smoke/a.py", "tests/smoke/b.py", "tests/smoke/c.py"])
-    assert ui_ci.smoke_from_plan({"full": False, "matrix": {"include": [{"suite": "unit", "files": "x"}]}}) == (
+    assert ui_ci.smoke_from_plan(plan, macos) == (True, ["tests/smoke/a.py", "tests/smoke/c.py"])
+    portable = {"full": False, "matrix": {"include": [{"suite": "smoke", "files": "tests/smoke/b.py"}]}}
+    assert ui_ci.smoke_from_plan(portable, macos) == (False, [])
+    assert ui_ci.smoke_from_plan({"full": False, "matrix": {"include": [{"suite": "unit", "files": "x"}]}}, macos) == (
         False,
         [],
     )
-    assert ui_ci.smoke_from_plan({"full": True, "matrix": {"include": []}}) == (True, [])
+    assert ui_ci.smoke_from_plan({"full": True, "matrix": {"include": []}}, macos) == (True, sorted(macos))
     with pytest.raises(ValueError, match="no matrix"):
-        ui_ci.smoke_from_plan({"full": False})
+        ui_ci.smoke_from_plan({"full": False}, macos)
+
+
+def test_the_macos_smoke_files_are_the_files_of_the_tests_main_runs_only_on_macos() -> None:
+    """Item 3199: ui_ci.py reads the split without importing it (the select job installs nothing); it must name exactly
+    the files that hold a test ``needs_macos`` keeps for macOS, or a pull request would skip one on both platforms."""
+    from tests.smoke.linux_smoke import MACOS_IMPORTS, MACOS_TESTS
+
+    expected = {f"tests/smoke/{name.split('::', 1)[0]}" for name in MACOS_TESTS} | {
+        f"tests/smoke/{name}" for name in MACOS_IMPORTS
+    }
+    assert ui_ci.macos_smoke_files(_ROOT / "tests" / "smoke") == expected
+    assert all((_ROOT / path).is_file() for path in expected)
     assert ui_ci.smoke_affected(["src/dotagent/agent/loop.py"])
     assert not ui_ci.smoke_affected(["docs/development.md", "roadmap/3039.md", "ios/Next/Settings/SettingsRoot.swift"])
 
@@ -287,6 +304,19 @@ def test_the_ui_workflows_run_for_a_pull_request_with_a_select_job_and_no_privil
     )
 
 
+def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
+    """Item 3214: the macOS smoke job runs on the self-hosted Mac (labels dot-mac), and only after `select` said so,
+    which a fork's or a draft's pull request never does."""
+    jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
+    assert jobs["smoke"]["runs-on"] == ["self-hosted", "macOS", "ARM64", "dot-mac"]
+    assert jobs["smoke"]["needs"] == ["select"]
+    assert "needs.select.outputs.run == 'true'" in jobs["smoke"]["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in jobs["smoke"]["if"]
+    for name, job in jobs.items():
+        if name != "smoke":
+            assert "self-hosted" not in str(job.get("runs-on")), name
+
+
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:
     concurrency = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["concurrency"]
     assert "github.ref" in concurrency["group"]
@@ -314,7 +344,10 @@ def test_no_browser_test_runs_on_github_for_a_pull_request() -> None:
 
 def test_the_smoke_job_runs_for_the_night_or_the_files_a_pull_request_reaches() -> None:
     jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
-    assert jobs["smoke"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.run == 'true' }}"
+    assert jobs["smoke"]["if"] == (
+        "${{ github.event_name != 'pull_request' || (needs.select.outputs.run == 'true'"
+        " && github.event.pull_request.head.repo.full_name == github.repository) }}"
+    )
     assert jobs["smoke"]["env"]["FILES"] == "${{ needs.select.outputs.files }}"
     assert (
         jobs["report"]["if"]

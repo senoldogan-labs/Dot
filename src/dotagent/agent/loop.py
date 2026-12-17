@@ -71,7 +71,7 @@ from dotagent.agent.helpers import (
     roster_for,
     unavailable_text,
 )
-from dotagent.agent.judge import ClaimJudgment, TypeSafeService, claim_refused, claim_state, describe_claim
+from dotagent.agent.judge import ClaimJudgment, JudgeService, claim_refused, claim_state, describe_claim
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.limits import (
     LIMIT_EVENT,
@@ -281,6 +281,7 @@ from dotagent.core.errors import (
     StoreError,
     ToolInputError,
 )
+from dotagent.core.first_word import PROMPT_BUILT, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import agent_folder, playbooks_dir
@@ -290,6 +291,7 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
+from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.http import is_retryable_provider_error
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
 from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
@@ -316,7 +318,6 @@ from dotagent.llm.types import (
     tool_message,
     user_message,
 )
-from dotagent.llm.typesafe import ChoiceAnswer
 from dotagent.mcp.types import McpPurpose
 from dotagent.memory.lifecycle import Gone, notes_gone
 from dotagent.memory.render import render_note
@@ -2456,6 +2457,7 @@ async def _prompt_inputs(
         group_purposes=facts.purposes,
     )
     collected = collected.model_copy(update={"owner_instructions": owner})
+    mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
 
@@ -3421,10 +3423,10 @@ def still_routable(candidates: tuple[_Candidate, ...], worked_on: frozenset[str]
 
 async def _routing(agent: AgentRun, ref: ModelRef, offers_tools: bool) -> tuple[_Candidate, ...]:
     """The model a step of this run may be routed to (``[agent] step_router``): the first available helper, when it is
-    not the run's own model and can take the run over; empty when the router is off, TypeSafe is not set up or no
+    not the run's own model and can take the run over; empty when the router is off, the service is not set up or no
     other model fits."""
     runtime: Runtime = agent.runtime
-    if not runtime.config.agent.step_router or runtime.typesafe is None:
+    if not runtime.config.agent.step_router or runtime.judge_service is None:
         return ()
     helpers: Roster = await current_roster(runtime.router, runtime.config.providers, runtime.config.models.helpers)
     named: list[tuple[StepModel, str]] = [("helper", m) for m in helpers.available[:1]]
@@ -3455,13 +3457,13 @@ async def _route_step(
     failures_in_a_row: int,
 ) -> _Candidate | None:
     """The candidate that takes ``step``, by the typed judgment over the step's state and the policy's threshold;
-    ``None`` when the run's own model takes it, when TypeSafe is paused or rejects the request, or when the chosen
+    ``None`` when the run's own model takes it, when the service is paused or rejects the request, or when the chosen
     candidate cannot see the images the history carries."""
     runtime: Runtime = agent.runtime
-    service: TypeSafeService | None = runtime.typesafe
+    service: JudgeService | None = runtime.judge_service
     if service is None:
         return None
-    # TypeSafe is a service outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
+    # The judge service is outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
     known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
     state: JsonObject = route_state(step_state(agent.run.goal, step, history, failures, failures_in_a_row, known))
     try:
