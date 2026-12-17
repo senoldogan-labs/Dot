@@ -111,7 +111,6 @@ src/dotagent/store/db.py::Store.rewind_chat	12
 src/dotagent/store/db.py::Store.rewind_chat.statements	11
 src/dotagent/store/db.py::Store.search_chat_files	11
 src/dotagent/store/endings.py::_failed_ending	11
-src/dotagent/store/perf.py::run_samples	12
 src/dotagent/store/stored_schemas.py::_compare	36
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
