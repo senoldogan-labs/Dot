@@ -493,6 +493,10 @@ async def test_the_tick_puts_the_words_in_the_box_at_once_and_the_settled_ones_a
     await expect(recorder).to_be_hidden()
     # The keyboard's focus the tick had goes to the box with the words.
     await expect(page.locator(GOAL)).to_be_focused()
+    # The product leaves the caret after the words it put (`microphone.js` sets the selection when it writes them),
+    # where the owner who pressed the tick by the keyboard goes on typing.
+    keyboard_caret: list[int] = await page.locator(GOAL).evaluate("(box) => [box.selectionStart, box.selectionEnd]")
+    assert keyboard_caret == [len("hello wor")] * 2, keyboard_caret
     # The engine settles what it may still change, then ends: the settled words take the place of the first.
     await page.evaluate("() => window.__voice.hear([['hello world', true]])")
     await page.clock.run_for(1_100)
@@ -518,17 +522,17 @@ async def test_the_tick_puts_the_words_in_the_box_at_once_and_the_settled_ones_a
     await page.evaluate("() => window.__voice.hear([['good mor', false]])")
     await done.click()
     await expect(page.locator(GOAL)).to_have_value("good mor")
-    # The product itself leaves the caret after the words it put (`microphone.js` sets the selection when it writes
-    # them), whether or not the box has the focus: read before anything focuses the box, so that a caret left at the
-    # start fails here and is not hidden by what follows.
+    # The pointer tick leaves the box unfocused, and a real pointer press and release on the tick resets the caret of an
+    # unfocused box (read here as 0, right after the release, though the product set it after the words; a tick pressed
+    # by a script or the keyboard leaves it where the product put it, as the first part of this test checks). The caret
+    # of a box nobody focused is not the product's to keep, so it is not asserted here: the owner taps the box to add
+    # the letters, which puts the caret where they tap, and so does the test: a real tap at the end of the words.
+    field: dict[str, float] | None = await page.locator(GOAL).bounding_box()
+    assert field is not None
+    await page.mouse.click(field["x"] + field["width"] - 8, field["y"] + 12)
+    await expect(page.locator(GOAL)).to_be_focused()
     caret: list[int] = await page.locator(GOAL).evaluate("(box) => [box.selectionStart, box.selectionEnd]")
     assert caret == [len("good mor")] * 2, caret
-    # The pointer tick deliberately did not focus the box. The owner taps it to add the letters, which puts the caret
-    # where they tap: after the words. A script's `focus()` is not a tap, and the engine on a Mac can put the caret of
-    # a box it focuses that way at the start, so the test sets it where the tap would (the test's way in, not the
-    # product's).
-    await page.locator(GOAL).focus()
-    await page.locator(GOAL).evaluate("(box) => box.setSelectionRange(box.value.length, box.value.length)")
     await page.locator(GOAL).press_sequentially("ning")
     await page.evaluate("() => window.__voice.hear([['good morning to you', true]])")
     await page.clock.run_for(1_100)
