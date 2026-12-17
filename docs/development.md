@@ -49,8 +49,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   gate's `engine` job, item 2971), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
-  main's last full run, which the gate records and keeps as a map in the Actions cache; everything runs when there is
-  no map or the change touches what every test sees (a conftest, the lock, `pyproject.toml`, the gate). Main's push
+  main's last full run, which the gate records and keeps as a map in the Actions cache only when that run succeeded
+  whole (item 3076); a test file no test of which ran there, or one the macOS-only lists name, is picked by what it
+  imports, as its record traces no body Linux left out. Everything runs when there is no map or the change touches
+  what every test sees (a conftest, the lock, `pyproject.toml`, the gate). Main's push
   runs every test, so a test the selection missed is caught there. `uv run python scripts/test_impact.py plan --map
   <map> --base origin/main` prints what a branch would run. Main's run waits six minutes on Linux before it
   asks for a macOS runner, so a newer push replaces it (item 2714), and it runs the Linux smoke shards on the merged
