@@ -586,7 +586,6 @@ async def test_your_own_mcp_server_is_added_from_a_dialog(address: str, mac_at_r
             await browser.close()
 
 
-
 async def test_a_service_and_a_server_of_yours_that_take_your_own_oauth_client_show_where_to_make_it(
     address: str, mac_at_rest: None, tmp_path: Path
 ) -> None:

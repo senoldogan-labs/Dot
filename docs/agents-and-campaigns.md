@@ -183,15 +183,16 @@ The API: `GET /api/agent-templates` (each with `cron` and `task`, empty for one 
 and for a file that is not a bot's or names tools not here); a template's routine is `POST /api/schedules` with
 `"enabled": false`.
 
-Under Dot's own, **From open collections** (item 2286) holds 53 more, from two collections of profiles people wrote for
+Under Dot's own, **From open collections** (item 2286) holds 52 more, from two collections of profiles people wrote for
 xAI's Grok Bot and shared under an open licence: 33 of Cobus Greyling's
-[grok-bot-templates](https://github.com/cobusgreyling/grok-bot-templates) (MIT; ids `gbt-…`) and 20 of mergisi's
+[grok-bot-templates](https://github.com/cobusgreyling/grok-bot-templates) (MIT; ids `gbt-…`) and 19 of mergisi's
 [awesome-grokbot](https://github.com/mergisi/awesome-grokbot) (CC0 1.0; ids `agb-…`), each read at a pinned commit by
 `scripts/build_template_catalogue.py` into `src/dotagent/agent/template_catalogue.json`, whose notice is
 `LICENSE-template-catalogue.txt` beside it. Left out: the jobs Dot ships a template of its own for (by id or name), the
 ones about Grok Bot itself (its template foundry, installer, fleet router, memory gardener, share sanitizer, roster
 coach and team coach), and awesome-grokbot's bots that grok-bot-templates has too (27 by id, 8 under another name),
-whose instructions are the shorter. Grok Bot's own marketplace is not among them: its terms ask each creator's
+whose instructions are the shorter, and awesome-grokbot's SEO Pages, whose job is the Search Console connector Dot
+no longer lists (item 3416). Grok Bot's own marketplace is not among them: its terms ask each creator's
 permission to copy a bot's configuration. The catalogue stands in a fold per category (Productivity, Sales, Marketing,
 Customer support, Operations, Product, Engineering, Research, Personal), closed, whose cards are drawn when it is first
 opened; the search above both lists looks in each bot's name, role, category and source, shows a fold's count of what
