@@ -13,19 +13,23 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.llm.types import ToolCall, assistant_message, tool_message, user_message
 from dotagent.store.bot_names import name_refusal
-from dotagent.store.models import AgentRecord, RunRecord, TeamRecord
+from dotagent.store.models import AgentRecord, EventRecord, RunRecord, TeamRecord
 from dotagent.tools.context import DelegateOutcome
 from dotagent.tools.team import (
     CREATE_AGENT_TOOL,
+    CREATE_TEAM_TOOL,
     GROUP_CONVERSATION_CHARS,
     MESSAGE_AGENT_TOOL,
     agent_tools,
     build_team_tools,
+    check_team_name,
+    check_team_refusals,
     find_agent,
     group_conversation,
     group_opening,
     late_reply_opening,
     render_reply,
+    resolve_team_members,
 )
 
 SCOUT: AgentRecord = AgentRecord(
@@ -281,3 +285,53 @@ def test_only_a_reply_that_sends_agents_their_parts_runs_as_many_at_once() -> No
     assert step_parallelism((send, read), 8, 4) == 4
     assert step_parallelism((read, read), 8, 4) == 4
     assert step_parallelism((), 8, 4) == 4
+
+
+def _tool_result_event(tool: str, *, ok: bool, event_id: int = 1) -> EventRecord:
+    return EventRecord(id=event_id, run_id="run_1", ts=1.0, kind="tool_result", data={"tool": tool, "ok": ok})
+
+
+def test_check_team_refusals_stops_at_three_refused_create_team_calls() -> None:
+    """Item 3320: only refused create_team results count toward the per-run limit."""
+    under: list[EventRecord] = [
+        _tool_result_event(CREATE_TEAM_TOOL, ok=False, event_id=1),
+        _tool_result_event(CREATE_TEAM_TOOL, ok=True, event_id=2),
+        _tool_result_event(CREATE_AGENT_TOOL, ok=False, event_id=3),
+        _tool_result_event(CREATE_TEAM_TOOL, ok=False, event_id=4),
+    ]
+    check_team_refusals(under)
+    at_limit: list[EventRecord] = [*under, _tool_result_event(CREATE_TEAM_TOOL, ok=False, event_id=5)]
+    with pytest.raises(ToolInputError) as refused:
+        check_team_refusals(at_limit)
+    assert "create_team was refused 3 times in this run" in refused.value.message
+    assert refused.value.context == {"refused": "3"}
+
+
+def test_resolve_team_members_deduplicates_and_rejects_unknown_or_too_few() -> None:
+    """Item 3320: member resolution preserves order, deduplicates by id, and reports unknown agents first."""
+    writer: AgentRecord = SCOUT.model_copy(update={"id": "agt_2", "name": "Writer"})
+    assert resolve_team_members(["writer", "Scout", "agt_2"], [SCOUT, writer]) == (writer, SCOUT)
+    with pytest.raises(ToolInputError) as unknown:
+        resolve_team_members(["Scout", " Ghost "], [SCOUT, writer])
+    expected = "no agent has the name Ghost; make it with create_agent first. The agents: Scout, Writer"
+    assert unknown.value.message == expected
+    assert unknown.value.context == {"agents": "Ghost"}
+    with pytest.raises(ToolInputError) as empty:
+        resolve_team_members(["Ghost"], [])
+    assert empty.value.message == "no agent has the name Ghost; make it with create_agent first. The agents: none"
+    with pytest.raises(ToolInputError) as alone:
+        resolve_team_members(["Scout", "scout"], [SCOUT, writer])
+    assert alone.value.message == "a team has two agents at least"
+    assert alone.value.context == {"agents": "Scout"}
+
+
+def test_check_team_name_rejects_existing_name_ignoring_case() -> None:
+    """Item 3320: team names are compared case-insensitively."""
+    existing = TeamRecord(
+        id="team_1", name="Launch team", purpose="", agents=("agt_1", "agt_2"), created_at=1.0, ready_team=None
+    )
+    check_team_name("Editorial", [existing])
+    with pytest.raises(ToolInputError) as dup:
+        check_team_name("launch TEAM", [existing])
+    assert dup.value.message == "a team has that name already; choose another"
+    assert dup.value.context == {"team": "launch TEAM"}
