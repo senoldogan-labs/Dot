@@ -24,7 +24,6 @@ src/dotagent/channels/imessage.py::IMessageChannel._handle	17
 src/dotagent/channels/pictures.py::Pictures._paths_in	11
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
-src/dotagent/claude_code/stream.py::_stream_event	13
 src/dotagent/cli_ui.py::TerminalUi.handle	32
 src/dotagent/codemode/tool.py::_headline	11
 src/dotagent/config_edit.py::_array_end	11
@@ -32,7 +31,6 @@ src/dotagent/desktop/actions.py::_on_the_mac	17
 src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/ax.py::wait_until_quiet	11
 src/dotagent/desktop/safety.py::assess_step	13
-src/dotagent/evals/checks.py::describe_check	15
 src/dotagent/importers/json5.py::_Reader._number	11
 src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
@@ -47,7 +45,6 @@ src/dotagent/opencode/run.py::_Follow.tool	14
 src/dotagent/plugins/gallery.py::unpack	13
 src/dotagent/policy/drafting.py::rule_from_draft	14
 src/dotagent/policy/shell.py::_applescript_findings	11
-src/dotagent/policy/shell.py::_assess_command_body	47
 src/dotagent/policy/shell.py::_assess_git	12
 src/dotagent/policy/shell.py::_assess_reader	14
 src/dotagent/policy/shell.py::_assess_simple	13
@@ -92,7 +89,6 @@ src/dotagent/tools/files.py::_search_files_tool	11
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/mcp.py::_register	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
-src/dotagent/tools/page_files.py::_srcset_urls	11
 src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_tls	11
 src/dotagent/tools/recon.py::technology	11
