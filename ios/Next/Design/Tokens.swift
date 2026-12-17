@@ -150,6 +150,8 @@ enum Metric {
     /// The face at the head of a chat (item 2997).
     static let heroFace: CGFloat = 72
     static let floatingControl: CGFloat = 38.5
+    /// Dot's mascot in the middle of a chat's header, in its round glass (item 3273).
+    static let headerMascot: CGFloat = 40
     static let bubbleFraction: CGFloat = 0.85
     /// Dot's bubble may be wider than the owner's: its answers are longer, and fewer lines read faster (item 2122).
     static let answerBubbleFraction: CGFloat = 0.92

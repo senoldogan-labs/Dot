@@ -159,6 +159,7 @@ struct TeamNewChat: View {
                     LoadedPage(state: state, macPlace: teamsOnTheMac, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
                 .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, library: nil, call: nil, sendResult: nil, mascot: nil) } }
+                .toolbarBackground(.hidden, for: .navigationBar)
             }
         }
         .task { await load() }
