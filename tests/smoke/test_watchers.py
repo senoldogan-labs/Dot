@@ -6,7 +6,8 @@ take. The accounts are a list: their sign-in is tested in ``test_oauth_accounts.
 
 What it holds: the first look tells nothing; a mail that fits is told within the interval, once, and one that does not
 fit, one already read and one the model could not judge are as the brief says; a restart neither repeats nor misses;
-the hour's limit and the look's limit; a failing watcher says so on its row and the others look on; GitHub's
+the hour's limit and the look's limit, what a flood left unjudged taken by the next look; a failing watcher says so
+on its row, is told once and its recovery once, and the others look on; GitHub's
 notifications and the calendar's events; the run a watcher starts is the owner's goal, untrusted from its start, in
 the default approval mode; the emergency stop; and the routes."""
 
@@ -607,18 +608,26 @@ async def test_a_flood_is_judged_up_to_the_limit_of_a_look_and_the_row_says_what
     await _look(runtime, manager, str(watcher["id"]), 0)
     WORLD.gmail = [_mail(f"f{number}", _LANDLORD, f"Rent {number}", NOW + 10 + number) for number in range(6)]
     outcome: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 60)
-    # The newest four are judged (the limit of a look is four here); the two oldest are not, and are not told.
+    # The oldest four are judged (the limit of a look is four here); the two newest are not, and are not told yet.
     assert len(MODEL.questions) == 4
-    assert "2 not judged, too many at once" in outcome.summary
+    assert "2 not judged, too many at once, left for the next look" in outcome.summary
     assert told.texts() == [
+        "Mr Stone: Rent 0 (it is about your landlord)",
+        "Mr Stone: Rent 1 (it is about your landlord)",
         "Mr Stone: Rent 2 (it is about your landlord)",
-        "Mr Stone: Rent 3 (it is about your landlord)",
-        "Mr Stone: Rent 4 (it is about your landlord)",
         "and 1 more",
     ]
-    # What was left unjudged was handled all the same: it is not asked about or told at the next look.
-    later: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 400)
-    assert (later.found, later.told) == (0, 0) and len(MODEL.questions) == 4
+    # What was left unjudged was not handled: the next look judges and tells it (item 3130). It looks after the
+    # hour, since this fixture tells three an hour and the first look used all three.
+    later: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 3700)
+    assert (later.found, later.told) == (2, 2) and len(MODEL.questions) == 6
+    assert told.texts()[-2:] == [
+        "Mr Stone: Rent 4 (it is about your landlord)",
+        "Mr Stone: Rent 5 (it is about your landlord)",
+    ]
+    # And then nothing is told twice.
+    done: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 4100)
+    assert (done.found, done.told) == (0, 0) and len(MODEL.questions) == 6
 
 
 # ----------------------------------------------------------------------------------- a look that stalls or is cut
@@ -841,6 +850,8 @@ async def test_a_watcher_that_fails_says_so_on_its_row_and_the_others_look_on(
     assert broken.state.error is not None and "nobody@example.com" in broken.state.error
     assert broken.state.next_look_at >= NOW + 300 and not broken.state.primed
     assert (await _state(runtime, str(sound["id"]))).state.primed
+    # The dead watcher is told once, not only shown on its row (item 3130).
+    assert len(told.texts()) == 1 and told.texts()[0].startswith("could not look:")
     rows: dict[str, JsonObject] = {row["name"]: row for row in (await client.get("/api/watchers")).json()}
     assert "nobody@example.com" in rows["Nobody"]["error"] and rows["Landlord"]["error"] is None
     # It tries again later, and a mended account clears the row.
@@ -851,6 +862,8 @@ async def test_a_watcher_that_fails_says_so_on_its_row_and_the_others_look_on(
     finally:
         runtime.accounts.signed.pop()
     assert (await _state(runtime, str(lost["id"]))).state.error is None
+    # Its recovery is told once too, and the retries in between told nothing more.
+    assert told.texts()[-1] == "it looks again: the failure above has cleared" and len(told.texts()) == 2
 
 
 async def test_a_look_that_cannot_reach_its_provider_fails_with_its_words_and_no_secret(
