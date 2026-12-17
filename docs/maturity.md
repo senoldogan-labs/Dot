@@ -26,8 +26,9 @@ app Dot Next with its pages, chart cards, products row and contacts search, and 
 every row below that says unproven: proof checks, custom providers, flight search, the ten added connectors
 (Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid, Railway, Otter.ai, Ahrefs), `mcp_resource`,
 loading a browser extension, Safari read and act, the Cua background driver, objectives,
-webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, and making
-pictures.
+webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
+pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
+and pages shown in chat.
 Proven but with gaps a row names: the watchers' GitHub kind and
 run action, the iPhone's location.
 
@@ -63,8 +64,8 @@ content of a run is copied here, only counts and dates.
 | Python with Dot's tools (`code_run`) | 2026-11-25 | 1 successful call | One call is thin proof |
 | Videos (`watch_video`) | 2026-11-23 | 1 successful call | One call is thin proof |
 | Notices to the owner over iMessage | 2026-11-25 | 20 notices sent, the newest on 2026-11-25 | Messages the owner sends to Dot over iMessage are not in this record |
-| Morning brief | 2026-11-09 | Its schedule's last firing ended done | Switched off by the owner since |
-| Evening check-in | 2026-11-08 | Its schedule's last firing ended done | Switched off by the owner since |
+| Morning brief | unproven | Last proven 2026-11-09, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
+| Evening check-in | unproven | Last proven 2026-11-08, when its schedule's last firing ended done; not proven again since (item 3133) | **Experimental.** Switched off by the owner since |
 | The owner's iPhone (`phone_*` tools) | unproven | Only `phone_status` answered (2026-11-24); notices since say WebDriverAgent cannot be reached | **Experimental.** No tap, type or screen of the phone on record |
 | Watchers | 2026-12-03 | 4 tells by the owner's 2 mail and 2 calendar watchers, 2026-12-01 to 03 (notice runs `run_mx4r1c2c_bfd2af`, `run_mx61ja2k_195431`, `run_mx62jx6v_62c38e`, `run_mx76qvqe_4a77b4`); the calendar's came 15 minutes before its event | The GitHub kind and the run action are not on record |
 | Dot's own initiative | 2026-12-03 | 11 initiative runs, 2026-12-01 to 03: 9 finished their work (`run_mx43rgxd_8f740b` the first, `run_mx774b5k_132e02` the newest search for work) and 2 ended waiting for the owner's word (`run_mx50rrqm_e52e2f`, `run_mx78as9z_495cec`); none failed | |
@@ -100,6 +101,13 @@ content of a run is copied here, only counts and dates.
 | Charts and product cards (`show_cards`, items 1967 and 2123) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Talk to Dot (item 2652) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Making pictures (`generate_image`, item 1969) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
+| One-time codes from Mail and Messages (`code_fetch`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Recon (`recon`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Security scan (`security_scan`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Solving human checks (`browser_captcha`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Skills (`skill`, `skill_save`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Plugins | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
+| Pages shown in chat (`show_page`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
 <!-- maturity:end -->
 
 ## What Dot could not do

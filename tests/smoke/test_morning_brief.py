@@ -44,6 +44,7 @@ from dotagent.plugins.gallery import GALLERY_MARKER, GalleryMarker
 from dotagent.plugins.scout_types import Candidate, ScoutState
 from dotagent.plugins.types import MANIFEST_DIR
 from dotagent.proactive.brief import BRIEF_LISTED_GOAL, BRIEF_NAME, BriefFiring, is_brief, prepare
+from dotagent.proactive.checkin import CHECKIN_LISTED_GOAL, CHECKIN_NAME
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_RUN_ENDED_EVENT
 from dotagent.scheduler.runner import Scheduler
@@ -1123,3 +1124,32 @@ async def test_the_evening_check_in_card_switches_it_on_at_its_time_on_a_desktop
                 await page.close()
         finally:
             await browser.close()
+
+
+async def test_the_check_in_says_so_when_its_schedule_runs_at_times_its_card_cannot_show(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 3133 (audit #1959 F15): the brief's card has said since item 609 when its schedule was set elsewhere at
+    times the card cannot show; the check-in's never did, so a check-in moved in the list (here to Sundays) still
+    read as every day at the card's time, on the web and on the phone, and saving the card replaced it unseen."""
+    await _no_schedules(runtime)
+    saved: httpx.Response = await client.put("/api/checkin", json={"enabled": True, "time": "18:00", "days": "every"})
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["custom"], saved.json()["cron"]) == (False, "0 18 * * *")
+    elsewhere: JsonObject = {
+        "name": CHECKIN_NAME,
+        "goal": CHECKIN_LISTED_GOAL,
+        "cron": "30 19 * * 0",
+        "at": None,
+        "mode": "research",
+        "model": None,
+        "effort": None,
+        "approvals": None,
+        "goal_mode": None,
+        "timezone": None,
+        "enabled": True,
+    }
+    changed: httpx.Response = await client.patch(f"/api/schedules/{saved.json()['schedule_id']}", json=elsewhere)
+    assert changed.status_code == 200, changed.text
+    view: JsonObject = (await client.get("/api/checkin")).json()
+    assert (view["custom"], view["cron"]) == (True, "30 19 * * 0")

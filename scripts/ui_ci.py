@@ -2,10 +2,10 @@
 
 The browser tests (browser.yml), the iPhone app's UI tests (ios.yml) and the offline smoke tests on macOS
 (smoke-macos.yml) run every night. The owner's decision of 2026-12-09 replaces the night-only rule of item 2723: a break
-must show before a merge, not the next morning, because merges broke `main` for days. The browser tests are the part
-the owner's Mac runs before each merge (item 3040, scripts/merge_pr.py and scripts/browser_local.py): GitHub would have
-spent about 4,000 macOS runner-minutes a day on them against five runners, and queued every merge for hours. GitHub
-keeps what the Mac cannot do on its own quickly: the iPhone compile and UI tests, and the smoke tests on macOS. Each of
+must show before a merge, not the next morning, because merges broke `main` for days. The browser tests run only at
+night since item 3190 (the owner's decision of 2026-12-17: the phone is Dot's only surface); the Mac ran them before
+each merge from item 3040 until then. GitHub runs before a merge the iPhone compile and UI tests, and the smoke tests
+on macOS. Each of
 those two workflows starts for every pull request, asks this script in a Linux `select` job, and runs its macOS jobs for
 what the script names alone: a change that touches no iPhone or macOS-facing file selects nothing, and the run is the
 one Linux job. `scripts/merge_pr.py` waits for the selected runs (:func:`touches`).
