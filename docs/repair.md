@@ -15,7 +15,9 @@ answered as a failure). A problem's placeholders read as words (item 932).
 ## The look
 
 Each night at `[repair] time` (in `[scheduler] timezone`; `"off"` leaves **Look now** alone) Dot reads its record since
-the last look (the week before, the first time) into the book (kv `repair.book`), and, for each problem that is now
+the last look (the week before, the first time) into the book (kv `repair.book`). A night whose time passed while
+Dot was off is caught up once when Dot starts again (item 3286), and older nights that collapse into that look are
+logged as missed. For each problem that is now
 open and has been seen `least_seen` times (2) or more but was not before, tells you by the push, the page and iMessage:
 *Dot noticed a problem of its own*, with the first few problems' words and how many more. A problem seen again after it
 was told says nothing new.

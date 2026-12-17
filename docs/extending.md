@@ -80,7 +80,8 @@ same asks as anything else the run does ([Safety](safety.md)).
 **Proposed for you** (items 710-712) stands at the top of Settings › Plugins. By default Dot checks for new plugins
 and updates on Mondays at 03:30 in `[scheduler] timezone`. Set `[scout] time` to a weekday and time such as
 `"Fri 03:30"` for a different weekly schedule, a time such as `"03:30"` for a daily look, or `"off"` to stop
-scheduled looks. Existing time settings still apply.
+scheduled looks. Existing time settings still apply. A scheduled look whose time passed while Dot was off is
+caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
 Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
 title shows the last look and its outcome. Proposals the review refused appear under the cards with the reason.

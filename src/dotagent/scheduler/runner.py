@@ -100,7 +100,15 @@ from dotagent.scheduler.recovery import (
     started_stored,
     supersede_stored,
 )
-from dotagent.scheduler.timing import DAILY_OFF, MissedFirings, daily_due, format_local, newest_missed, next_firing
+from dotagent.scheduler.timing import (
+    DAILY_OFF,
+    MissedFirings,
+    daily_cron,
+    daily_due,
+    format_local,
+    newest_missed,
+    next_firing,
+)
 from dotagent.scheduler.watch import QUIET_STATUS as WATCH_QUIET_STATUS
 from dotagent.scheduler.watch import (
     Looked,
@@ -222,6 +230,25 @@ def _log_missed(record: ScheduleRecord, missed: int, due: float, newest: float, 
         )
 
 
+def _log_daily_missed(job: str, cron: str, anchor: float, now: float, zone: ZoneInfo) -> None:
+    """Log the slots of a daily job that do not run (item 3286), as a schedule's missed firings are logged (item
+    3252): the newest slot due since ``anchor`` starts now, late, and the older ones collapse into it, named in the
+    log with how many, when the oldest and newest were due, and why, never silently."""
+    first: float | None = next_firing(cron, anchor, zone)
+    if first is None or first > now:
+        return
+    missed: MissedFirings = newest_missed(cron, first, now, zone)
+    if missed.older:
+        log.warning(
+            "daily_job_missed",
+            job=job,
+            missed=missed.older,
+            due_at=first,
+            newest_due_at=missed.newest,
+            reason="collapsed_into_newest",
+        )
+
+
 def firing_words(record: ScheduleRecord) -> tuple[OwnerWord, ...]:
     """What a firing of ``record`` carries as the owner's words (item 2611): the goal of a schedule the owner made; for
     one a run made, the owner's words that run held when it made it, never its goal, which is the run's wording and may
@@ -309,15 +336,16 @@ class Scheduler:
         self._next_late_start: float = float("-inf")
         self._watchers: set[asyncio.Task[None]] = set()
         self._loop: asyncio.Task[None] | None = None
-        # The plugin scout (item 711) runs at its configured weekly or daily time.
-        self._scouted_from: float = time.time()
+        # The plugin scout (item 711) runs at its configured weekly or daily time: the last attempt of this process,
+        # as the health report's is; the anchor is its last run, or the process start with none.
+        self._scouted_from: float = 0.0
         self._scouting: asyncio.Task[None] | None = None
         self._store_maintained_from: float = time.time()
         self._maintaining_store: asyncio.Task[None] | None = None
         # The manager review of the team (item 2068), when the owner turned it on.
         self._team_reviewing: asyncio.Task[None] | None = None
         # The look at Dot's own problems (items 921, 2727), timed like the plugin scout.
-        self._looked_from: float = time.time()
+        self._looked_from: float = 0.0
         self._looking: asyncio.Task[bool] | None = None
         # The local pull request reviewer (item 2428): a pass every [pr_review] interval_minutes, one at a time.
         self._pr_reviewed_from: float = float("-inf")
@@ -336,7 +364,7 @@ class Scheduler:
         # Dot's own initiative (item 715): its runs while the Mac is idle, started from the tick.
         self._initiative: Initiative = Initiative(runtime, manager)
         # The day's check and update of the programs Dot runs (item 2488), timed like the scout.
-        self._updates_from: float = time.time()
+        self._updates_from: float = 0.0
         self._updating: asyncio.Task[None] | None = None
         # What was logged of a state file of the updates that cannot be read, so that it is logged once.
         self._updates_unreadable: str = ""
@@ -718,12 +746,13 @@ class Scheduler:
             return
         if self._looking is not None and not self._looking.done():
             return
-        if not daily_due(config.time, self._looked_from, now, self._zone):
+        if self._looked_from and not daily_due(config.time, self._looked_from, now, self._zone):
             return
         kept: Book = read_book(await self._runtime.store.kv_get(BOOK_KEY))
-        anchor: float = max(self._looked_from, 0.0 if kept.looked_at is None else kept.looked_at)
+        anchor: float = max(self._looked_from, PROCESS_STARTED_AT if kept.looked_at is None else kept.looked_at)
         if not daily_due(config.time, anchor, now, self._zone):
             return
+        _log_daily_missed("repair_look", daily_cron(config.time), anchor, now, self._zone)
         self._looked_from = now
         self.look_now()
 
@@ -786,8 +815,9 @@ class Scheduler:
         return not self._manager.active_run_ids() and not self._night_jobs()
 
     async def _update_programs_if_due(self, now: float) -> None:
-        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or this scheduler's
-        start), check the programs Dot runs and install what is due (:func:`~dotagent.updates.daily.check_and_install`);
+        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or, with none, this
+        process's start), check the programs Dot runs and install what is due
+        (:func:`~dotagent.updates.daily.check_and_install`);
         between checks, install what the last one found due once Dot is idle. One at a time; none starts while the
         emergency stop is engaged, and one under way finishes its install, its check and its going back."""
         config: UpdatesConfig = self._runtime.config.updates
@@ -804,8 +834,9 @@ class Scheduler:
                 log.error("updates_state_unreadable", error=error.message, context=error.context)
             return
         self._updates_unreadable = ""
-        anchor: float = max(self._updates_from, before.checked_at if before is not None else 0.0)
+        anchor: float = max(self._updates_from, PROCESS_STARTED_AT if before is None else before.checked_at)
         if daily_due(config.time, anchor, now, self._zone):
+            _log_daily_missed("program_update", daily_cron(config.time), anchor, now, self._zone)
             self._updates_from = now
             self._updating = asyncio.create_task(self._check_programs(before, now), name="program-updates")
         elif config.auto and before is not None and due(before) and await self._idle_for_updates():
@@ -855,14 +886,16 @@ class Scheduler:
         cron: str | None = self._runtime.config.scout.cron
         if cron is None:
             return
-        firing: float | None = next_firing(cron, self._scouted_from, self._zone)
+        if self._scouted_from:
+            attempted: float | None = next_firing(cron, self._scouted_from, self._zone)
+            if attempted is None or attempted > now:
+                return
+        last: ScoutState = await scout_service.load(self._runtime.store)
+        anchor: float = max(self._scouted_from, PROCESS_STARTED_AT if last.last_run is None else last.last_run)
+        firing: float | None = next_firing(cron, anchor, self._zone)
         if firing is None or firing > now:
             return
-        last: ScoutState = await scout_service.load(self._runtime.store)
-        if last.last_run is not None and last.last_run >= firing:
-            firing = next_firing(cron, last.last_run, self._zone)
-            if firing is None or firing > now:
-                return
+        _log_daily_missed("plugin_scout", cron, anchor, now, self._zone)
         self._scouted_from = now
         if scout_service.running(self._runtime):
             # A look the owner started (Look now) counts as this firing.
