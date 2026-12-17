@@ -577,6 +577,54 @@ def _with_notes(text: str, files: tuple[Incoming, ...], unread: int) -> str:
     return f"{said}\n\n{UNREAD_NOTE}".strip() if unread else said
 
 
+@dataclass(frozen=True, slots=True)
+class _LetGo:
+    """Why a row is let go before intake, and how the log records it (``reason is None`` logs nothing)."""
+
+    reason: str | None = None
+    warning: bool = False
+    fields: tuple[tuple[str, object], ...] = ()
+
+
+def _row_drop(row: Row) -> _LetGo | None:
+    """Why ``row`` is dropped on its own shape (rich content, empty link preview, or Dot's mark), or ``None``."""
+    if row.balloon is not None and row.balloon != URL_BALLOON:
+        # Rich content (a sticker, an app, a payment) is never a command, whatever words it carries.
+        return _LetGo(reason="rich content", fields=(("balloon", row.balloon),))
+    if row.balloon == URL_BALLOON and not row.text:
+        # A link preview whose link cannot be read has nothing to run, and is no attachment to tell the owner of.
+        return _LetGo(reason="a link preview with no link")
+    if row.text is not None and marked(row.text):
+        return _LetGo()
+    return None
+
+
+def _has_attachment(row: Row) -> bool:
+    """Whether ``row`` carries a file the owner sent: a link preview's page picture is none."""
+    return row.attachment and row.balloon != URL_BALLOON
+
+
+def _needs_owner_check(verdict: Verdict) -> bool:
+    """Whether ``verdict`` is checked against Dot's own runs: a stop message always stops a run."""
+    return isinstance(verdict, Accept) and not is_stop(verdict.text)
+
+
+def _apply_refusal(verdict: Verdict, refused: str | None) -> Verdict:
+    """Turn ``verdict`` into a notice when the row may be a run's own, else keep it as is."""
+    return verdict if refused is None else Tell(refused)
+
+
+def _log_let_go(rowid: int, drop: _LetGo) -> None:
+    """Log why ``rowid`` was let go with its exact level and fields; a silent drop logs nothing."""
+    if drop.reason is None:
+        return
+    fields: dict[str, object] = dict(drop.fields)
+    if drop.warning:
+        log.warning("imessage_message_let_go", rowid=rowid, reason=drop.reason, **fields)
+        return
+    log.info("imessage_message_let_go", rowid=rowid, reason=drop.reason, **fields)
+
+
 class IMessageChannel:
     """The channel of the owner's conversation with themselves, or with their iPhone's Apple ID (item 595). ``script``
     runs AppleScript (``run_osascript``; a test gives its own), ``db`` is the Messages database, ``timeout_s`` how long
@@ -860,79 +908,77 @@ class IMessageChannel:
         return ENGLISH if self._language is None else self._language.words()
 
     async def _handle(self, row: Row, receive: Receive) -> None:
-        if row.balloon is not None and row.balloon != URL_BALLOON:
-            # Rich content (a sticker, an app, a payment) is never a command, whatever words it carries.
-            log.info("imessage_message_let_go", rowid=row.rowid, reason="rich content", balloon=row.balloon)
-            return
-        if row.balloon == URL_BALLOON and not row.text:
-            # A link preview whose link cannot be read has nothing to run, and is no attachment to tell the owner of.
-            log.info("imessage_message_let_go", rowid=row.rowid, reason="a link preview with no link")
-            return
-        if row.text is not None and marked(row.text):
-            return
-        if self._dots_own_words(row):
-            # The mark was lost on the way (Messages kept no zero-width space): the row is still Dot's, and the log
-            # says so, since every message of Dot's read later, after a restart, would then be a command.
-            log.warning("imessage_message_let_go", rowid=row.rowid, reason="the words of a message of Dot's, unmarked")
-            return
-        if self._dots_own_picture(row):
-            log.info("imessage_message_let_go", rowid=row.rowid, reason="a picture of Dot's own")
-            return
-        if self._dots_own_link(row):
-            log.info("imessage_message_let_go", rowid=row.rowid, reason="a link of Dot's own")
-            return
-        original: int | None = self._copy_of(row)
-        if original is not None:
-            log.info(
-                "imessage_message_let_go",
-                rowid=row.rowid,
-                reason="the copy of a message read a moment before",
-                copy_of=original,
-            )
+        drop: _LetGo | None = self._pre_intake_drop(row)
+        if drop is not None:
+            _log_let_go(row.rowid, drop)
             return
         # A link preview shows the picture of a page, and Messages may flag its row as holding an attachment: that is
         # no file the owner sent, and a message with a link would else be told to the run, and to the owner, as one
         # that came with a file.
-        attached: bool = row.attachment and row.balloon != URL_BALLOON
-        verdict: Verdict = self._intake.judge(row.text, row.sent_at, attached, self._clock())
-        # What would be run is first checked against what Dot's own runs may have written (item 572), but for the one
-        # message that only stops a run: Dot stops when told to, whoever may have told it. That is a whole message of
-        # the stop words (``/stop``, ``stop``, ``dur``, ``durdur``, item 611).
-        refused: str | None = None
-        if isinstance(verdict, Accept) and not is_stop(verdict.text):
-            refused = await self._not_the_owners(row)
-            if refused is not None:
-                verdict = Tell(refused)
-        if self._language is not None and row.text and refused is None:
-            # The owner's words tell the language Dot answers in (item 805), also when they are not run; a row that may
-            # be a run's own does not (the review).
-            await self._language.hear(row.text)
+        attached: bool = _has_attachment(row)
+        verdict: Verdict = await self._judge_row(row, attached)
         match verdict:
             case Accept(text):
-                files: tuple[Incoming, ...] = ()
-                if attached and not is_stop(text):
-                    read: tuple[tuple[Incoming, ...], int] | None = await self._files_of(row, text)
-                    if read is None:
-                        return
-                    files, unread = read
-                    text = _with_notes(text, files, unread)
-                if row.chat != self._state.reply_to:
-                    await self._keep(reply_to=row.chat)
-                log.info(
-                    "imessage_message_read",
-                    rowid=row.rowid,
-                    chars=len(text),
-                    received=row.received,
-                    attachment=attached,
-                    files=len(files),
-                )
-                command: SeenCommand = self._watch.took(row.rowid, self._clock())
-                await receive(text, files)
-                await self._store.kv_set(COMMAND_KEY, command.model_dump_json())
+                await self._deliver(row, text, attached, receive)
             case Tell(notice):
                 await self._reply(row.chat, notice)
             case Skip(reason):
                 log.info("imessage_message_let_go", rowid=row.rowid, reason=reason)
+
+    def _pre_intake_drop(self, row: Row) -> _LetGo | None:
+        """Why ``row`` is let go before intake (its shape, Dot's own echoes, or a duplicate row), or ``None``."""
+        drop: _LetGo | None = _row_drop(row)
+        if drop is not None:
+            return drop
+        if self._dots_own_words(row):
+            # The mark was lost on the way (Messages kept no zero-width space): the row is still Dot's, and the log
+            # says so, since every message of Dot's read later, after a restart, would then be a command.
+            return _LetGo(reason="the words of a message of Dot's, unmarked", warning=True)
+        if self._dots_own_picture(row):
+            return _LetGo(reason="a picture of Dot's own")
+        if self._dots_own_link(row):
+            return _LetGo(reason="a link of Dot's own")
+        original: int | None = self._copy_of(row)
+        if original is not None:
+            return _LetGo(reason="the copy of a message read a moment before", fields=(("copy_of", original),))
+        return None
+
+    async def _judge_row(self, row: Row, attached: bool) -> Verdict:
+        """Judge ``row`` through intake, check against Dot's own runs, and update spoken language for owner words."""
+        verdict: Verdict = self._intake.judge(row.text, row.sent_at, attached, self._clock())
+        # What would be run is first checked against what Dot's own runs may have written (item 572), but for the one
+        # message that only stops a run: Dot stops when told to, whoever may have told it. That is a whole message of
+        # the stop words (``/stop``, ``stop``, ``dur``, ``durdur``, item 611).
+        refused: str | None = await self._not_the_owners(row) if _needs_owner_check(verdict) else None
+        verdict = _apply_refusal(verdict, refused)
+        if self._language is not None and row.text and refused is None:
+            # The owner's words tell the language Dot answers in (item 805), also when they are not run; a row that may
+            # be a run's own does not (the review).
+            await self._language.hear(row.text)
+        return verdict
+
+    async def _deliver(self, row: Row, text: str, attached: bool, receive: Receive) -> None:
+        """Read any attached files for an accepted row, update reply state, log, and hand the command to ``receive``."""
+        files: tuple[Incoming, ...] = ()
+        if attached and not is_stop(text):
+            read: tuple[tuple[Incoming, ...], int] | None = await self._files_of(row, text)
+            if read is None:
+                return
+            files, unread = read
+            text = _with_notes(text, files, unread)
+        if row.chat != self._state.reply_to:
+            await self._keep(reply_to=row.chat)
+        log.info(
+            "imessage_message_read",
+            rowid=row.rowid,
+            chars=len(text),
+            received=row.received,
+            attachment=attached,
+            files=len(files),
+        )
+        command: SeenCommand = self._watch.took(row.rowid, self._clock())
+        await receive(text, files)
+        await self._store.kv_set(COMMAND_KEY, command.model_dump_json())
 
     async def _files_of(self, row: Row, text: str) -> tuple[tuple[Incoming, ...], int] | None:
         """The files ``row`` brought, read for the run (item 806), waiting up to :data:`FILES_WAIT_S` for the ones
