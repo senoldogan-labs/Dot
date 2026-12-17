@@ -8662,11 +8662,16 @@ class Store:
         for row in rows:
             record: ScheduleRecord = _schedule(row)
             if command_unreadable(record):
-                await self._db.execute(
+                cursor = await self._db.execute(
                     "UPDATE schedules SET enabled = 0, next_run_at = NULL"
                     " WHERE id = ? AND command IS ? AND enabled = 1 AND next_run_at IS ?",
                     (record.id, row["command"], row["next_run_at"]),
                 )
+                if cursor.rowcount:
+                    # Its due slot and every later one do not run: named, never silently (item 3252).
+                    log.warning(
+                        "schedule_switched_off_unreadable_command", schedule_id=record.id, due_at=row["next_run_at"]
+                    )
             else:
                 due.append(record)
         await self._db.commit()

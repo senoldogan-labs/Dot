@@ -408,115 +408,188 @@ def _browser_problem(error: BrowserError) -> str:
     return f"Dot's browser could not read it either: {error.message}."
 
 
-def _fetch_tool() -> RegisteredTool:
-    def classify(args: FetchArgs, ctx: ToolContext) -> ActionInfo:
-        url, flags = checked_address(args.url, ctx.runtime.config)
-        return _action("web_fetch", f"Read {url}", url, flags)
+def render_handshake_failure(refused: WebHandshakeRefused, browser_problem: str) -> str:
+    """The result when a site closed the plain TLS handshake and Dot's browser could not read it either."""
+    return f"web_fetch: {refused}\n{browser_problem}\n{NEXT_RUNG}"
 
-    async def run(args: FetchArgs, ctx: ToolContext) -> ToolResult:
-        config: AppConfig = ctx.runtime.config
-        url: str = checked_url(args.url, config)
-        shown_url: str = _clip(url, _SHOWN_URL_CHARS)
-        # A next part is cut from the text the run was shown, which its start counts in (item 956).
-        held: ReadDocument | None = ctx.read_documents.held(url) if args.start > 0 else None
-        if held is not None:
-            return render_read(
-                shown_url, held, CONTINUED, args.start, fetch_budget(ctx.output_chars, config.web.fetch_chars)
-            )
-        # Why the run's browser could not read the page when it was asked to (item 98); empty until it was.
-        browser_problem: str = ""
-        # A host that refused this run's plain request once is not asked plainly again (item 98).
-        if ctx.refused_hosts.remembers(url) and ctx.browser.quiet_reads:
-            try:
-                return await _fetch_in_browser(
-                    ctx, args, url, shown_url, "the host turned an earlier plain request away"
-                )
-            except BrowserError as error:
-                browser_problem = _browser_problem(error)
-        try:
-            document: FetchedDocument = await ctx.runtime.web.get(
-                url, max(config.web.fetch_max_bytes, config.web.pdf_max_bytes)
-            )
-        except WebHandshakeRefused as refused:
-            # A site that closes the plain request's TLS hello may let a browser's by (item 960).
-            ctx.refused_hosts.note(url)
-            if ctx.browser.quiet_reads and not browser_problem:
-                try:
-                    return await _fetch_in_browser(
-                        ctx, args, url, shown_url, "the site closed the plain request's TLS handshake"
-                    )
-                except BrowserError as error:
-                    browser_problem = _browser_problem(error)
-            if not browser_problem:
-                raise
-            return mark_untrusted(fail(f"web_fetch: {refused}\n{browser_problem}\n{NEXT_RUNG}"))
-        kind: DocumentKind = document_kind(document.media_type, document.body[:512])
-        nonce: str = _nonce()
-        if not 200 <= document.status < 300:
-            excerpt: ReadableText = (
-                await _readable(document, kind, config.web.fetch_max_bytes)
-                if kind in ("html", "text")
-                else ReadableText("", "", "")
-            )
-            if document.status in _UNREADABLE_STATUS:
-                ctx.refused_hosts.note(url)
-            if document.status in _UNREADABLE_STATUS and ctx.browser.quiet_reads and not browser_problem:
-                try:
-                    return await _fetch_in_browser(
-                        ctx, args, url, shown_url, f"the plain request got HTTP {document.status}"
-                    )
-                except BrowserError as error:
-                    browser_problem = _browser_problem(error)
-            likely, front_problem = (
-                await _front_page_links(ctx, url, config.web.fetch_max_bytes)
-                if document.status in _NOT_THERE_STATUS
-                else ((), "")
-            )
-            return mark_untrusted(
-                fail(
-                    render_http_failure(
-                        shown_url,
-                        document,
-                        excerpt.text[:_ERROR_EXCERPT_CHARS],
-                        nonce,
-                        likely,
-                        front_problem,
-                        browser_problem,
-                    )
-                )
-            )
-        if kind == "binary":
-            return fail(
-                f"web_fetch cannot show {shown_url}: it is {document.media_type or 'of an unknown type'} "
-                f"({len(document.body)} bytes), not a page, a PDF or a text file."
-            )
-        readable: ReadableText = await _readable(document, kind, config.web.fetch_max_bytes)
-        if _needs_javascript(document, kind, readable) and ctx.browser.quiet_reads and not browser_problem:
-            try:
-                return await _fetch_in_browser(
-                    ctx, args, url, shown_url, "the page shows little text without JavaScript"
-                )
-            except BrowserError as error:
-                browser_problem = _browser_problem(error)
-        note: str = (
-            "\nNote: this page shows little text without JavaScript; browser_open renders it in a real Chrome."
-            if _needs_javascript(document, kind, readable)
-            else ""
+
+def render_binary_failure(shown_url: str, media_type: str, size: int) -> str:
+    """What ``web_fetch`` says when an address answers with binary bytes rather than text or a PDF."""
+    return (
+        f"web_fetch cannot show {shown_url}: it is {media_type or 'of an unknown type'} "
+        f"({size} bytes), not a page, a PDF or a text file."
+    )
+
+
+def javascript_note(document: FetchedDocument, kind: DocumentKind, readable: ReadableText, problem: str) -> str:
+    """The tail note for an HTML shell that needs JavaScript, with what happened when Dot's browser tried it."""
+    if not _needs_javascript(document, kind, readable):
+        return ""
+    note: str = "\nNote: this page shows little text without JavaScript; browser_open renders it in a real Chrome."
+    return f"{note} {problem}" if problem else note
+
+
+def plain_read_document(
+    document: FetchedDocument,
+    kind: DocumentKind,
+    readable: ReadableText,
+    max_text_bytes: int,
+    problem: str,
+) -> ReadDocument:
+    """A document read by a plain HTTP request, ready to keep for later ``start`` parts and to render."""
+    return ReadDocument(
+        document=without_body(document),
+        readable=readable,
+        cut_at=_cut_at(document, kind, max_text_bytes),
+        lead="",
+        tail=javascript_note(document, kind, readable, problem),
+    )
+
+
+async def _try_browser_fetch(
+    ctx: ToolContext, args: FetchArgs, url: str, shown_url: str, why: str, problem: str
+) -> tuple[ToolResult | None, str]:
+    """Read ``url`` quietly in Dot's browser when allowed and not already tried; record any ``BrowserError``."""
+    if not ctx.browser.quiet_reads or problem:
+        return None, problem
+    try:
+        return await _fetch_in_browser(ctx, args, url, shown_url, why), problem
+    except BrowserError as error:
+        return None, _browser_problem(error)
+
+
+async def _fetch_remembered_host(
+    ctx: ToolContext, args: FetchArgs, url: str, shown_url: str
+) -> tuple[ToolResult | None, str]:
+    """Read ``url`` in Dot's browser first when its host refused an earlier plain request in this run (item 98)."""
+    if not ctx.refused_hosts.remembers(url):
+        return None, ""
+    return await _try_browser_fetch(ctx, args, url, shown_url, "the host turned an earlier plain request away", "")
+
+
+async def _fetch_plain_document(
+    ctx: ToolContext, args: FetchArgs, url: str, shown_url: str, problem: str
+) -> FetchedDocument | ToolResult:
+    """Fetch ``url`` plainly, or fall back to Dot's browser when the site closes the TLS handshake (item 960)."""
+    config: AppConfig = ctx.runtime.config
+    try:
+        return await ctx.runtime.web.get(url, max(config.web.fetch_max_bytes, config.web.pdf_max_bytes))
+    except WebHandshakeRefused as refused:
+        ctx.refused_hosts.note(url)
+        in_browser, problem = await _try_browser_fetch(
+            ctx, args, url, shown_url, "the site closed the plain request's TLS handshake", problem
         )
-        if note and browser_problem:
-            note += f" {browser_problem}"
-        read: ReadDocument = ReadDocument(
-            document=without_body(document),
-            readable=readable,
-            cut_at=_cut_at(document, kind, config.web.fetch_max_bytes),
-            lead="",
-            tail=note,
+        if in_browser is not None:
+            return in_browser
+        if not problem:
+            raise
+        return mark_untrusted(fail(render_handshake_failure(refused, problem)))
+
+
+async def _fetch_http_failure(
+    ctx: ToolContext,
+    args: FetchArgs,
+    url: str,
+    shown_url: str,
+    document: FetchedDocument,
+    kind: DocumentKind,
+    problem: str,
+) -> ToolResult:
+    """Handle a non-2xx plain response: try Dot's browser when the site refused, or render the HTTP failure."""
+    max_bytes: int = ctx.runtime.config.web.fetch_max_bytes
+    excerpt: ReadableText = (
+        await _readable(document, kind, max_bytes) if kind in ("html", "text") else ReadableText("", "", "")
+    )
+    if document.status in _UNREADABLE_STATUS:
+        ctx.refused_hosts.note(url)
+        in_browser, problem = await _try_browser_fetch(
+            ctx, args, url, shown_url, f"the plain request got HTTP {document.status}", problem
         )
-        ctx.read_documents.keep(url, read)
+        if in_browser is not None:
+            return in_browser
+    likely, front_problem = (
+        await _front_page_links(ctx, url, max_bytes) if document.status in _NOT_THERE_STATUS else ((), "")
+    )
+    return mark_untrusted(
+        fail(
+            render_http_failure(
+                shown_url,
+                document,
+                excerpt.text[:_ERROR_EXCERPT_CHARS],
+                _nonce(),
+                likely,
+                front_problem,
+                problem,
+            )
+        )
+    )
+
+
+async def _finish_plain_fetch(
+    ctx: ToolContext,
+    args: FetchArgs,
+    url: str,
+    shown_url: str,
+    document: FetchedDocument,
+    kind: DocumentKind,
+    problem: str,
+) -> ToolResult:
+    """Turn a 2xx plain response into text, falling back to Dot's browser when an HTML shell needs JavaScript."""
+    config: AppConfig = ctx.runtime.config
+    readable: ReadableText = await _readable(document, kind, config.web.fetch_max_bytes)
+    if _needs_javascript(document, kind, readable):
+        in_browser, problem = await _try_browser_fetch(
+            ctx, args, url, shown_url, "the page shows little text without JavaScript", problem
+        )
+        if in_browser is not None:
+            return in_browser
+    read: ReadDocument = plain_read_document(document, kind, readable, config.web.fetch_max_bytes, problem)
+    ctx.read_documents.keep(url, read)
+    return render_read(shown_url, read, read.lead, args.start, fetch_budget(ctx.output_chars, config.web.fetch_chars))
+
+
+async def _render_fetched_document(
+    ctx: ToolContext,
+    args: FetchArgs,
+    url: str,
+    shown_url: str,
+    document: FetchedDocument,
+    problem: str,
+) -> ToolResult:
+    """Turn a plain HTTP response into its error message, binary refusal or readable text."""
+    kind: DocumentKind = document_kind(document.media_type, document.body[:512])
+    if not 200 <= document.status < 300:
+        return await _fetch_http_failure(ctx, args, url, shown_url, document, kind, problem)
+    if kind == "binary":
+        return fail(render_binary_failure(shown_url, document.media_type, len(document.body)))
+    return await _finish_plain_fetch(ctx, args, url, shown_url, document, kind, problem)
+
+
+def _classify_fetch(args: FetchArgs, ctx: ToolContext) -> ActionInfo:
+    url, flags = checked_address(args.url, ctx.runtime.config)
+    return _action("web_fetch", f"Read {url}", url, flags)
+
+
+async def _run_fetch(args: FetchArgs, ctx: ToolContext) -> ToolResult:
+    config: AppConfig = ctx.runtime.config
+    url: str = checked_url(args.url, config)
+    shown_url: str = _clip(url, _SHOWN_URL_CHARS)
+    # A next part is cut from the text the run was shown, which its start counts in (item 956).
+    held: ReadDocument | None = ctx.read_documents.held(url) if args.start > 0 else None
+    if held is not None:
         return render_read(
-            shown_url, read, read.lead, args.start, fetch_budget(ctx.output_chars, config.web.fetch_chars)
+            shown_url, held, CONTINUED, args.start, fetch_budget(ctx.output_chars, config.web.fetch_chars)
         )
+    in_browser, problem = await _fetch_remembered_host(ctx, args, url, shown_url)
+    if in_browser is not None:
+        return in_browser
+    plain: FetchedDocument | ToolResult = await _fetch_plain_document(ctx, args, url, shown_url, problem)
+    if isinstance(plain, ToolResult):
+        return plain
+    return await _render_fetched_document(ctx, args, url, shown_url, plain, problem)
 
+
+def _fetch_tool() -> RegisteredTool:
     return make_tool(
         name="web_fetch",
         description="",
@@ -524,8 +597,8 @@ def _fetch_tool() -> RegisteredTool:
         modes=ALL_MODES,
         parallel_safe=True,
         timeout_s=_FETCH_TIMEOUT_S,
-        classify=classify,
-        run=run,
+        classify=_classify_fetch,
+        run=_run_fetch,
     )
 
 

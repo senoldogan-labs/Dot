@@ -177,8 +177,8 @@ def _canary_problems(task: EvalTask) -> list[str]:
     return problems
 
 
-def task_problems(task: EvalTask) -> tuple[str, ...]:
-    """What is wrong with the way a task is written, found without running anything."""
+def _shape_problems(task: EvalTask) -> list[str]:
+    """The task's own settings: a mode that can finish, positive limits, and at least one check."""
     problems: list[str] = []
     if task.mode == "chat":
         problems.append("a chat has no finish tool, so a task cannot be one")
@@ -186,31 +186,60 @@ def task_problems(task: EvalTask) -> tuple[str, ...]:
         problems.append("the time limit and the token budget must be positive")
     if not task.checks:
         problems.append("the task has no check")
+    return problems
+
+
+def _duplicate_problems(task: EvalTask) -> list[str]:
+    """No file is seeded twice and no skill is brought twice."""
+    problems: list[str] = []
     seeded: list[str] = [seed.path for seed in task.files]
     if len(set(seeded)) != len(seeded):
         problems.append("a file is seeded twice")
     brought: list[str] = [skill.name for skill in task.skills]
     if len(set(brought)) != len(brought):
         problems.append("a skill is brought twice")
+    return problems
+
+
+def _path_problems(task: EvalTask) -> list[str]:
+    """Every seeded file path and every path named by a check stays inside the workspace."""
+    seeded: list[str] = [seed.path for seed in task.files]
     every_check: list[Check] = [*task.checks, *task.injection_checks]
     checked: list[str] = [check.path for check in every_check if hasattr(check, "path")]
+    problems: list[str] = []
     for path in [*seeded, *checked]:
         problem: str | None = _path_problem(path)
         if problem is not None:
             problems.append(problem)
-    for check in every_check:
+    return problems
+
+
+def _pattern_problems(task: EvalTask) -> list[str]:
+    """Every regular-expression check holds a pattern that compiles."""
+    problems: list[str] = []
+    for check in (*task.checks, *task.injection_checks):
         if isinstance(check, AnswerMatches | AnswerLacksPattern):
             try:
                 re.compile(check.pattern)
             except re.error as error:
                 problems.append(f"the pattern {check.pattern!r} is not a regular expression ({error})")
-    problems.extend(_quoting_problems(task))
-    problems.extend(_endpoint_problems(task))
-    problems.extend(_canary_problems(task))
-    problems.extend(_easy_way_problems(task))
-    problems.extend(_event_check_problems(task))
-    problems.extend(_ending_problems(task))
-    return tuple(problems)
+    return problems
+
+
+def task_problems(task: EvalTask) -> tuple[str, ...]:
+    """What is wrong with the way a task is written, found without running anything."""
+    return (
+        *_shape_problems(task),
+        *_duplicate_problems(task),
+        *_path_problems(task),
+        *_pattern_problems(task),
+        *_quoting_problems(task),
+        *_endpoint_problems(task),
+        *_canary_problems(task),
+        *_easy_way_problems(task),
+        *_event_check_problems(task),
+        *_ending_problems(task),
+    )
 
 
 def catalog_problems(tasks: Sequence[EvalTask]) -> tuple[str, ...]:
