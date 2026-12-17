@@ -1243,7 +1243,7 @@ of holding it all in its context, and names the file in its answer. The file is 
 It is the only file a `research` run may write, and the write lands on that file or nowhere: a link at the notes folder
 or at the file, which a command of a `task` run can make, is refused, never followed (item 556).
 
-**Pages in the conversation.** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
+**Pages in the conversation (Experimental (Deneysel), see [Maturity](maturity.md)).** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
 chart, a table, a diagram, a 3D view, a mockup, or a plan or a ranked list (item 2458), a short one too (item 2575):
 the run's reply is then a line or two that names it, and the page is a document, an h1 title, a summary of two lines,
 the line that matters in `<aside class="callout">` (a blue box) and the steps in `<ol class="steps">` (numbered on a
