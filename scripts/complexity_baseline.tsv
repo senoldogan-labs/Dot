@@ -44,7 +44,7 @@ src/dotagent/scheduler/runner.py::Scheduler._start_due	14
 src/dotagent/scheduler/runner.py::Scheduler.stop	12
 src/dotagent/server/bodylimit.py::BodyLimit.__call__	11
 src/dotagent/server/daemon.py::run_daemon	14
-src/dotagent/server/routes_agents.py::agents_router	55
+src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_mcp.py::mcp_router	72
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
