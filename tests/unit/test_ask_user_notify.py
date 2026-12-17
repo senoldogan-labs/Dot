@@ -11,10 +11,12 @@ import pytest
 from dotagent.agent.approvals import ApprovalOutcome
 from dotagent.agent.executor import ToolOutcome
 from dotagent.agent.verify import new_facts, record_ids, render_facts, with_outcomes
+from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.types import ToolCall
+from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime
 from dotagent.tools.context import AskMode, ToolContext
-from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL, build_meta_tools
+from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL, NOTIFY_TOOL, build_meta_tools
 
 
 def _context(runtime: Any, questions: AskMode = "leave") -> ToolContext:
@@ -127,3 +129,40 @@ async def test_only_a_question_that_got_an_answer_is_evidence_for_the_goal_check
         assert "E1: ask_user Ask the user: Red or blue?: The user chose “Blue”." in render_facts(facts, (), ())
     else:
         assert record_ids(facts) == ()
+
+
+async def test_notify_tells_the_owner_where_they_are_not_only_on_the_mac() -> None:
+    """Item 3132 (audit #1959 F20): Dot is phone-only, so a run's notify goes through tell_owner (the phone's push,
+    the pages, the channels), opening this run, and not only as a macOS banner nobody is at the Mac to see."""
+    banners: list[tuple[str, str]] = []
+    told: list[tuple[object, ...]] = []
+
+    async def notify(title: str, message: str) -> None:
+        banners.append((title, message))
+
+    async def emit(*args: object) -> None:
+        told.append(args)
+
+    runtime = SimpleNamespace(notify=notify, bus=SimpleNamespace(emit=emit))
+    tool = next(tool for tool in build_meta_tools() if tool.spec.name == NOTIFY_TOOL)
+    context = _context(runtime)
+    prepared = await tool.prepare({"title": "Course", "message": "The booking needs you."}, context)
+
+    result = await prepared.run(context)
+
+    assert not result.is_error
+    assert banners == []
+    assert told == [
+        (
+            SYSTEM_RUN_ID,
+            OWNER_TOLD_EVENT,
+            {
+                "title": "Course",
+                "text": "The booking needs you.",
+                "url": "#/runs/run-1",
+                "kind": "system",
+                "subject": "",
+            },
+            False,
+        )
+    ]
