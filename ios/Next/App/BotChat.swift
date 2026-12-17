@@ -423,6 +423,7 @@ struct BotHeader: ToolbarContent {
                 Image(systemName: "ellipsis")
             }
             .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
+            .accessibilityIdentifier("botChat.menu")
         }
     }
 }
