@@ -191,8 +191,8 @@ final class RunControl: CanvasControl {
     private func refusalWords(_ error: DaemonRequestError) -> String {
         if error.detail.contains("remote_input") {
             return String(
-                localized: "Using the page from the phone is off on your Mac: Settings › Browser › Use the page from the screen while I hold the task.",
-                comment: "Takeover refused: [browser] remote_input is off on the Mac")
+                localized: "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.",
+                comment: "Takeover refused: where the iPhone can change the browser control setting")
         }
         if error.refusedToAPhone {
             return String(localized: "Your Mac does not let a phone do this.", comment: "Takeover refused to a phone's key")
