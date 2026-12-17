@@ -127,6 +127,138 @@ def page_text(document: FetchedDocument) -> str:
     return f"{page.title}\n{page.text}"
 
 
+async def _list_providers(ctx: ServerContext) -> CustomProvidersView:
+    """The custom providers in use, the phone's read-only list among them."""
+    providers: dict[str, CustomProviderConfig] = ctx.runtime.router.custom
+    return CustomProvidersView(
+        providers=[await asyncio.to_thread(_view, name, config) for name, config in sorted(providers.items())]
+    )
+
+
+async def _save_provider(
+    ctx: ServerContext, writing: asyncio.Lock, name: str, request: CustomProviderRequest, http: Request
+) -> CustomProviderView:
+    """Add the custom provider ``name`` or change it: the config file keeps it as ``[providers.custom.<name>]``,
+    and the next call of one of its models goes to it as it is now. A provider the file cannot hold, or a file
+    that cannot be changed, is refused, and the table and the router stay as they were. A key goes to the server it
+    was saved for alone: any change but one that keeps the same key at the same server drops the key Settings saved
+    for it first, before the file is written (so a refusal after that point still leaves the key dropped, and the
+    owner types it again); a key from the environment, the Keychain or a name the config file chose is never sent
+    to a new address from here, which only the owner's own hand can do in ``config.toml``."""
+    refuse_from_a_phone(http.scope, "add or change a provider")
+    _checked_name(name)
+    async with writing:
+        before: CustomProviderConfig | None = ctx.runtime.router.custom.get(name)
+        config: CustomProviderConfig = custom_config(name, request, before)
+        others: dict[str, CustomProviderConfig] = {
+            other: provider for other, provider in ctx.runtime.router.custom.items() if other != name
+        }
+        if config.api_key_env != "" and any(provider.api_key_env == config.api_key_env for provider in others.values()):
+            raise ConfigError("another custom provider takes this key", {"name": name, "key": config.api_key_env})
+        kept: bool = keeps_its_key(before, config)
+        if config.api_key_env != "" and not kept:
+            # A key newly sent to this address must be one Settings saves now: a key kept in the environment, the
+            # Keychain or under a name the config file chose is the owner's to attach by hand.
+            state: SecretState = await asyncio.to_thread(secret_state, config.api_key_env)
+            if config.api_key_env != key_name(name) or state.source in ("environment", "keychain"):
+                raise ConfigError(
+                    f"the key {config.api_key_env} is not one Settings saved for this address, so it cannot be "
+                    "sent there from here: write the table in config.toml, or remove the key from where it is kept",
+                    {"name": name, "key": config.api_key_env},
+                )
+        # The key Settings saved for the provider stays only while it goes to the server it was saved for: a new
+        # address, a table that stops taking a key (and takes one again later) or a new provider of a name once
+        # used drop it before anything else changes, so the owner types it for the new one. What the name still
+        # finds once Dot's copy is gone (a Keychain item under it) is refused like any key Settings did not save.
+        dropped: bool = (
+            not kept
+            and not _named_by_another(name, others)
+            and await asyncio.to_thread(remove_env_value, env_file_path(), key_name(name))
+        )
+        if dropped and config.api_key_env != "":
+            left: SecretState = await asyncio.to_thread(secret_state, config.api_key_env)
+            if left.source is not None:
+                raise ConfigError(
+                    f"the key {config.api_key_env} is also kept in the {left.source}, which Settings does not send "
+                    "to a new address: remove it there, or write the table in config.toml",
+                    {"name": name, "key": config.api_key_env},
+                )
+        await asyncio.to_thread(set_custom_provider, config_path(), name, config)
+        await ctx.runtime.router.set_custom(name, config)
+    log.info(
+        "custom_provider_saved",
+        provider=name,
+        protocol=config.protocol,
+        models=len(config.models),
+        key_dropped=dropped,
+    )
+    return await asyncio.to_thread(_view, name, config)
+
+
+async def _remove_provider(ctx: ServerContext, writing: asyncio.Lock, name: str, http: Request) -> CustomProvidersView:
+    """Take the custom provider ``name`` out of the config file and out of service, and the key Settings saved for
+    it (:func:`key_name`) out of Dot's ``.env``. One a setting of the file still names a model of (a role, a
+    standby model) is refused, as the file would no longer load. A key the file named by hand is
+    left where it is."""
+    refuse_from_a_phone(http.scope, "remove a provider")
+    async with writing:
+        if name not in ctx.runtime.router.custom:
+            raise NotFoundError("no custom provider has this name", {"name": name})
+        named: list[str] = references_to(name, model_references(await asyncio.to_thread(load_config, config_path())))
+        if named:
+            raise ConfigError(
+                f"Dot's settings still name {', '.join(named)}: choose other models for them first",
+                {"name": name, "models": ", ".join(named)},
+            )
+        await asyncio.to_thread(set_custom_provider, config_path(), name, None)
+        await ctx.runtime.router.set_custom(name, None)
+        # The key Settings saved under its name goes with it, whatever the table named last; a key the config file
+        # named by hand may serve other tools.
+        others: dict[str, CustomProviderConfig] = ctx.runtime.router.custom
+        dropped: bool = not _named_by_another(name, others) and await asyncio.to_thread(
+            remove_env_value, env_file_path(), key_name(name)
+        )
+    log.info("custom_provider_removed", provider=name, key_removed=dropped)
+    return await _list_providers(ctx)
+
+
+async def _test_provider(ctx: ServerContext, request: CustomTestRequest, http: Request) -> CheckResult:
+    """One small real call to the provider as the form holds it, only when the owner presses Test: its list of
+    models, or a word asked of one model. The key typed in the form is used for this call alone; without one, the
+    key saved for the provider is, and only at the address it was saved for."""
+    refuse_from_a_phone(http.scope, "test a provider")
+    name: str = _checked_name(request.name)
+    before: CustomProviderConfig | None = ctx.runtime.router.custom.get(name)
+    config: CustomProviderConfig = custom_config(name, request.provider, before)
+    listed: set[str] = {model.id for model in config.models}
+    if request.model != "" and request.model not in listed and not config.list_models:
+        raise ConfigError("the model to test is not among the provider's models", {"model": request.model})
+    key: str | None = request.key
+    if key is None and config.api_key_env != "":
+        if not keeps_its_key(before, config):
+            raise ConfigError("type the provider's key to test it: no key is saved for this address", {"name": name})
+        key = await asyncio.to_thread(optional_secret, config.api_key_env)
+        if key is None:
+            raise ConfigError("type the provider's key to test it: none is saved yet", {"name": name})
+    if key is not None and config.api_key_env == "":
+        raise ConfigError("the provider takes no key, yet one was given", {"name": name})
+    checked: CallCheck = await check_call(name, config, key, request.model)
+    log.info("custom_provider_tested", provider=name, ok=checked.ok)
+    return CheckResult(name=f"{name} api", ok=checked.ok, required=False, detail=checked.detail)
+
+
+async def _fill_from_docs(ctx: ServerContext, request: DocsRequest, http: Request) -> DocsProposal:
+    """Propose a provider's fields from its documentation page: Dot reads the page, and asks the main model once
+    only for what the page does not state plainly. Nothing is saved."""
+    refuse_from_a_phone(http.scope, "read a provider's documentation")
+    document: FetchedDocument = await ctx.runtime.web.get(request.url, _DOCS_BYTES)
+    if document.status >= 400:
+        raise ConfigError(f"the page answered HTTP {document.status}", {"url": request.url, "status": document.status})
+    text: str = page_text(document)
+    timeout_s: float = ctx.runtime.config.agent.model_call_timeout_s
+    return await propose_with_model(ctx.runtime.router, ctx.runtime.main_model.current(), timeout_s, document.url, text)
+
+
 def providers_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api/providers/custom")
     # One change of the config file's custom providers at a time.
@@ -135,141 +267,26 @@ def providers_router(ctx: ServerContext) -> APIRouter:
     @router.get("")
     async def custom_providers() -> CustomProvidersView:
         """The custom providers in use, the phone's read-only list among them."""
-        providers: dict[str, CustomProviderConfig] = ctx.runtime.router.custom
-        return CustomProvidersView(
-            providers=[await asyncio.to_thread(_view, name, config) for name, config in sorted(providers.items())]
-        )
+        return await _list_providers(ctx)
 
     @router.put("/{name}")
     async def save_provider(name: str, request: CustomProviderRequest, http: Request) -> CustomProviderView:
-        """Add the custom provider ``name`` or change it: the config file keeps it as ``[providers.custom.<name>]``,
-        and the next call of one of its models goes to it as it is now. A provider the file cannot hold, or a file
-        that cannot be changed, is refused, and the table and the router stay as they were. A key goes to the server it
-        was saved for alone: any change but one that keeps the same key at the same server drops the key Settings saved
-        for it first, before the file is written (so a refusal after that point still leaves the key dropped, and the
-        owner types it again); a key from the environment, the Keychain or a name the config file chose is never sent
-        to a new address from here, which only the owner's own hand can do in ``config.toml``."""
-        refuse_from_a_phone(http.scope, "add or change a provider")
-        _checked_name(name)
-        async with writing:
-            before: CustomProviderConfig | None = ctx.runtime.router.custom.get(name)
-            config: CustomProviderConfig = custom_config(name, request, before)
-            others: dict[str, CustomProviderConfig] = {
-                other: provider for other, provider in ctx.runtime.router.custom.items() if other != name
-            }
-            if config.api_key_env != "" and any(
-                provider.api_key_env == config.api_key_env for provider in others.values()
-            ):
-                raise ConfigError("another custom provider takes this key", {"name": name, "key": config.api_key_env})
-            kept: bool = keeps_its_key(before, config)
-            if config.api_key_env != "" and not kept:
-                # A key newly sent to this address must be one Settings saves now: a key kept in the environment, the
-                # Keychain or under a name the config file chose is the owner's to attach by hand.
-                state: SecretState = await asyncio.to_thread(secret_state, config.api_key_env)
-                if config.api_key_env != key_name(name) or state.source in ("environment", "keychain"):
-                    raise ConfigError(
-                        f"the key {config.api_key_env} is not one Settings saved for this address, so it cannot be "
-                        "sent there from here: write the table in config.toml, or remove the key from where it is kept",
-                        {"name": name, "key": config.api_key_env},
-                    )
-            # The key Settings saved for the provider stays only while it goes to the server it was saved for: a new
-            # address, a table that stops taking a key (and takes one again later) or a new provider of a name once
-            # used drop it before anything else changes, so the owner types it for the new one. What the name still
-            # finds once Dot's copy is gone (a Keychain item under it) is refused like any key Settings did not save.
-            dropped: bool = (
-                not kept
-                and not _named_by_another(name, others)
-                and await asyncio.to_thread(remove_env_value, env_file_path(), key_name(name))
-            )
-            if dropped and config.api_key_env != "":
-                left: SecretState = await asyncio.to_thread(secret_state, config.api_key_env)
-                if left.source is not None:
-                    raise ConfigError(
-                        f"the key {config.api_key_env} is also kept in the {left.source}, which Settings does not send "
-                        "to a new address: remove it there, or write the table in config.toml",
-                        {"name": name, "key": config.api_key_env},
-                    )
-            await asyncio.to_thread(set_custom_provider, config_path(), name, config)
-            await ctx.runtime.router.set_custom(name, config)
-        log.info(
-            "custom_provider_saved",
-            provider=name,
-            protocol=config.protocol,
-            models=len(config.models),
-            key_dropped=dropped,
-        )
-        return await asyncio.to_thread(_view, name, config)
+        """Add the custom provider ``name`` or change it in the config file and the running router."""
+        return await _save_provider(ctx, writing, name, request, http)
 
     @router.delete("/{name}")
     async def remove_provider(name: str, http: Request) -> CustomProvidersView:
-        """Take the custom provider ``name`` out of the config file and out of service, and the key Settings saved for
-        it (:func:`key_name`) out of Dot's ``.env``. One a setting of the file still names a model of (a role, a
-        standby model) is refused, as the file would no longer load. A key the file named by hand is
-        left where it is."""
-        refuse_from_a_phone(http.scope, "remove a provider")
-        async with writing:
-            if name not in ctx.runtime.router.custom:
-                raise NotFoundError("no custom provider has this name", {"name": name})
-            named: list[str] = references_to(
-                name, model_references(await asyncio.to_thread(load_config, config_path()))
-            )
-            if named:
-                raise ConfigError(
-                    f"Dot's settings still name {', '.join(named)}: choose other models for them first",
-                    {"name": name, "models": ", ".join(named)},
-                )
-            await asyncio.to_thread(set_custom_provider, config_path(), name, None)
-            await ctx.runtime.router.set_custom(name, None)
-            # The key Settings saved under its name goes with it, whatever the table named last; a key the config file
-            # named by hand may serve other tools.
-            others: dict[str, CustomProviderConfig] = ctx.runtime.router.custom
-            dropped: bool = not _named_by_another(name, others) and await asyncio.to_thread(
-                remove_env_value, env_file_path(), key_name(name)
-            )
-        log.info("custom_provider_removed", provider=name, key_removed=dropped)
-        return await custom_providers()
+        """Take the custom provider ``name`` out of the config file and out of service."""
+        return await _remove_provider(ctx, writing, name, http)
 
     @router.post("/test")
     async def test_provider(request: CustomTestRequest, http: Request) -> CheckResult:
-        """One small real call to the provider as the form holds it, only when the owner presses Test: its list of
-        models, or a word asked of one model. The key typed in the form is used for this call alone; without one, the
-        key saved for the provider is, and only at the address it was saved for."""
-        refuse_from_a_phone(http.scope, "test a provider")
-        name: str = _checked_name(request.name)
-        before: CustomProviderConfig | None = ctx.runtime.router.custom.get(name)
-        config: CustomProviderConfig = custom_config(name, request.provider, before)
-        listed: set[str] = {model.id for model in config.models}
-        if request.model != "" and request.model not in listed and not config.list_models:
-            raise ConfigError("the model to test is not among the provider's models", {"model": request.model})
-        key: str | None = request.key
-        if key is None and config.api_key_env != "":
-            if not keeps_its_key(before, config):
-                raise ConfigError(
-                    "type the provider's key to test it: no key is saved for this address", {"name": name}
-                )
-            key = await asyncio.to_thread(optional_secret, config.api_key_env)
-            if key is None:
-                raise ConfigError("type the provider's key to test it: none is saved yet", {"name": name})
-        if key is not None and config.api_key_env == "":
-            raise ConfigError("the provider takes no key, yet one was given", {"name": name})
-        checked: CallCheck = await check_call(name, config, key, request.model)
-        log.info("custom_provider_tested", provider=name, ok=checked.ok)
-        return CheckResult(name=f"{name} api", ok=checked.ok, required=False, detail=checked.detail)
+        """One small real call to the provider as the form holds it, only when the owner presses Test."""
+        return await _test_provider(ctx, request, http)
 
     @router.post("/docs")
     async def fill_from_docs(request: DocsRequest, http: Request) -> DocsProposal:
-        """Propose a provider's fields from its documentation page: Dot reads the page, and asks the main model once
-        only for what the page does not state plainly. Nothing is saved."""
-        refuse_from_a_phone(http.scope, "read a provider's documentation")
-        document: FetchedDocument = await ctx.runtime.web.get(request.url, _DOCS_BYTES)
-        if document.status >= 400:
-            raise ConfigError(
-                f"the page answered HTTP {document.status}", {"url": request.url, "status": document.status}
-            )
-        text: str = page_text(document)
-        timeout_s: float = ctx.runtime.config.agent.model_call_timeout_s
-        return await propose_with_model(
-            ctx.runtime.router, ctx.runtime.main_model.current(), timeout_s, document.url, text
-        )
+        """Propose a provider's fields from its documentation page; nothing is saved."""
+        return await _fill_from_docs(ctx, request, http)
 
     return router

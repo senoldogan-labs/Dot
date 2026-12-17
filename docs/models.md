@@ -795,13 +795,12 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
 `base_url = "https://api.example.com/anthropic/v1"`. Then `groq:llama-4-scout-17b` is a model like any other:
 `[models] main = "groq:llama-4-scout-17b"`, or a standby model.
 
-- **Name**: lower case letters, digits, `_` and `-`, from a letter, up to 32; never a built-in provider's name nor
-  `typesafe`. A model the configuration names of a provider neither built in nor in `[providers.custom]` is a
+- **Name**: lower case letters, digits, `_` and `-`, from a letter, up to 32; never a built-in provider's name. A model the configuration names of a provider neither built in nor in `[providers.custom]` is a
   configuration error that names the setting.
 - **Address**: `https://`, or `http://` to this Mac alone (`localhost`, `127.0.0.1`, `::1`), with no user name, query or
   fragment. Dot follows no redirect from it, so the key goes to that address and nowhere else.
 - **Key**: `api_key_env` names the key in Dot's `.env`, the environment or the Keychain, as every provider's key is
-  found; a provider without one sends no key. It cannot be a built-in provider's key, the typed judge's or another
+  found; a provider without one sends no key. It cannot be a built-in provider's key (the typed judge asks with the Google key, item 3191) or another
   custom provider's. Settings names it `DOT_CUSTOM_<NAME>_API_KEY` (the name in capitals, `-` as `_`), which nothing
   else of Dot uses, and keeps it as it keeps the others: written once, its last four characters shown, never sent back.
   Settings never sends a key it did not save there to a new address: a key under that name in the environment or the
