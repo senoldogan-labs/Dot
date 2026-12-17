@@ -2930,5 +2930,8 @@ TR["Disconnect this iPhone? Pair again with a new code. To revoke its access, re
 
 TR["Unknown"] = "Bilinmiyor"
 
+# Item 3269: the Lucide icon set heading in Gallery › Symbols.
+TR["Lucide"] = "Lucide"
+
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
