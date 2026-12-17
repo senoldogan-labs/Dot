@@ -9,7 +9,9 @@ from dotagent.vault.csvimport import ALREADY_SAVED, CHANGED_MEANWHILE, NO_ROOM, 
 
 def test_saved_logins_and_partition_keep_first_saved_login_per_site_and_username() -> None:
     first = VaultRecord(id="v1", kind="login", label="x.io", website="X.io", username="Ada", created_at=1, updated_at=2)
-    second = VaultRecord(id="v2", kind="login", label="x.io", website="x.io", username="ada", created_at=3, updated_at=4)
+    second = VaultRecord(
+        id="v2", kind="login", label="x.io", website="x.io", username="ada", created_at=3, updated_at=4
+    )
     contact = VaultRecord(id="v3", kind="contact", label="Home", created_at=1, updated_at=1)
     saved = vault_items._saved_logins([contact, first, second])
     assert saved == {("x.io", "ada"): first}
