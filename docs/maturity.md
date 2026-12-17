@@ -99,7 +99,7 @@ content of a run is copied here, only counts and dates.
 | Webhook routines (`POST /api/hooks/<id>`, item 1970) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Charts and product cards (`show_cards`, items 1967 and 2123) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Talk to Dot (item 2652) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Making pictures (`generate_image`, item 1969) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
+| Making pictures (`generate_image`, item 1969) | unproven | No real run has used it (inventory of 2026-12-04); off by default since item 3259 (`[image_generation] enabled`) | **Experimental** |
 | One-time codes from Mail and Messages (`code_fetch`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
 | Recon (`recon`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
 | Security scan (`security_scan`) | unproven | No proof on record (audit #1959, checked 2026-12-17) | **Experimental** |
