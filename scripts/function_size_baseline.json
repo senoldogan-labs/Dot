@@ -9,8 +9,8 @@
     {
       "file": "src/dotagent/agent/loop.py",
       "name": "run_agent",
-      "lines": 1046,
-      "statements": 508
+      "lines": 964,
+      "statements": 491
     },
     {
       "file": "src/dotagent/evals/catalog.py",
@@ -107,12 +107,6 @@
       "name": "DesktopSession._run_steps",
       "lines": 184,
       "statements": 89
-    },
-    {
-      "file": "src/dotagent/server/routes_gallery.py",
-      "name": "gallery_router",
-      "lines": 183,
-      "statements": 4
     },
     {
       "file": "src/dotagent/server/routes_threads.py",

@@ -634,7 +634,7 @@ def test_an_eval_run_needs_the_key_of_the_main_model_when_an_attempt_checks_the_
     for setting in ("goal_mode", "stall_escalation"):
         on: AppConfig = config.model_copy(update={"agent": config.agent.model_copy(update={setting: True})})
         assert required_models(on, measured, plain) == (measured, main)
-    # A goal that asks to keep going until it is done runs in goal mode whatever was chosen.
+    # A goal that asks to keep going until it is done runs in goal mode when none was chosen (item 3128).
     kept: EvalTask = plain[0].model_copy(update={"goal": f"{plain[0].goal} Do not stop until it is done."})
     assert required_models(config, measured, (kept,)) == (measured, main)
     # The key of the model of Dot's own work goes to an attempt too, when it is found.
