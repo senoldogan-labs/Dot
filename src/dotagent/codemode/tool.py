@@ -282,13 +282,16 @@ def _signal_words(number: int) -> str:
     return f"signal {number}" + (f" ({_SIGNALS[number]})" if number in _SIGNALS else "")
 
 
-def _headline(ended: Ended, config: CodeConfig, limits: Limits) -> str:
-    """What stopped the code, for each way it can be stopped, and what to do about it."""
+def _failed_headline(ended: Ended) -> str:
+    """What stopped a code that ended on its own: a signal, or an uncaught error."""
+    if ended.signal is not None:
+        return f"The code was ended by {_signal_words(ended.signal)}."
+    return f"The code failed (exit {ended.exit_code}); the end of its traceback:"
+
+
+def _limit_headline(ended: Ended, config: CodeConfig, limits: Limits) -> str | None:
+    """What stopped a code that hit a time, memory, call, output or scratch limit; ``None`` for other endings."""
     match ended.ending:
-        case "failed" if ended.signal is not None:
-            return f"The code was ended by {_signal_words(ended.signal)}."
-        case "failed":
-            return f"The code failed (exit {ended.exit_code}); the end of its traceback:"
         case "timeout":
             return (
                 f"The code was stopped: it ran {ended.own_seconds:.0f} s of its own time, the limit is "
@@ -305,6 +308,17 @@ def _headline(ended: Ended, config: CodeConfig, limits: Limits) -> str:
                 f"The code was stopped: {ended.detail} in one code_run ([code] max_calls). Make fewer calls, or split "
                 "the work over several code_runs."
             )
+        case "output":
+            return f"The code was stopped: {ended.detail}. Print less: a count and a few rows."
+        case "scratch":
+            return f"The code was stopped: {ended.detail}. Write less to the scratch folder."
+        case _:
+            return None
+
+
+def _stop_headline(ended: Ended) -> str:
+    """What stopped a code for a bridge error, the run's stop, or a sandbox that did not start."""
+    match ended.ending:
         case "protocol":
             return (
                 f"The code was stopped: it wrote to the bridge something that is not a tool call ({ended.detail}). "
@@ -312,14 +326,20 @@ def _headline(ended: Ended, config: CodeConfig, limits: Limits) -> str:
             )
         case "stopped":
             return "The code was stopped because the run was stopped."
-        case "output":
-            return f"The code was stopped: {ended.detail}. Print less: a count and a few rows."
-        case "scratch":
-            return f"The code was stopped: {ended.detail}. Write less to the scratch folder."
         case "unstartable":
             return f"code mode needs the macOS sandbox, which did not start: {ended.detail}. Nothing ran."
         case _:
             return ""
+
+
+def _headline(ended: Ended, config: CodeConfig, limits: Limits) -> str:
+    """What stopped the code, for each way it can be stopped, and what to do about it."""
+    if ended.ending == "failed":
+        return _failed_headline(ended)
+    limit_message: str | None = _limit_headline(ended, config, limits)
+    if limit_message is not None:
+        return limit_message
+    return _stop_headline(ended)
 
 
 def result_of(

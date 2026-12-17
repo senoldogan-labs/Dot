@@ -245,3 +245,14 @@ def test_a_run_folder_nothing_has_written_to_for_three_days_is_removed_once_and_
     tool._prune(layout)
     assert (folder / "run_recent").exists()
     tool._pruned.discard(folder)
+
+
+def test_headline_helpers_dispatch_each_ending_and_fall_back_cleanly() -> None:
+    assert tool._failed_headline(_ended("failed", exit_code=None, signal=15)) == "The code was ended by signal 15."
+    failed: str = tool._failed_headline(_ended("failed", exit_code=2, signal=None))
+    assert failed == "The code failed (exit 2); the end of its traceback:"
+    for ending in ("finished", "failed", "protocol", "stopped", "unstartable"):
+        assert tool._limit_headline(_ended(ending), CONFIG, LIMITS) is None
+    for ending in ("finished", "failed", "timeout", "memory", "calls", "output", "scratch"):
+        assert tool._stop_headline(_ended(ending)) == ""
+    assert tool._headline(_ended("finished"), CONFIG, LIMITS) == ""
