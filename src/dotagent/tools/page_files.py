@@ -146,36 +146,53 @@ def _data_start(path: Path) -> str:
     return f"data:{mimetypes.guess_type(path.name)[0] or 'application/octet-stream'};base64,"
 
 
+def _srcset_start(value: str, at: int) -> int:
+    """Where the next candidate in ``value`` starts from ``at``, or ``len(value)``."""
+    size: int = len(value)
+    while at < size and (value[at].isspace() or value[at] == ","):
+        at += 1
+    return at
+
+
+def _srcset_address(value: str, start: int) -> tuple[int, int]:
+    """The ``(end, after)`` of the address at ``start``, before and after trailing commas."""
+    size: int = len(value)
+    after: int = start
+    while after < size and not value[after].isspace():
+        after += 1
+    end: int = after
+    while end > start and value[end - 1] == ",":
+        end -= 1
+    return end, after
+
+
+def _srcset_after_descriptors(value: str, at: int) -> int:
+    """Where ``value`` resumes after descriptors at ``at``, past the next top-level comma."""
+    size: int = len(value)
+    depth: int = 0
+    while at < size:
+        char: str = value[at]
+        at += 1
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            break
+    return at
+
+
 def _srcset_urls(value: str) -> Iterator[tuple[int, int]]:
     """Where the addresses of a ``srcset`` stand in it, as the HTML standard reads it: a candidate is an address, which
     is what comes up to a space (the commas that end it end the candidate; one inside it, as in a ``data:`` address,
     does not), and descriptors after it, up to the next comma outside parentheses."""
     size: int = len(value)
     at: int = 0
-    while at < size:
-        while at < size and (value[at].isspace() or value[at] == ","):
-            at += 1
-        if at >= size:
-            return
-        start: int = at
-        while at < size and not value[at].isspace():
-            at += 1
-        end: int = at
-        while end > start and value[end - 1] == ",":
-            end -= 1
+    while (start := _srcset_start(value, at)) < size:
+        end, at = _srcset_address(value, start)
         yield start, end
-        if end != at:
-            continue
-        depth: int = 0
-        while at < size:
-            char: str = value[at]
-            at += 1
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth = max(0, depth - 1)
-            elif char == "," and depth == 0:
-                break
+        if end == at:
+            at = _srcset_after_descriptors(value, at)
 
 
 def _is_icon(rel: str | None) -> bool:
@@ -420,6 +437,82 @@ def _repeated(tags: list[tuple[int, int, str, list[tuple[str, str | None]], bool
     return frozenset(name for name, count in counts.items() if count >= _SHARED_FROM)
 
 
+def _stylesheet_href(tag: str, named: dict[str, str | None]) -> str | None:
+    """The ``href`` of ``tag`` when it is a ``link`` to a style sheet, else ``None``."""
+    href: str | None = named.get("href")
+    if tag == "link" and href and "stylesheet" in (named.get("rel") or "").lower().split():
+        return href
+    return None
+
+
+def _style_block(css: str, media: str | None) -> str:
+    """A ``style`` block holding ``css``, keeping ``media`` when the ``link`` named one."""
+    opening: str = f'<style media="{escape(media, quote=True)}">' if media else "<style>"
+    return f"{opening}{css}</style>"
+
+
+def _linked_style(writer: _Writer, folder: Path, href: str, media: str | None) -> str | None:
+    """The ``style`` block that replaces a stylesheet ``link`` to ``href``, or ``None`` when it stays as it is."""
+    sheet: tuple[str, Path] | None = writer.text(href, folder, "</style")
+    return None if sheet is None else _style_block(writer.style(*sheet), media)
+
+
+def _inline_script(attrs: list[tuple[str, str | None]], code: str) -> str:
+    """The opening ``script`` tag without ``src`` and ``code`` after it."""
+    kept: list[tuple[str, str | None]] = [(name, value) for name, value in attrs if name != "src"]
+    opening: str = _start_tag("script", kept, False)
+    return f"{opening}{code}"
+
+
+def _linked_script(writer: _Writer, folder: Path, src: str, attrs: list[tuple[str, str | None]]) -> str | None:
+    """The opening ``script`` tag and file text for a ``script`` loading ``src``, or ``None``."""
+    script: tuple[str, Path] | None = writer.text(src, folder, "</script")
+    return None if script is None else _inline_script(attrs, script[0])
+
+
+def _shown_attrs(tag: str, rel: str | None) -> tuple[str, ...]:
+    """The attributes of ``tag`` whose files are written in as ``data:`` addresses."""
+    return ("href",) if tag == "link" and _is_icon(rel) else _SHOWN.get(tag, ())
+
+
+def _shared_names(tag: str, named: dict[str, str | None], repeated: frozenset[str]) -> frozenset[str]:
+    """The repeated picture names ``tag`` takes from the shared table (only an ``img`` without ``srcset``)."""
+    return repeated if tag == "img" and "srcset" not in named else frozenset()
+
+
+def _shown_pair(writer: _Writer, folder: Path, shared: frozenset[str], name: str, value: str) -> tuple[str, str]:
+    """``(name, value)`` with a shared picture's mark or a ``data:`` address written in when it fits."""
+    if shared and name == "src" and _beside(value) in shared:
+        number: int | None = writer.shared(value, folder)
+        return (name, value) if number is None else (_MARK, str(number))
+    data: str | None = writer.data(value, folder)
+    return name, value if data is None else data
+
+
+def _rewritten_attr(
+    writer: _Writer,
+    folder: Path,
+    tag: str,
+    shown: tuple[str, ...],
+    shared: frozenset[str],
+    name: str,
+    value: str | None,
+) -> tuple[str, str | None]:
+    """One attribute ``(name, value)`` of ``tag`` with any file beside the page written in or named."""
+    if not value:
+        return name, value
+    if name == "style" and "url(" in value:
+        return name, writer.style(value, folder)
+    if name == "srcset" and tag in ("img", "source"):
+        return name, writer.srcset(value, folder)
+    if _FRAMED.get(tag) == name:
+        writer.framed(value)
+        return name, value
+    if name in shown:
+        return _shown_pair(writer, folder, shared, name, value)
+    return name, value
+
+
 def _rewritten(
     writer: _Writer,
     folder: Path,
@@ -431,41 +524,15 @@ def _rewritten(
     """The start tag of ``tag`` as it is written once the files it names are in, or ``None`` when it stays as it is. A
     linked style sheet becomes a style block and a script's file its text, with the tag they stood in."""
     named: dict[str, str | None] = dict(attrs)
-    source: str | None = named.get("href") if tag == "link" else named.get("src")
-    rel: list[str] = (named.get("rel") or "").lower().split()
-    if tag == "link" and source and "stylesheet" in rel:
-        sheet: tuple[str, Path] | None = writer.text(source, folder, "</style")
-        if sheet is None:
-            return None
-        media: str | None = named.get("media")
-        opening: str = f'<style media="{escape(media, quote=True)}">' if media else "<style>"
-        return f"{opening}{writer.style(*sheet)}</style>"
-    if tag == "script" and source:
-        script: tuple[str, Path] | None = writer.text(source, folder, "</script")
-        if script is None:
-            return None
-        kept: list[tuple[str, str | None]] = [(name, value) for name, value in attrs if name != "src"]
-        return f"{_start_tag(tag, kept, False)}{script[0]}"
-    icon: bool = tag == "link" and _is_icon(named.get("rel"))
-    changed: list[tuple[str, str | None]] = []
-    for name, value in attrs:
-        if not value:
-            changed.append((name, value))
-        elif name == "style" and "url(" in value:
-            changed.append((name, writer.style(value, folder)))
-        elif name == "srcset" and tag in ("img", "source"):
-            changed.append((name, writer.srcset(value, folder)))
-        elif _FRAMED.get(tag) == name:
-            writer.framed(value)
-            changed.append((name, value))
-        elif tag == "img" and name == "src" and "srcset" not in named and _beside(value) in repeated:
-            number: int | None = writer.shared(value, folder)
-            changed.append((name, value) if number is None else (_MARK, str(number)))
-        elif name in _SHOWN.get(tag, ()) or (icon and name == "href"):
-            data: str | None = writer.data(value, folder)
-            changed.append((name, value if data is None else data))
-        else:
-            changed.append((name, value))
+    if (href := _stylesheet_href(tag, named)) is not None:
+        return _linked_style(writer, folder, href, named.get("media"))
+    if tag == "script" and (src := named.get("src")):
+        return _linked_script(writer, folder, src, attrs)
+    shown: tuple[str, ...] = _shown_attrs(tag, named.get("rel"))
+    shared: frozenset[str] = _shared_names(tag, named, repeated)
+    changed: list[tuple[str, str | None]] = [
+        _rewritten_attr(writer, folder, tag, shown, shared, name, value) for name, value in attrs
+    ]
     return _start_tag(tag, changed, closed) if changed != attrs else None
 
 
