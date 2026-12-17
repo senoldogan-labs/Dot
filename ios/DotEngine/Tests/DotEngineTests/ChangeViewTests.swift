@@ -105,6 +105,15 @@ final class ChangeViewTests: XCTestCase {
         XCTAssertEqual(fenced[1], [CodeToken(kind: .string, text: "# not a heading")])
         XCTAssertEqual(kinds(#"<a href="x">go</a> <!-- c -->"#, .html), ["key:a", #"string:"x""#, "key:a", "comment:<!-- c -->"])
     }
+
+    func testCSSRulesHexNumbersAndInlineDelimiters() {
+        XCTAssertEqual(
+            kinds("@media screen { color: #ff00aa !important; /* ok */ }", .css),
+            ["keyword:@media", "number:#ff00aa", "keyword:!important", "comment:/* ok */"])
+        XCTAssertEqual(
+            kinds("let mask = 0x1f_0 + `tag`", .javascript),
+            ["keyword:let", "number:0x1f_0", "string:`tag`"])
+    }
 }
 
 /// The lines a code view draws.

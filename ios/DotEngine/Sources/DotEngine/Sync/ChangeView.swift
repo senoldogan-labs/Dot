@@ -407,95 +407,148 @@ private func keyPrefix(_ chars: [Character], language: CodeLanguage) -> (start: 
     return keyEnd > start ? (start, keyEnd) : nil
 }
 
-private func codeLine(_ chars: [Character], rules: Grammar, language: CodeLanguage, carry start: Carry, into pieces: inout Pieces) -> Carry {
-    var at: Int = 0
+/// Whether `char` may follow a number literal's first digit: a hex digit, `.`, `_`, `x` or `X`.
+private func isNumberPart(_ char: Character) -> Bool {
+    char.isHexDigit || char == "." || char == "_" || char == "x" || char == "X"
+}
+
+/// A range of `chars` and the token kind it colours as.
+private struct CodeSpan {
+    let kind: CodeTokenKind
+    let range: Range<Int>
+}
+
+/// The leading pieces a carried state or line-start syntax claims, where scanning resumes, and any carry.
+private struct CodeOpening {
+    let spans: [CodeSpan]
+    let next: Int
+    let carry: Carry
+}
+
+/// One piece read from `chars`: its token kind, the index after it, and any state left open for the next line.
+private struct CodeStep {
+    let kind: CodeTokenKind
+    let next: Int
+    let carry: Carry
+}
+
+/// The `kind` piece closed by `close` from `bodyStart` on, or running to the line's end and leaving `openCarry` open.
+private func delimitedStep(
+    _ chars: [Character], bodyStart: Int, close: String, kind: CodeTokenKind, escapes: Bool, openCarry: Carry
+) -> CodeStep {
+    guard let stop = end(of: close, in: chars, from: bodyStart, escapes: escapes) else {
+        return CodeStep(kind: kind, next: chars.count, carry: openCarry)
+    }
+    let clamped: Int = escapes ? min(stop, chars.count) : stop
+    return CodeStep(kind: kind, next: clamped, carry: .none)
+}
+
+/// What the start of `chars` claims before token scanning: a carried comment or long string, a TOML section header, or
+/// a YAML or TOML key.
+private func codeOpening(_ chars: [Character], language: CodeLanguage, carry start: Carry) -> CodeOpening {
     switch start {
     case .comment(let close):
-        guard let stop = end(of: close, in: chars, from: 0, escapes: false) else {
-            pieces.add(.comment, chars[...])
-            return start
-        }
-        pieces.add(.comment, chars[0..<stop])
-        at = stop
+        let step: CodeStep = delimitedStep(
+            chars, bodyStart: 0, close: close, kind: .comment, escapes: false, openCarry: start)
+        return CodeOpening(spans: [CodeSpan(kind: .comment, range: 0..<step.next)], next: step.next, carry: step.carry)
     case .string(let close):
-        guard let stop = end(of: close, in: chars, from: 0, escapes: true) else {
-            pieces.add(.string, chars[...])
-            return start
-        }
-        pieces.add(.string, chars[0..<min(stop, chars.count)])
-        at = min(stop, chars.count)
+        let step: CodeStep = delimitedStep(
+            chars, bodyStart: 0, close: close, kind: .string, escapes: true, openCarry: start)
+        return CodeOpening(spans: [CodeSpan(kind: .string, range: 0..<step.next)], next: step.next, carry: step.carry)
     case .none, .fence, .tag:
         if language == .toml, let first = chars.firstIndex(where: { !$0.isWhitespace }), chars[first] == "[" {
-            pieces.add(.plain, chars[0..<first])
-            pieces.add(.keyword, chars[first...])
-            return .none
+            let spans: [CodeSpan] = [
+                CodeSpan(kind: .plain, range: 0..<first),
+                CodeSpan(kind: .keyword, range: first..<chars.count),
+            ]
+            return CodeOpening(spans: spans, next: chars.count, carry: .none)
         }
         if language == .yaml || language == .toml, let key = keyPrefix(chars, language: language) {
-            pieces.add(.plain, chars[0..<key.start])
-            pieces.add(.key, chars[key.start..<key.end])
-            at = key.end
+            let spans: [CodeSpan] = [
+                CodeSpan(kind: .plain, range: 0..<key.start),
+                CodeSpan(kind: .key, range: key.start..<key.end),
+            ]
+            return CodeOpening(spans: spans, next: key.end, carry: .none)
         }
+        return CodeOpening(spans: [], next: 0, carry: .none)
     }
+}
+
+/// The line or block comment opening at `at`, carrying into the next line when unclosed; `nil` when none opens there.
+private func commentStep(_ chars: [Character], at: Int, rules: Grammar, language: CodeLanguage) -> CodeStep? {
+    let char: Character = chars[at]
+    // A `#` opens a comment after a space or at the line's start (`$#`, a URL's anchor are not), always in Python.
+    if rules.lineComments.contains(where: { starts(chars, at: at, with: $0) }),
+        char != "#" || language == .python || at == 0 || chars[at - 1].isWhitespace
+    {
+        return CodeStep(kind: .comment, next: chars.count, carry: .none)
+    }
+    guard let block = rules.blockComment, starts(chars, at: at, with: block.open) else { return nil }
+    return delimitedStep(
+        chars, bodyStart: at + block.open.count, close: block.close, kind: .comment, escapes: false,
+        openCarry: .comment(close: block.close))
+}
+
+/// The long or quoted string opening at `at` (as `.key` before `:` in JSON); `nil` when no string opens there.
+private func stringStep(_ chars: [Character], at: Int, rules: Grammar, language: CodeLanguage) -> CodeStep? {
+    if let long = rules.longStrings.first(where: { starts(chars, at: at, with: $0) }) {
+        return delimitedStep(
+            chars, bodyStart: at + long.count, close: long, kind: .string, escapes: true,
+            openCarry: .string(close: long))
+    }
+    let char: Character = chars[at]
+    guard rules.quotes.contains(char) else { return nil }
+    let stop: Int = min(end(of: String(char), in: chars, from: at + 1, escapes: true) ?? chars.count, chars.count)
+    var after: Int = stop
+    while after < chars.count, chars[after] == " " { after += 1 }
+    let isKey: Bool = language == .json && after < chars.count && chars[after] == ":"
+    return CodeStep(kind: isKey ? .key : .string, next: stop, carry: .none)
+}
+
+/// The number, CSS `@`/`#`/`!` token, keyword or word, or single plain character at `at`.
+private func atomStep(_ chars: [Character], at: Int, rules: Grammar, language: CodeLanguage) -> CodeStep {
+    let char: Character = chars[at]
+    if char.isNumber && (at == 0 || !isWordPart(chars[at - 1])) {
+        var stop: Int = at + 1
+        while stop < chars.count, isNumberPart(chars[stop]) { stop += 1 }
+        return CodeStep(kind: .number, next: stop, carry: .none)
+    }
+    if language == .css && (char == "@" || char == "#" || char == "!") && at + 1 < chars.count
+        && isWordPart(chars[at + 1])
+    {
+        var stop: Int = at + 1
+        while stop < chars.count, isWordPart(chars[stop]) || chars[stop] == "-" { stop += 1 }
+        return CodeStep(kind: char == "#" ? .number : .keyword, next: stop, carry: .none)
+    }
+    if isWordStart(char) {
+        var stop: Int = at + 1
+        while stop < chars.count, isWordPart(chars[stop]) { stop += 1 }
+        let word: String = String(chars[at..<stop])
+        return CodeStep(kind: rules.keywords.contains(word) ? .keyword : .plain, next: stop, carry: .none)
+    }
+    return CodeStep(kind: .plain, next: at + 1, carry: .none)
+}
+
+/// What `chars` leaves open for the next line after colouring its pieces in `language` from `start` into `pieces`.
+private func codeLine(
+    _ chars: [Character], rules: Grammar, language: CodeLanguage, carry start: Carry, into pieces: inout Pieces
+) -> Carry {
+    let opening: CodeOpening = codeOpening(chars, language: language, carry: start)
+    for span in opening.spans {
+        pieces.add(span.kind, chars[span.range])
+    }
+    var at: Int = opening.next
+    var carry: Carry = opening.carry
     while at < chars.count {
-        let char: Character = chars[at]
-        // A `#` opens a comment after a space or at the line's start (`$#`, a URL's anchor are not), always in Python.
-        if rules.lineComments.contains(where: { starts(chars, at: at, with: $0) }), char != "#" || language == .python || at == 0 || chars[at - 1].isWhitespace {
-            pieces.add(.comment, chars[at...])
-            return .none
-        }
-        if let block = rules.blockComment, starts(chars, at: at, with: block.open) {
-            guard let stop = end(of: block.close, in: chars, from: at + block.open.count, escapes: false) else {
-                pieces.add(.comment, chars[at...])
-                return .comment(close: block.close)
-            }
-            pieces.add(.comment, chars[at..<stop])
-            at = stop
-            continue
-        }
-        if let long = rules.longStrings.first(where: { starts(chars, at: at, with: $0) }) {
-            guard let stop = end(of: long, in: chars, from: at + long.count, escapes: true) else {
-                pieces.add(.string, chars[at...])
-                return .string(close: long)
-            }
-            pieces.add(.string, chars[at..<min(stop, chars.count)])
-            at = min(stop, chars.count)
-            continue
-        }
-        if rules.quotes.contains(char) {
-            let stop: Int = min(end(of: String(char), in: chars, from: at + 1, escapes: true) ?? chars.count, chars.count)
-            var after: Int = stop
-            while after < chars.count, chars[after] == " " { after += 1 }
-            let isKey: Bool = language == .json && after < chars.count && chars[after] == ":"
-            pieces.add(isKey ? .key : .string, chars[at..<stop])
-            at = stop
-            continue
-        }
-        if char.isNumber && (at == 0 || !isWordPart(chars[at - 1])) {
-            var stop: Int = at + 1
-            while stop < chars.count, chars[stop].isHexDigit || chars[stop] == "." || chars[stop] == "_" || chars[stop] == "x" || chars[stop] == "X" { stop += 1 }
-            pieces.add(.number, chars[at..<stop])
-            at = stop
-            continue
-        }
-        if language == .css && (char == "@" || char == "#" || char == "!") && at + 1 < chars.count && isWordPart(chars[at + 1]) {
-            var stop: Int = at + 1
-            while stop < chars.count, isWordPart(chars[stop]) || chars[stop] == "-" { stop += 1 }
-            pieces.add(char == "#" ? .number : .keyword, chars[at..<stop])
-            at = stop
-            continue
-        }
-        if isWordStart(char) {
-            var stop: Int = at + 1
-            while stop < chars.count, isWordPart(chars[stop]) { stop += 1 }
-            let word: String = String(chars[at..<stop])
-            pieces.add(rules.keywords.contains(word) ? .keyword : .plain, chars[at..<stop])
-            at = stop
-            continue
-        }
-        pieces.add(.plain, chars[at...at])
-        at += 1
+        let step: CodeStep =
+            commentStep(chars, at: at, rules: rules, language: language)
+            ?? stringStep(chars, at: at, rules: rules, language: language)
+            ?? atomStep(chars, at: at, rules: rules, language: language)
+        pieces.add(step.kind, chars[at..<step.next])
+        at = step.next
+        carry = step.carry
     }
-    return .none
+    return carry
 }
 
 private func markdownLine(_ chars: [Character], carry: Carry, into pieces: inout Pieces) -> Carry {
