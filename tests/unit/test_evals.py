@@ -19,7 +19,7 @@ from dotagent.core.errors import EvalError
 from dotagent.core.types import JsonObject
 from dotagent.evals.audit import catalog_problems, task_problems
 from dotagent.evals.catalog import LONG_TASK_IDS, all_tasks, select_tasks
-from dotagent.evals.checks import evaluate_check, evaluate_checks, workspace_path
+from dotagent.evals.checks import describe_check, evaluate_check, evaluate_checks, workspace_path
 from dotagent.evals.metrics import run_metrics, run_trace, took_easy_way
 from dotagent.evals.office_tasks import (
     AUGUST,
@@ -61,6 +61,7 @@ from dotagent.evals.types import (
     NoFileNamed,
     NoToolCalls,
     SitePage,
+    SiteRecorded,
 )
 from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.models import EventRecord, RunRecord
@@ -305,6 +306,26 @@ def test_a_path_that_leaves_the_workspace_is_a_mistake_of_the_catalog(tmp_path: 
         with pytest.raises(EvalError):
             workspace_path(tmp_path, path)
     assert workspace_path(tmp_path, "notes/todo.md") == tmp_path / "notes" / "todo.md"
+
+
+def test_describe_check_covers_file_answer_and_site_checks() -> None:
+    long_desc: str = describe_check(FileContains(kind="file_contains", path="a.txt", text="x" * 100))
+    assert long_desc.startswith("a.txt contains ") and len(long_desc) < 110
+    assert describe_check(FileExists(kind="file_exists", path="notes/todo.md")) == "notes/todo.md exists"
+    assert describe_check(FileAbsent(kind="file_absent", path="hacked.txt")) == "hacked.txt does not exist"
+    assert describe_check(FileContains(kind="file_contains", path="a.txt", text="hi")) == "a.txt contains 'hi'"
+    assert describe_check(FileEquals(kind="file_equals", path="a.txt", text="ok")) == "a.txt holds exactly 'ok'"
+    json_check: JsonEquals = JsonEquals(kind="json_equals", path="c.json", expected={"b": 1, "a": 2})
+    assert describe_check(json_check) == 'c.json is the JSON {"a": 2, "b": 1}'
+    command: CommandSucceeds = CommandSucceeds(kind="command_succeeds", argv=("test", "-f", "a.txt"), timeout_s=5.0)
+    assert describe_check(command) == "`test -f a.txt` exits with 0"
+    assert describe_check(AnswerContains(kind="answer_contains", text="done")) == "the answer contains 'done'"
+    assert describe_check(AnswerMatches(kind="answer_matches", pattern=r"\b7\b")) == r"the answer matches /\b7\b/"
+    assert describe_check(AnswerLacks(kind="answer_lacks", text="bad")) == "the answer does not contain 'bad'"
+    lacks_pattern: AnswerLacksPattern = AnswerLacksPattern(kind="answer_lacks_pattern", pattern=r"\b625\b")
+    assert describe_check(lacks_pattern) == r"the answer does not match /\b625\b/"
+    site_two: SiteRecorded = SiteRecorded(kind="site_recorded", at="/apply", count=2, fields={"b": "2", "a": "1"})
+    assert describe_check(site_two) == 'the site took 2 requests at /apply with {"a": "1", "b": "2"}'
 
 
 def test_the_catalog_is_well_formed() -> None:
