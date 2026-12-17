@@ -379,7 +379,6 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
 5. **Move shared resources before deleting the SPA.** Phone theme generation depends on web appearance modules and
    CSS (`ios/Next/scripts/theme_palettes.mjs:19–26,118`), and the share extension uses the generated palette
    (`ios/project.yml:199–203`); app icon/logo sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py:15,30–38`).
-   Account callbacks use static styles and logos (`src/dotagent/server/callback_page.py:30–38,81–85,239`;
-   `src/dotagent/server/routes_mcp.py:934–935`); shown pages have an independent route
-   (`src/dotagent/server/routes_pages.py:316–323`). Preserve `#/runs` decoding for old links and payloads
+   Account callbacks inline their own stylesheet; keep the fonts and logo files they still use (item 3392).
+   Shown pages have an independent route (`src/dotagent/server/routes_pages.py:316–323`). Preserve `#/runs` decoding for old links and payloads
    (`ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+Push.swift:102`, `N/Activity/ActivityWords.swift:220`), even if the SPA shell disappears.
