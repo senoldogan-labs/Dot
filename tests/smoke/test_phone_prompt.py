@@ -14,6 +14,7 @@ from dotagent.agent.gate import RunGate
 from dotagent.agent.loop import preview_prompt_inputs
 from dotagent.agent.owner_instructions import run_instructions
 from dotagent.agent.prompt import build_system_prompt
+from dotagent.core.errors import StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
@@ -203,7 +204,7 @@ async def test_preferences_are_independent_and_bounded(tmp_path: Path, monkeypat
 
 
 async def test_notice_failure_does_not_report_a_failed_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    notice = AsyncMock(side_effect=RuntimeError("private transport text"))
+    notice = AsyncMock(side_effect=StoreError("private transport text", {}))
     monkeypatch.setattr(routes_prompt, "tell_owner", notice)
     async with served_with(own_home_of(tmp_path, monkeypatch), CONFIG) as (client, _, _):
         with capture_logs() as logs:

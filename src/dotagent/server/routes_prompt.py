@@ -1,6 +1,7 @@
 """Owner's preview of Dot's own instructions for a new conversation (item 3192)."""
 
 import asyncio
+import sqlite3
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -99,8 +100,9 @@ def prompt_router(ctx: ServerContext) -> APIRouter:
                 notice = f"Instructions {action} from {source}."
                 try:
                     await tell_owner(ctx.runtime.bus, "Owner instructions changed", notice, "#/settings", "system", "")
-                # A notice is live-only; failing here does not undo the committed write.
-                except Exception as error:  # noqa: BLE001
+                # A notice is live-only; failing here does not undo the committed write. Only what the notice can
+                # raise is held here: a route that is not one of Dot's pages, or the event store failing to write.
+                except (StoreError, sqlite3.Error) as error:
                     log.warning("prompt_notice_failed", key=key, action=action, error_type=type(error).__name__)
         return Change(key=key, overridden=text is not None)
 
