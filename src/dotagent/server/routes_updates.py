@@ -139,9 +139,14 @@ def updates_router(ctx: ServerContext) -> APIRouter:
     @router.post("/updates/check")
     async def updates_check() -> UpdatesView:
         """The fresh check ``dotx updates`` makes, through the same code: each program and pin read now, nothing
-        installed and nothing written, answered as the GET answers."""
-        async with registry_client() as client:
-            state: UpdatesState = await check_now(ctx.runtime.config, ctx.runtime.shell_env, client)
-        return updates_view(state, ctx.runtime.config.updates, ctx.runtime.schedule_zone, None)
+        installed and nothing written, answered as the GET answers. A stored state that cannot be read is the same
+        typed ``problem`` the GET answers, not an error; the check then waits for that file to be fixed."""
+        config: UpdatesConfig = ctx.runtime.config.updates
+        try:
+            async with registry_client() as client:
+                state: UpdatesState = await check_now(ctx.runtime.config, ctx.runtime.shell_env, client)
+        except UpdateError as error:
+            return updates_view(None, config, ctx.runtime.schedule_zone, str(error))
+        return updates_view(state, config, ctx.runtime.schedule_zone, None)
 
     return router

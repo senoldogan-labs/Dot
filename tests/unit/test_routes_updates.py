@@ -191,3 +191,21 @@ def test_the_post_checks_fresh_and_installs_and_writes_nothing(tmp_path: Path, m
     assert kept.read_text(encoding="utf-8") == "2.1.332"
     assert not state_path().exists()
     assert os.listdir(tmp_path / "prefix" / "bin") == ["claude"]
+
+
+def test_the_post_with_an_unreadable_state_answers_a_typed_problem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found in the lead's review of item 3406: the GET answered an unreadable stored state as a typed problem,
+    but the POST read the same file through check_now and answered a 500."""
+    client = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        routes_updates, "registry_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(_registry))
+    )
+    state_path().parent.mkdir(parents=True)
+    state_path().write_text("not json", encoding="utf-8")
+    answered = client.post("/api/updates/check")
+    assert answered.status_code == 200
+    body = answered.json()
+    assert body["checked_at"] is None and body["programs"] == [] and body["problem"]
+    assert state_path().read_text(encoding="utf-8") == "not json"
