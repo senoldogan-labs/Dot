@@ -97,7 +97,7 @@ src/dotagent/server/routes_providers.py::providers_router	19
 src/dotagent/server/routes_queue.py::queue_router	28
 src/dotagent/server/routes_queue.py::queue_router.queue_message	11
 src/dotagent/server/routes_runs.py::runs_router	56
-src/dotagent/server/routes_system.py::system_router	81
+src/dotagent/server/routes_system.py::system_router	55
 src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_vaultitems.py::vault_items_router	14
