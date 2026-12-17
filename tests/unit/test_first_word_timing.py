@@ -24,3 +24,17 @@ def test_marks_are_logged_once_from_the_request_to_the_first_delta() -> None:
     assert marks[3]["model"] == "anthropic:claude"
     assert [entry["ms"] for entry in marks] == sorted(entry["ms"] for entry in marks)
     assert first_word._TRACES.get("run_1") is None
+
+
+def test_a_run_started_by_the_first_run_never_takes_its_trace_over() -> None:
+    """Found by the pre-push review of item 3257: a sub-run stored in the parent run's context rebound the trace."""
+    with capture_logs() as logs:
+        trace = begin_request()
+        bind_run("run_parent", "thr_parent", "ui", "task")
+        bind_run("run_child", "thr_child", "agent", "chat")
+        mark_run("run_child", "first_delta_sent")
+        mark_run("run_parent", "first_delta_sent")
+    marks = [entry for entry in logs if entry["event"] == first_word.EVENT and entry["mark"] == "first_delta_sent"]
+    assert [(entry["run_id"], entry["thread_id"]) for entry in marks] == [("run_parent", "thr_parent")]
+    assert trace.run_id == "run_parent"
+    assert first_word._TRACES.get("run_child") is None and first_word._TRACES.get("run_parent") is None

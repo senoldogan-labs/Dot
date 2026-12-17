@@ -68,8 +68,10 @@ def begin_request() -> FirstWordTrace:
 
 
 def bind_run(run_id: str, thread_id: str, source: str, mode: str) -> None:
+    """Bind the request's trace to the first run it stores; a run that run starts (a helper, a sub-run) inherits the
+    request's context but never takes the trace over."""
     trace: FirstWordTrace | None = _CURRENT.get()
-    if trace is None:
+    if trace is None or trace.run_id is not None:
         return
     trace.run_id, trace.thread_id, trace.source, trace.mode = run_id, thread_id, source, mode
     _TRACES[run_id] = trace
