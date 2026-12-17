@@ -1847,6 +1847,18 @@
           "default": null,
           "title": "End Reason"
         },
+        "failure_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure Reason"
+        },
         "finished_at": {
           "anyOf": [
             {
