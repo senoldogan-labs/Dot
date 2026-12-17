@@ -1599,6 +1599,14 @@ class VoiceConfig(FrozenModel):
     most_minutes: float = Field(gt=0, le=240, allow_inf_nan=False)
 
 
+class ImageGenerationConfig(FrozenModel):
+    """Making pictures (``[image_generation]``, item 3259, docs/image-generation.md): whether runs are offered the
+    ``generate_image`` tool at all. Off by default, as a plugin the owner turns on; pictures already made still show
+    in the chat and on the phone either way."""
+
+    enabled: bool
+
+
 class AppConfig(FrozenModel):
     mcp: list[McpServerConfig]
     builtin_mcp: BuiltinMcpConfig
@@ -1639,6 +1647,7 @@ class AppConfig(FrozenModel):
     code_review: CodeReviewConfig
     updates: UpdatesConfig
     pr_review: PrReviewConfig
+    image_generation: ImageGenerationConfig
 
     @field_validator("mcp")
     @classmethod
