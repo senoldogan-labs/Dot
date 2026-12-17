@@ -7,7 +7,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Cookie, ElementHandle, Frame, JSHandle, Locator, Page, Response
@@ -1033,73 +1033,152 @@ async def _landed_after_abort(
     return landed
 
 
+@dataclass(frozen=True, slots=True)
+class _NavigationState:
+    """Retry state carried across :func:`navigate` attempts."""
+
+    cut: bool = False
+    failures: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _NavigationFailure:
+    """Terminal navigation failure: the message words and the attempt count to report."""
+
+    words: str
+    attempts: int
+
+
+class _NavigationWatch:
+    """Tracks main-frame commits and navigation responses for one ``page.goto`` attempt."""
+
+    def __init__(self, page: Page) -> None:
+        self._page: Page = page
+        self.before: str = page.url
+        self.committed: list[str] = []
+        self.commit_seen: asyncio.Event = asyncio.Event()
+        self.answers: list[int] = []
+
+    def _note_commit(self, frame: Frame) -> None:
+        if frame.parent_frame is None:
+            self.committed.append(frame.url)
+            self.commit_seen.set()
+
+    def _note_answer(self, response: Response) -> None:
+        if response.frame == self._page.main_frame and response.request.is_navigation_request():
+            self.answers.append(response.status)
+
+    def __enter__(self) -> Self:
+        self._page.on("framenavigated", self._note_commit)
+        self._page.on("response", self._note_answer)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._page.remove_listener("framenavigated", self._note_commit)
+        self._page.remove_listener("response", self._note_answer)
+
+
+def _is_transient_navigation(error_text: str) -> bool:
+    """Whether ``error_text`` names a transient navigation failure worth retrying."""
+    return any(marker in error_text for marker in _TRANSIENT_NAVIGATION)
+
+
+def _decide_aborted_navigation(
+    landed: str | None, state: _NavigationState
+) -> Navigation | _NavigationFailure | _NavigationState:
+    """Outcome after Chrome cut a navigation off (``net::ERR_ABORTED``): return the page it landed on, fail after a
+    second cut with no page, or mark the cut and try once more."""
+    if landed is not None:
+        return Navigation(None, landed)
+    if state.cut:
+        return _NavigationFailure("navigation failed", state.failures + 2)
+    return _NavigationState(cut=True, failures=state.failures)
+
+
+def _decide_failed_navigation(
+    error_text: str, state: _NavigationState, attempts: int, answers: Sequence[int]
+) -> tuple[bool, _NavigationFailure | _NavigationState]:
+    """Classify a non-abort navigation error as ``(transient, outcome)``: a terminal failure or the retry state."""
+    failures: int = state.failures + 1
+    transient: bool = _is_transient_navigation(error_text)
+    if not transient or failures >= attempts:
+        words: str = navigation_failure_words(error_text, answers[-1] if answers else None)
+        return transient, _NavigationFailure(words, failures)
+    return transient, _NavigationState(cut=state.cut, failures=failures)
+
+
+async def _handle_aborted_navigation(
+    page: Page, url: str, timeout_ms: int, state: _NavigationState, watch: _NavigationWatch, error: PlaywrightError
+) -> Navigation | _NavigationState:
+    landed: str | None = await _landed_after_abort(page, watch.before, watch.committed, watch.commit_seen, timeout_ms)
+    _log.warning(
+        "browser_navigation_aborted",
+        url=url,
+        landed=truncate_middle(landed or page.url, 400),
+        retried=state.cut,
+    )
+    outcome: Navigation | _NavigationFailure | _NavigationState = _decide_aborted_navigation(landed, state)
+    if isinstance(outcome, _NavigationFailure):
+        raise _failure(outcome.words, page, {"target": url, "attempts": str(outcome.attempts)}, error) from error
+    return outcome
+
+
+def _handle_failed_navigation(
+    page: Page, url: str, attempts: int, state: _NavigationState, answers: Sequence[int], error: PlaywrightError
+) -> _NavigationState:
+    error_text: str = str(error)
+    transient, outcome = _decide_failed_navigation(error_text, state, attempts, answers)
+    _log.warning(
+        "browser_navigation_failed",
+        url=url,
+        attempt=state.failures + 1,
+        attempts=attempts,
+        transient=transient,
+        error=truncate_middle(error_text, 400),
+    )
+    if isinstance(outcome, _NavigationFailure):
+        raise _failure(outcome.words, page, {"target": url, "attempts": str(outcome.attempts)}, error) from error
+    return outcome
+
+
+async def _handle_navigation_error(
+    page: Page,
+    url: str,
+    timeout_ms: int,
+    attempts: int,
+    state: _NavigationState,
+    watch: _NavigationWatch,
+    error: PlaywrightError,
+) -> Navigation | _NavigationState:
+    error_text: str = str(error)
+    if "Download is starting" in error_text:
+        return Navigation(None)
+    if _ABORTED in error_text:
+        return await _handle_aborted_navigation(page, url, timeout_ms, state, watch, error)
+    return _handle_failed_navigation(page, url, attempts, state, watch.answers, error)
+
+
 async def navigate(page: Page, url: str, timeout_ms: int, attempts: int, backoff_ms: int) -> Navigation:
     """Go to ``url`` and return how it ended. Transient network errors are retried; other failures raise at once.
 
     A navigation Chrome cut off (``net::ERR_ABORTED``) is not a failure when the tab stands on a real page after it:
     the page it was sent to redirected, and the answer says to which address (item 1296). When it stands on none, the
     navigation is tried once more, whatever ``attempts`` says; a second cut with no page raises."""
-    cut: bool = False
-    failures: int = 0
+    state: _NavigationState = _NavigationState()
     while True:
-        before: str = page.url
-        committed: list[str] = []
-        commit_seen: asyncio.Event = asyncio.Event()
-
-        def note_commit(frame: Frame, urls: list[str] = committed, seen: asyncio.Event = commit_seen) -> None:
-            if frame.parent_frame is None:
-                urls.append(frame.url)
-                seen.set()
-
-        answers: list[int] = []
-
-        def note_answer(response: Response, statuses: list[int] = answers) -> None:
-            if response.frame == page.main_frame and response.request.is_navigation_request():
-                statuses.append(response.status)
-
-        page.on("framenavigated", note_commit)
-        page.on("response", note_answer)
-        try:
-            response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-        except PlaywrightError as error:
-            if "Download is starting" in str(error):
-                return Navigation(None)
-            if _ABORTED in str(error):
-                landed: str | None = await _landed_after_abort(page, before, committed, commit_seen, timeout_ms)
-                _log.warning(
-                    "browser_navigation_aborted",
-                    url=url,
-                    landed=truncate_middle(landed or page.url, 400),
-                    retried=cut,
+        with _NavigationWatch(page) as watch:
+            try:
+                response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            except PlaywrightError as error:
+                outcome: Navigation | _NavigationState = await _handle_navigation_error(
+                    page, url, timeout_ms, attempts, state, watch, error
                 )
-                if landed is not None:
-                    return Navigation(None, landed)
-                if cut:
-                    raise _failure(
-                        "navigation failed", page, {"target": url, "attempts": str(failures + 2)}, error
-                    ) from error
-                cut = True
-                await asyncio.sleep(backoff_ms / 1000)
-                continue
-            failures += 1
-            transient: bool = any(marker in str(error) for marker in _TRANSIENT_NAVIGATION)
-            _log.warning(
-                "browser_navigation_failed",
-                url=url,
-                attempt=failures,
-                attempts=attempts,
-                transient=transient,
-                error=truncate_middle(str(error), 400),
-            )
-            if not transient or failures >= attempts:
-                words: str = navigation_failure_words(str(error), answers[-1] if answers else None)
-                raise _failure(words, page, {"target": url, "attempts": str(failures)}, error) from error
-            await asyncio.sleep(backoff_ms / 1000)
-        else:
-            return Navigation(response.status if response is not None else None)
-        finally:
-            page.remove_listener("framenavigated", note_commit)
-            page.remove_listener("response", note_answer)
+                if isinstance(outcome, Navigation):
+                    return outcome
+                state = outcome
+            else:
+                return Navigation(response.status if response is not None else None)
+        await asyncio.sleep(backoff_ms / 1000)
 
 
 async def _page_before(page: Page) -> str | None:

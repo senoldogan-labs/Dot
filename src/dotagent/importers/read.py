@@ -71,6 +71,7 @@ _NOTE_CAP: int = 256 * 1024
 _SKILL_FILE_CAP: int = 1024 * 1024
 _ENV_CAP: int = 1024 * 1024
 _SOURCES: frozenset[str] = frozenset(_LABELS)
+_OPENCLAW_INSTRUCTION_NOTES: tuple[str, ...] = ("USER.md", "SOUL.md", "AGENTS.md", "IDENTITY.md")
 
 
 @dataclass(frozen=True)
@@ -965,36 +966,50 @@ def _note_files(kind: ImportSource, home: Path, problems: list[ImportProblem]) -
             (home / ".hermes" / "memories" / "MEMORY.md", "memory"),
             (home / ".hermes" / "memories" / "USER.md", "instructions"),
         )
+    files, problem = _openclaw_note_files(home)
+    if problem is not None:
+        problems.append(problem)
+    return files
+
+
+def _openclaw_note_files(home: Path) -> tuple[tuple[tuple[Path, str], ...], ImportProblem | None]:
     loaded, _problem = _mapping(home, home / ".openclaw" / "openclaw.json", "json")
     # A problem reading the config is already recorded while the skill roots were read.
     workspace, _outside = _openclaw_workspace(home, loaded)
     if workspace is None or not _inside(home, workspace):
-        return ()
+        return (), None
     # Every name that is there is listed, a link or a pipe too: :func:`_chunks` names why it is not read.
+    root_notes: tuple[tuple[Path, str], ...] = _workspace_note_files(workspace)
+    daily_notes, problem = _daily_memory_files(home, workspace / "memory")
+    return (*root_notes, *daily_notes), problem
+
+
+def _workspace_note_files(workspace: Path) -> tuple[tuple[Path, str], ...]:
     files: list[tuple[Path, str]] = []
-    memory = workspace / "MEMORY.md"
-    legacy = workspace / "memory.md"
+    memory: Path = workspace / "MEMORY.md"
+    legacy: Path = workspace / "memory.md"
     if _present(memory):
         files.append((memory, "memory"))
     elif _present(legacy):
         files.append((legacy, "memory"))
-    for name in ("USER.md", "SOUL.md", "AGENTS.md", "IDENTITY.md"):
-        path = workspace / name
+    for name in _OPENCLAW_INSTRUCTION_NOTES:
+        path: Path = workspace / name
         if _present(path):
             files.append((path, "instructions"))
-    daily = workspace / "memory"
-    if daily.is_dir() and not daily.is_symlink() and _inside(home, daily):
-        try:
-            children = sorted(daily.iterdir())
-        except OSError as error:
-            problems.append(
-                ImportProblem(path=_relative(home, daily), reason=f"cannot be read ({type(error).__name__})")
-            )
-            children = []
-        for child in children:
-            if child.suffix == ".md" and not child.name.startswith("."):
-                files.append((child, "memory"))
     return tuple(files)
+
+
+def _daily_memory_files(home: Path, daily: Path) -> tuple[tuple[tuple[Path, str], ...], ImportProblem | None]:
+    if not daily.is_dir() or daily.is_symlink() or not _inside(home, daily):
+        return (), None
+    try:
+        children: list[Path] = sorted(daily.iterdir())
+    except OSError as error:
+        return (), ImportProblem(path=_relative(home, daily), reason=f"cannot be read ({type(error).__name__})")
+    notes: tuple[tuple[Path, str], ...] = tuple(
+        (child, "memory") for child in children if child.suffix == ".md" and not child.name.startswith(".")
+    )
+    return notes, None
 
 
 def _present(path: Path) -> bool:
