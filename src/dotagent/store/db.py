@@ -1456,6 +1456,11 @@ _ADDED_SCHEDULE_COLUMNS: tuple[tuple[str, str], ...] = (
     # Who wrote the goal (item 2611): NULL the owner, else a RunMade as JSON, the owner's words of the run that made it.
     # Filled once for the schedules from before (:func:`_fill_made_by_run`). Before skipped_in_row, as precheck.
     ("made_by_run", "TEXT"),
+    # The run of the schedule's last firing (item 3074), written when the run is known to the schedule; NULL before it
+    # and for a firing whose run did not start. It ties the firing to its run, so that a restart settles the firing from
+    # that run's committed end (:meth:`Store.schedule_last_run_id`). Before
+    # skipped_in_row, as precheck.
+    ("last_run_id", "TEXT"),
     # How many firings in a row were skipped with no run (item 1401); 0 for every schedule from before.
     ("skipped_in_row", "INTEGER NOT NULL DEFAULT 0"),
 )
@@ -6096,16 +6101,21 @@ class Store:
         lead_run_id: str | None = None,
         tainted: bool = False,
         brief: str | None = None,
+        revision: float | None = None,
     ) -> WorkOrderRecord | None:
         """Move a work order to ``status`` when it stands in one of ``expected`` (and, with ``last_run``, when that is
-        the run of its newest attempt), else change nothing and return ``None``: the end of an attempt that comes late,
-        or two verdicts at once, find the order moved already. A move ``WORK_ORDER_MOVES`` does not allow is an error;
+        the run of its newest attempt, and, with ``revision``, when it was last written at that time: the ``updated_at``
+        of the order a stale caller read, so that a lead's or an owner's write since is not undone, item 3074), else
+        change nothing and return ``None``: the end of an attempt that comes late, or two verdicts at once, find the
+        order moved already. A move ``WORK_ORDER_MOVES`` does not allow is an error;
         one to the status the order has changes only the rest.
         ``new_run`` starts an attempt (its run is recorded, the attempts counted); ``agent_id`` gives the order to
         another agent; ``tainted`` can only mark an order, never clear it; ``note`` replaces the last note; ``brief``
         replaces the order's words, which the lead rewrites for an attempt that starts afresh (item 1065)."""
         current: WorkOrderRecord = await self.get_work_order(order_id)
         if current.status not in expected or (last_run is not None and current.run_ids[-1:] != (last_run,)):
+            return None
+        if revision is not None and current.updated_at != revision:
             return None
         if status != current.status and status not in WORK_ORDER_MOVES[current.status]:
             raise InvalidValueError(
@@ -7111,7 +7121,9 @@ class Store:
     @_writing
     async def drop_claimed(self, thread_id: str) -> None:
         """The claimed message of a chat has started its run (:meth:`claim_queued`): it leaves the queue, and its claim
-        ends, in one write."""
+        ends, in one write (item 3095: one ``BEGIN IMMEDIATE`` unit, so a process claiming for this chat meanwhile
+        waits its turn instead of seeing the claim ended but the message still queued)."""
+        await self._db.execute("BEGIN IMMEDIATE")
         await self._db.execute(
             "DELETE FROM queued_messages WHERE id IN (SELECT message_id FROM queue_claims WHERE thread_id = ?)",
             (thread_id,),
@@ -7123,7 +7135,9 @@ class Store:
     @_writing
     async def hold_claimed(self, thread_id: str) -> None:
         """The claimed message of a chat could not start its run (:meth:`claim_queued`): its claim ends, it stays first
-        in the queue, and the queue is held until the owner resumes it, in one write."""
+        in the queue, and the queue is held until the owner resumes it, in one write (item 3095: one
+        ``BEGIN IMMEDIATE`` unit, for the same reason as :meth:`drop_claimed`)."""
+        await self._db.execute("BEGIN IMMEDIATE")
         await self._db.execute("DELETE FROM queue_claims WHERE thread_id = ?", (thread_id,))
         await self._db.execute(
             "INSERT OR IGNORE INTO queue_holds(thread_id, held_at) VALUES(?, ?)", (thread_id, time.time())
@@ -7140,7 +7154,9 @@ class Store:
         """The claims of ``owners``, processes that are gone, end, and the queue of each of their chats is held, in one
         write. A claimed message whose run the process made before it went (a run of that process on the chat, made at
         the claim or after) leaves the queue, as it started; any other stays first, for the owner to resume. Returns
-        how many claims ended."""
+        how many claims ended. Item 3095: one ``BEGIN IMMEDIATE`` unit, so a claim another process makes for one of
+        these chats while the unit runs waits rather than slipping between the claims' end and their holds."""
+        await self._db.execute("BEGIN IMMEDIATE")
         marks: str = ",".join("?" * len(owners))
         await self._db.execute(
             "DELETE FROM queued_messages WHERE id IN (SELECT claim.message_id FROM queue_claims AS claim"
@@ -7163,7 +7179,10 @@ class Store:
 
     @_writing
     async def order_queue(self, thread_id: str, message_ids: Sequence[str]) -> None:
-        """Put a chat's queue in the order of ``message_ids``, which must name each of its messages once."""
+        """Put a chat's queue in the order of ``message_ids``, which must name each of its messages once. Item 3095:
+        read and write are one ``BEGIN IMMEDIATE`` unit, so a message another process queues meanwhile is read too
+        (and the order that does not name it is refused) instead of keeping a position the reorder never saw."""
+        await self._db.execute("BEGIN IMMEDIATE")
         rows = await self._all("SELECT id FROM queued_messages WHERE thread_id = ?", (thread_id,))
         queued: list[str] = sorted(str(row["id"]) for row in rows)
         if sorted(message_ids) != queued:
@@ -8726,9 +8745,9 @@ class Store:
         ``running`` only while ``run_id`` works (item 1047): a run that ended first has its outcome written already. A
         task of the schedule started, so the firings skipped in a row (item 1401) are over."""
         await self._db.execute(
-            "UPDATE schedules SET last_run_at = ?, thread_id = ?, skipped_in_row = 0,"
+            "UPDATE schedules SET last_run_at = ?, thread_id = ?, skipped_in_row = 0, last_run_id = ?,"
             f" last_status = CASE WHEN {_RUN_WORKS_SQL} THEN 'running' ELSE last_status END WHERE id = ?",
-            (started_at, thread_id, run_id, schedule_id),
+            (started_at, thread_id, run_id, run_id, schedule_id),
         )
         await self._db.commit()
 
@@ -8863,13 +8882,21 @@ class Store:
     @_writing
     async def mark_schedule_running(self, schedule_id: str, run_id: str) -> bool:
         """Say that the schedule's run ``run_id`` works, only while it does (item 1047): a run that ended before this
-        write has its outcome written by its watch, which ``running`` would hide until the next firing. Whether it was
-        written."""
-        cursor = await self._db.execute(
-            f"UPDATE schedules SET last_status = 'running' WHERE id = ? AND {_RUN_WORKS_SQL}", (schedule_id, run_id)
+        write has its outcome written by its watch, which ``running`` would hide until the next firing. The run is kept
+        as the run of the schedule's last firing either way (item 3074). Whether ``running`` was written."""
+        row = await self._one(
+            "UPDATE schedules SET last_run_id = ?,"
+            f" last_status = CASE WHEN {_RUN_WORKS_SQL} THEN 'running' ELSE last_status END WHERE id = ?"
+            f" RETURNING {_RUN_WORKS_SQL} AS works",
+            (run_id, run_id, schedule_id, run_id),
         )
         await self._db.commit()
-        return cursor.rowcount > 0
+        return row is not None and bool(row["works"])
+
+    async def schedule_last_run_id(self, schedule_id: str) -> str | None:
+        """The run of the schedule's last firing (item 3074); ``None`` when none was kept or the schedule is gone."""
+        row = await self._one("SELECT last_run_id FROM schedules WHERE id = ?", (schedule_id,))
+        return None if row is None or row["last_run_id"] is None else str(row["last_run_id"])
 
     @_writing
     async def set_schedule_status(self, schedule_id: str, status: str) -> None:
@@ -8899,20 +8926,26 @@ class Store:
         await self._db.commit()
 
     @_writing
-    async def record_schedule_outcome(self, schedule_id: str, status: str) -> int | None:
+    async def record_schedule_outcome(self, schedule_id: str, status: str, unsettled_run: str | None) -> int | None:
         """How a run of the schedule ``schedule_id`` ended, as its last status, and its row of failed runs with it
         (item 458): ``done`` sets it to 0, ``failed`` adds one, and so does ``interrupted``, a run the daemon's stop
         cut off (item 1105: a run that took the daemon down was never counted); anything else (``cancelled``) leaves
         it. A schedule switched off for its failures keeps saying so: an end that comes after (a run by hand, a watch
         late) does not write over it (item 1105). The row after the write; ``None`` when the schedule was deleted
-        meanwhile."""
+        meanwhile.
+
+        With ``unsettled_run`` the write is made only while the schedule still says ``running`` for that run, its last
+        firing's (item 3074): one whose end was written already, or that a later firing replaced, is left as it is, so
+        settling the same end twice counts it once. ``None`` then also says nothing was written."""
+        guard: str = " AND last_status = 'running' AND last_run_id = ?" if unsettled_run is not None else ""
+        arguments: tuple[str, ...] = (status, status, schedule_id) + (() if unsettled_run is None else (unsettled_run,))
         row = await self._one(
             "UPDATE schedules SET"
             " last_status = CASE WHEN last_status LIKE 'switched off:%' THEN last_status ELSE ? END,"
             " runs_failed_in_row = CASE ? WHEN 'done' THEN 0 WHEN 'failed' THEN runs_failed_in_row + 1"
-            " WHEN 'interrupted' THEN runs_failed_in_row + 1 ELSE runs_failed_in_row END WHERE id = ?"
+            f" WHEN 'interrupted' THEN runs_failed_in_row + 1 ELSE runs_failed_in_row END WHERE id = ?{guard}"
             " RETURNING runs_failed_in_row",
-            (status, status, schedule_id),
+            arguments,
         )
         await self._db.commit()
         return None if row is None else int(row["runs_failed_in_row"])

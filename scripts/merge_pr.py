@@ -15,15 +15,14 @@ is red on macOS" says so (item 1899).
 
 The two UI workflows on GitHub hold a merge as the gate does (the owner's decision of 2026-12-09, replacing the
 night-only rule of 2026-12-06): the latest run of each of ios.yml and smoke-macos.yml for the pull request's head
-(:func:`ui_refusal`) must have completed and succeeded. A workflow starts for every pull request and runs its macOS
-jobs for the files its selection names (scripts/ui_ci.py), so a pull request that touches no iPhone or macOS-facing
-file has a run that is one Linux job, and a docs-only one is not held. browser.yml is not one of them: it runs at night
-and by hand, and the browser tests of a pull request are the Mac's, as the next paragraphs say; both must hold, the
-Mac's browser tests passing and the GitHub runs of the head succeeding. A run that is still going, red or cancelled
-refuses the merge; so does a head with no run of a workflow its files can reach (:func:`ui_ci.touches`; a head with
-none of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes
-to `tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged
-by this script (a fork's is never this automation's).
+(:func:`ui_refusal`) must have completed and succeeded. A workflow starts for every pull request and runs its macOS jobs
+for the files its selection names (scripts/ui_ci.py), so a pull request that touches no iPhone or macOS-facing file has
+a run that is one Linux job, and a docs-only one is not held. browser.yml is not one of them: it runs at night and by
+hand, and no browser test runs before a merge, as the next paragraphs say. A run that is still going, red or cancelled
+refuses the merge; so does a head with no run of a workflow its files can reach (:func:`ui_ci.touches`; a head with none
+of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes to
+`tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged by
+this script (a fork's is never this automation's).
 
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
@@ -66,27 +65,25 @@ prose alone (scripts/prose_ci.py) or still takes the fast lane for a fix of a re
 names red now, its `Local-checks:` line, fewer than 200 lines, no closed path), both read again here: a lane the gate
 granted at the push does not outlive the red it fixed.
 
-The browser tests the pull request can break run on this Mac, right before the merge (item 3040, the owner's decision of
-2026-12-09: night-only runs on GitHub let merges break `main` for days, and the Mac is faster). The pull request's head
-is checked out in a worktree of this clone, kept beside its git directory so that its environment is made once
-(`scripts/browser_local.py prepare` makes sure it has what the tests need: the interface tooling and Playwright's
-browsers; one merge at a time), and the test files its changed files can reach run on workers sized to
-this Mac, each with a throw-away `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR`, and `DOT_TAILSCALE` at a path that is
-not there (`scripts/browser_affected.py` picks the files: the map of the last full local run says which test files ran
-or read each changed file, and with no map a guess that errs toward more; what nothing places runs the whole suite).
-The time it took is printed. A pull request whose files no browser test can see (prose, item records, the iPhone app)
-skips it. A failing test refuses the merge: nothing is merged and the failed tests are named. The iPhone UI tests are
-not part of this, nor are the smoke tests on macOS: they stay on GitHub (ios.yml, smoke-macos.yml), and the merge waits
-for those runs first (above), so the Mac's time is spent only on a head GitHub passed. `main`'s whole browser suite is
-`uv run python scripts/browser_local.py full`, at night.
+No browser test runs before a merge (item 3190, the owner's decision of 2026-12-17, which ends the Mac's run of
+item 3040). The phone is Dot's only surface now, and the web interface and the Mac app take no new work; the run of the
+browser tests a change could reach took 27 minutes on the Mac for a pull request that changed one Mac file, at a load
+average of 32, and refused it on tests that were red on `main`. The whole browser suite still runs every night on
+GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone UI
+tests and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
+
+A successful workflow is not evidence that a selected job ran (item 3089). The selected desktop and engine
+jobs in the gate and the selected iPhone build and test parts must have their own successful conclusions. A smoke
+run can legitimately select zero files on its hosted impact map; if the smoke job did not run, only that result
+from its own succeeded selector suffices for a change that can reach the suite.
 
 Usage: uv run python scripts/merge_pr.py <number> <rebase|squash>
 Exit 0: merged. Exit 2: brought up to main, run it again once its checks pass. Exit 1: it cannot be merged as it stands.
 """
 
-import fcntl
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -99,8 +96,6 @@ _METHODS: tuple[str, ...] = ("rebase", "squash")
 MARGIN: timedelta = timedelta(minutes=15)
 # The gate's job a pull request that is prose alone, or takes the fast lane, skips.
 CHECKS_JOB: str = "checks"
-# The folder of the git directory that holds the worktree the browser tests run the pull request's head in.
-WORKTREE: str = "browser-tests-worktree"
 
 
 def _sibling(name: str) -> ModuleType:
@@ -116,7 +111,6 @@ def _sibling(name: str) -> ModuleType:
 main_macos_green: ModuleType = _sibling("main_macos_green")
 fast_lane: ModuleType = _sibling("fast_lane")
 prose_ci: ModuleType = _sibling("prose_ci")
-browser_local: ModuleType = _sibling("browser_local")
 ui_ci: ModuleType = _sibling("ui_ci")
 
 
@@ -141,6 +135,16 @@ class UiRun:
     conclusion: str
     url: str
     created_at: str
+
+
+@dataclass(frozen=True)
+class NativeJob:
+    """One job record from the deciding workflow run, including a job that was skipped."""
+
+    name: str
+    status: str
+    conclusion: str | None
+    job_id: int
 
 
 class MergeRefused(Exception):
@@ -237,6 +241,77 @@ def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, fai
     )
 
 
+# Matched against the changed paths by the gate's `changes` job. A unit test holds these to the workflow.
+GATE_DESKTOP_PATHS: str = r"^(desktop/|ios/DotEngine/|ios/DotLook/|\.github/workflows/(desktop|gate)\.yml$)"
+GATE_ENGINE_PATHS: str = (
+    r"^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|"
+    r"tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)"
+)
+
+
+def _required_native_jobs(workflow: str, paths: list[str]) -> tuple[str, ...]:
+    """The native jobs a pull request must run, not the jobs reserved for main or the nights."""
+    if workflow == "gate.yml":
+        return tuple(
+            name
+            for name, pattern in (("desktop / desktop", GATE_DESKTOP_PATHS), ("engine", GATE_ENGINE_PATHS))
+            if any(re.match(pattern, path) for path in paths)
+        )
+    if workflow == "ios.yml":
+        build: tuple[str, ...] = ("build",) if ui_ci.ios_build(paths) else ()
+        return (*build, *(f"tests ({part})" for part in ui_ci.ios_parts(paths)))
+    if workflow == "smoke-macos.yml":
+        return ("smoke",) if ui_ci.smoke_affected(paths) else ()
+    raise ValueError(f"unknown native workflow: {workflow}")
+
+
+def _job_result(jobs: list[NativeJob], name: str) -> str:
+    matched: list[NativeJob] = [job for job in jobs if job.name == name]
+    if not matched:
+        return "missing"
+    if len(matched) != 1:
+        return "ambiguous"
+    job: NativeJob = matched[0]
+    return (job.conclusion or "no conclusion") if job.status == "completed" else f"{job.status} status"
+
+
+def _zero_smoke_selection(log: str) -> bool:
+    # The selector reads the hosted impact map, which may pick unit tests only.
+    # A selector-only draft does not print this decision.
+    decision: re.Pattern[str] = re.compile(
+        r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?smoke on macOS: (0 files|[1-9]\d* files|every file)"
+    )
+    decisions: list[str] = [match[1] for line in log.splitlines() if (match := decision.fullmatch(line.strip()))]
+    return decisions == ["0 files"]
+
+
+def missing_native_jobs(
+    workflow: str, paths: list[str], jobs: list[NativeJob], smoke_selection_log: str
+) -> tuple[str, ...]:
+    """Required jobs that lack a unique completed success, with their actual result (or absence). Pure."""
+    missing: list[str] = []
+    for name in _required_native_jobs(workflow, paths):
+        result: str = _job_result(jobs, name)
+        if result == "success":
+            continue
+        if (
+            workflow == "smoke-macos.yml"
+            and result in {"missing", "skipped"}
+            and _job_result(jobs, "select") == "success"
+            and _zero_smoke_selection(smoke_selection_log)
+        ):
+            continue
+        missing.append(f"{name} ({result})")
+    return tuple(missing)
+
+
+def _native_refusal(workflow: str, run_id: int, missing: tuple[str, ...]) -> str:
+    return (
+        f"{workflow}'s run {run_id} did not pass required native jobs: {', '.join(missing)}; "
+        "run the required jobs for this pull request and merge again once they passed"
+    )
+
+
 def red_main_refusal(red: frozenset[int], declared: frozenset[int]) -> str | None:
     """Why a pull request may not be merged over main's ``red`` runs, given the runs it ``declared`` it fixes; ``None``
     when main is not red or the pull request names one of the runs that make it red."""
@@ -274,18 +349,37 @@ def _main_red() -> frozenset[int]:
     return red
 
 
-def _checks_skipped(run: GateRun) -> bool:
-    """Whether the gate's ``run`` skipped its `checks` job (:data:`CHECKS_JOB`), read from GitHub."""
-    raw: str = _run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run.run_id}/jobs?per_page=100"])
-    listed: object = json.loads(raw)
+def _run_jobs(run_id: int) -> list[NativeJob]:
+    """Read the selected run's job records, including skipped jobs, from GitHub."""
+    raw: str = _run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"])
+    try:
+        listed: object = json.loads(raw)
+    except json.JSONDecodeError as invalid:
+        raise MergeRefused(f"the jobs of run {run_id} were not valid JSON: {invalid}") from invalid
     if not isinstance(listed, dict) or not isinstance(listed.get("jobs"), list):
-        raise MergeRefused(f"the jobs of the gate's run {run.run_id} came back as {raw[:400]}")
-    found: list[object] = [
-        job.get("conclusion") for job in listed["jobs"] if isinstance(job, dict) and job.get("name") == CHECKS_JOB
-    ]
+        raise MergeRefused(f"the jobs of run {run_id} came back as {raw[:400]}")
+    jobs: list[NativeJob] = []
+    for row in listed["jobs"]:
+        if not isinstance(row, dict):
+            raise MergeRefused(f"run {run_id} returned a job record that was not an object")
+        name, status, conclusion, job_id = (row.get(key) for key in ("name", "status", "conclusion", "id"))
+        if (
+            not isinstance(name, str)
+            or not isinstance(status, str)
+            or (conclusion is not None and not isinstance(conclusion, str))
+            or type(job_id) is not int
+        ):
+            raise MergeRefused(f"run {run_id} returned an invalid job record for {name!r} (job {job_id!r})")
+        jobs.append(NativeJob(name, status, conclusion, job_id))
+    return jobs
+
+
+def _checks_skipped(run_id: int, jobs: list[NativeJob]) -> bool:
+    """Whether the gate skipped the job subject to the prose and fast-lane rules."""
+    found: list[NativeJob] = [job for job in jobs if job.name == CHECKS_JOB]
     if not found:
-        raise MergeRefused(f"the gate's run {run.run_id} has no `{CHECKS_JOB}` job: {raw[:400]}")
-    return found[0] == "skipped"
+        raise MergeRefused(f"the gate's run {run_id} has no `{CHECKS_JOB}` job")
+    return found[0].conclusion == "skipped"
 
 
 def _ui_runs(workflow: str, head: str) -> list[UiRun]:
@@ -330,6 +424,15 @@ def _failed_jobs(run_id: int) -> str:
     return raw.strip()
 
 
+def _smoke_selection_log(jobs: list[NativeJob]) -> str:
+    """Fetch only the successful selector's log, and only when its native job did not run."""
+    if _job_result(jobs, "smoke") not in {"missing", "skipped"} or _job_result(jobs, "select") != "success":
+        return ""
+    job_id: int = next(job.job_id for job in jobs if job.name == "select")
+    # A job's log carries the colours of its echoed script lines, which gh refuses to print without this flag.
+    return _run(["gh", "api", "--allow-escape-sequences", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
+
+
 def _ui_refusals(head: str, changed: list[str]) -> list[str]:
     """Why each UI workflow holds the merge of the pull request whose head is ``head`` and which changes ``changed``;
     empty when none does."""
@@ -347,6 +450,13 @@ def _ui_refusals(head: str, changed: list[str]) -> list[str]:
         )
         if refusal is not None:
             refusals.append(refusal)
+            continue
+        if deciding is not None and _required_native_jobs(workflow, changed):
+            jobs: list[NativeJob] = _run_jobs(deciding.run_id)
+            log: str = _smoke_selection_log(jobs) if workflow == "smoke-macos.yml" else ""
+            missing: tuple[str, ...] = missing_native_jobs(workflow, changed, jobs, log)
+            if missing:
+                refusals.append(f"{_native_refusal(workflow, deciding.run_id, missing)} ({deciding.url})")
     return refusals
 
 
@@ -461,47 +571,21 @@ def _actor() -> str:
 
 def _changed_files(number: int) -> list[str]:
     """Every file the pull request ``number`` changes, read page by page from GitHub's REST API (`gh pr view` gives
-    100 at most)."""
+    100 at most), including both paths of a rename like the workflows' `git diff --no-renames`."""
     return [
         line
         for line in _run(
-            ["gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/pulls/{number}/files", "--jq", ".[].filename"]
+            [
+                "gh",
+                "api",
+                "--paginate",
+                f"repos/{{owner}}/{{repo}}/pulls/{number}/files",
+                "--jq",
+                ".[] | .filename, (.previous_filename // empty)",
+            ]
         ).splitlines()
         if line
     ]
-
-
-def _checkout(head: str) -> Path:
-    """The worktree of this clone, kept beside its git directory so that its `.venv` and `node_modules` are made once,
-    at ``head`` (detached; whatever else is in it goes). The checkout the owner works in stays as it is."""
-    common: Path = Path(_run(["git", "rev-parse", "--git-common-dir"]).strip()).resolve()
-    path: Path = common / WORKTREE
-    if path.is_dir():
-        _run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", head])
-        _run(["git", "-C", str(path), "clean", "--quiet", "-fd"])
-    else:
-        _run(["git", "worktree", "add", "--detach", "--quiet", str(path), head])
-    return path
-
-
-def _browser_check(head: str, changed: list[str]) -> None:
-    """Run the browser tests ``changed`` can break, on this Mac, against the pull request's head (item 3040); a failure
-    refuses the merge. Merges share the worktree, so each holds an exclusive lock on a file in the git directory from
-    the checkout to the end of its tests: a second merge waits instead of swapping the files under the first's run."""
-    common: Path = Path(_run(["git", "rev-parse", "--git-common-dir"]).strip()).resolve()
-    with (common / f"{WORKTREE}.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            result = browser_local.run_selected(_checkout(head), changed)
-        except (browser_local.StepFailed, RuntimeError) as failed:
-            raise MergeRefused(f"the browser tests could not run: {failed}") from failed
-    if result is None:
-        return
-    print(browser_local.summary(result))
-    if not result.passed:
-        raise MergeRefused(
-            f"{len(result.failed)} browser tests failed on this Mac at {head[:12]}: " + ", ".join(result.failed[:10])
-        )
 
 
 def merge(number: int, method: str) -> int:
@@ -536,12 +620,16 @@ def merge(number: int, method: str) -> int:
         raise MergeRefused(
             f"the gate's run {run.run_id} for {head} is {run.status}/{run.conclusion or 'none'}: merge once it passed"
         )
+    gate_jobs: list[NativeJob] = _run_jobs(run.run_id)
+    missing: tuple[str, ...] = missing_native_jobs("gate.yml", changed, gate_jobs, "")
+    if missing:
+        raise MergeRefused(_native_refusal("gate.yml", run.run_id, missing))
     held: list[str] = _ui_refusals(head, changed)
     if held:
         raise MergeRefused("; ".join(held))
     _run(["git", "fetch", "--quiet", "origin", "main", head])
     # Prose alone, or a fast-lane fix of a red main, skips the gate's `checks`: either must still hold.
-    if _checks_skipped(run) and not prose_ci.prose_only(changed):
+    if _checks_skipped(run.run_id, gate_jobs) and not prose_ci.prose_only(changed):
         lane: str | None = _lane_refusal(number)
         if lane is not None:
             raise MergeRefused(skipped_checks_refusal(lane))
@@ -557,7 +645,6 @@ def merge(number: int, method: str) -> int:
         print(f"main changed {', '.join(shared)} since the checks of {head} began: brought up to main; merge again "
               "once its checks pass")  # fmt: skip
         return 2
-    _browser_check(head, changed)
     _run(["gh", "pr", "merge", str(number), f"--{method}", "--delete-branch", "--match-head-commit", head])
     print(f"merged pull request {number} at {head} ({method})")
     return 0

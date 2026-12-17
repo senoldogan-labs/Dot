@@ -1,17 +1,16 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-/// Dot's look, shared by the iPhone app and the Mac window: the mascot's clips and still, the outline icons (with their
-/// licence) and, later, the views that draw them. SwiftUI lives here; the engine (DotEngine) stays Foundation only.
+/// Dot's look, shared by the iPhone app and the Mac window: the mascot's clips, still and player, the outline icons
+/// (with their licence) and the views that draw them. SwiftUI lives here. DotLook depends on nothing: the apps map
+/// the engine's state to a `MascotClip` by raw value, so the engine stays Foundation only and this stays a look.
 let package = Package(
     name: "DotLook",
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [.library(name: "DotLook", targets: ["DotLook"])],
-    dependencies: [.package(path: "../DotEngine")],
     targets: [
         .target(
             name: "DotLook",
-            dependencies: ["DotEngine"],
             resources: [
                 .process("Resources/Icons.xcassets"),
                 .copy("Resources/Mascot"),

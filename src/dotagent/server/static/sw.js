@@ -75,14 +75,43 @@ worker.addEventListener("activate", (event) => {
   );
 });
 
+/** Keep a copy of a file the network answered, in the cache `name`, which it makes when there is none yet: the copy of a
+ * page's build is made by the page's own copy. */
+async function keepIn(name, request, response) {
+  if (!response.ok) {
+    return;
+  }
+  const cache = await caches.open(name);
+  await cache.put(request, response);
+}
+
+/** Keep a copy of a file the network answered, in the cache `name` as it stands, never making it: a cache a newer
+ * build's copy took away (keepPage) would otherwise come back for one file of the build it replaced. */
+async function keepInKept(name, request, response) {
+  if (!response.ok || !(await caches.has(name))) {
+    return;
+  }
+  const cache = await caches.open(name);
+  await cache.put(request, response);
+}
+
 /** Keep a copy of a file the network answered, with the files of its build. */
 async function keep(request, response) {
   const build = response.headers.get(BUILD_HEADER);
-  if (!response.ok || build === null) {
+  if (build === null) {
     return;
   }
-  const cache = await caches.open(`${PAGES_CACHE}${build}`);
-  await cache.put(request, response);
+  await keepIn(`${PAGES_CACHE}${build}`, request, response);
+}
+
+/** Keep a file fetched for a page answered from its kept copy in that page's own cache, when the network names the same
+ * build (a file of another build would make the page half one build and half another). */
+async function keepWithPage(name, request, response) {
+  const build = response.headers.get(BUILD_HEADER);
+  if (build === null || `${PAGES_CACHE}${build}` !== name) {
+    return;
+  }
+  await keepInKept(name, request, response);
 }
 
 /** Keep a copy of a page the network answered; the copies of every other build go, so the page's build is the one kept,
@@ -149,7 +178,9 @@ async function openPage(event) {
   const wait = (await newerNamed()) ? NEWER_WAIT_MS : NETWORK_WAIT_MS;
   const early = await Promise.race([answer, after(wait, null)]);
   if (early !== null && early.response !== undefined) {
-    keepPage(event.request, early.response.clone());
+    // The copy is kept for as long as the browser keeps this event (item 3086): an opening answered and then left at
+    // once, as a locked phone leaves it, must still find the page kept when it opens offline.
+    event.waitUntil(keepPage(event.request, early.response.clone()));
     return early.response;
   }
   const kept = await keptCopy(event.request);
@@ -168,26 +199,39 @@ async function openPage(event) {
     }
     throw late.error;
   }
-  keepPage(event.request, late.response.clone());
+  event.waitUntil(keepPage(event.request, late.response.clone()));
   return late.response;
 }
 
 /** A file of a page: from the copy the page was answered from, else the network first and a copy kept, the copy when the
- * network fails. */
+ * network fails (of that page's own build, nothing else, when the page was answered from its copy). Every copy is kept
+ * for as long as the browser keeps this event (item 3086), and a file fetched for a page answered from a kept copy is
+ * kept with that page: a module the copy lacked would otherwise be read from the network again at every opening, and be
+ * missing when the phone opens the page offline. */
 async function shellFile(event) {
   const name = keptClients.get(event.clientId);
-  if (name !== undefined) {
-    const kept = await (await caches.open(name)).match(event.request);
-    return kept ?? fetch(event.request);
+  // The cache the page's copy was answered from may be gone since a newer build's copy took it (keepPage): its file is
+  // then read from the network, and the cache is not made again for it.
+  const cache = name === undefined || !(await caches.has(name)) ? null : await caches.open(name);
+  const kept = cache === null ? undefined : await cache.match(event.request);
+  if (kept !== undefined) {
+    return kept;
   }
   try {
     const fresh = await fetch(event.request);
-    keep(event.request, fresh.clone());
+    event.waitUntil(
+      name === undefined ? keep(event.request, fresh.clone()) : keepWithPage(name, event.request, fresh.clone()),
+    );
     return fresh;
   } catch (error) {
-    const kept = await caches.match(event.request);
-    if (kept !== undefined) {
-      return kept;
+    if (name !== undefined) {
+      // A page answered from its copy keeps to that copy's build: the copy of another cache is not its file, and a page
+      // is never half one build and half another (item 3086).
+      throw error;
+    }
+    const copy = await caches.match(event.request);
+    if (copy !== undefined) {
+      return copy;
     }
     throw error;
   }

@@ -6,12 +6,19 @@ import {
   MOST_UNANSWERED,
   added,
   afterKill,
+  claimable,
+  claimed,
   DAY_MS,
   entryOf,
+  leaseEnd,
+  liveClaim,
   leaveOld,
+  merged,
   nextDue,
   ofChat,
+  sameClaim,
   SENDING_ALREADY,
+  SENDING_LEASE_MS,
   sendAgain,
   sendingAlready,
   settled,
@@ -225,11 +232,27 @@ test("a chat's entries are listed in the order they were made", () => {
   );
 });
 
-test("an entry that was on its way when the page was killed waits again, and its key makes the second send harmless", () => {
-  const entries = afterKill([{ ...make("a", "a"), state: "sending" }, { ...make("b", "a"), state: "refused" }, make("c", "a")]);
+test("an entry whose lease is over waits again, and its key makes the second send harmless; a fresh claim stays another tab's, on its way", () => {
+  const now = 1_000_000;
+  const entries = afterKill(
+    [
+      { ...make("stale", "a"), state: "sending", sentAt: now - SENDING_LEASE_MS - 1 },
+      { ...make("none", "a"), state: "sending" },
+      { ...make("fresh", "a"), state: "sending", sentAt: now - 1000 },
+      { ...make("b", "a"), state: "refused" },
+      make("c", "a"),
+    ],
+    now,
+  );
   assert.deepEqual(
-    entries.map((entry) => entry.state),
-    ["waiting", "refused", "waiting"],
+    entries.map((entry) => [entry.id, entry.state]),
+    [
+      ["stale", "waiting"],
+      ["none", "waiting"],
+      ["fresh", "sending"],
+      ["b", "refused"],
+      ["c", "waiting"],
+    ],
   );
 });
 
@@ -250,4 +273,70 @@ test("three messages made with no link are sent once each, in order, whatever th
   }
   // The first was sent twice (its answer was lost: the daemon's key makes that one message), the rest once, in order.
   assert.deepEqual(sent, ["one", "one", "two", "three"]);
+});
+
+test("a tab claims an entry that waits, or one whose claim is older than the lease; not one another tab is sending (item 3073)", () => {
+  const waiting = make("k1", "thread_a");
+  assert.equal(claimable(waiting, 5000), true);
+  const taken = claimed(waiting, 5000);
+  assert.equal(taken.state, "sending");
+  assert.equal(taken.tries, 1);
+  assert.equal(taken.sentAt, 5000);
+  assert.equal(claimable(taken, 5000 + SENDING_LEASE_MS), false, "within the lease it is the other tab's");
+  assert.equal(claimable(taken, 5001 + SENDING_LEASE_MS), true, "past it the tab that held it was put away or killed");
+  assert.equal(claimable({ ...waiting, state: "refused" }, 5000), false, "what is refused or left is the owner's");
+  assert.equal(claimable({ ...waiting, state: "left" }, 5000), false);
+});
+
+test("a tab takes up what other tabs kept and lets go of what they sent, and never of what it is sending (item 3073)", () => {
+  const mine = make("mine", "thread_a");
+  const sent = make("sent", "thread_a");
+  const theirs = make("theirs", "thread_a");
+  const onItsWay = claimed(make("busy", "thread_a"), 69_000);
+  const forgotten = claimed(make("forgotten", "thread_a"), 1000);
+  const sending = claimed(make("sending", "thread_a"), 69_000);
+
+  const after = merged([mine, sent, sending], [mine, theirs, onItsWay, forgotten, sending], 70_000, "sending");
+
+  assert.deepEqual(
+    after.map((entry) => [entry.id, entry.state]),
+    [
+      ["mine", "waiting"],
+      ["sending", "sending"],
+      ["theirs", "waiting"],
+      ["busy", "sending"],
+      ["forgotten", "waiting"],
+    ],
+  );
+  assert.equal(after[0], mine, "an entry that is held stays the one held");
+});
+
+test("an entry on its way holds back the later entries of its own chat and no other chat (item 3073)", () => {
+  const first = { ...make("x", "a"), state: "sending", sentAt: 1000 };
+  const second = { ...make("y", "a"), seq: 2 };
+  const other = { ...make("z", "b"), seq: 3 };
+  assert.equal(nextDue([first, second, other], UP).id, "z", "the chat that is not on its way goes");
+  assert.equal(nextDue([first, second], UP), null, "the second of the chat waits for the first");
+  assert.equal(nextDue([settled([first, second], "x", { done: true })[0]], UP).id, "y");
+});
+
+test("the end of a claim's lease, a claim that is live, and the state an entry was read as (item 3073)", () => {
+  const taken = claimed(make("k", "a"), 5000);
+  assert.equal(leaseEnd(taken), 5000 + SENDING_LEASE_MS + 1);
+  assert.equal(claimable(taken, leaseEnd(taken)), true, "at that moment another tab may claim it");
+  assert.equal(liveClaim(taken, 5000 + SENDING_LEASE_MS), true);
+  assert.equal(liveClaim(taken, leaseEnd(taken)), false);
+  assert.equal(liveClaim(make("k", "a"), 5000), false, "what waits is not on its way");
+  assert.equal(sameClaim(taken, taken), true);
+  assert.equal(sameClaim(claimed(taken, 9000), taken), false, "claimed again since");
+  assert.equal(sameClaim({ ...taken, state: "waiting" }, taken), false);
+});
+
+test("a tab takes the store's state of an entry it holds: another tab's claim shows, and a lapsed claim waits again (item 3073)", () => {
+  const waiting = make("k", "a");
+  const theirs = claimed(waiting, 10_000);
+  assert.equal(merged([waiting], [theirs], 20_000, null)[0].state, "sending");
+  assert.equal(merged([waiting], [theirs], 10_000 + SENDING_LEASE_MS + 1, null)[0].state, "waiting");
+  assert.equal(merged([theirs], [theirs], 20_000, null)[0], theirs, "unchanged: the same one");
+  assert.equal(merged([waiting], [theirs], 20_000, "k")[0], waiting, "the one this tab sends is left as it is");
 });

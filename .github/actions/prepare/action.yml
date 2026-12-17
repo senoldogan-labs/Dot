@@ -76,16 +76,19 @@ runs:
         # /usr/local/bin is already on PATH. Writing GITHUB_PATH is what zizmor's github-env audit rejects, and the
         # directory above is only the cache.
         sudo install -m 755 "$root/rg" /usr/local/bin/rg
-    # Playwright keeps its browsers beside the version of the package. The key follows the lock, and a miss falls
-    # back to the previous browsers so the install below only fetches what changed.
+    # Playwright keeps its browsers beside the version of the package. The key follows the lock and the runner's
+    # architecture (a browser folder is named by revision alone, so another architecture's restore would look
+    # installed to the install below), and a miss falls back to the previous browsers of the same architecture so
+    # the install below only fetches what changed. The install always runs, so the browsers always match the
+    # locked Playwright even when the restored cache is older.
     - name: Playwright browser cache
       if: inputs.browsers == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ github.workspace }}/.ci/playwright
-        key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}
         restore-keys: |
-          playwright-${{ runner.os }}-
+          playwright-${{ runner.os }}-${{ runner.arch }}-
     - name: Browsers
       if: inputs.browsers == 'true'
       shell: bash
