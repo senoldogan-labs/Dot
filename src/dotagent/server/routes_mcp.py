@@ -17,7 +17,7 @@ takes them out with the server. GitHub's server has a read-only switch (item 211
 import asyncio
 import shlex
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -387,6 +387,175 @@ def chosen_tools(wanted: tuple[str, ...], offered: tuple[str, ...]) -> list[str]
     return [name for name in offered if name in picked]
 
 
+_Everything = Callable[[], Awaitable[dict[str, tuple[McpServerConfig, McpOrigin]]]]
+_Start = Callable[[McpServerConfig, McpOrigin, str, McpBack], Awaitable[McpServerView]]
+_Listing = Callable[[], Awaitable[McpServersView]]
+
+
+async def _write_add_secrets(body: McpServerAdd, config: McpServerConfig) -> None:
+    service: McpService | None = requested_service(body)
+    if service is not None and service.secrets:
+        # The secrets go into Dot's .env under the names the server's config refers to (item 408), once nothing
+        # stands in the add's way and every one of them is there (secret_entries refuses before any is written).
+        for kept_name, value in secret_entries(service, body.secrets).items():
+            await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
+    if body.client is not None:
+        # The client the owner registered goes into Dot's .env as a service's key does (item 2111).
+        for kept_name, value in client_entries(config.name, body.client).items():
+            await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
+
+
+async def _add_server(
+    body: McpServerAdd,
+    request: Request,
+    *,
+    page_origin: Callable[[str], str],
+    everything: _Everything,
+    tries: dict[str, _Try],
+    start: _Start,
+) -> McpServerView:
+    if from_a_phone(request.scope):
+        refuse_phone_add(request.scope, body)
+    page: str = page_origin(body.origin)
+    config: McpServerConfig = requested_server(body)
+    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
+    found: tuple[McpServerConfig, McpOrigin] | None = servers.get(config.name)
+    if found is not None and found[1] != "connected":
+        raise RunConflict(_TAKEN_NAME, {"server": config.name, "set_up": found[1]})
+    if from_a_phone(request.scope) and found is not None and not _same_server(found[0], config):
+        # A phone adds a service of the list again, never in place of another server of that name the owner added
+        # on the Mac (the security review of item 2459).
+        refuse_from_a_phone(request.scope, "replace a connected app added on the Mac")
+    current: _Try | None = tries.get(config.name)
+    if current is not None and current.running():
+        raise RunConflict("Dot is trying this server already", {"server": config.name})
+    if found is None or not _same_server(found[0], config) or config.owner_client is not None:
+        # What signing in to a server of this name gave is that server's: tokens issued for another address are
+        # never sent to this one (item 558). A name no server has any more has left its sign-in behind. A server
+        # added with a client of the owner's is signed in to with the client just given (item 2111).
+        await asyncio.to_thread(forget_sign_in, sign_in_path(config.name))
+    await _write_add_secrets(body, config)
+    if from_a_phone(request.scope):
+        log.info("mcp_server_added_from_phone", server=config.name, phone=request.scope["state"][PHONE_STATE])
+    return await start(config, "connected", page, body.back)
+
+
+async def _connect_again(
+    name: str,
+    body: McpReconnect,
+    *,
+    page_origin: Callable[[str], str],
+    everything: _Everything,
+    builtin_now: Callable[[str], McpServerConfig | None],
+    start: _Start,
+) -> McpServerView:
+    page: str = page_origin(body.origin)
+    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
+    found: tuple[McpServerConfig, McpOrigin] | None = servers.get(name)
+    if found is None:
+        raise NotFoundError("Dot has no connected app of this name", {"server": name})
+    config, origin = found
+    if origin == "builtin":
+        if not config.enabled:
+            raise RunConflict("this connected app is switched off: switch it on", {"server": name, "set_up": origin})
+        config = builtin_now(name) or config
+    if origin not in ("connected", "builtin") and not (origin == "config" and config.oauth):
+        raise RunConflict(
+            "this connected app is set up elsewhere; connect it again there", {"server": name, "set_up": origin}
+        )
+    return await start(config, origin, page, body.back)
+
+
+async def _remove_server(
+    name: str,
+    *,
+    everything: _Everything,
+    plugin_of: Callable[[str], str | None],
+    tries: dict[str, _Try],
+    hub: McpHub,
+    ctx: ServerContext,
+    forget_service_secrets: Callable[[McpServerConfig], Awaitable[None]],
+    listing: _Listing,
+) -> McpServersView:
+    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
+    found: tuple[McpServerConfig, McpOrigin] | None = servers.get(name)
+    if found is None:
+        raise NotFoundError("Dot has no connected app of this name", {"server": name})
+    if found[1] == "elsewhere":
+        path = added_servers_path()
+        record = await asyncio.to_thread(read_added_servers, path)
+        item = next((one for one in record.servers if dot_server_name(one.name) == name), None)
+        if item is None:
+            raise NotFoundError("no connected app of this name was added from another app", {"server": name})
+        await asyncio.to_thread(take_back_added_server, path, item.agent, item.name)
+        await hub.disconnect(name)
+        refresh_mcp_tools(ctx.runtime.registry, hub)
+        log.info("mcp_server_taken_back", server=name, agent=item.agent)
+        return await listing()
+    if found[1] == "plugin":
+        raise RunConflict(
+            f"this connected app comes with the plugin {plugin_of(name)}: remove the plugin",
+            {"server": name, "set_up": found[1], "plugin": plugin_of(name)},
+        )
+    if found[1] == "builtin":
+        raise RunConflict(
+            "this connected app comes with Dot: switch it off, which keeps it from starting",
+            {"server": name, "set_up": found[1]},
+        )
+    if found[1] != "connected":
+        raise RunConflict(
+            "this connected app is set up in Dot's settings file: take its [[mcp]] block out of config.toml",
+            {"server": name, "set_up": found[1]},
+        )
+    attempt: _Try | None = tries.pop(name, None)
+    if attempt is not None and attempt.task is not None and not attempt.task.done():
+        attempt.task.cancel()
+        await asyncio.wait({attempt.task})
+    await hub.disconnect(name)
+    refresh_mcp_tools(ctx.runtime.registry, hub)
+    await asyncio.to_thread(forget_connected, connected_servers_path(), name)
+    await asyncio.to_thread(forget_sign_in, sign_in_path(name))
+    await forget_service_secrets(found[0])
+    log.info("mcp_server_removed", server=name)
+    return await listing()
+
+
+async def _come_back(
+    state: str,
+    code: str | None,
+    error: str | None,
+    error_description: str | None,
+    iss: str | None,
+    *,
+    ctx: ServerContext,
+    everything: _Everything,
+    sign_ins: SignIns,
+    tries: dict[str, _Try],
+) -> HTMLResponse | RedirectResponse:
+    came: CameBack | None = await ctx.runtime.accounts.come_back(state, code, error, error_description, time.time())
+    if came is not None:
+        if came.kind == "signed_in":
+            # The first account brings the brief and its own watchers, on unless the owner switches them off
+            # (item 2269).
+            await give_defaults_safely(ctx.runtime, time.time())
+        return _answer(account_callback(came))
+    # Read before the code is handed over: a record that cannot be read leaves the sign-in waiting, not answered.
+    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
+    server: str | None = sign_ins.answer(state, code, iss, error)
+    if server is None:
+        return _answer(Callback(outcome="unknown", subject=None, reason=None))
+    # Read with no wait after the answer: the try that waited on the code goes on only once this returns.
+    attempt: _Try | None = tries.get(server)
+    outcome: Outcome = "declined" if error is not None or code is None else "back"
+    if attempt is not None and attempt.back == "app":
+        return _back_to_app(server, outcome)
+    found: tuple[McpServerConfig, McpOrigin] | None = servers.get(server)
+    subject: Subject = mcp_subject(server, None if found is None else found[0])
+    if outcome == "declined":
+        return _answer(Callback(outcome="declined", subject=subject, reason=denial_reason(error, error_description)))
+    return _answer(Callback(outcome="back", subject=subject, reason=None))
+
+
 def mcp_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter()
     hub: McpHub = ctx.runtime.mcp
@@ -653,61 +822,17 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         signs in with Dot's own client and takes nothing else (item 2459, :func:`phone_may_add`); the rest is added on
         the Mac (item 678): a server Dot starts runs its command at each start of the daemon, outside the sandbox, and
         a key or an address is the owner's to give there."""
-        if from_a_phone(request.scope):
-            refuse_phone_add(request.scope, body)
-        page: str = page_origin(body.origin)
-        config: McpServerConfig = requested_server(body)
-        servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-        found: tuple[McpServerConfig, McpOrigin] | None = servers.get(config.name)
-        if found is not None and found[1] != "connected":
-            raise RunConflict(_TAKEN_NAME, {"server": config.name, "set_up": found[1]})
-        if from_a_phone(request.scope) and found is not None and not _same_server(found[0], config):
-            # A phone adds a service of the list again, never in place of another server of that name the owner added
-            # on the Mac (the security review of item 2459).
-            refuse_from_a_phone(request.scope, "replace a connected app added on the Mac")
-        current: _Try | None = tries.get(config.name)
-        if current is not None and current.running():
-            raise RunConflict("Dot is trying this server already", {"server": config.name})
-        if found is None or not _same_server(found[0], config) or config.owner_client is not None:
-            # What signing in to a server of this name gave is that server's: tokens issued for another address are
-            # never sent to this one (item 558). A name no server has any more has left its sign-in behind. A server
-            # added with a client of the owner's is signed in to with the client just given (item 2111).
-            await asyncio.to_thread(forget_sign_in, sign_in_path(config.name))
-        service: McpService | None = requested_service(body)
-        if service is not None and service.secrets:
-            # The secrets go into Dot's .env under the names the server's config refers to (item 408), once nothing
-            # stands in the add's way and every one of them is there (secret_entries refuses before any is written).
-            for kept_name, value in secret_entries(service, body.secrets).items():
-                await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
-        if body.client is not None:
-            # The client the owner registered goes into Dot's .env as a service's key does (item 2111).
-            for kept_name, value in client_entries(config.name, body.client).items():
-                await asyncio.to_thread(write_env_value, env_file_path(), kept_name, value)
-        if from_a_phone(request.scope):
-            log.info("mcp_server_added_from_phone", server=config.name, phone=request.scope["state"][PHONE_STATE])
-        return await start(config, "connected", page, body.back)
+        return await _add_server(
+            body, request, page_origin=page_origin, everything=everything, tries=tries, start=start
+        )
 
     @router.post("/api/mcp/servers/{name}/connect")
     async def connect_again(name: str, body: McpReconnect) -> McpServerView:
         """Connect the server ``name`` again: tried once more, and signed in to again when it asks. One added on the
         Connectors page, one of Dot's config that signs in (``oauth = true``), or one that comes with Dot and is on."""
-        page: str = page_origin(body.origin)
-        servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-        found: tuple[McpServerConfig, McpOrigin] | None = servers.get(name)
-        if found is None:
-            raise NotFoundError("Dot has no connected app of this name", {"server": name})
-        config, origin = found
-        if origin == "builtin":
-            if not config.enabled:
-                raise RunConflict(
-                    "this connected app is switched off: switch it on", {"server": name, "set_up": origin}
-                )
-            config = builtin_now(name) or config
-        if origin not in ("connected", "builtin") and not (origin == "config" and config.oauth):
-            raise RunConflict(
-                "this connected app is set up elsewhere; connect it again there", {"server": name, "set_up": origin}
-            )
-        return await start(config, origin, page, body.back)
+        return await _connect_again(
+            name, body, page_origin=page_origin, everything=everything, builtin_now=builtin_now, start=start
+        )
 
     async def chosen_server(name: str) -> McpServerConfig:
         """The server ``name`` whose tools the owner chooses on the page: one added there (Dot's config keeps its own
@@ -823,47 +948,16 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         the existing removal route takes it back, and stopped now (item 497). A server of Dot's config is
         the owner's to take out of ``config.toml``, and one of a plugin goes with its plugin
         (``DELETE /api/installed-plugins/{name}``)."""
-        servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-        found: tuple[McpServerConfig, McpOrigin] | None = servers.get(name)
-        if found is None:
-            raise NotFoundError("Dot has no connected app of this name", {"server": name})
-        if found[1] == "elsewhere":
-            path = added_servers_path()
-            record = await asyncio.to_thread(read_added_servers, path)
-            item = next((one for one in record.servers if dot_server_name(one.name) == name), None)
-            if item is None:
-                raise NotFoundError("no connected app of this name was added from another app", {"server": name})
-            await asyncio.to_thread(take_back_added_server, path, item.agent, item.name)
-            await hub.disconnect(name)
-            refresh_mcp_tools(ctx.runtime.registry, hub)
-            log.info("mcp_server_taken_back", server=name, agent=item.agent)
-            return await listing()
-        if found[1] == "plugin":
-            raise RunConflict(
-                f"this connected app comes with the plugin {plugin_of(name)}: remove the plugin",
-                {"server": name, "set_up": found[1], "plugin": plugin_of(name)},
-            )
-        if found[1] == "builtin":
-            raise RunConflict(
-                "this connected app comes with Dot: switch it off, which keeps it from starting",
-                {"server": name, "set_up": found[1]},
-            )
-        if found[1] != "connected":
-            raise RunConflict(
-                "this connected app is set up in Dot's settings file: take its [[mcp]] block out of config.toml",
-                {"server": name, "set_up": found[1]},
-            )
-        attempt: _Try | None = tries.pop(name, None)
-        if attempt is not None and attempt.task is not None and not attempt.task.done():
-            attempt.task.cancel()
-            await asyncio.wait({attempt.task})
-        await hub.disconnect(name)
-        refresh_mcp_tools(ctx.runtime.registry, hub)
-        await asyncio.to_thread(forget_connected, connected_servers_path(), name)
-        await asyncio.to_thread(forget_sign_in, sign_in_path(name))
-        await forget_service_secrets(found[0])
-        log.info("mcp_server_removed", server=name)
-        return await listing()
+        return await _remove_server(
+            name,
+            everything=everything,
+            plugin_of=plugin_of,
+            tries=tries,
+            hub=hub,
+            ctx=ctx,
+            forget_service_secrets=forget_service_secrets,
+            listing=listing,
+        )
 
     @router.delete("/api/installed-plugins/{name}")
     async def remove_plugin(name: str) -> McpServersView:
@@ -916,29 +1010,8 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         """Where the authorization server sends the browser back: the code goes to the sign-in that waits for it, an
         account's of Google or Microsoft (item 422) first, else an MCP server's. The page says how it came out (item
         437); the words the server sent with a no are shown only for a state that waits."""
-        came: CameBack | None = await ctx.runtime.accounts.come_back(state, code, error, error_description, time.time())
-        if came is not None:
-            if came.kind == "signed_in":
-                # The first account brings the brief and its own watchers, on unless the owner switches them off
-                # (item 2269).
-                await give_defaults_safely(ctx.runtime, time.time())
-            return _answer(account_callback(came))
-        # Read before the code is handed over: a record that cannot be read leaves the sign-in waiting, not answered.
-        servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-        server: str | None = sign_ins.answer(state, code, iss, error)
-        if server is None:
-            return _answer(Callback(outcome="unknown", subject=None, reason=None))
-        # Read with no wait after the answer: the try that waited on the code goes on only once this returns.
-        attempt: _Try | None = tries.get(server)
-        outcome: Outcome = "declined" if error is not None or code is None else "back"
-        if attempt is not None and attempt.back == "app":
-            return _back_to_app(server, outcome)
-        found: tuple[McpServerConfig, McpOrigin] | None = servers.get(server)
-        subject: Subject = mcp_subject(server, None if found is None else found[0])
-        if outcome == "declined":
-            return _answer(
-                Callback(outcome="declined", subject=subject, reason=denial_reason(error, error_description))
-            )
-        return _answer(Callback(outcome="back", subject=subject, reason=None))
+        return await _come_back(
+            state, code, error, error_description, iss, ctx=ctx, everything=everything, sign_ins=sign_ins, tries=tries
+        )
 
     return router

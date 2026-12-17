@@ -23,7 +23,8 @@ export function isExperimentalConnector(service) {
 // The iPhone's tools whose rows in docs/maturity.md say unproven: the four over WebDriverAgent and the contacts search.
 // `phone_calendar_events` and `phone_location` are proven (with gaps), so they wear no badge.
 const EXPERIMENTAL_TOOLS = new Set([
-  "add_proof", "browser_extension_load", "generate_image", "mcp_resource", "search_flights", "show_cards",
+  "add_proof", "browser_captcha", "browser_extension_load", "code_fetch", "generate_image", "mcp_resource",
+  "recon", "security_scan", "show_cards", "show_page", "skill", "skill_save",
   "phone_status", "phone_snapshot", "phone_screenshot", "phone_act", "phone_contacts_search",
 ]);
 

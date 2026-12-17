@@ -1,7 +1,8 @@
 """What a phone's key may not do (item 678), on a served daemon: what is shown or connected on the Mac alone answers
 the installation's token, not a phone's key, whatever Host header the phone's request writes (the eye of the vault
 answered a phone's key with a loopback Host before); and a phone's key cannot widen for good what runs may do without
-asking: add a connected app, switch the sandbox or the extra checker off, or add a rule that lets steps through. What
+asking: add a connected app, switch the sandbox off, or add a rule that lets steps through (the extra checker may be
+switched on and off from the phone, item 3191). What
 narrows stays open to it, and so does yolo, the owner's to use from wherever they are: a schedule, a loop or an agent
 kept in yolo. The Mac's token does it all. No network and no model service is used."""
 
@@ -240,8 +241,9 @@ async def test_a_phone_key_cannot_loosen_the_rules_but_keeps_yolo_in_reach(own_h
         assert (await client.post(f"/schedules/{schedule_id}/enable", headers=phone)).status_code == 200
         assert (await client.post(f"/agents/{agent_id}/pause", headers=phone)).status_code == 200
         assert (await client.post(f"/agents/{agent_id}/resume", headers=phone)).status_code == 200
-        # The extra checker is switched off on the Mac alone.
-        assert (await client.put("/judge", json={"provider": "none"}, headers=phone)).status_code == 403
+        # The extra checker may be switched off from the phone (item 3191).
+        judge_off: httpx.Response = await client.put("/judge", json={"provider": "none"}, headers=phone)
+        assert judge_off.status_code == 200 and judge_off.json()["provider"] == "none", judge_off.text
         assert (await client.delete(f"/rules/{rule_id}", headers=mac)).status_code == 200
         # An allow rule above a preapproved one asks of a run that read a page where the preapproved one does not: a
         # phone may not take it away (item 981, the security audit of 2026-11-05), and may take away one with none

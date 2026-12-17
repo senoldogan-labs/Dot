@@ -1,25 +1,8 @@
 # Apps, MCP servers, skills and plugins
 
-## Flight quotes in chat
-
-**Experimental (Deneysel).** See [Maturity](maturity.md).
-
-Ask Dot to find flights between airports for specific dates. `search_flights` sends airport codes, dates, the adult
-passenger count, cabin, requested checked bags and currency to the public [Kiwi.com MCP][kiwi-mcp]. The
-search supports one-way and return flights. It uses the same carousel in the web chat and DotNext for up to five
-matching quotes, lowest price first. Each card carries the party price and currency, departure route and local
-time, the baggage counts reported by Kiwi.com and the link to the offer. The carousel title shows when Dot received
-the quotes in UTC. Open the offer to check current prices, additional fees, baggage dimensions and fare change or
-cancellation terms. Kiwi.com's search payload does not break out fees or include fare terms.
-
-The search runs on demand and requires no API key. The carousel links to Kiwi.com for the next step. In-chat
-booking requires a payment approval gate that obtains the owner's explicit yes for each payment. For automated price alerts,
-use a source that authorizes recurring searches and reports comparable totals after fees. Hotel comparison needs
-API access for the selected provider or owner permission for the browser workflow.
-
-[kiwi-mcp]: https://github.com/alpic-ai/kiwi-mcp-server-public
-
 ## Settings › Plugins and Connectors
+
+**Experimental (Deneysel).** The unproven connectors below are labelled in [Maturity](maturity.md).
 
 **Plugins** and **Connectors** (items 278, 289, 316, 401, 542, 545 and 1336; before item 1336 the three tabs of
 a page called **Customize**) are pages of the settings, under **Connections** in their nav: **Plugins**, the gallery of the
@@ -36,6 +19,8 @@ name (Cloudflare, Supabase, MongoDB and Hugging Face), where that address opens 
 <a id="settings--plugins"></a>
 
 ## Settings › Plugins
+
+**Experimental (Deneysel).** See [Maturity](maturity.md).
 
 **Plugins** (item 542) is the gallery of the plugins Dot installs, after Qoder's page: a head that says what a plugin
 is, with the search (it reads the names, the publishers, the kinds and the names of the skills); **New & noteworthy**,
@@ -887,6 +872,8 @@ as a read, with no flag; any other counts as one that may change things (`destru
 (`external_send`), unless its server says it does not.
 
 ## Skills and plugins
+
+**Experimental (Deneysel).** See [Maturity](maturity.md).
 
 Use `dotx skills list` on your Mac to see the skills Dot reads and why a skill was left out.
 
