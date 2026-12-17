@@ -9,7 +9,6 @@ src/dotagent/agent/manager.py::RunManager.steer_queued	11
 src/dotagent/agent/manager.py::RunManager.tell_helper_reports	11
 src/dotagent/agent/manager.py::RunManager.wake_for_helpers	15
 src/dotagent/agent/manager.py::RunManager.watch_commands	18
-src/dotagent/agent/orders.py::WorkDesk.review	15
 src/dotagent/agent/page_script.py::_call_acts	17
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
