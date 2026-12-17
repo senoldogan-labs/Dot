@@ -6774,6 +6774,23 @@
         }
       }
     },
+    "Dot can’t check its record because its scheduler isn’t running.": {
+      "comment": "Problems: a manual check was refused because the scheduler is off",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot can’t check its record because its scheduler isn’t running."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor."
+          }
+        }
+      }
+    },
     "Dot comes to you": {
       "comment": "Activity: the brief, the check-in, its own initiative and the watchers",
       "localizations": {
@@ -6792,6 +6809,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın."
+          }
+        }
+      }
+    },
+    "Dot couldn’t check its record. See Diagnostics for details.": {
+      "comment": "Problems: a manual check failed; the Mac’s log has the details",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot couldn’t check its record. See Diagnostics for details."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın."
           }
         }
       }
@@ -8216,6 +8250,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her şey durduruldu: sen görevleri yeniden başlatana kadar hiçbir görev başlamaz, zamanlamalar bekler."
+          }
+        }
+      }
+    },
+    "Evidence": {
+      "comment": "Problems: recorded evidence for this problem",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evidence"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanıtlar"
           }
         }
       }
@@ -11320,6 +11371,23 @@
         }
       }
     },
+    "Look now": {
+      "comment": "Problems: checks Dot’s record now",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look now"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi denetle"
+          }
+        }
+      }
+    },
     "Look things up and report back. Changes nothing": {
       "comment": "Chat mode Research, its hint",
       "localizations": {
@@ -13167,6 +13235,23 @@
         }
       }
     },
+    "No problems recorded": {
+      "comment": "Problems: Dot’s problem book is empty",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No problems recorded"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı sorun yok"
+          }
+        }
+      }
+    },
     "No ready-made bot matches “%@”.": {
       "comment": "Templates: a search found nothing; the argument is the search",
       "localizations": {
@@ -14175,6 +14260,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ hedefinde %2$lld gündür ilerleme yok"
+          }
+        }
+      }
+    },
+    "Occurrences: %@ · First seen: %@ · Last seen: %@": {
+      "comment": "Problems: occurrence count, first and last time the problem was seen",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Occurrences: %@ · First seen: %@ · Last seen: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görülme sayısı: %1$@ · İlk görülme: %2$@ · Son görülme: %3$@"
           }
         }
       }
@@ -16123,6 +16225,23 @@
         }
       }
     },
+    "Problems": {
+      "comment": "Settings: Dot’s book of detected problems",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problems"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorunlar"
+          }
+        }
+      }
+    },
     "Processes": {
       "comment": "Diagnostics: processes on the Mac",
       "localizations": {
@@ -16989,6 +17108,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son denetimde reddedildi · ••••%@"
+          }
+        }
+      }
+    },
+    "Release the emergency stop before checking for problems.": {
+      "comment": "Problems: a manual check was refused because the emergency stop is on",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release the emergency stop before checking for problems."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorunları denetlemeden önce acil durdurmayı kaldırın."
           }
         }
       }
@@ -19035,6 +19171,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaldırılanlar"
+          }
+        }
+      }
+    },
+    "Settled problems": {
+      "comment": "Problems: section of previously resolved or closed problems",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settled problems"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonuçlanan sorunlar"
           }
         }
       }

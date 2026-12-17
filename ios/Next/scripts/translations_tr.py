@@ -2932,3 +2932,18 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3415: the problems page and manual check results.
+TR.update(
+    {
+        "Problems": "Sorunlar",
+        "Look now": "Şimdi denetle",
+        "No problems recorded": "Kayıtlı sorun yok",
+        "Settled problems": "Sonuçlanan sorunlar",
+        "Occurrences: %@ · First seen: %@ · Last seen: %@": "Görülme sayısı: %1$@ · İlk görülme: %2$@ · Son görülme: %3$@",
+        "Evidence": "Kanıtlar",
+        "Dot can’t check its record because its scheduler isn’t running.": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor.",
+        "Release the emergency stop before checking for problems.": "Sorunları denetlemeden önce acil durdurmayı kaldırın.",
+        "Dot couldn’t check its record. See Diagnostics for details.": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın.",
+    }
+)

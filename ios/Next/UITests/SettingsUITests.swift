@@ -209,6 +209,7 @@ final class SettingsUITests: XCTestCase {
         for _ in 0..<8 { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(row("Maintenance").exists)
         XCTAssertFalse(row("Health and version").exists, "Health and version is developer mode's")
+        XCTAssertFalse(app.buttons["settings.problems"].exists, "Problems is developer mode's")
 
         open("General")
         let developer: XCUIElement = app.switches["general.developerMode"]
@@ -241,6 +242,23 @@ final class SettingsUITests: XCTestCase {
         revert.tap()
         let trash: XCUIElement = app.staticTexts["The updated version goes to the Trash."]
         XCTAssertTrue(trash.waitForExistence(timeout: 5))
+    }
+
+    func testProblemsShowsTheBookAndLooksOnlyOnRequest() {
+        let app = launch("settings-home")
+        let page = app.buttons["settings.problems"]
+        for _ in 0..<8 where !page.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        page.tap()
+        let problem = app.buttons["settings.problems.problem.prb_open"]
+        XCTAssertTrue(problem.waitForExistence(timeout: 5))
+        problem.tap()
+        XCTAssertEqual(app.staticTexts["settings.problems.evidence"].label, "Synthetic log entry")
+        app.navigationBars.buttons.firstMatch.tap()
+        let look = app.buttons["settings.problems.look"]
+        let original = look.label
+        look.tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", original), object: look)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
     }
 
     func testMaintenanceOpensAndFiltersAMaskedMacLog() {
