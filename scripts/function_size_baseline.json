@@ -133,12 +133,6 @@
       "statements": 88
     },
     {
-      "file": "src/dotagent/tools/terminal.py",
-      "name": "build_terminal_tools",
-      "lines": 155,
-      "statements": 1
-    },
-    {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
       "lines": 153,
