@@ -54,6 +54,11 @@ runs:
       if: inputs.ripgrep == 'true'
       shell: bash
       run: |
+        # Dot's own Mac (item 3214) has this ripgrep in /usr/local/bin, installed once by root with a pinned checksum:
+        # its jobs run without sudo, and a job never writes a file that outlives it.
+        if [[ "$(/usr/local/bin/rg --version 2>/dev/null | head -1)" == "ripgrep 15.2.0"* ]]; then
+          exit 0
+        fi
         root="${GITHUB_WORKSPACE}/.ci/ripgrep"
         if [[ ! -x "$root/rg" ]]; then
           case "${RUNNER_OS}-${RUNNER_ARCH}" in

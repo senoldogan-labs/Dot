@@ -95,6 +95,7 @@ from dotagent.core.errors import (
     RunCancelled,
     ToolInputError,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import opencode_dir
@@ -599,6 +600,7 @@ class _Follow:
         return self.agent.runtime
 
     async def show(self, delta: StreamDelta) -> None:
+        mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
     async def prompt(self, text: str, files: tuple[PromptFile, ...]) -> None:

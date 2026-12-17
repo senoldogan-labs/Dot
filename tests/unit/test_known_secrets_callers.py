@@ -80,6 +80,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "server/diagnostics.py:read_tail": (True,),
     "terminal/session.py:_loggable": (True,),
     "server/routes_runs.py:runs_router.run_changes_view": (True,),
+    # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
+    "server/routes_prompt.py:_preview": (True,),
     # What goes to the owner's phone.
     # Private alerts (item 2984): redact the bot label before encryption; it never gates whether an alert is sent.
     "notify/apns_watch.py:_safe_bot_name": (True,),
@@ -115,6 +117,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/mcp_held.py:_carries_a_key": (False,),
     # Whether a review model's line past its bound may be cut: refused when, whole, it holds a value (item 840).
     "agent/review.py:_refused_values": (False,),
+    # The owner's instructions (item 3192) are refused for a secret; what is saved has the values filled masked.
+    "agent/owner_instructions.py:_checked": (False,),
     # A note a tool saves or a pin makes is refused for a secret it holds; saved, it has the values masked.
     "tools/memory.py:_secret_refusal": (False,),
     # What one agent quotes of the others (item 890): every secret Dot holds is masked.
@@ -144,6 +148,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The secrets a run starts with (item 1918): the texts its prompt takes from what Dot learned are asked for again by
     # them.
     "agent/loop.py:start_reads": (False,),
+    # The prompt preview (item 3192) builds the same inputs a run does, so it holds the same list: a learned text that
+    # holds a value is left out, as it is in a run's prompt.
+    "agent/loop.py:preview_prompt_inputs": (False,),
     # A site action (items 2638 and 2742): a field that holds a secret Dot keeps refuses a save's, a heal's or a
     # schedule's recording's version; the values filled from the vault are masked in what is written (``mask_filled``),
     # never refused.

@@ -68,9 +68,10 @@ from dotagent.agent.helpers import (
     Unavailable,
     current_roster,
     paused_model,
+    roster_for,
     unavailable_text,
 )
-from dotagent.agent.judge import ClaimJudgment, TypeSafeService, claim_refused, claim_state, describe_claim
+from dotagent.agent.judge import ClaimJudgment, JudgeService, claim_refused, claim_state, describe_claim
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.limits import (
     LIMIT_EVENT,
@@ -85,6 +86,7 @@ from dotagent.agent.limits import (
 )
 from dotagent.agent.loop_state import KeptLoopState, LoopState, load_loop_state, remember_loop_state
 from dotagent.agent.owed import OwedCheck, emit_outcome_reminder, missing_of, outcome_note, waits_on_owner
+from dotagent.agent.owner_instructions import read_instructions, run_instructions
 from dotagent.agent.owner_words import reviewed, said_text
 from dotagent.agent.peers import peers_note
 from dotagent.agent.picks import PICKS_EVENT, owner_server_groups, picked_groups, picks_event_data, with_picks
@@ -279,6 +281,7 @@ from dotagent.core.errors import (
     StoreError,
     ToolInputError,
 )
+from dotagent.core.first_word import PROMPT_BUILT, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import agent_folder, playbooks_dir
@@ -288,6 +291,7 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
+from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.http import is_retryable_provider_error
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
 from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
@@ -314,7 +318,6 @@ from dotagent.llm.types import (
     tool_message,
     user_message,
 )
-from dotagent.llm.typesafe import ChoiceAnswer
 from dotagent.mcp.types import McpPurpose
 from dotagent.memory.lifecycle import Gone, notes_gone
 from dotagent.memory.render import render_note
@@ -333,6 +336,7 @@ from dotagent.memory.service import (
 from dotagent.oauth.providers import PROVIDERS
 from dotagent.oauth.tokens import Account
 from dotagent.phone.asks import WAKEABLE_TOOLS
+from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -341,7 +345,7 @@ from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
 from dotagent.secrets import known_secrets
-from dotagent.server import REVIEW_SOURCE
+from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.skills.catalog import load_skills, unreported
 from dotagent.skills.types import SKILL_TOOL, Skill, SkillCatalog
 from dotagent.store.db import Store
@@ -2375,10 +2379,30 @@ def turn_skills(facts: PromptFacts) -> list[Skill]:
     return [*best, *rest][:_TURN_SKILLS_MOST]
 
 
+@dataclass(frozen=True)
+class _Preview:
+    mode: RunMode
+    approvals: ApprovalMode
+    goal_mode: bool
+    source: str = UI_SOURCE
+    id: str = "preview"
+    agent_id: None = None
+    once: None = None
+
+
+type _PromptRun = RunRecord | _Preview
+
+
 async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence[ToolSpec]) -> PromptInputs:
     """What the system prompt of ``agent``'s run is built from, for ``tools``."""
-    runtime: Runtime = agent.runtime
-    run: RunRecord = agent.run
+    address = devtools_address(facts.browser.config)
+    owner = await asyncio.to_thread(run_instructions)
+    return await _prompt_inputs(agent.runtime, agent.run, facts, tools, address, owner)
+
+
+async def _prompt_inputs(
+    runtime: Runtime, run: _PromptRun, facts: PromptFacts, tools: Sequence[ToolSpec], address: str | None, owner: str
+) -> PromptInputs:
     record: AgentRecord | None = facts.agent_record
     names: AssistantView = runtime.assistant.view()
     tool_names: list[str] = [spec.name for spec in tools]
@@ -2426,12 +2450,14 @@ async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence
             *(account_lines(list(facts.signed_in)) if tools_in(tool_names, ACCOUNTS_GROUP) else ()),
             *owner_prompt_lines(await owner_section(runtime.store)),
         ),
-        devtools_address(facts.browser.config),
+        address,
         runtime.config.agent.prompt,
         facts.lead,
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
+    collected = collected.model_copy(update={"owner_instructions": owner})
+    mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
 
@@ -3397,10 +3423,10 @@ def still_routable(candidates: tuple[_Candidate, ...], worked_on: frozenset[str]
 
 async def _routing(agent: AgentRun, ref: ModelRef, offers_tools: bool) -> tuple[_Candidate, ...]:
     """The model a step of this run may be routed to (``[agent] step_router``): the first available helper, when it is
-    not the run's own model and can take the run over; empty when the router is off, TypeSafe is not set up or no
+    not the run's own model and can take the run over; empty when the router is off, the service is not set up or no
     other model fits."""
     runtime: Runtime = agent.runtime
-    if not runtime.config.agent.step_router or runtime.typesafe is None:
+    if not runtime.config.agent.step_router or runtime.judge_service is None:
         return ()
     helpers: Roster = await current_roster(runtime.router, runtime.config.providers, runtime.config.models.helpers)
     named: list[tuple[StepModel, str]] = [("helper", m) for m in helpers.available[:1]]
@@ -3431,13 +3457,13 @@ async def _route_step(
     failures_in_a_row: int,
 ) -> _Candidate | None:
     """The candidate that takes ``step``, by the typed judgment over the step's state and the policy's threshold;
-    ``None`` when the run's own model takes it, when TypeSafe is paused or rejects the request, or when the chosen
+    ``None`` when the run's own model takes it, when the service is paused or rejects the request, or when the chosen
     candidate cannot see the images the history carries."""
     runtime: Runtime = agent.runtime
-    service: TypeSafeService | None = runtime.typesafe
+    service: JudgeService | None = runtime.judge_service
     if service is None:
         return None
-    # TypeSafe is a service outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
+    # The judge service is outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
     known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
     state: JsonObject = route_state(step_state(agent.run.goal, step, history, failures, failures_in_a_row, known))
     try:
@@ -3466,7 +3492,7 @@ SKIPPED_SKILL_FIX: str = (
 )
 
 
-async def run_skills(runtime: Runtime, run: RunRecord) -> SkillCatalog:
+async def run_skills(runtime: Runtime, run: _PromptRun) -> SkillCatalog:
     """The skills ``run`` is offered (its agent's, item 1022), the same for a run of Dot's own loop and one on the
     owner's Claude plan (item 1068); a skill that could not be read is left out and logged once per process while its
     file stays as it is (item 1305), and stays in the catalog's problems, which Doctor shows."""
@@ -3494,7 +3520,7 @@ async def run_helpers(runtime: Runtime, model: str) -> tuple[str, ...]:
 
 async def withheld_tools(
     runtime: Runtime,
-    run: RunRecord,
+    run: _PromptRun,
     team: Sequence[AgentRecord],
     offered: frozenset[str],
     signed_in: bool,
@@ -3711,13 +3737,29 @@ async def _resolve_run_specs(
         specs = tuple(spec for spec in specs if spec.name != REACT_TOOL)
     uses_helpers: bool = any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs)
     helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if uses_helpers else ()
+    return await _offered_specs(
+        runtime, run, team, specs, helpers, bool(reads.signed_in), bool(reads.skills.skills), surface, surface_reason
+    )
+
+
+async def _offered_specs(
+    runtime: Runtime,
+    run: _PromptRun,
+    team: Sequence[AgentRecord],
+    specs: tuple[ToolSpec, ...],
+    helpers: tuple[str, ...],
+    signed_in: bool,
+    has_skills: bool,
+    surface: Literal["full", "grouped"],
+    surface_reason: str,
+) -> _ResolvedSpecs:
     withheld: frozenset[str] = await withheld_tools(
         runtime,
         run,
         team,
         frozenset(spec.name for spec in specs),
-        bool(reads.signed_in),
-        bool(reads.skills.skills),
+        signed_in,
+        has_skills,
         helpers,
     )
     specs = tuple(spec for spec in specs if spec.name not in withheld)
@@ -3739,6 +3781,50 @@ async def _resolve_run_specs(
         grouped=grouped,
         callable_tools=_run_tools(runtime.registry, run.mode, specs),
     )
+
+
+async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs:
+    """A fresh tool-capable owner run with no thread, recalls, provider requests or keychain checks."""
+    config = runtime.config
+    model = runtime.main_model.current()
+    run = _Preview(mode, config.policy.approvals, mode != "chat" and config.agent.goal_mode)
+    team = tuple(await runtime.store.list_agents())
+    accounts = tuple(await runtime.accounts.accounts())
+    skills = await run_skills(runtime, run)
+    listing = listed_skills(skills.skills, "", [], config.skills.listed)
+    specs = specs_for_mode(runtime.registry, mode)
+    # Preview the configured helpers, not their keys. A real run checks availability.
+    helpers: tuple[str, ...] = ()
+    if any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs):
+        choices = config.models.helpers
+        roster = roster_for(choices, {parse_model_ref(m).provider for m in choices}, runtime.router.paused(time.time()))
+        helpers = tuple(m for m in roster.available if m != model)
+    profile = await runtime.store.model_profile(model, PROFILE_RUNS)
+    surface, reason = surface_for(config.agent, scaffold_for(config.agent, profile))
+    offered = await _offered_specs(
+        runtime, run, team, specs, helpers, bool(accounts), bool(skills.skills), surface, reason
+    )
+    held = await asyncio.to_thread(known_secrets, filled=False)
+    free = runtime.approvals.free
+    ask = can_ask_user(run.source, None, run.approvals, free)
+    facts = PromptFacts(
+        can_ask=ask,
+        declined=declines_questions(run.approvals, free),
+        questions=question_mode(config.agent.questions, ask, True),
+        thread=ThreadRecord(id="", title="", source=run.source, created_at=0, updated_at=0, team_id=None),
+        lead=None,
+        listing=listing,
+        fitting=listing,
+        browser=runtime.browser,
+        purposes=runtime.mcp.purposes(held) if config.agent.mcp_purposes else {},
+        agent_record=None,
+        team=team,
+        signed_in=accounts,
+        helpers=helpers,
+        held=held,
+        subject="",
+    )
+    return await _prompt_inputs(runtime, run, facts, offered.specs, None, await asyncio.to_thread(read_instructions))
 
 
 @dataclass(frozen=True)
