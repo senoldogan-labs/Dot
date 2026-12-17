@@ -1459,6 +1459,97 @@ def _end_variable(out: list[str]) -> None:
         out.append("}")
 
 
+@dataclass(frozen=True, slots=True)
+class _ReadPiece:
+    """One word fragment and what reading it contributes. None for text means emit no fragment."""
+
+    end: int
+    text: str | None
+    quote: str | None = None
+    ends_variable: bool = False
+    substituted: tuple[str, ...] = ()
+    hidden: tuple[str, ...] = ()
+    unclosed: bool = False
+    arithmetic_until: int = -1
+    arithmetic_body: str | None = None
+    array_values: str | None = None
+
+
+def _escaped_piece(command: str, index: int, quote: str | None) -> _ReadPiece:
+    escaped: str = command[index + 1 : index + 2]
+    if escaped == "\n":
+        return _ReadPiece(index + 2, None, quote)
+    if quote == '"':
+        return _ReadPiece(index + 2, "\\" + escaped.translate(_HIDE_OPERATORS), quote)
+    if escaped != "" and escaped in _OPERATOR_CHARS:
+        return _ReadPiece(index + 2, escaped.translate(_HIDE_OPERATORS))
+    return _ReadPiece(index + 2, command[index : index + 2], ends_variable=True)
+
+
+def _substitution_piece(command: str, index: int, quote: str | None) -> _ReadPiece:
+    char: str = command[index]
+    start: int = index + (1 if char == "`" else 2)
+    end: int = _closing_backtick(command, start) if char == "`" else _closing_paren(command, start)
+    body: str = command[start:end]
+    if char == "$" and body.startswith("(") and body.endswith(")"):
+        return _ReadPiece(end + 1, "0", quote, arithmetic_body=body, unclosed=end == len(command))
+    text: str = _TEMP_STAND_IN if char in "$`" and _MKTEMP.fullmatch(body) else _SUBSTITUTED
+    return _ReadPiece(end + 1, text, quote, substituted=(body,), unclosed=end == len(command))
+
+
+def _ansi_piece(command: str, index: int) -> _ReadPiece:
+    end: int = index + 2
+    while end < len(command) and command[end] != "'":
+        end += 2 if command[end] == "\\" else 1
+    text: str = shlex.quote(_ANSI_C.sub(_ansi_escape, command[index + 2 : end]))
+    return _ReadPiece(end + 1, text.translate(_HIDE_OPERATORS))
+
+
+def _word_piece(command: str, index: int, quote: str | None, attached: bool) -> _ReadPiece | None:
+    char: str = command[index]
+    if quote == "'":
+        return _ReadPiece(index + 1, char.translate(_HIDE_OPERATORS), None if char == quote else quote)
+    if char == "\\":
+        return _escaped_piece(command, index, quote)
+    if (
+        char == "`"
+        or command.startswith("$(", index)
+        or (quote is None and command.startswith(("<(", ">("), index))
+        or (quote is None and not attached and command.startswith("=(", index))
+    ):
+        return _substitution_piece(command, index, quote)
+    if quote == '"':
+        closes: bool = char == quote
+        return _ReadPiece(index + 1, char.translate(_HIDE_OPERATORS), None if closes else quote, ends_variable=closes)
+    if command.startswith("$'", index):
+        return _ansi_piece(command, index)
+    if char in ("'", '"'):
+        return _ReadPiece(index + 1, char, char, ends_variable=True)
+    return None
+
+
+def _bare_piece(command: str, index: int, out: list[str], attached: bool, arithmetic_until: int) -> _ReadPiece | None:
+    char: str = command[index]
+    if index < arithmetic_until:
+        return _ReadPiece(index + 1, char.translate(_HIDE_OPERATORS))
+    if char == "#" and not attached:
+        newline: int = command.find("\n", index)
+        return _ReadPiece(len(command) if newline == -1 else newline, None)
+    if command.startswith("((", index) and not attached:
+        return _ReadPiece(index + 2, "((", arithmetic_until=_closing_paren(command, index + 1))
+    if char == "(" and attached:
+        if _ARRAY_ASSIGNMENT.fullmatch(_last_word(out)):
+            # An array's values name no command; their substitutions and qualifiers still count.
+            end: int = _closing_paren(command, index + 1)
+            return _ReadPiece(
+                end + 1, _SUBSTITUTED, unclosed=end == len(command), array_values=command[index + 1 : end]
+            )
+        if out[-1][-1:] not in "$=" and _CODE_QUALIFIER.match(command, index):
+            end = _closing_paren(command, index + 1)
+            return _ReadPiece(end + 1, None, hidden=(command[index + 1 : end],))
+    return None
+
+
 def _read(command: str) -> _Reading:
     """``command`` read the way the shell reads it before it splits it into words (item 116).
 
@@ -1480,86 +1571,28 @@ def _read(command: str) -> _Reading:
     index: int = 0
     while index < len(command):
         char: str = command[index]
-        attached: bool = bool(out) and out[-1][-1:] not in _WORD_BREAKS
-        if quote == "'":
-            out.append(char if char == "'" else char.translate(_HIDE_OPERATORS))
-            quote = None if char == "'" else quote
-            index += 1
-        elif command.startswith("\\\n", index):
-            index += 2
-        elif char == "\\":
-            escaped: str = command[index + 1 : index + 2]
-            if quote == '"':
-                out.append("\\" + escaped.translate(_HIDE_OPERATORS))
-            elif escaped != "" and escaped in _OPERATOR_CHARS:
-                out.append(escaped.translate(_HIDE_OPERATORS))
-            else:
+        piece: _ReadPiece | None = None
+        if char in "'\"$`\\<>=#(\n":
+            attached: bool = bool(out) and out[-1][-1:] not in _WORD_BREAKS
+            piece = _word_piece(command, index, quote, attached) or _bare_piece(
+                command, index, out, attached, arithmetic_until
+            )
+        if piece is not None:
+            if piece.ends_variable:
                 _end_variable(out)
-                out.append(command[index : index + 2])
-            index += 2
-        elif (
-            command.startswith("$(", index)
-            or (quote is None and command.startswith(("<(", ">("), index))
-            or (quote is None and not attached and command.startswith("=(", index))
-        ):
-            end: int = _closing_paren(command, index + 2)
-            body: str = command[index + 2 : end]
-            if char == "$" and body.startswith("(") and body.endswith(")"):
-                substituted.extend(_substitutions(body))
-                out.append("0")
-            else:
-                substituted.append(body)
-                out.append(_TEMP_STAND_IN if char == "$" and _MKTEMP.fullmatch(body) else _SUBSTITUTED)
-            unclosed = unclosed or end == len(command)
-            index = end + 1
-        elif char == "`":
-            end = _closing_backtick(command, index + 1)
-            body = command[index + 1 : end]
-            substituted.append(body)
-            out.append(_TEMP_STAND_IN if _MKTEMP.fullmatch(body) else _SUBSTITUTED)
-            unclosed = unclosed or end == len(command)
-            index = end + 1
-        elif quote == '"':
-            if char == '"':
-                _end_variable(out)
-            out.append(char if char == '"' else char.translate(_HIDE_OPERATORS))
-            quote = None if char == '"' else quote
-            index += 1
-        elif command.startswith("$'", index):
-            end = index + 2
-            while end < len(command) and command[end] != "'":
-                end += 2 if command[end] == "\\" else 1
-            out.append(shlex.quote(_ANSI_C.sub(_ansi_escape, command[index + 2 : end])).translate(_HIDE_OPERATORS))
-            index = end + 1
-        elif char in ("'", '"'):
-            _end_variable(out)
-            out.append(char)
-            quote = char
-            index += 1
-        elif index < arithmetic_until:
-            out.append(char.translate(_HIDE_OPERATORS))
-            index += 1
-        elif char == "#" and not attached:
-            newline: int = command.find("\n", index)
-            index = len(command) if newline == -1 else newline
-        elif command.startswith("((", index) and not attached:
-            arithmetic_until = _closing_paren(command, index + 1)
-            out.append("((")
-            index += 2
-        elif char == "(" and attached and _ARRAY_ASSIGNMENT.fullmatch(_last_word(out)):
-            # An array's values (``files=(*.txt)``) name no command, and an operator among them runs nothing (bash
-            # refuses the line, zsh passes over a ";"); what they substitute and zsh's glob qualifiers still run.
-            end = _closing_paren(command, index + 1)
-            values: _Reading = _read(command[index + 1 : end])
-            substituted.extend(values.substituted)
-            hidden.extend(values.hidden)
-            out.append(_SUBSTITUTED)
-            unclosed = unclosed or values.unclosed or end == len(command)
-            index = end + 1
-        elif char == "(" and attached and out[-1][-1:] not in "$=" and _CODE_QUALIFIER.match(command, index):
-            end = _closing_paren(command, index + 1)
-            hidden.append(command[index + 1 : end])
-            index = end + 1
+            out.extend(() if piece.text is None else (piece.text,))
+            substituted.extend(
+                piece.substituted if piece.arithmetic_body is None else _substitutions(piece.arithmetic_body)
+            )
+            if piece.array_values is not None:
+                values: _Reading = _read(piece.array_values)
+                substituted.extend(values.substituted)
+                hidden.extend(values.hidden)
+                unclosed = unclosed or values.unclosed
+            hidden.extend(piece.hidden)
+            unclosed = unclosed or piece.unclosed
+            arithmetic_until = max(arithmetic_until, piece.arithmetic_until)
+            quote, index = piece.quote, piece.end
         elif command.startswith("<<<", index):
             out.append("<<<")
             index += 3
@@ -1577,7 +1610,7 @@ def _read(command: str) -> _Reading:
                 substituted.extend(_substitutions(documents[-1]) if expands else [])
             pending = []
         else:
-            out.append(char)
+            out.append(char.translate(_HIDE_OPERATORS) if quote is not None or index < arithmetic_until else char)
             index += 1
     documents.extend("" for _ in pending)
     return _Reading(
