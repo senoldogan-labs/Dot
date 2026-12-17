@@ -182,11 +182,9 @@ class _Night:
         self.work: tuple[str, ...] = work
         self.over: bool = False
         self.asked: int = 0
-        self.was_asked: asyncio.Event = asyncio.Event()
 
     async def __call__(self) -> tuple[str, ...]:
         self.asked += 1
-        self.was_asked.set()
         return () if self.over else self.work
 
 
@@ -202,10 +200,9 @@ async def test_the_wait_goes_on_while_background_work_is_active_and_asks_only_on
             await asyncio.sleep(0.05)
             assert night.asked == 0
             await store.set_run_status(run.id, "done")
-            # The first look at background work comes after the next poll of the runs; a loaded runner can be late,
-            # so wait for it rather than for a fixed time.
-            await asyncio.wait_for(night.was_asked.wait(), 10.0)
+            await asyncio.sleep(0.1)
             assert not waiting.done()
+            assert night.asked > 0
             night.over = True
             assert await asyncio.wait_for(waiting, 10.0) == Busy(0, ())
         # Said once, not at each look.
