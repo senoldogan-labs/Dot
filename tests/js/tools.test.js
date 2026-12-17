@@ -63,10 +63,12 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
   for (const tool of [
     "add_proof", "browser_extension_load", "generate_image", "mcp_resource", "show_cards",
     "objective_update", "safari_act", "theme_apply",
+    // The tools of the features item 3131 gave a scorecard row, unproven in docs/maturity.md.
+    "browser_captcha", "code_fetch", "recon", "security_scan", "show_page", "skill", "skill_save",
   ]) {
     assert.equal(isExperimentalTool(tool), true, tool);
   }
-  for (const tool of ["browser_act", "desktop_act", "web_search", "show_page", "schedule_list"]) {
+  for (const tool of ["browser_act", "desktop_act", "web_search", "schedule_list"]) {
     assert.equal(isExperimentalTool(tool), false, tool);
   }
   for (const service of [

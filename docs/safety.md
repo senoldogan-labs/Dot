@@ -282,7 +282,7 @@ allow, ask, hand off to you, or deny.
 search, browse and look at the screen, and a research run can only delegate to research runs. The one file it may write
 is its notes file (`write_notes`, below), and it may save memory notes.
 
-**One-time codes from your own Mail and Messages.** With `[policy] code_sources = ["mail", "messages"]` (empty by
+**One-time codes from your own Mail and Messages (Experimental (Deneysel), see [Maturity](maturity.md)).** With `[policy] code_sources = ["mail", "messages"]` (empty by
 default), the agent has `code_fetch(app, sender, subject, within_minutes)`: it reads the newest message of Mail (through
 AppleScript) or of Messages (its database, read-only; the program that runs Dot needs Full Disk Access, and `dotx
 doctor` says whether the database opens) from a sender or with a subject within the last minutes, and returns the code

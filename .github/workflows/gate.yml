@@ -290,6 +290,12 @@ jobs:
       # it, fails here as it fails scripts/check.sh.
       - name: Function size
         run: uv run python scripts/check_function_size.py
+      # The complexity ratchet on main's push, against the tree's own baseline (item 3254): the pull request guard
+      # compares with the pull request's base, and merge_pr.py no longer sends a pull request back to main for a
+      # baseline main also edited, so two that merge cleanly are checked together here.
+      - name: Python function complexity on main
+        if: ${{ github.event_name == 'push' }}
+        run: uv --no-config run --no-project --python 3.13 --with ruff==0.17.6 python .github/check_complexity.py
       - name: Format
         run: uv run ruff format --check src tests
       - name: Lint
