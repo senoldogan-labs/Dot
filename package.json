@@ -14,7 +14,7 @@
     "build:web": "node scripts/build-web.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "acorn": "8.19.0",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
