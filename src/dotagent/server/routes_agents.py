@@ -253,32 +253,80 @@ def _add_work_order_answer(router: APIRouter, ctx: ServerContext) -> None:
         return await ctx.manager.desk.owner_answer(order_id, body.answer, body.drop)
 
 
-def agents_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    store: Store = ctx.runtime.store
+def _known(ctx: ServerContext) -> frozenset[str]:
+    """The tools an agent may be given now: the registry changes while the daemon runs, as an app of the owner's
+    joins or leaves (item 689)."""
+    return frozenset(ctx.runtime.registry.tools)
 
-    def known() -> frozenset[str]:
-        """The tools an agent may be given now: the registry changes while the daemon runs, as an app of the owner's
-        joins or leaves (item 689)."""
-        return frozenset(ctx.runtime.registry.tools)
+
+async def _team_view(store: Store) -> TeamView:
+    """Today's messages between agents, oldest first."""
+    return TeamView(messages=await team_messages(store, await store.team_runs(start_of_today(time.time()))))
+
+
+def _tool_names(ctx: ServerContext) -> list[str]:
+    """The names of the tools an agent may be given, in alphabetical order."""
+    return sorted(_known(ctx))
+
+
+async def _bot_loads(store: Store) -> dict[str, BotLoad]:
+    """What every bot carries now, by its id (item 2067)."""
+    now: float = time.time()
+    rows: list[BotLoadRow] = await store.bot_load_rows(now - LOAD_WINDOW_S, now - 2 * LOAD_WINDOW_S, (REVIEW_SOURCE,))
+    return {row.agent_id: bot_load(row) for row in rows}
+
+
+async def _agent_summaries(ctx: ServerContext, store: Store) -> list[AgentSummary]:
+    """Dot first, then the agents the owner made, oldest first, each with its newest run and the title of the chat
+    that run is in: Dot's in a chat of its own (item 633), which its card said none of while the owner chatted
+    with it every day; and each one's home chat, its conversation with the owner (items 1233 and 1245, Dot's
+    too)."""
+    latest: dict[str, RunRecord] = await store.latest_agent_runs()
+    homes, own_chats = await store.agent_home_chats_and_own(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat)
+    dots: RunRecord | None = await store.latest_dot_run()
+    titles: dict[str, str] = await store.thread_titles(
+        [run.thread_id for run in latest.values()] + ([] if dots is None else [dots.thread_id])
+    )
+    loads: dict[str, BotLoad] = await _bot_loads(store)
+    owned: list[AgentRecord] = list(await store.list_agents())
+    team_only: frozenset[str] = team_only_agents(
+        owned,
+        await store.list_teams(),
+        own_chats,
+    )
+    dot: AgentSummary = AgentSummary(
+        record=await dot_record(store),
+        latest=dots,
+        latest_title=None if dots is None else titles.get(dots.thread_id),
+        home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
+        load=loads.get(DOT_AGENT_ID),
+    )
+    return [dot] + [
+        AgentSummary(
+            record=agent,
+            latest=latest.get(agent.id),
+            latest_title=titles.get(latest[agent.id].thread_id) if agent.id in latest else None,
+            home=homes.get(agent.id),
+            load=loads.get(agent.id),
+            team_only=agent.id in team_only,
+        )
+        for agent in owned
+    ]
+
+
+def _add_team_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """``GET /api/team``, ``GET /api/tools`` and ``GET /api/agents`` (item 3380, slice 1)."""
+    store: Store = ctx.runtime.store
 
     @router.get("/team")
     async def team() -> TeamView:
         """Today's messages between agents, oldest first."""
-        return TeamView(messages=await team_messages(store, await store.team_runs(start_of_today(time.time()))))
+        return await _team_view(store)
 
     @router.get("/tools")
     async def list_tools() -> list[str]:
         """The names of the tools an agent may be given, in alphabetical order."""
-        return sorted(known())
-
-    async def bot_loads() -> dict[str, BotLoad]:
-        """What every bot carries now, by its id (item 2067)."""
-        now: float = time.time()
-        rows: list[BotLoadRow] = await store.bot_load_rows(
-            now - LOAD_WINDOW_S, now - 2 * LOAD_WINDOW_S, (REVIEW_SOURCE,)
-        )
-        return {row.agent_id: bot_load(row) for row in rows}
+        return _tool_names(ctx)
 
     @router.get("/agents")
     async def list_agents() -> list[AgentSummary]:
@@ -286,129 +334,149 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         that run is in: Dot's in a chat of its own (item 633), which its card said none of while the owner chatted
         with it every day; and each one's home chat, its conversation with the owner (items 1233 and 1245, Dot's
         too)."""
-        latest: dict[str, RunRecord] = await store.latest_agent_runs()
-        homes, own_chats = await store.agent_home_chats_and_own(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat)
-        dots: RunRecord | None = await store.latest_dot_run()
-        titles: dict[str, str] = await store.thread_titles(
-            [run.thread_id for run in latest.values()] + ([] if dots is None else [dots.thread_id])
-        )
-        loads: dict[str, BotLoad] = await bot_loads()
-        owned: list[AgentRecord] = list(await store.list_agents())
-        team_only: frozenset[str] = team_only_agents(
-            owned,
-            await store.list_teams(),
-            own_chats,
-        )
-        dot: AgentSummary = AgentSummary(
-            record=await dot_record(store),
-            latest=dots,
-            latest_title=None if dots is None else titles.get(dots.thread_id),
-            home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
-            load=loads.get(DOT_AGENT_ID),
-        )
-        return [dot] + [
-            AgentSummary(
-                record=agent,
-                latest=latest.get(agent.id),
-                latest_title=titles.get(latest[agent.id].thread_id) if agent.id in latest else None,
-                home=homes.get(agent.id),
-                load=loads.get(agent.id),
-                team_only=agent.id in team_only,
-            )
-            for agent in owned
-        ]
+        return await _agent_summaries(ctx, store)
 
+
+def _review_view(store: Store, reviews: set[asyncio.Task[None]], state: TeamReviewState) -> TeamReviewView:
+    # Off: none is due; on and never tried, or due already (a try that failed counts as the period's): now, at
+    # the scheduler's next tick.
+    due: float | None = None
+    if state.every != "off":
+        now: float = time.time()
+        due = now if state.last_at is None else max(now, state.last_at + REVIEW_PERIODS[state.every])
+    return TeamReviewView(
+        manager=state.manager,
+        every=state.every,
+        last_at=state.last_at,
+        next_at=due,
+        running=team_review_service.running(store) or any(not task.done() for task in reviews),
+        review=state.review,
+        error=state.error,
+    )
+
+
+async def _reviewed(ctx: ServerContext) -> None:
+    """A review the owner asked for, in the background: its failure is stored as the state's error, and logged."""
+    try:
+        await team_review_service.review(
+            ctx.runtime,
+            time.time(),
+            lambda: team_review_service.reviewer_of(ctx.runtime, time.time()),
+        )
+    except DotError as error:
+        log.warning("team_review_failed", error=error.message, context=error.context)
+
+
+def _add_team_review_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The team-review routes (item 2068; item 3380, slice 1), owning the set of reviews under way."""
+    store: Store = ctx.runtime.store
     reviews: set[asyncio.Task[None]] = set()
-
-    def review_view(state: TeamReviewState) -> TeamReviewView:
-        # Off: none is due; on and never tried, or due already (a try that failed counts as the period's): now, at
-        # the scheduler's next tick.
-        due: float | None = None
-        if state.every != "off":
-            now: float = time.time()
-            due = now if state.last_at is None else max(now, state.last_at + REVIEW_PERIODS[state.every])
-        return TeamReviewView(
-            manager=state.manager,
-            every=state.every,
-            last_at=state.last_at,
-            next_at=due,
-            running=team_review_service.running(store) or any(not task.done() for task in reviews),
-            review=state.review,
-            error=state.error,
-        )
 
     @router.get("/team-review")
     async def team_review() -> TeamReviewView:
         """The manager review of the team (item 2068): its settings, the newest review and its proposals."""
-        return review_view(await team_review_service.load(store))
+        return _review_view(store, reviews, await team_review_service.load(store))
 
     @router.put("/team-review")
     async def set_team_review(settings: TeamReviewSettings) -> TeamReviewView:
         """Choose the bot that reviews the team and how often (``off`` until the owner turns it on)."""
-        return review_view(await team_review_service.configure(store, settings.manager, settings.every))
-
-    async def reviewed() -> None:
-        """A review the owner asked for, in the background: its failure is stored as the state's error, and logged."""
-        try:
-            await team_review_service.review(
-                ctx.runtime,
-                time.time(),
-                lambda: team_review_service.reviewer_of(ctx.runtime, time.time()),
-            )
-        except DotError as error:
-            log.warning("team_review_failed", error=error.message, context=error.context)
+        return _review_view(
+            store, reviews, await team_review_service.configure(store, settings.manager, settings.every)
+        )
 
     @router.post("/team-review/run", status_code=202)
     async def run_team_review() -> TeamReviewView:
         """Review the team now, whatever its settings say; 409 while a review is under way."""
         if team_review_service.running(store) or any(not task.done() for task in reviews):
             raise RunConflict("a review of the team is under way", {})
-        task: asyncio.Task[None] = asyncio.create_task(reviewed(), name="team-review")
+        task: asyncio.Task[None] = asyncio.create_task(_reviewed(ctx), name="team-review")
         reviews.add(task)
         task.add_done_callback(reviews.discard)
-        return review_view(await team_review_service.load(store))
+        return _review_view(store, reviews, await team_review_service.load(store))
 
     @router.post("/team-review/proposals/{proposal_id}/accept")
     async def accept_team_proposal(proposal_id: str) -> TeamReviewView:
         """Make the change a proposal of the newest review proposes, as the owner's own; 409 for one that no longer
         fits the team or was decided already, 404 for one that is not there."""
-        return review_view(await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time()))
+        return _review_view(
+            store, reviews, await team_review_service.accept(store, ctx.manager.desk, proposal_id, time.time())
+        )
 
     @router.post("/team-review/proposals/{proposal_id}/skip")
     async def skip_team_proposal(proposal_id: str) -> TeamReviewView:
         """Skip a proposal: nothing changes but its card."""
-        return review_view(await team_review_service.skip(store, proposal_id, time.time()))
+        return _review_view(store, reviews, await team_review_service.skip(store, proposal_id, time.time()))
+
+
+async def _work_order_views(store: Store) -> list[WorkOrderView]:
+    """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
+    cancelled, each with its agent's name and the objective it serves."""
+    orders: list[WorkOrderRecord] = await store.list_work_orders(None, _WORK_ORDERS_LISTED)
+    names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
+    titles: dict[str, str] = {
+        objective.id: objective.title
+        for objective in await store.list_objectives(("active", "done", "dropped"), _WORK_ORDERS_LISTED)
+    }
+    ranked: list[WorkOrderRecord] = sorted(orders, key=lambda order: order.status not in OPEN_WORK_ORDERS)
+    return [
+        WorkOrderView(
+            order=order,
+            agent_name=names.get(order.agent_id, ""),
+            objective_title=None if order.objective_id is None else titles.get(order.objective_id),
+        )
+        for order in ranked
+    ]
+
+
+def _add_work_order_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """``GET /api/work-orders`` and the owner's answer to an escalated one (item 3380, slice 1)."""
+    store: Store = ctx.runtime.store
 
     @router.get("/work-orders")
     async def list_work_orders() -> list[WorkOrderView]:
         """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
         cancelled, each with its agent's name and the objective it serves."""
-        orders: list[WorkOrderRecord] = await store.list_work_orders(None, _WORK_ORDERS_LISTED)
-        names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
-        titles: dict[str, str] = {
-            objective.id: objective.title
-            for objective in await store.list_objectives(("active", "done", "dropped"), _WORK_ORDERS_LISTED)
-        }
-        ranked: list[WorkOrderRecord] = sorted(orders, key=lambda order: order.status not in OPEN_WORK_ORDERS)
-        return [
-            WorkOrderView(
-                order=order,
-                agent_name=names.get(order.agent_id, ""),
-                objective_title=None if order.objective_id is None else titles.get(order.objective_id),
-            )
-            for order in ranked
-        ]
+        return await _work_order_views(store)
 
     _add_work_order_answer(router, ctx)
+
+
+async def _objective_records(store: Store) -> list[ObjectiveRecord]:
+    """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
+    dated lines of progress."""
+    return [
+        *await store.list_objectives(("active",), _WORK_ORDERS_LISTED),
+        *reversed(await store.list_objectives(("done", "dropped"), _WORK_ORDERS_LISTED)),
+    ]
+
+
+def _add_objectives_route(router: APIRouter, ctx: ServerContext) -> None:
+    """``GET /api/objectives`` (item 3380, slice 1)."""
+    store: Store = ctx.runtime.store
 
     @router.get("/objectives")
     async def list_objectives() -> list[ObjectiveRecord]:
         """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
         dated lines of progress."""
-        return [
-            *await store.list_objectives(("active",), _WORK_ORDERS_LISTED),
-            *reversed(await store.list_objectives(("done", "dropped"), _WORK_ORDERS_LISTED)),
-        ]
+        return await _objective_records(store)
+
+
+def _add_overview_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The first group of ``agents_router`` routes, registered in their original order (item 3380, slice 1)."""
+    _add_team_routes(router, ctx)
+    _add_team_review_routes(router, ctx)
+    _add_work_order_routes(router, ctx)
+    _add_objectives_route(router, ctx)
+
+
+def agents_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    store: Store = ctx.runtime.store
+
+    def known() -> frozenset[str]:
+        return _known(ctx)
+
+    _add_overview_routes(router, ctx)
 
     async def created(request: AgentRequest) -> AgentRecord:
         # A new agent never takes the lead's name (the review of 2026-11-01) nor another bot's (item 2717); one named
@@ -638,7 +706,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
                 messages=[],
                 learned=_NOTHING_LEARNED,
                 home=await store.dot_home_chat(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat),
-                load=(await bot_loads()).get(DOT_AGENT_ID),
+                load=(await _bot_loads(store)).get(DOT_AGENT_ID),
             )
         record: AgentRecord = await store.get_agent(agent_id)
         return AgentDetail(
@@ -651,7 +719,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
             home=(await store.agent_home_chats(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat, agent_id)).get(
                 agent_id
             ),
-            load=(await bot_loads()).get(agent_id),
+            load=(await _bot_loads(store)).get(agent_id),
         )
 
     @router.put("/agents/{agent_id}")
