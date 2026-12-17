@@ -49,7 +49,6 @@ src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
 src/dotagent/desktop/types.py::Step._check_fields	24
 src/dotagent/evals/audit.py::task_problems	11
-src/dotagent/evals/checks.py::describe_check	15
 src/dotagent/importers/json5.py::_Reader._number	11
 src/dotagent/importers/read.py::_note_files	12
 src/dotagent/importers/read.py::_one_server	14
