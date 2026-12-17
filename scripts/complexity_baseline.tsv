@@ -76,7 +76,6 @@ src/dotagent/server/routes_system.py::system_router	54
 src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_vaultitems.py::vault_items_router	14
-src/dotagent/server/routes_voice.py::voice_router	12
 src/dotagent/server/stream.py::follow_screencast	11
 src/dotagent/store/db.py::Store.rewind_chat	12
 src/dotagent/store/db.py::Store.rewind_chat.statements	11
