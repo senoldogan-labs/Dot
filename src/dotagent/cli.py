@@ -5,6 +5,8 @@ in one module per family (``cli_run``, ``cli_daemon``, ...), loaded by name once
 ``dotx --help`` and the light commands start without the server, the desktop, the MCP client or the eval runner.
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import importlib
@@ -160,10 +162,8 @@ def _add_style_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
-    commands = parser.add_subparsers(dest="name", required=True)
-
+def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``run``, ``resume`` and ``chat``: carry out a task, go on with one, or talk with Dot."""
     run = commands.add_parser("run", help="carry out a goal and print the result")
     run.add_argument("goal", nargs="+", help="the goal in plain words; '-' reads it from standard input")
     run.add_argument("--mode", choices=["task", "research"], default="task", help="research is read-only")
@@ -239,6 +239,9 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--thinking", action="store_true", help="show the model's reasoning stream")
     chat.add_argument("--verbose", action="store_true", help="show tool output and token use")
 
+
+def _add_model_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``models`` and ``auth``: list or profile the models, and manage the API keys."""
     models = commands.add_parser("models", help="list the models the providers offer, or profile one of them")
     models_commands = models.add_subparsers(dest="models_action", required=False)
     for provider_name in KNOWN_PROVIDERS:
@@ -254,6 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
     auth_set.add_argument("key", help="variable name, e.g. OPENAI_API_KEY")
     auth_commands.add_parser("status", help="show which API keys are present")
 
+
+def _add_diagnostic_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``doctor``, ``updates`` and ``health``: say how the setup stands and what Dot keeps up to date."""
     commands.add_parser("doctor", help="check the setup")
     commands.add_parser(
         "updates",
@@ -263,6 +269,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "health", help="the health report of the last 24 hours, as Dot makes it each night; reads only (item 2486)"
     )
+
+
+def _add_setup_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``setup``: check this Mac, choose the model Dot runs on, store its key and install the service."""
     setup = commands.add_parser(
         "setup", help="check this Mac, choose the model Dot runs on and store its key, and install the service"
     )
@@ -276,6 +286,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     setup.add_argument("--no-service", action="store_true", help="leave the launchd service as it is")
 
+
+def _add_browser_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``browser``: manage the browser Dot uses and its Chrome profile."""
     browser = commands.add_parser("browser", help="manage the browser Dot uses")
     browser_commands = browser.add_subparsers(dest="browser_action", required=True)
     browser_login = browser_commands.add_parser(
@@ -301,6 +314,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     browser_commands.add_parser("detach", help="go back to Dot's own Chrome and profile")
 
+
+def _add_desktop_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``desktop``: check the privacy permissions and try the screen, mouse, keyboard and app tools."""
     desktop = commands.add_parser("desktop", help="check and try the desktop tools (screen, mouse, keyboard, apps)")
     desktop_commands = desktop.add_subparsers(dest="desktop_action", required=True)
     desktop_commands.add_parser("check", help="show which macOS privacy permissions Dot has")
@@ -316,6 +332,18 @@ def build_parser() -> argparse.ArgumentParser:
     desktop_snapshot.add_argument("--query", default=None, help="only elements whose text contains this")
     desktop_screenshot = desktop_commands.add_parser("screenshot", help="save a screenshot of the main display")
     desktop_screenshot.add_argument("path", help="where to write the JPEG")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
+    commands = parser.add_subparsers(dest="name", required=True)
+
+    _add_run_commands(commands)
+    _add_model_commands(commands)
+    _add_diagnostic_commands(commands)
+    _add_setup_command(commands)
+    _add_browser_commands(commands)
+    _add_desktop_commands(commands)
 
     memory = commands.add_parser("memory", help="see and edit the notes Dot remembers between runs")
     memory_commands = memory.add_subparsers(dest="memory_action", required=True)

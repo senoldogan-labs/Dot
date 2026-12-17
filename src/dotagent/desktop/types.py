@@ -6,6 +6,7 @@ the scale of ``model_scale``, so that a full-screen screenshot has exactly one p
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
 
@@ -306,6 +307,8 @@ def parse_ref(raw: str) -> int:
 
 _POINTER_ACTIONS: frozenset[str] = frozenset({"click", "double_click", "right_click", "hover"})
 _REF_ONLY_ACTIONS: frozenset[str] = frozenset({"press", "focus", "set_value"})
+_TEXT_ACTIONS: frozenset[str] = frozenset({"set_value", "paste", "type", "activate"})
+_TARGET_ACTIONS: frozenset[str] = _POINTER_ACTIONS | _REF_ONLY_ACTIONS | frozenset({"type", "scroll", "drag"})
 _SIDE_EFFECT_ACTIONS: frozenset[str] = frozenset(
     {
         "click",
@@ -335,6 +338,91 @@ def presses_return(text: str) -> bool:
     ``\\r``, which Dot types as the Return key. The review that judges a typed text and the typing that sends it read
     a line break by this one test."""
     return "\n" in text or "\r" in text
+
+
+def _check_required_target(action: StepAction, ref: str | None, x: float | None, y: float | None) -> None:
+    has_point: bool = x is not None and y is not None
+    if action in _POINTER_ACTIONS and ref is None and not has_point:
+        raise ValueError(f"{action} needs a ref or both x and y")
+    if action in _POINTER_ACTIONS and ref is not None and (x is not None or y is not None):
+        raise ValueError(f"{action} takes a ref or x and y, not both")
+    if action in _REF_ONLY_ACTIONS and ref is None:
+        raise ValueError(f"{action} needs a ref")
+
+
+def _check_required_inputs(
+    action: StepAction,
+    text: str | None,
+    key: str | None,
+    direction: str | None,
+    path: Sequence[str] | None,
+    seconds: float | None,
+) -> None:
+    if action in _TEXT_ACTIONS and not text:
+        raise ValueError(f"{action} needs text")
+    if action == "key" and not key:
+        raise ValueError("key needs a key")
+    if action == "scroll" and direction is None:
+        raise ValueError("scroll needs a direction")
+    if action == "menu" and not path:
+        raise ValueError("menu needs a path")
+    if action == "wait" and seconds is None:
+        raise ValueError("wait needs seconds")
+
+
+def _check_drag_endpoints(
+    action: StepAction,
+    ref: str | None,
+    x: float | None,
+    y: float | None,
+    to_ref: str | None,
+    to_x: float | None,
+    to_y: float | None,
+) -> None:
+    if action != "drag":
+        return
+    if ref is None and (x is None or y is None):
+        raise ValueError("drag needs a start ref or x and y")
+    if to_ref is None and (to_x is None or to_y is None):
+        raise ValueError("drag needs an end to_ref or to_x and to_y")
+
+
+def _check_unused_fields(
+    action: StepAction,
+    *,
+    ref: str | None,
+    x: float | None,
+    y: float | None,
+    text: str | None,
+    key: str | None,
+    modifiers: Sequence[Modifier] | None,
+    to_ref: str | None,
+    to_x: float | None,
+    to_y: float | None,
+    direction: str | None,
+    amount: int | None,
+    path: Sequence[str] | None,
+    seconds: float | None,
+) -> None:
+    checks: tuple[tuple[str, bool], ...] = (
+        ("text", text is not None and action not in _TEXT_ACTIONS),
+        ("key", key is not None and action != "key"),
+        ("modifiers", modifiers is not None and action not in _POINTER_ACTIONS),
+        ("to_*", (to_ref is not None or to_x is not None or to_y is not None) and action != "drag"),
+        ("direction", direction is not None and action != "scroll"),
+        ("amount", amount is not None and action != "scroll"),
+        ("path", path is not None and action != "menu"),
+        ("seconds", seconds is not None and action != "wait"),
+    )
+    unused: list[str] = [name for name, disallowed in checks if disallowed]
+    if action == "paste":
+        # A paste goes into the field its ref names, focused first, as a type does (``actions._paste``).
+        if x is not None or y is not None:
+            unused.append("x/y")
+    elif (ref is not None or x is not None or y is not None) and action not in _TARGET_ACTIONS:
+        unused.append("ref/x/y")
+    if unused:
+        raise ValueError(f"{action} does not use {', '.join(unused)}")
 
 
 class Step(BaseModel):
@@ -404,57 +492,25 @@ class Step(BaseModel):
 
     @model_validator(mode="after")
     def _check_fields(self) -> Self:
-        action: str = self.action
-        has_point: bool = self.x is not None and self.y is not None
-        if action in _POINTER_ACTIONS and self.ref is None and not has_point:
-            raise ValueError(f"{action} needs a ref or both x and y")
-        if action in _POINTER_ACTIONS and self.ref is not None and (self.x is not None or self.y is not None):
-            raise ValueError(f"{action} takes a ref or x and y, not both")
-        if action in _REF_ONLY_ACTIONS and self.ref is None:
-            raise ValueError(f"{action} needs a ref")
-        if action in ("set_value", "paste", "type", "activate") and not self.text:
-            raise ValueError(f"{action} needs text")
-        if action == "key" and not self.key:
-            raise ValueError("key needs a key")
-        if action == "scroll" and self.direction is None:
-            raise ValueError("scroll needs a direction")
-        if action == "drag":
-            if self.ref is None and not has_point:
-                raise ValueError("drag needs a start ref or x and y")
-            if self.to_ref is None and (self.to_x is None or self.to_y is None):
-                raise ValueError("drag needs an end to_ref or to_x and to_y")
-        if action == "menu" and not self.path:
-            raise ValueError("menu needs a path")
-        if action == "wait" and self.seconds is None:
-            raise ValueError("wait needs seconds")
-        unused: list[str] = []
-        if self.text is not None and action not in ("set_value", "paste", "type", "activate"):
-            unused.append("text")
-        if self.key is not None and action != "key":
-            unused.append("key")
-        if self.modifiers is not None and action not in _POINTER_ACTIONS:
-            unused.append("modifiers")
-        if (self.to_ref is not None or self.to_x is not None or self.to_y is not None) and action != "drag":
-            unused.append("to_*")
-        if self.direction is not None and action != "scroll":
-            unused.append("direction")
-        if self.amount is not None and action != "scroll":
-            unused.append("amount")
-        if self.path is not None and action != "menu":
-            unused.append("path")
-        if self.seconds is not None and action != "wait":
-            unused.append("seconds")
-        takes_target: bool = (
-            action in _POINTER_ACTIONS or action in _REF_ONLY_ACTIONS or action in ("type", "scroll", "drag")
+        _check_required_target(self.action, self.ref, self.x, self.y)
+        _check_required_inputs(self.action, self.text, self.key, self.direction, self.path, self.seconds)
+        _check_drag_endpoints(self.action, self.ref, self.x, self.y, self.to_ref, self.to_x, self.to_y)
+        _check_unused_fields(
+            self.action,
+            ref=self.ref,
+            x=self.x,
+            y=self.y,
+            text=self.text,
+            key=self.key,
+            modifiers=self.modifiers,
+            to_ref=self.to_ref,
+            to_x=self.to_x,
+            to_y=self.to_y,
+            direction=self.direction,
+            amount=self.amount,
+            path=self.path,
+            seconds=self.seconds,
         )
-        if action == "paste":
-            # A paste goes into the field its ref names, focused first, as a type does (``actions._paste``).
-            if self.x is not None or self.y is not None:
-                unused.append("x/y")
-        elif (self.ref is not None or self.x is not None or self.y is not None) and not takes_target:
-            unused.append("ref/x/y")
-        if unused:
-            raise ValueError(f"{action} does not use {', '.join(unused)}")
         return self
 
     def has_side_effects(self) -> bool:
