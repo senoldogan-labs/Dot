@@ -35,7 +35,7 @@ from dotagent.agent.plan import PlanPayload, plan_lines
 from dotagent.agent.progress import can_ask_user, question_mode
 from dotagent.agent.verify import new_facts
 from dotagent.config import ResumeMode
-from dotagent.core.errors import DotError, NotFoundError, PolicyDenied, StoreError
+from dotagent.core.errors import DotError, FailureKind, NotFoundError, PolicyDenied, StoreError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_tail
@@ -49,7 +49,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.endings import NOT_CONFIRMED, Ending, classify_ending
-from dotagent.store.models import EventRecord, OwnerWord, ProofCheck, RunRecord
+from dotagent.store.models import EventRecord, OwnerWord, ProofCheck, ResultStep, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.help import FIND_HELP_TOOL
@@ -376,6 +376,51 @@ def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[
         and cut_off_by(run) is not None
         and can_resume(run, newest_run_id)
         and not any(held_back(call) for call in calls)
+    )
+
+
+# The ``meta`` tools whose finished step changed nothing a second run would do again: the plan and the groups of
+# tools are set, not added to, and a skill, the schedules and the help are only read. A question that was asked
+# (:data:`ASK_USER_TOOL`, repeatable when a cut left it unasked) is not one of them: the owner saw it.
+_QUIET_META_TOOLS: frozenset[str] = REPEATABLE_META_TOOLS - {ASK_USER_TOOL}
+
+
+def _side_effect(step: ResultStep) -> bool:
+    """Whether ``step``, a finished step of a run or of a helper it delegated, did or may have done something a
+    second run would do again: its action is no read (a write, a shell command, a message, a deletion, work handed
+    to a helper, a kind that was not kept), it showed a page, it asked the owner, or it raised a flag of an action
+    that reaches beyond the Mac (sent, paid, posted, uploaded, released). A step the gate refused is kept as its
+    kind too, so it counts: nothing is retried on a guess that it did nothing."""
+    if step.tool in _ADDING_TOOLS or SENT_OUT_FLAGS.intersection(step.flags) or "destructive" in step.flags:
+        return True
+    if step.kind == "meta":
+        return step.tool not in _QUIET_META_TOOLS
+    return step.kind not in REPEATABLE_KINDS
+
+
+def retries_on_transient_end(
+    run: RunRecord,
+    newest_run_id: str | None,
+    kind: FailureKind | None,
+    steps: Sequence[ResultStep],
+    open_calls: int,
+) -> bool:
+    """Whether ``run`` is tried once more on its own after the end it just reached (item 3251): a run the owner
+    started in the app, still the newest of its chat, that a passing error of the model service ended (``kind`` is
+    ``passing``: a provider error or a timeout, as :func:`dotagent.core.errors.failure_kind` tells them, and no
+    other end: a lasting error, the plan's limit, the agent's own report, a stall, a limit and a goal check's no
+    wait for the owner), and that made no tool call with a side effect (:func:`_side_effect`, over its steps and
+    its helpers') and left no call without a result, so nothing it already did is done twice. Once only: the try
+    is a resumed run, whose source is no app message, so its own passing end is not retried. A schedule's firing
+    keeps its own try (item 1206), a helper its parent's, and a run the daemon's shutdown cut off goes on at the
+    next start as it did (item 1854), a continuation that redoes no finished step."""
+    return (
+        kind == "passing"
+        and run.source in APP_MESSAGE_SOURCES
+        and classify_ending(run.status, run.result, run.end_reason) == "failed"
+        and can_resume(run, newest_run_id)
+        and open_calls == 0
+        and not any(_side_effect(step) for step in steps)
     )
 
 
