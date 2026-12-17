@@ -25,7 +25,6 @@ src/dotagent/browser/snapshot.py::refs_at_point	11
 src/dotagent/channels/imessage.py::IMessageChannel._handle	17
 src/dotagent/channels/inbox.py::read_file	12
 src/dotagent/channels/pictures.py::Pictures._paths_in	11
-src/dotagent/channels/progress.py::step_words	13
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/claude_code/run.py::run_in_claude_code	24
