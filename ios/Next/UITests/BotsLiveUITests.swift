@@ -90,12 +90,17 @@ final class BotsLiveUITests: XCTestCase {
     /// and the open screen jumped to it. A newer chat of the bot only shows in the list; the open one stays.
     func testANewChatOfDotNeverReplacesTheOneOpen() throws {
         try startDotChat("hello: the chat the owner reads")
-        let app: XCUIApplication = try launch()
+        let app: XCUIApplication = try launch(extra: ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-showMascot", "YES"])
         let dot: XCUIElement = app.buttons["home.bot.dot"]
         XCTAssertTrue(dot.waitForExistence(timeout: 60))
         dot.tap()
         let reading: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'the chat the owner reads'")).firstMatch
         XCTAssertTrue(reading.waitForExistence(timeout: 30), "Dot's chat opens")
+        // Item 3287: the header shows Dot's mascot (`botChat.pill`), so the chat's top shows no second Dot face and
+        // name (`chat.hero`), and no unread count stands beside Back (`botChat.unread`).
+        XCTAssertTrue(app.buttons["botChat.pill"].waitForExistence(timeout: 10), "the mascot in Dot's header")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.hero"].exists, "no second Dot face under the mascot")
+        XCTAssertFalse(app.descendants(matching: .any)["botChat.unread"].exists, "no unread count beside Back")
         try startDotChat("hello: a newer chat that starts meanwhile")
         let newer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'a newer chat that starts meanwhile'")).firstMatch
         XCTAssertFalse(newer.waitForExistence(timeout: 12), "the newer chat does not take the screen")
@@ -134,6 +139,14 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 60), "the composer of the bot's chat")
         sleep(3)
         shot(app, "bot-chat")
+        // Item 3287: another bot's chat keeps its hero at the top; only a chat with Dot under its mascot drops it.
+        let transcript: XCUIElement = app.scrollViews["chat.transcript"]
+        if transcript.exists {
+            for _ in 0..<3 { transcript.swipeDown() }
+        }
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.hero"].waitForExistence(timeout: 10),
+            "another bot's chat keeps its face and name at the top")
 
         // Start fresh in the menu (item 2609) leaves the bot's one chat for an empty one in place, under the same header and
         // with no ✕, the bot's face and name centred above the composer; its first message goes to the bot, in the same

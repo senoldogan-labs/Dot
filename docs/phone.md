@@ -297,8 +297,7 @@ check from the simulator with no Google key. The same by hand:
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
    are the capsule's Agents. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
-   between sister helpers in place, the number of other chats with something unread or waiting on you beside its back
-   button (item 2756: chats, as the web counts them), which opens the one when only one is, else goes back to the home
+   between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731 and 2756: **Unread chats**,
    with **Show all** to bring every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
@@ -363,7 +362,6 @@ On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, *
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
-The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
 A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens
 to the names, item 3268), and up to five recent chats.
