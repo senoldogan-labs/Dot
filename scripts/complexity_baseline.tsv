@@ -13,7 +13,6 @@ src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
 src/dotagent/agent/team_review.py::team_findings	11
 src/dotagent/browser/driver.py::fill_login_field	13
-src/dotagent/browser/human_check.py::pass_human_check	11
 src/dotagent/browser/session.py::BrowserSession._observe_sent	12
 src/dotagent/browser/session.py::BrowserSession._read_page	14
 src/dotagent/browser/session.py::BrowserSession._run_one	12
