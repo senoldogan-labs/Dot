@@ -166,6 +166,7 @@ def _group(run_id: str) -> GroupRecord:
     )
 
 
+@pytest.mark.macos
 async def test_a_resumed_run_forgets_its_stopped_groups_and_a_refused_resume_keeps_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

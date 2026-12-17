@@ -4742,9 +4742,19 @@ class RunManager:
 
     def _forget_stopped_groups(self, run_id: str) -> None:
         """Forget the process groups told to the run that goes on from ``run_id`` (item 3102): called as that run
-        is registered (:meth:`_register_run`), so a launch that is refused keeps them for the retry and a run
+        is registered (:meth:`_register_drive`), so a launch that is refused keeps them for the retry and a run
         that starts tells them once."""
         self._stopped_groups.pop(run_id, None)
+
+    def _register_drive(self, handle: RunHandle, opening: RunOpening) -> None:
+        """Register the started run ``handle`` and its drive task (:meth:`_register_run`); the drive's end forgets it
+        (:meth:`_forget_drive`). A run that goes on from another is told that run's stopped groups once, so they are
+        forgotten here, at registration, and not when the resumption is built."""
+        self._handles[handle.run_id] = handle
+        self._drives[handle.run_id] = handle.task
+        handle.task.add_done_callback(lambda _: self._forget_drive(handle.run_id))
+        if opening.resumed is not None:
+            self._forget_stopped_groups(opening.resumed.from_run_id)
 
     def _handle(self, run_id: str) -> RunHandle:
         handle: RunHandle | None = self._handles.get(run_id)
@@ -6032,12 +6042,8 @@ class RunManager:
                 eager_start=True,
             )
             handle: RunHandle = RunHandle(run.id, thread_id, parent_run_id, task, gate, cancel, inbox, finished)
-            self._handles[run.id] = handle
-            self._drives[run.id] = task
-            task.add_done_callback(lambda _: self._forget_drive(run.id))
+            self._register_drive(handle, opening)
             registered = True
-            if opening.resumed is not None:
-                self._forget_stopped_groups(opening.resumed.from_run_id)
             self._watch_asks()
             if parent_run_id is None and self._untold.get(thread_id):
                 await self._hand_reports_to_new_run(thread_id, run.id)
