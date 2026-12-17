@@ -12,7 +12,6 @@ src/dotagent/agent/manager.py::RunManager.watch_commands	18
 src/dotagent/agent/page_script.py::_call_acts	17
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
-src/dotagent/agent/team_review.py::team_findings	11
 src/dotagent/browser/driver.py::fill_login_field	13
 src/dotagent/browser/driver.py::navigate	13
 src/dotagent/browser/human_check.py::pass_human_check	11
