@@ -5,6 +5,8 @@ in one module per family (``cli_run``, ``cli_daemon``, ...), loaded by name once
 ``dotx --help`` and the light commands start without the server, the desktop, the MCP client or the eval runner.
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import importlib
@@ -160,10 +162,8 @@ def _add_style_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
-    commands = parser.add_subparsers(dest="name", required=True)
-
+def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``run``, ``resume`` and ``chat``: carry out a task, go on with one, or talk with Dot."""
     run = commands.add_parser("run", help="carry out a goal and print the result")
     run.add_argument("goal", nargs="+", help="the goal in plain words; '-' reads it from standard input")
     run.add_argument("--mode", choices=["task", "research"], default="task", help="research is read-only")
@@ -239,6 +239,9 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--thinking", action="store_true", help="show the model's reasoning stream")
     chat.add_argument("--verbose", action="store_true", help="show tool output and token use")
 
+
+def _add_model_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``models`` and ``auth``: list or profile the models, and manage the API keys."""
     models = commands.add_parser("models", help="list the models the providers offer, or profile one of them")
     models_commands = models.add_subparsers(dest="models_action", required=False)
     for provider_name in KNOWN_PROVIDERS:
@@ -254,6 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
     auth_set.add_argument("key", help="variable name, e.g. OPENAI_API_KEY")
     auth_commands.add_parser("status", help="show which API keys are present")
 
+
+def _add_diagnostic_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``doctor``, ``updates`` and ``health``: say how the setup stands and what Dot keeps up to date."""
     commands.add_parser("doctor", help="check the setup")
     commands.add_parser(
         "updates",
@@ -263,6 +269,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "health", help="the health report of the last 24 hours, as Dot makes it each night; reads only (item 2486)"
     )
+
+
+def _add_setup_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``setup``: check this Mac, choose the model Dot runs on, store its key and install the service."""
     setup = commands.add_parser(
         "setup", help="check this Mac, choose the model Dot runs on and store its key, and install the service"
     )
@@ -276,6 +286,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     setup.add_argument("--no-service", action="store_true", help="leave the launchd service as it is")
 
+
+def _add_browser_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``browser``: manage the browser Dot uses and its Chrome profile."""
     browser = commands.add_parser("browser", help="manage the browser Dot uses")
     browser_commands = browser.add_subparsers(dest="browser_action", required=True)
     browser_login = browser_commands.add_parser(
@@ -301,6 +314,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     browser_commands.add_parser("detach", help="go back to Dot's own Chrome and profile")
 
+
+def _add_desktop_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``desktop``: check the privacy permissions and try the screen, mouse, keyboard and app tools."""
     desktop = commands.add_parser("desktop", help="check and try the desktop tools (screen, mouse, keyboard, apps)")
     desktop_commands = desktop.add_subparsers(dest="desktop_action", required=True)
     desktop_commands.add_parser("check", help="show which macOS privacy permissions Dot has")
@@ -316,6 +332,18 @@ def build_parser() -> argparse.ArgumentParser:
     desktop_snapshot.add_argument("--query", default=None, help="only elements whose text contains this")
     desktop_screenshot = desktop_commands.add_parser("screenshot", help="save a screenshot of the main display")
     desktop_screenshot.add_argument("path", help="where to write the JPEG")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
+    commands = parser.add_subparsers(dest="name", required=True)
+
+    _add_run_commands(commands)
+    _add_model_commands(commands)
+    _add_diagnostic_commands(commands)
+    _add_setup_command(commands)
+    _add_browser_commands(commands)
+    _add_desktop_commands(commands)
 
     memory = commands.add_parser("memory", help="see and edit the notes Dot remembers between runs")
     memory_commands = memory.add_subparsers(dest="memory_action", required=True)
@@ -846,66 +874,58 @@ def _stats_arguments(parser: argparse.ArgumentParser, raw: dict[str, object], vi
     return {**raw, "days": days}
 
 
+# Commands whose subparser writes ``<name>_action`` and dispatches as ``<name>-<action>``.
+_ACTION_FAMILIES: frozenset[str] = frozenset(
+    {
+        "auth",
+        "autonomy",
+        "backup",
+        "browser",
+        "desktop",
+        "eval",
+        "hooks",
+        "impossible",
+        "mcp",
+        "memory",
+        "playbooks",
+        "replay",
+        "review",
+        "schedule",
+        "scope",
+        "service",
+        "skills",
+    }
+)
+_ACTION_KEYS: frozenset[str] = frozenset(f"{family}_action" for family in _ACTION_FAMILIES)
+
+
+def _models_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Turn ``models_action`` into ``models-profile`` or ``models`` with its optional provider."""
+    cleaned: dict[str, object] = dict(raw)
+    models_action: object = cleaned.pop("models_action", None)
+    if cleaned.get("name") != "models":
+        return cleaned
+    if models_action == "profile":
+        return {**cleaned, "name": "models-profile"}
+    return {**cleaned, "provider": models_action}
+
+
+def _action_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Fold ``<family>_action`` into ``name`` as ``<family>-<action>`` for every subcommand family."""
+    cleaned: dict[str, object] = {key: value for key, value in raw.items() if key not in _ACTION_KEYS}
+    name: object = cleaned.get("name")
+    if isinstance(name, str) and name in _ACTION_FAMILIES:
+        action: object = raw.get(f"{name}_action")
+        return {**cleaned, "name": f"{name}-{action}"}
+    return cleaned
+
+
 def parse_command(parser: argparse.ArgumentParser, arguments: list[str]) -> Command:
     namespace: argparse.Namespace = parser.parse_args(arguments)
     raw: dict[str, object] = dict(vars(namespace))
-    action: object = raw.pop("auth_action", None)
-    browser_action: object = raw.pop("browser_action", None)
-    desktop_action: object = raw.pop("desktop_action", None)
-    memory_action: object = raw.pop("memory_action", None)
-    schedule_action: object = raw.pop("schedule_action", None)
-    hooks_action: object = raw.pop("hooks_action", None)
-    mcp_action: object = raw.pop("mcp_action", None)
-    skills_action: object = raw.pop("skills_action", None)
-    playbooks_action: object = raw.pop("playbooks_action", None)
-    service_action: object = raw.pop("service_action", None)
-    eval_action: object = raw.pop("eval_action", None)
-    backup_action: object = raw.pop("backup_action", None)
-    review_action: object = raw.pop("review_action", None)
-    scope_action: object = raw.pop("scope_action", None)
-    impossible_action: object = raw.pop("impossible_action", None)
-    models_action: object = raw.pop("models_action", None)
-    if raw["name"] == "models" and models_action == "profile":
-        raw["name"] = "models-profile"
-    elif raw["name"] == "models":
-        raw["provider"] = models_action
-    if raw["name"] == "auth":
-        raw["name"] = f"auth-{action}"
-    if raw["name"] == "browser":
-        raw["name"] = f"browser-{browser_action}"
-    if raw["name"] == "desktop":
-        raw["name"] = f"desktop-{desktop_action}"
-    if raw["name"] == "memory":
-        raw["name"] = f"memory-{memory_action}"
-    if raw["name"] == "schedule":
-        raw["name"] = f"schedule-{schedule_action}"
-    if raw["name"] == "hooks":
-        raw["name"] = f"hooks-{hooks_action}"
-    if raw["name"] == "mcp":
-        raw["name"] = f"mcp-{mcp_action}"
-    if raw["name"] == "skills":
-        raw["name"] = f"skills-{skills_action}"
-    if raw["name"] == "playbooks":
-        raw["name"] = f"playbooks-{playbooks_action}"
-    if raw["name"] == "service":
-        raw["name"] = f"service-{service_action}"
-    if raw["name"] == "eval":
-        raw["name"] = f"eval-{eval_action}"
-    if raw["name"] == "scope":
-        raw["name"] = f"scope-{scope_action}"
-    if raw["name"] == "impossible":
-        raw["name"] = f"impossible-{impossible_action}"
-    if raw["name"] == "backup":
-        raw["name"] = f"backup-{backup_action}"
-    if raw["name"] == "review":
-        raw["name"] = f"review-{review_action}"
+    raw = _models_arguments(raw)
+    raw = _action_arguments(raw)
     raw = _stats_arguments(parser, raw, raw.pop("view", None))
-    autonomy_action: object = raw.pop("autonomy_action", None)
-    if raw["name"] == "autonomy":
-        raw["name"] = f"autonomy-{autonomy_action}"
-    replay_action: object = raw.pop("replay_action", None)
-    if raw["name"] == "replay":
-        raw["name"] = f"replay-{replay_action}"
     try:
         return COMMAND_ADAPTER.validate_python(raw)
     except ValidationError as exc:
