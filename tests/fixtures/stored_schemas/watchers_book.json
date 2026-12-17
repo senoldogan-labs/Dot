@@ -85,7 +85,7 @@
     },
     "WatcherState": {
       "additionalProperties": false,
-      "description": "What a watcher keeps between its looks. ``primed`` is whether its first look is made: that one only sets the\ncursor and tells nothing. ``since`` is when its last look began (mail asks for what came after, a little before it,\nwith ``seen`` taking out what it handled), ``modified`` the ``Last-Modified`` GitHub's last answer carried (the next\nrequest is a conditional one). ``seen`` are the keys of what it handled, the oldest first; ``told`` and ``ran`` the\ntimes of its tells and of the runs it started within the last hour, which its limits count. ``last`` says in words\nwhat its last look came to, and ``error`` why the last one failed (None when it did not).",
+      "description": "What a watcher keeps between its looks. ``primed`` is whether its first look is made: that one only sets the\ncursor and tells nothing. ``since`` is when its last look began (mail asks for what came after, a little before it,\nwith ``seen`` taking out what it handled), ``modified`` the ``Last-Modified`` GitHub's last answer carried (the next\nrequest is a conditional one). ``seen`` are the keys of what it handled, the oldest first; ``told`` and ``ran`` the\ntimes of its tells and of the runs it started within the last hour, which its limits count. ``last`` says in words\nwhat its last look came to, and ``error`` why the last one failed (None when it did not); ``told_error`` is whether\nthe owner was told of the failure that stands, so a cut look neither hides a real failure nor its recovery and a\ntell that could not go out is tried again (item 3130).",
       "properties": {
         "error": {
           "anyOf": [
@@ -185,6 +185,11 @@
           },
           "title": "Told",
           "type": "array"
+        },
+        "told_error": {
+          "default": false,
+          "title": "Told Error",
+          "type": "boolean"
         }
       },
       "title": "WatcherState",
