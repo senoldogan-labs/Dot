@@ -243,7 +243,7 @@ def _host_problems(
     )
 
 
-def _checked_source(args: ScopeAddArgs, ctx: ToolContext, hosts: tuple[str, ...]) -> ReadDocument | None | ToolResult:
+def _checked_source(args: ScopeAddArgs, ctx: ToolContext, hosts: tuple[str, ...]) -> ReadDocument | ToolResult | None:
     """Verify ``source_url`` and every host in ``hosts``, or return the error result."""
     own: tuple[str, ...] = mac_names()
     source: ReadDocument | str | None = _source(args, ctx)
@@ -322,7 +322,7 @@ async def _run_scope_add(args: ScopeAddArgs, ctx: ToolContext) -> ToolResult:
     hosts: tuple[str, ...] = _normal_hosts(args.hosts)
     if not hosts:
         return fail("Not added: no host was named.")
-    source: ReadDocument | None | ToolResult = _checked_source(args, ctx, hosts)
+    source: ReadDocument | ToolResult | None = _checked_source(args, ctx, hosts)
     if isinstance(source, ToolResult):
         return source
     url: str = source.document.url if source is not None else ""
