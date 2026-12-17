@@ -4537,7 +4537,34 @@ def _assess_command(command: str, args: list[str], scope: ShellScope, given: _In
 
 
 def _assess_command_body(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
-    """Judge one command, its reserved words, assignments and wrappers already looked through."""
+    """Judge one command, its reserved words, assignments and wrappers already looked through. The branches live in
+    the helpers below, tried in the order they stand; each returns None for a command that is not its own."""
+    found: list[Finding] | None = _assess_shell_itself(command, args, scope, given)
+    if found is not None:
+        return found
+    found = _assess_runners_removal_and_search(command, args, scope, given)
+    if found is not None:
+        return found
+    found = _assess_reading_and_fetching(command, args, scope)
+    if found is not None:
+        return found
+    found = _assess_sending_and_secrets(command, args, scope, given)
+    if found is not None:
+        return found
+    found = _assess_disks_and_services(command, args, scope)
+    if found is not None:
+        return found
+    found = _assess_system_tool(command, args)
+    if found is not None:
+        return found
+    if command in _PROCESS_KILLERS:
+        return _assess_process_killer(command, args)
+    return _assess_the_rest(command, args, scope, given)
+
+
+def _assess_shell_itself(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding] | None:
+    """A shell, or a line a shell runs: a C shell, ``alias``, a shell call, ``eval``, ``source`` and ``trap``; None
+    for another command."""
     if command in _C_SHELLS:
         return [_unknown(f"runs {command}, a C shell whose lines the guard does not read")]
     if command == "alias":
@@ -4550,6 +4577,14 @@ def _assess_command_body(command: str, args: list[str], scope: ShellScope, given
         return _assess_source(args, scope, given)
     if command == "trap":
         return _assess_trap(args, scope)
+    return None
+
+
+def _assess_runners_removal_and_search(
+    command: str, args: list[str], scope: ShellScope, given: _Input
+) -> list[Finding] | None:
+    """A runner, the clipboard, ``xargs``, a removal, and the searches ``find``, ``fd``, ``rg`` and awk; None for
+    another command."""
     if command in _RUNNERS:
         ran: list[Finding] | None = _assess_runner(command, args, scope, given)
         if ran is not None:
@@ -4568,6 +4603,11 @@ def _assess_command_body(command: str, args: list[str], scope: ShellScope, given
         return _assess_rg(args, scope)
     if command in _AWKS:
         return _assess_awk(command, args, scope)
+    return None
+
+
+def _assess_reading_and_fetching(command: str, args: list[str], scope: ShellScope) -> list[Finding] | None:
+    """``sed``, a reader, ``git``, a network fetcher and a remote copy; None for another command."""
     if command == "sed":
         return _assess_sed(args, scope)
     reader: list[Finding] | None = _assess_reader(command, args, scope)
@@ -4582,6 +4622,14 @@ def _assess_command_body(command: str, args: list[str], scope: ShellScope, given
             "medium", ("upload",) if _remote_sends(command, args) else (), f"{command} talks to a remote machine"
         )
         return [talks, _assess_writes(command, args, scope)] if command in _COPIES else [talks]
+    return None
+
+
+def _assess_sending_and_secrets(
+    command: str, args: list[str], scope: ShellScope, given: _Input
+) -> list[Finding] | None:
+    """A code host, a mailer, a tunnel, ``osascript``, the keychain and vault command lines, and a power command;
+    None for another command."""
     if command in _CODE_HOSTS:
         return [_assess_code_host(command, args)]
     if command in _SENDERS or (command in _MAILERS and _positional(args)):
@@ -4598,6 +4646,11 @@ def _assess_command_body(command: str, args: list[str], scope: ShellScope, given
         return [_finding("high", ("secret_access",), "uses 1Password's command line")]
     if command in _POWER:
         return [_finding("high", ("system_settings",), f"{command} changes the machine power state")]
+    return None
+
+
+def _assess_disks_and_services(command: str, args: list[str], scope: ShellScope) -> list[Finding] | None:
+    """A filesystem maker, ``diskutil``, ``dd``, ``defaults`` and ``launchctl``; None for another command."""
     if command in _DISK_DESTROYERS or command.startswith("mkfs"):
         return [_finding("high", ("destructive", "system_settings"), f"{command} creates or erases filesystems")]
     if command == "diskutil":
@@ -4611,39 +4664,51 @@ def _assess_command_body(command: str, args: list[str], scope: ShellScope, given
         if verb in ("list", "print", "blame", "print-cache", "print-disabled", "version", "error"):
             return [_finding("safe", (), "launchctl query")]
         return [_finding("high", ("system_settings",), f"launchctl {verb} changes launch services")]
+    return None
+
+
+def _assess_system_tool(command: str, args: list[str]) -> list[Finding] | None:
+    """A system tool and ``tmutil``; None for another command."""
     if command in _SYSTEM_TOOLS:
         if _system_read(command, args):
             return [_finding("safe", (), f"{command} query")]
         return [_finding("high", ("system_settings",), f"{command} changes system configuration")]
     if command == "tmutil":
         return [_assess_tmutil(args)]
-    if command in _PROCESS_KILLERS:
-        # A process is the owner's work, and one killed is not brought back by the undo journal: ending it is
-        # destructive (item 2193), which the balanced preset asks about. A pid names one process, usually one the run
-        # started, which the aggressive preset leaves to it; ``killall`` and ``pkill`` reach every process of a name,
-        # no work of the run's among them (Dot's daemon, the window server, a security agent), so they are destructive
-        # outside the workspace as a removal in the home folder is (``engine.preset_verdict``), and ask in every preset.
-        # ``-l`` of ``kill`` and ``killall`` lists the signals and a signal 0 only checks that a process is there:
-        # neither ends one (``pkill -l`` ends them and prints their names). Only a ``-l`` the command reads as its
-        # option lists (``_lists_signals``): one after a pid or a name is not (``kill -9 -1 -l`` kills every process
-        # first, the deep review of 2026-12-01).
-        signal, pids = _kill_operands(args) if command == "kill" else ("", args)
-        # Only pids may follow the 0: a shell reads every signal word in turn and sends the last (``kill -0 -KILL 1``).
-        checks: bool = signal == "0" and bool(pids) and all(pid.isdigit() and int(pid) > 0 for pid in pids)
-        if _lists_signals(command, args) or checks:
-            return [_finding("safe", (), f"{command} lists signals or checks a process")]
-        # A pid the line takes from a command's output (``kill $(pgrep Dot)``, ``pgrep Dot | xargs kill``) is chosen by
-        # a name, as ``pkill`` chooses it; a pid of 0 or below one names a process group, or every process the owner
-        # may signal (``kill -9 -0``, ``kill -- -1``), which no pid of the run's own is.
-        if (
-            command in _PROCESS_KILL_NAMES
-            or any(_SUBSTITUTED in arg for arg in args)
-            or (command == "kill" and _kills_a_group(pids))
-        ):
-            return [
-                _finding("high", ("destructive", "outside_workspace"), f"{command} terminates every process of a name")
-            ]
-        return [_finding("medium", ("destructive",), f"{command} terminates a process")]
+    return None
+
+
+def _assess_process_killer(command: str, args: list[str]) -> list[Finding]:
+    """``kill``, ``killall`` and ``pkill``."""
+    # A process is the owner's work, and one killed is not brought back by the undo journal: ending it is
+    # destructive (item 2193), which the balanced preset asks about. A pid names one process, usually one the run
+    # started, which the aggressive preset leaves to it; ``killall`` and ``pkill`` reach every process of a name,
+    # no work of the run's among them (Dot's daemon, the window server, a security agent), so they are destructive
+    # outside the workspace as a removal in the home folder is (``engine.preset_verdict``), and ask in every preset.
+    # ``-l`` of ``kill`` and ``killall`` lists the signals and a signal 0 only checks that a process is there:
+    # neither ends one (``pkill -l`` ends them and prints their names). Only a ``-l`` the command reads as its
+    # option lists (``_lists_signals``): one after a pid or a name is not (``kill -9 -1 -l`` kills every process
+    # first, the deep review of 2026-12-01).
+    signal, pids = _kill_operands(args) if command == "kill" else ("", args)
+    # Only pids may follow the 0: a shell reads every signal word in turn and sends the last (``kill -0 -KILL 1``).
+    checks: bool = signal == "0" and bool(pids) and all(pid.isdigit() and int(pid) > 0 for pid in pids)
+    if _lists_signals(command, args) or checks:
+        return [_finding("safe", (), f"{command} lists signals or checks a process")]
+    # A pid the line takes from a command's output (``kill $(pgrep Dot)``, ``pgrep Dot | xargs kill``) is chosen by
+    # a name, as ``pkill`` chooses it; a pid of 0 or below one names a process group, or every process the owner
+    # may signal (``kill -9 -0``, ``kill -- -1``), which no pid of the run's own is.
+    if (
+        command in _PROCESS_KILL_NAMES
+        or any(_SUBSTITUTED in arg for arg in args)
+        or (command == "kill" and _kills_a_group(pids))
+    ):
+        return [_finding("high", ("destructive", "outside_workspace"), f"{command} terminates every process of a name")]
+    return [_finding("medium", ("destructive",), f"{command} terminates a process")]
+
+
+def _assess_the_rest(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
+    """What is left: a sender, an installer, an interpreter, a writer, an archive, a safe command, a program handed
+    a command line, and a program the guard does not know."""
     sender: Finding | None = _assess_sender(command, args)
     if sender is not None:
         return [sender]
