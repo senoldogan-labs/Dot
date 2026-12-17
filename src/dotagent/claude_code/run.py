@@ -186,6 +186,7 @@ from dotagent.core.errors import (
     RunCancelled,
     RunHoldLapsed,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
@@ -876,6 +877,7 @@ class _Follow:
         return self.agent.runtime
 
     async def show(self, delta: StreamDelta) -> None:
+        mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
     async def emit(self, kind: str, data: JsonObject, persisted: bool) -> None:
