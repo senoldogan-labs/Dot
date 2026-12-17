@@ -112,7 +112,6 @@ src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_vaultitems.py::vault_items_router	14
 src/dotagent/server/routes_voice.py::voice_router	12
-src/dotagent/server/routes_websearch.py::websearch_router	30
 src/dotagent/server/rule_replay.py::tally_usage	11
 src/dotagent/server/stream.py::follow_run	23
 src/dotagent/server/stream.py::follow_screencast	11
@@ -148,7 +147,6 @@ src/dotagent/tools/team.py::_create_team_tool	11
 src/dotagent/tools/web.py::_fetch_tool	18
 src/dotagent/tools/web.py::_fetch_tool.run	16
 src/dotagent/undo/restore.py::_verdict	11
-src/dotagent/vault/csvimport.py::parse_export	15
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
 src/dotagent/vault/items.py::VaultItems.import_logins	15
