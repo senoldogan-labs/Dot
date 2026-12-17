@@ -1,7 +1,7 @@
 """The page the browser is sent back to after a sign-in (``/oauth/callback``, item 437): the sign-in card of
 ``offline.html`` (Dot's wordmark, the title with a disc that says how it went, the account or service the sign-in was
 for with its mark, and what the provider said), in light or dark as the system is. The page asks the server for nothing
-but its faces: it carries the sheets of the interface in its one style, which the policy of
+but its faces: it carries its own stylesheet in one style, which the policy of
 :func:`~dotagent.server.guard.callback_headers` lets apply by its hash, and its pictures as ``data:`` addresses. A
 sign-in may open in Dot's own Chrome, whose guard refuses every other file of the interface (item 448), and the page is
 drawn there as anywhere, in the system's faces. It has no script and no link into the interface, which that Chrome
@@ -28,8 +28,7 @@ type Outcome = Literal["signed_in", "back", "declined", "expired", "failed", "un
 type Tone = Literal["ok", "bad", "neutral"]
 
 _STATIC: Path = Path(__file__).resolve().parent / "static"
-# The sheets of the interface, in the order its pages link them.
-_SHEETS: tuple[str, ...] = ("css/app.css", "css/themes.css")
+_STYLESHEET: Path = Path(__file__).resolve().with_name("callback.css")
 # The tab's icon: the app icon (item 2970), a PNG.
 _FAVICON: str = "icons/favicon-64.png"
 _SVG: str = "image/svg+xml"
@@ -41,7 +40,7 @@ _STATUS_OK: int = 200
 _STATUS_REFUSED: int = 400
 # The wordmark of ``offline.html`` and ``index.html`` (tests/unit/test_callback_page.py keeps it the same), with the
 # mark's gradients in it (item 642, tests/unit/test_mark.py keeps them those of every copy): the ball's black, the
-# eyes' white and the light on the ball, at nought since item 1081, which app.css's .mark-disc, .mark-eye and
+# eyes' white and the light on the ball, at nought since item 1081, which callback.css's .mark-disc, .mark-eye and
 # .mark-shine take.
 WORDMARK: str = (
     '<svg class="wordmark" viewBox="-104 -184 600 288" role="img" aria-label="Dot"><defs>'
@@ -70,8 +69,7 @@ _THEME_COLOURS: tuple[tuple[str, str], ...] = (("#f8f7f4", "light"), ("#1b1a18",
 
 
 class PageStyle(FrozenModel):
-    """The one style of the page, the sheets of the interface one after the other, and the source of the content
-    security policy that lets it apply: its hash."""
+    """The page stylesheet and its content security policy source: the hash that lets it apply."""
 
     text: str
     source: str
@@ -79,10 +77,10 @@ class PageStyle(FrozenModel):
 
 @cache
 def page_style() -> PageStyle:
-    """The sheets as they are in the package, read once. A sheet that would end the style element is refused."""
-    text: str = "\n".join((_STATIC / sheet).read_text(encoding="utf-8") for sheet in _SHEETS)
+    """The callback stylesheet as it is in the package, read once. It must not end the style element."""
+    text: str = _STYLESHEET.read_text(encoding="utf-8")
     if "</style" in text.lower():
-        raise ValueError("a sheet of the interface holds '</style', which would end the page's style")
+        raise ValueError("the callback stylesheet holds '</style', which would end the page's style")
     digest: str = base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
     return PageStyle(text=text, source=f"'sha256-{digest}'")
 

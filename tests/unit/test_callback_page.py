@@ -1,5 +1,5 @@
 """The page the browser is sent back to after a sign-in (item 437): every outcome of an account's sign-in and of an MCP
-server's has a title, an h1 and the sheets of the interface, which it carries in its one style under the hash its
+server's has a title, an h1 and its own stylesheet, which it carries in its one style under the hash its
 policy names, and asks the server for nothing but its faces (item 448): no link, no script, its pictures ``data:``
 addresses. What a provider said is escaped."""
 
@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from dotagent.config import McpServerConfig
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService
 from dotagent.oauth.accounts import CameBack, CameBackKind, denial_reason
+from dotagent.server import callback_page
 from dotagent.server.callback_page import (
     PROVIDER_MARKS,
     WORDMARK,
@@ -55,13 +56,22 @@ def _data_address(relative: str, media: str) -> str:
 
 
 @pytest.mark.parametrize("callback", _OUTCOMES, ids=lambda one: f"{one.outcome}-{one.reason is not None}")
-def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_for_nothing(callback: Callback) -> None:
-    page: str = render(callback)
+def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_for_nothing(
+    callback: Callback, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only the existing pictures are available from the SPA tree, not its CSS.
+    (tmp_path / "icons").symlink_to(_STATIC / "icons", target_is_directory=True)
+    monkeypatch.setattr(callback_page, "_STATIC", tmp_path)
+    page_style.cache_clear()
+    try:
+        page: str = render(callback)
+    finally:
+        page_style.cache_clear()
     title: str = words_of(callback).title
     assert f"<title>{title} - Dot</title>" in page
     assert re.findall(r"<h1[^>]*>(.*?)</h1>", page) == [title]
-    sheets: str = "\n".join((_STATIC / "css" / name).read_text(encoding="utf-8") for name in ("app.css", "themes.css"))
-    assert re.findall(r"<style>(.*?)</style>", page, re.DOTALL) == [sheets]
+    sheet: str = (_STATIC.parent / "callback.css").read_text(encoding="utf-8")
+    assert re.findall(r"<style>(.*?)</style>", page, re.DOTALL) == [sheet]
     assert f'<link rel="icon" href="{_data_address("icons/favicon-64.png", "image/png")}" type="image/png">' in page
     assert '<meta name="color-scheme" content="light dark">' in page
     assert WORDMARK in page
@@ -77,6 +87,18 @@ def test_the_policy_of_the_page_lets_its_one_style_apply_and_nothing_else_inline
     assert f"style-src 'sha256-{digest}';" in policy and "'unsafe-inline'" not in policy
     assert "default-src 'none'" in policy and "script-src" not in policy and "img-src data:;" in policy
     assert dict(response_headers("/oauth/callback"))["Cache-Control"] == "no-store"
+
+
+def test_the_callback_stylesheet_cannot_end_its_style_element(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stylesheet: Path = tmp_path / "callback.css"
+    stylesheet.write_text("/* </STYLE fragment */", encoding="utf-8")
+    monkeypatch.setattr(callback_page, "_STYLESHEET", stylesheet)
+    page_style.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="would end the page's style"):
+            page_style()
+    finally:
+        page_style.cache_clear()
 
 
 def test_a_mark_is_the_name_of_an_svg_file_of_the_logos() -> None:
