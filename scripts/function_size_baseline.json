@@ -33,7 +33,7 @@
     {
       "file": "src/dotagent/server/routes_agents.py",
       "name": "agents_router",
-      "lines": 388,
+      "lines": 194,
       "statements": 4
     },
     {
