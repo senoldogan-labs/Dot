@@ -22,7 +22,6 @@ src/dotagent/cli_ui.py::TerminalUi.handle	32
 src/dotagent/codemode/tool.py::_headline	11
 src/dotagent/desktop/actions.py::_on_the_mac	17
 src/dotagent/desktop/ax.py::snapshot	12
-src/dotagent/desktop/ax.py::wait_until_quiet	11
 src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
 src/dotagent/importers/json5.py::_Reader._number	11
