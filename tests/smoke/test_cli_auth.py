@@ -11,8 +11,8 @@ from pathlib import Path
 
 from dotagent.secrets import parse_env_file
 
-KEY: str = "TYPESAFE_API_KEY"
-VALUE: str = "not-a-real-typesafe-key-0001"
+KEY: str = "GOOGLE_API_KEY"
+VALUE: str = "not-a-real-google-key-0001"
 _TIME_LIMIT_S: float = 60.0
 
 
