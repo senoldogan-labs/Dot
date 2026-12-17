@@ -984,14 +984,30 @@ def _openclaw_note_files(home: Path) -> tuple[tuple[tuple[Path, str], ...], Impo
     return (*root_notes, *daily_notes), problem
 
 
+def _memory_note(workspace: Path) -> Path | None:
+    # The directory listing names the spelling the disk holds. Probing alone cannot: on a
+    # case-insensitive disk ``MEMORY.md`` is present when only the legacy ``memory.md`` is
+    # there, so the plan would name a spelling the owner does not have. The probes stay as
+    # the fallback for a listing that cannot be read and for another case spelling, which
+    # only a case-insensitive disk answers to.
+    try:
+        names: set[str] = {child.name for child in workspace.iterdir()}
+    except OSError:
+        names = set()
+    for name in ("MEMORY.md", "memory.md"):
+        if name in names:
+            return workspace / name
+    for name in ("MEMORY.md", "memory.md"):
+        if _present(workspace / name):
+            return workspace / name
+    return None
+
+
 def _workspace_note_files(workspace: Path) -> tuple[tuple[Path, str], ...]:
     files: list[tuple[Path, str]] = []
-    memory: Path = workspace / "MEMORY.md"
-    legacy: Path = workspace / "memory.md"
-    if _present(memory):
+    memory: Path | None = _memory_note(workspace)
+    if memory is not None:
         files.append((memory, "memory"))
-    elif _present(legacy):
-        files.append((legacy, "memory"))
     for name in _OPENCLAW_INSTRUCTION_NOTES:
         path: Path = workspace / name
         if _present(path):
