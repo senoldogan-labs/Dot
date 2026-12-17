@@ -300,7 +300,21 @@ newest 400 and says that some steps are not shown (`views/run.js`, `afterTheGap`
 `js/sseframes.js` (item 1522: a connection that answers nothing in 8 s and a stream that says nothing in 35 s are dropped
 and made again, after 0.5, 1, 2, 4, 8 and 15 s, from the last event, with `Last-Event-ID`). What is done with no link is
 kept by `js/outbox.js` (the rules are `js/outboxrules.js`) and shown under the chat by `js/outboxrows.js`: a message as
-*Waiting to send* with Retry now and Edit, sent once with its key when the link is back (item 1523). Desktop and phone
+*Waiting to send* with Retry now and Edit, sent once with its key when the link is back (item 1523). Since item 3073
+each entry is one record of the store, written and deleted in a transaction of its own, so two tabs of a browser that each
+keep a message keep both; a tab takes an entry in the store before it sends it, so two tabs do not send it twice (a claim
+holds for 60 s: a page that opens leaves a fresh one alone, shows it as on its way, lets it hold back the later entries of its
+chat, and wakes when the lease is over in case the sending tab was killed; Edit and Discard look at the store inside their
+transaction and refuse an entry another tab has on its way), and takes up what the others kept when the link is back. What the browser could not keep (no IndexedDB, a store that fails or
+does not commit within two seconds, which is then aborted) is not told as kept: the message stays in the box where it was
+written and a toast says it was not sent. A chat rewound by Retry or Edit from here is noted by `js/rewind.js` before the
+request, and the daemon keeps what it answered (a `rewind_receipt` event of the run, which no page draws, read by
+`GET /api/runs/{id}/rewind`), so a response that is lost still gives the message back: the page asks for the receipt, or,
+when it cannot, the note puts the message in its box, with a toast that opens it, when the page is next opened or the
+link returns (`js/rewindrules.js`). A note belongs to the tab that asked (a tab id and the time it last said it was at it),
+so another tab neither drafts it nor clears it while it is live. A rewind that takes the files back (`revert`) keeps a first
+receipt that names every file as not put back, replaced when the files step is done, so a failure there is never told as a
+clean "went back". Desktop and phone
 browsers show *Mac asleep or unreachable since HH:MM* under the bar during a lasting daemon outage. The line floats
 without moving the conversation. On phones, *Offline* and a refused key
 take their own row in the bar. See [On a bad link: the web app](phone.md).
@@ -356,6 +370,9 @@ until you switch it on in Settings › General › Voice › *Talk to Dot (Gemin
 what then leaves the Mac ([Safety](safety.md#what-leaves-this-mac)); it uses your Google AI Studio key
 (`[providers.google]`), and it needs a Mac with Apple silicon (Cadence's onnxruntime has no Intel wheel).
 
+- Speaking over Dot takes the floor: clear, sustained speech after about a third of a second, a hesitant word, a cough
+  or a "hı hı" only after a longer check. A line that only asks Dot to stop or wait ("dur", "bekle", "stop", "wait"), or
+  that is said to someone else in the room, gets no spoken answer (Cadence `e7071cf`, item 3194).
 - What the voice model can answer itself (a greeting, general knowledge) it says at once; everything about you, your
   data, memory and earlier chats, and every task, goes to Dot (`ask_dot`): the request becomes a **run of the chat** of
   the source `voice`, with the chat's own mode, model and approvals, queued behind a run at work there. The voice says

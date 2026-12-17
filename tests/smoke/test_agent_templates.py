@@ -568,7 +568,10 @@ async def test_each_template_becomes_an_agent_in_one_click_and_its_file_makes_th
                 await first.locator(".template-refuses > summary").click()
                 await expect(first.locator(".template-refuse-list li")).to_have_text(list(TEMPLATES[0].refuses))
                 await first.locator(".template-tools > summary").click()
-                await expect(first.locator(".template-tool-chips code")).to_have_text(list(TEMPLATES[0].tools))
+                # A tool the maturity scorecard lists as unproven carries the Experimental badge after its name.
+                await expect(first.locator(".template-tool-chips code")).to_have_text(
+                    [re.compile(rf"^{re.escape(name)}(?: Experimental)?$") for name in TEMPLATES[0].tools]
+                )
                 # Every tool the templates name is a tool this home has.
                 await expect(cards.locator(".template-tool-chips .chip.missing")).to_have_count(0)
                 await page.screenshot(path=tmp_path / "templates-1280-light.png", full_page=True)

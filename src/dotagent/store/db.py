@@ -7121,7 +7121,9 @@ class Store:
     @_writing
     async def drop_claimed(self, thread_id: str) -> None:
         """The claimed message of a chat has started its run (:meth:`claim_queued`): it leaves the queue, and its claim
-        ends, in one write."""
+        ends, in one write (item 3095: one ``BEGIN IMMEDIATE`` unit, so a process claiming for this chat meanwhile
+        waits its turn instead of seeing the claim ended but the message still queued)."""
+        await self._db.execute("BEGIN IMMEDIATE")
         await self._db.execute(
             "DELETE FROM queued_messages WHERE id IN (SELECT message_id FROM queue_claims WHERE thread_id = ?)",
             (thread_id,),
@@ -7133,7 +7135,9 @@ class Store:
     @_writing
     async def hold_claimed(self, thread_id: str) -> None:
         """The claimed message of a chat could not start its run (:meth:`claim_queued`): its claim ends, it stays first
-        in the queue, and the queue is held until the owner resumes it, in one write."""
+        in the queue, and the queue is held until the owner resumes it, in one write (item 3095: one
+        ``BEGIN IMMEDIATE`` unit, for the same reason as :meth:`drop_claimed`)."""
+        await self._db.execute("BEGIN IMMEDIATE")
         await self._db.execute("DELETE FROM queue_claims WHERE thread_id = ?", (thread_id,))
         await self._db.execute(
             "INSERT OR IGNORE INTO queue_holds(thread_id, held_at) VALUES(?, ?)", (thread_id, time.time())
@@ -7150,7 +7154,9 @@ class Store:
         """The claims of ``owners``, processes that are gone, end, and the queue of each of their chats is held, in one
         write. A claimed message whose run the process made before it went (a run of that process on the chat, made at
         the claim or after) leaves the queue, as it started; any other stays first, for the owner to resume. Returns
-        how many claims ended."""
+        how many claims ended. Item 3095: one ``BEGIN IMMEDIATE`` unit, so a claim another process makes for one of
+        these chats while the unit runs waits rather than slipping between the claims' end and their holds."""
+        await self._db.execute("BEGIN IMMEDIATE")
         marks: str = ",".join("?" * len(owners))
         await self._db.execute(
             "DELETE FROM queued_messages WHERE id IN (SELECT claim.message_id FROM queue_claims AS claim"
@@ -7173,7 +7179,10 @@ class Store:
 
     @_writing
     async def order_queue(self, thread_id: str, message_ids: Sequence[str]) -> None:
-        """Put a chat's queue in the order of ``message_ids``, which must name each of its messages once."""
+        """Put a chat's queue in the order of ``message_ids``, which must name each of its messages once. Item 3095:
+        read and write are one ``BEGIN IMMEDIATE`` unit, so a message another process queues meanwhile is read too
+        (and the order that does not name it is refused) instead of keeping a position the reorder never saw."""
+        await self._db.execute("BEGIN IMMEDIATE")
         rows = await self._all("SELECT id FROM queued_messages WHERE thread_id = ?", (thread_id,))
         queued: list[str] = sorted(str(row["id"]) for row in rows)
         if sorted(message_ids) != queued:

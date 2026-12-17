@@ -94,11 +94,12 @@ from dotagent.server.routes_phone_asks import phone_asks_router
 from dotagent.server.routes_phone_lease import phone_lease_router
 from dotagent.server.routes_phone_metrics import phone_metrics_router
 from dotagent.server.routes_proactive import proactive_router, standing_orders_router
+from dotagent.server.routes_prompt import prompt_router
 from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
-from dotagent.server.routes_runs import runs_router
+from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
 from dotagent.server.routes_snapshots import snapshots_router
 from dotagent.server.routes_system import (
@@ -273,6 +274,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(mac_stats_router())
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
+    app.include_router(rewind_router(ctx))
     app.include_router(queue_router(ctx))
     app.include_router(reactions_router(ctx))
     app.include_router(tells_router(ctx))
@@ -300,6 +302,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(mcp_router(ctx))
     app.include_router(gallery_router(ctx))
     app.include_router(keys_router(ctx, phones))
+    app.include_router(prompt_router(ctx))
     app.include_router(providers_router(ctx))
     app.include_router(websearch_router(ctx))
     app.include_router(themes_router())

@@ -31,6 +31,7 @@ import { applyStoredDensity, applyStoredWork, PHONE } from "./layout.js";
 import { listedAs } from "./settingstabs.js";
 import { LAST_CHAT_KEY, openedAtLastChat, readPref, writePref } from "./prefs.js";
 import { applyStoredScheme, applyStoredTheme, followBarColour } from "./theme.js";
+import { recoverRewinds } from "./rewind.js";
 import { attempt, detailsFold, toast, toastError } from "./ui.js";
 import { BROWSER, loadView } from "./viewload.js";
 import { openingCurtain, PAGE_READY_EVENT } from "./waiting.js";
@@ -870,6 +871,8 @@ async function connect() {
   }
   void tellShellLanguage();
   beginSession();
+  // A chat that was rewound and whose answer this page never saw gets its message back in a box (item 3073).
+  attempt(recoverRewinds);
 }
 
 async function boot() {

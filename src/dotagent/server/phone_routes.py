@@ -91,6 +91,7 @@ DELETE /api/payments/passkeys/{passkey_id}
 DELETE /api/phone/apns/activity
 DELETE /api/phone/lease
 DELETE /api/phone/live-start-token
+DELETE /api/prompt/sections/{key}
 DELETE /api/push/subscriptions
 DELETE /api/queue/{message_id}
 DELETE /api/runs/{run_id}/messages/{message}/reactions/{reaction}
@@ -190,6 +191,7 @@ GET /api/plugin-gallery
 GET /api/plugin-scout
 GET /api/plugins
 GET /api/policy/free
+GET /api/prompt
 GET /api/providers/custom
 GET /api/push/key
 GET /api/reactions/settings
@@ -206,6 +208,7 @@ GET /api/runs/{run_id}/coding-work
 GET /api/runs/{run_id}/events
 GET /api/runs/{run_id}/messages/{message}/reactions
 GET /api/runs/{run_id}/recap
+GET /api/runs/{run_id}/rewind
 GET /api/runs/{run_id}/screencast
 GET /api/runs/{run_id}/stats
 GET /api/runs/{run_id}/stream
@@ -442,6 +445,7 @@ PUT /api/memories/{memory_id}/pin
 PUT /api/phone/access
 PUT /api/phone/push-settings
 PUT /api/phone/take
+PUT /api/prompt/sections/{key}
 PUT /api/recon/runs-add-scopes
 PUT /api/skills/learned/{name}
 PUT /api/skills/learned/{name}/pin

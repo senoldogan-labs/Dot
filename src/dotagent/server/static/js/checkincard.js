@@ -8,11 +8,17 @@ import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { attempt, toast } from "./ui.js";
 import { t } from "./i18n.js";
+import { experimentalBadge } from "./experimental.js";
 
 /** The card's line under its name: when the check-in is written, or that it is off. */
 function summaryOf(view) {
   if (!view.enabled) {
     return t("checkincard.offAtTheEndOf");
+  }
+  // A schedule set elsewhere at times the card cannot show is said so, not given the card's time, which is not its
+  // own (as the brief's card says, item 609).
+  if (view.custom) {
+    return t("checkincard.onAtTimesThisCard");
   }
   // When it fires next is in the list of schedules above, where its schedule is.
   return `${view.days === "weekdays" ? t("checkincard.weekdays") : t("checkincard.everyDay")} at ${view.time}`;
@@ -40,7 +46,7 @@ export function mountCheckin(onSaved) {
       "div",
       { class: "brief-head" },
       el("span", { class: "brief-mark", "aria-hidden": "true" }, icon("moon")),
-      el("div", { class: "grow" }, el("h2", { class: "panel-title" }, t("checkincard.eveningCheckIn")), summary),
+      el("div", { class: "grow" }, el("h2", { class: "panel-title" }, t("checkincard.eveningCheckIn"), " ", experimentalBadge()), summary),
       time,
       toggle,
     ),

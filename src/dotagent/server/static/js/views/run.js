@@ -14,6 +14,7 @@ import { historyOf } from "../cacherules.js";
 import { dropChat, keepChat, keptChat } from "../datacache.js";
 import { noteCopy } from "../linkfacts.js";
 import { loadOutbox, viaOutbox } from "../outbox.js";
+import { endRewind, rewindChat } from "../rewind.js";
 import { createOutboxRows } from "../outboxrows.js";
 import { GAP_EVENTS, longGap, TAIL_EVENTS, tailToAdd } from "../retryrules.js";
 import { AUTO_COMPUTER, MASCOT, settingValue, WORK_TIME } from "../appearance/settings.js";
@@ -1415,8 +1416,10 @@ function showRun({ root, ctx, signal, detail, readNow, history, historyProblem, 
       return;
     }
     await attempt(async () => {
-      const cut = await api.post(`/runs/${past.id}/rewind`, { files });
+      const cut = await rewindChat(past.id, files);
+      // In a box for good: the note of the rewind, kept in case the answer did not come, is no longer needed.
       keepDraft(cut.back_to ?? NEW_CHAT_DRAFT, { text: cut.text, files: cut.files });
+      endRewind(past.id);
       tellRewound(cut);
       // A chat the rewind emptied leaves for a new one; one that keeps a run goes on at it.
       if (cut.back_to === null) {
@@ -1455,9 +1458,11 @@ function showRun({ root, ctx, signal, detail, readNow, history, historyProblem, 
       // there leaves the chat as it was.
       await choices.ready();
       const chosen = choices.value();
-      const cut = await api.post(`/runs/${past.id}/rewind`, { files });
+      const cut = await rewindChat(past.id, files);
       // From here the message is out of the chat: if anything fails before it is sent again, it waits in the box of
-      // the run the chat ends with now, or a new chat's, as after Edit from here, and the failure is told.
+      // the run the chat ends with now, or a new chat's, as after Edit from here, and the failure is told. The note of the
+      // rewind stays until the daemon has taken the message again (item 3073): a page put away or killed in between brings
+      // it back to that box when it is next opened (`recoverRewinds`).
       try {
         tellRewound(cut);
         const body = {
@@ -1478,9 +1483,11 @@ function showRun({ root, ctx, signal, detail, readNow, history, historyProblem, 
         const next = await api.post("/runs", { ...body, key: keys.of("run", body) });
         keys.sent();
         choices.sent();
+        endRewind(past.id);
         goOnAtNewest(next.id);
       } catch (error) {
         keepDraft(cut.back_to ?? NEW_CHAT_DRAFT, { text: cut.text, files: cut.files });
+        endRewind(past.id);
         if (cut.back_to === null) {
           ctx.navigate("/runs");
         } else {

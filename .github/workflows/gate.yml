@@ -347,9 +347,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          key: impact-map-v1-${{ github.sha }}
+          key: impact-map-v2-${{ github.sha }}
           restore-keys: |
-            impact-map-v1-
+            impact-map-v2-
       - name: Which test files run, in which shards
         id: decide
         env:
@@ -462,13 +462,14 @@ jobs:
           overwrite: true
 
   # The map the pull requests select their tests from (item 2740): every shard's record of main's full run, folded into
-  # one and kept in the Actions cache, which a pull request's run may read from main. A run with a shard whose record
-  # is missing keeps none, so a map never leaves a test file out for lack of its record; the pull requests read the
-  # last whole one.
+  # one and kept in the Actions cache, which a pull request's run may read from main. Only a complete, successful
+  # run publishes one (item 3076): a failed matrix's records trace only the tests that ran before it failed, and a
+  # map from them would leave the rest out of pull requests. A run with a shard whose record is missing keeps none
+  # either; the pull requests read the last whole one.
   impact-map:
     needs: [plan, tests]
     if: >-
-      ${{ !cancelled() && needs.tests.result != 'skipped'
+      ${{ !cancelled() && needs.tests.result == 'success'
       && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -496,7 +497,7 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          key: impact-map-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
   # What of a pull request, or of a push to main (item 1886), can affect the macOS jobs of the gate, the desktop shell
   # and the workflows. A pull request is read against its base (the first parent of the merge its run checks). A push
@@ -627,6 +628,9 @@ jobs:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
+      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       # The runner's /etc/localtime is not a link into the zone database, so the zone is named here.
       TZ: UTC
       # On main's push the smoke tests that run on Linux in a pull request (item 2703) are not run again here: only the
@@ -634,15 +638,15 @@ jobs:
       # push too). A run by hand and the night's (smoke-macos.yml) run all of them.
       SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
     steps:
+      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
+      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
+          browsers: true
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py).
-      - name: Playwright's Chromium
-        run: uv run playwright install chromium
       # Only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos): `tests`
       # runs every other one, so each runs once.
       - name: Unit tests that need macOS
@@ -671,18 +675,21 @@ jobs:
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
       DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      # Where Playwright keeps the browsers the prepare step cached, so the tests find the same ones the locked
+      # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       TZ: UTC
       SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
     steps:
+      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
+      # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
+          browsers: true
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
-      # (item 2774, tests/conftest.py).
-      - name: Playwright's Chromium
-        run: uv run playwright install chromium
       - name: Eval references
         run: uv run dotx eval check
       - name: Offline smoke tests, part 2

@@ -14598,7 +14598,7 @@
       }
     },
     "On, at times set on your Mac": {
-      "comment": "Morning brief: its schedule runs at times the phone cannot show",
+      "comment": "Morning brief and evening check-in: the schedule runs at times the phone cannot show",
       "localizations": {
         "tr": {
           "stringUnit": {
