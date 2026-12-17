@@ -7,8 +7,9 @@ notifications the owner gave words for against those words, one question of the 
 of it in the chat "Watchers". A watcher set to start a run does that for each item it told, within its limit. Each item
 is dealt with in turn, the oldest first: judged, told and written down as handled before the next is asked about (item
 612), so a look that is cut has kept what it finished and the next look takes the rest. The first look of a watcher
-only takes what is there as handled, so no old mail is told. A watcher's failure is on its row and the others look
-on."""
+only takes what is there as handled, so no old mail is told. A watcher's failure is on its row, is told to the owner
+once when it starts and once when it clears, and the others look on (item 3130). Items a flood left unjudged are not
+written down as handled, and the look's cursor does not pass them, so the next look judges them (item 3130)."""
 
 import asyncio
 import contextlib
@@ -175,14 +176,46 @@ def _judged(watcher: WatcherRecord) -> bool:
     return not (watcher.kind == "calendar" or (watcher.kind in ("github", "check") and watcher.words == ""))
 
 
-def _to_decide(runtime: Runtime, watcher: WatcherRecord, items: Sequence[Item]) -> tuple[list[Item], int]:
-    """The items to deal with, oldest first, and how many were left unjudged for there being too many in one look: the
-    oldest of them, since the newest are judged."""
+def _deciding(items: Sequence[Item], cap: int) -> tuple[list[Item], list[Item]]:
+    """The items one look judges, oldest first, and the ones it leaves unjudged for there being too many: the newest
+    of them, since the oldest are judged first, so a steady flood cannot starve its oldest items. What is left is
+    not handled: the next look judges it (item 3130)."""
     ordered: list[Item] = sorted(items, key=lambda item: item.order)
+    return ordered[:cap], ordered[cap:]
+
+
+def _handled_keys(listed: Sequence[str], left: Sequence[Item]) -> list[str]:
+    """The listed keys a look writes down as handled: everything it looked at except what it left unjudged, which a
+    later look must still find (item 3130)."""
+    unjudged: set[str] = {item.key for item in left}
+    return [key for key in listed if key not in unjudged]
+
+
+def _cut(said: str) -> bool:
+    """Whether ``said`` is a look cut by its time limit (:func:`_cut_words`): it told and kept what it finished and
+    the next look takes the rest on its own, so it is on the row but never told (item 3130)."""
+    return said.startswith("the look took more than")
+
+
+def _error_tell(told_error: bool, said: str) -> str | None:
+    """What the owner is told when a look fails: the failure, once, when no failure was told yet. A watcher that
+    keeps failing does not tell the same thing at every retry, and a cut look tells nothing and does not hide the
+    real failure after it (item 3130)."""
+    return None if told_error or _cut(said) else f"could not look: {said}"
+
+
+def _recovery_tell(told_error: bool) -> str | None:
+    """What the owner is told when a look succeeds after a told failure: that it looks again, once. A cut look was
+    not told, so its clearing is not told either, and a cut look after a told failure does not hide the recovery
+    (item 3130)."""
+    return "it looks again: the failure above has cleared" if told_error else None
+
+
+def _to_decide(runtime: Runtime, watcher: WatcherRecord, items: Sequence[Item]) -> tuple[list[Item], list[Item]]:
+    """The items to deal with, oldest first, and the ones left unjudged for there being too many in one look."""
     if not _judged(watcher):
-        return ordered, 0
-    cap: int = runtime.config.watchers.judged_per_look
-    return ordered[-cap:], max(0, len(ordered) - cap)
+        return sorted(items, key=lambda item: item.order), []
+    return _deciding(items, runtime.config.watchers.judged_per_look)
 
 
 async def _decide(runtime: Runtime, watcher: WatcherRecord, item: Item) -> Chosen | None:
@@ -310,6 +343,32 @@ async def _tell_the_rest(runtime: Runtime, manager: RunManager, watcher: Watcher
     await _keep(runtime, watcher, [one.item.key for one in rest])
 
 
+async def _tell_state(runtime: Runtime, manager: RunManager, watcher: WatcherRecord, text: str | None) -> bool:
+    """Tell the owner of a watcher's failure or recovery, as a tell is told, with its line kept in the chat of the
+    tells; whether it went out. A tell that cannot go out is logged and does not undo the look: the row still says
+    it, and ``told_error`` is only set once a tell succeeded, so a failed tell is tried again (item 3130). What
+    keeping the line and telling raise of their own is a :class:`DotError` (the store, a run conflict, a route that
+    is not Dot's); anything else is a bug and is not swallowed."""
+    if text is None:
+        return False
+    try:
+        route: str | None = await _keep_line(runtime, manager, watcher, text)
+        await tell_owner(
+            runtime.bus, watcher.name, text, "#/settings/schedules" if route is None else route, "watcher", watcher.id
+        )
+    except DotError:
+        log.exception("watcher_state_not_told", watcher_id=watcher.id)
+        return False
+    return True
+
+
+async def _tell_recovery(runtime: Runtime, manager: RunManager, watcher: WatcherRecord) -> None:
+    """Tell the owner once that a watcher whose failure was told looks again, and clear ``told_error`` only once
+    that tell went out, so a recovery that could not be told is tried again at the next look (item 3130)."""
+    if await _tell_state(runtime, manager, watcher, _recovery_tell(watcher.state.told_error)):
+        await update_state(runtime.store, watcher.id, lambda state: state.model_copy(update={"told_error": False}))
+
+
 def _summary(found: int, told: int, not_theirs: int, unjudged: int, over: int, left_out: int, cut: str) -> str:
     """What a look says of itself on the watcher's row."""
     if found == 0 and left_out == 0:
@@ -322,7 +381,7 @@ def _summary(found: int, told: int, not_theirs: int, unjudged: int, over: int, l
     if left_out and found:
         parts.append(f"{left_out} left out")
     if unjudged:
-        parts.append(f"{unjudged} not judged, too many at once")
+        parts.append(f"{unjudged} not judged, too many at once, left for the next look")
     if over:
         parts.append(f"{over} past the hour's limit, said in one line")
     if cut:
@@ -366,11 +425,13 @@ async def _look(
                 }
             ),
         )
+        await _tell_recovery(runtime, manager, watcher)
         return LookOutcome(first=True, found=len(gathered.items), told=0, summary=text, error=None)
     progress.found = len(gathered.items)
     room: int = max(0, config.tells_per_hour - len(_recent(watcher.state.told, now)))
     runs_left: int = max(0, config.runs_per_hour - len(_recent(watcher.state.ran, now)))
-    deciding, unjudged = _to_decide(runtime, watcher, gathered.items)
+    deciding, left = _to_decide(runtime, watcher, gathered.items)
+    unjudged: int = len(left)
     over: list[Chosen] = []
     for item in deciding:
         decision: Chosen | None = await _until(deadline, _decide(runtime, watcher, item))
@@ -394,9 +455,15 @@ async def _look(
         watcher.id,
         lambda state: state.model_copy(
             update={
-                "since": gathered.since if gathered.since is not None else state.since,
-                "modified": gathered.modified if gathered.modified is not None else state.modified,
-                "seen": _kept_keys(state.seen, gathered.listed),
+                # What was left unjudged is not passed: neither its key nor the cursor that would hide it from the
+                # next look (mail's ``since``, GitHub's ``modified``) moves on (item 3130).
+                "since": state.since if left else gathered.since if gathered.since is not None else state.since,
+                "modified": state.modified
+                if left
+                else gathered.modified
+                if gathered.modified is not None
+                else state.modified,
+                "seen": _kept_keys(state.seen, _handled_keys(gathered.listed, left)),
                 "looked_at": now,
                 "next_look_at": now + gathered.look_again_s,
                 "error": None,
@@ -405,6 +472,7 @@ async def _look(
             }
         ),
     )
+    await _tell_recovery(runtime, manager, watcher)
     return LookOutcome(first=False, found=progress.found, told=progress.told, summary=text, error=None)
 
 
@@ -421,10 +489,12 @@ def _cut_words(progress: _Progress) -> str:
 
 
 async def _failed(
-    runtime: Runtime, watcher: WatcherRecord, now: float, message: str, progress: _Progress
+    runtime: Runtime, manager: RunManager, watcher: WatcherRecord, now: float, message: str, progress: _Progress
 ) -> LookOutcome:
     """Say on the watcher's row that its look failed, and when it tries again: no sooner than its interval or
-    :data:`RETRY_FLOOR_S`. What the look had told before it failed is written down already and is in the outcome."""
+    :data:`RETRY_FLOOR_S`, and tell the owner once when the failure starts, so a dead watcher is not silent until
+    its row is opened (item 3130). What the look had told before it failed is written down already and is in the
+    outcome."""
     said: str = one_line(message, 300)
     retry_s: float = RETRY_FLOOR_S if watcher.kind == "calendar" else max(watcher.minutes * 60.0, RETRY_FLOOR_S)
     await update_state(
@@ -432,6 +502,8 @@ async def _failed(
         watcher.id,
         lambda state: state.model_copy(update={"error": said, "error_at": now, "next_look_at": now + retry_s}),
     )
+    if await _tell_state(runtime, manager, watcher, _error_tell(watcher.state.told_error, said)):
+        await update_state(runtime.store, watcher.id, lambda state: state.model_copy(update={"told_error": True}))
     return LookOutcome(first=not watcher.state.primed, found=progress.found, told=progress.told, summary="", error=said)
 
 
@@ -448,7 +520,7 @@ async def look_at(runtime: Runtime, manager: RunManager, watcher_id: str, now: f
             return await _look(runtime, manager, watcher, now, progress)
         except DotError as error:
             log.warning("watcher_look_failed", watcher_id=watcher_id, kind=watcher.kind, error=error.message)
-            return await _failed(runtime, watcher, now, error.message, progress)
+            return await _failed(runtime, manager, watcher, now, error.message, progress)
         except TimeoutError:
             log.warning(
                 "watcher_look_timed_out",
@@ -458,10 +530,10 @@ async def look_at(runtime: Runtime, manager: RunManager, watcher_id: str, now: f
                 handled=progress.handled,
                 told=progress.told,
             )
-            return await _failed(runtime, watcher, now, _cut_words(progress), progress)
+            return await _failed(runtime, manager, watcher, now, _cut_words(progress), progress)
         except Exception as error:
             log.exception("watcher_look_crashed", watcher_id=watcher_id, kind=watcher.kind)
-            return await _failed(runtime, watcher, now, f"{type(error).__name__}: {error}", progress)
+            return await _failed(runtime, manager, watcher, now, f"{type(error).__name__}: {error}", progress)
 
 
 async def emergency_stop_engaged() -> bool:

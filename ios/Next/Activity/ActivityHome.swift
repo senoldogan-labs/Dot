@@ -444,7 +444,7 @@ extension BriefView {
 
 extension CheckinView {
     func switched(_ on: Bool) -> CheckinView {
-        CheckinView(enabled: on, time: time, days: days, zone: zone, scheduleId: scheduleId, nextLocal: nextLocal, lastLocal: lastLocal, lastRunId: lastRunId)
+        CheckinView(enabled: on, time: time, days: days, custom: custom, cron: cron, zone: zone, scheduleId: scheduleId, nextLocal: nextLocal, lastLocal: lastLocal, lastRunId: lastRunId)
     }
 }
 

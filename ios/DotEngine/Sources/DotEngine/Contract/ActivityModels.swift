@@ -292,21 +292,26 @@ public struct BriefChange: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET/PUT /api/checkin`: the evening check-in as its card shows it (item 930).
+/// `GET/PUT /api/checkin`: the evening check-in as its card shows it (item 930). `custom` says its schedule fires at
+/// a time the card cannot show, as the brief's does.
 public struct CheckinView: Codable, Sendable, Hashable {
     public let enabled: Bool
     public let time: String
     public let days: String
+    public let custom: Bool
+    public let cron: String?
     public let zone: String
     public let scheduleId: String?
     public let nextLocal: String?
     public let lastLocal: String?
     public let lastRunId: String?
 
-    public init(enabled: Bool, time: String, days: String, zone: String, scheduleId: String?, nextLocal: String?, lastLocal: String?, lastRunId: String?) {
+    public init(enabled: Bool, time: String, days: String, custom: Bool, cron: String?, zone: String, scheduleId: String?, nextLocal: String?, lastLocal: String?, lastRunId: String?) {
         self.enabled = enabled
         self.time = time
         self.days = days
+        self.custom = custom
+        self.cron = cron
         self.zone = zone
         self.scheduleId = scheduleId
         self.nextLocal = nextLocal
@@ -315,7 +320,7 @@ public struct CheckinView: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, time, days, zone
+        case enabled, time, days, custom, cron, zone
         case scheduleId = "schedule_id"
         case nextLocal = "next_local"
         case lastLocal = "last_local"
