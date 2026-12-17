@@ -30,9 +30,18 @@ from dotagent.tools.groups import (
 from dotagent.tools.registry import ToolRegistry, build_registry, specs_for_mode
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool: the desktop ones exist only when the desktop is enabled.
+# Every built-in tool: the desktop ones exist only when the desktop is enabled, generate_image only while
+# [image_generation] is on (item 3259).
 REGISTRY: ToolRegistry = build_registry(
-    _tool_groups(_DEFAULT.model_copy(update={"desktop": _DEFAULT.desktop.model_copy(update={"enabled": True})}), True)
+    _tool_groups(
+        _DEFAULT.model_copy(
+            update={
+                "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
+                "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
+            }
+        ),
+        True,
+    )
 )
 # What a task run is offered.
 TASK_SPECS: tuple[ToolSpec, ...] = specs_for_mode(REGISTRY, "task")
