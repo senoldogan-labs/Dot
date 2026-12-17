@@ -21,7 +21,7 @@ from dotagent.web.keyed import (
     web_research_hits,
 )
 from dotagent.web.ladder import EngineBench, SearchEngine, SearchOutcome
-from dotagent.web.search import climb, engine_attempts, search_ladder
+from dotagent.web.search import _browser_attempts, _searxng_attempt, climb, engine_attempts, search_ladder
 from dotagent.web.types import FetchedDocument, SearchHit
 
 KEY: str = "test-key-0123456789"
@@ -232,3 +232,23 @@ def test_the_doctor_shows_the_order_a_run_climbs_and_the_keys_it_lacks() -> None
     )
     auto = _search_row(config, False, False, frozenset({"serper"}), True)
     assert auto.detail.startswith("serper -> web_research -> duckduckgo -> brave")
+
+
+async def test_searxng_browser_and_running_web_research_helpers_keep_their_contracts() -> None:
+    api = _Api({})
+    with pytest.raises(WebError, match=r"needs \[web\] searxng_url"):
+        await _searxng_attempt(api, "   ")("q", 3)  # type: ignore[arg-type]
+    assert _browser_attempts(None) == {}
+
+    async def read_page(url: str) -> str:
+        assert "q=dot" in url
+        return '<html><body><div class="no-results">No results.</div></body></html>'
+
+    async def research(query: str, max_results: int) -> dict[str, object]:
+        return {"results": [{"title": "R", "url": "https://r.example/", "snippet": f"{query}:{max_results}"}]}
+
+    attempts = engine_attempts(api, None, None, read_page, None, None, research)  # type: ignore[arg-type]
+    assert await attempts["browser"]("dot", 3) == ()
+    assert await attempts["web_research"]("dot", 3) == (
+        SearchHit(title="R", url="https://r.example/", snippet="dot:3"),
+    )

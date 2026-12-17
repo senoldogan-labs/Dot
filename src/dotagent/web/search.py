@@ -460,6 +460,97 @@ class AnthropicSearch(FrozenModel):
     model: str
 
 
+def _duckduckgo_attempt(client: WebClient) -> Attempt:
+    """The try of DuckDuckGo's HTML result page."""
+
+    async def duckduckgo(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_duckduckgo(client, query, max_results)
+
+    return duckduckgo
+
+
+def _brave_attempt(client: WebClient) -> Attempt:
+    """The try of Brave Search's HTML result page."""
+
+    async def brave(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_brave(client, query, max_results)
+
+    return brave
+
+
+def _searxng_attempt(client: WebClient, searxng_url: str | None) -> Attempt:
+    """The try of the owner's SearXNG instance when its address is set, else one that says how to set it."""
+    instance: str = (searxng_url or "").strip()
+    if not instance:
+        return _absent('search_backend = "searxng" needs [web] searxng_url (the address of a SearXNG instance)')
+
+    async def searxng(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_searxng(client, instance, query, max_results)
+
+    return searxng
+
+
+def _ollama_attempt(client: WebClient, ollama_key: str | None) -> Attempt:
+    """The try of Ollama's hosted search with its key, or, with none, one that says where to set it."""
+    if ollama_key is None:
+        # An order may hold it with no key (item 655): it is passed over saying so, as a search API with none is.
+        return _absent("no key: set the Ollama key in Settings › AI services")
+    key: str = ollama_key
+
+    async def ollama(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_ollama(client, key, query, max_results)
+
+    return ollama
+
+
+def _anthropic_attempt(client: WebClient, anthropic: AnthropicSearch | None) -> Attempt:
+    """The try of the Anthropic search relay when set up, else one that says what it needs."""
+    if anthropic is None:
+        return _absent(
+            "not set up: it needs the Anthropic key in Settings › AI services and an Anthropic model as [models] search"
+        )
+    relay: AnthropicSearch = anthropic
+
+    async def hosted(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_anthropic(client, relay, query, max_results)
+
+    return hosted
+
+
+def _browser_attempts(read_page: ReadPage | None) -> dict[SearchEngine, Attempt]:
+    """The browser rung's try when the run has a page reader, else none."""
+    if read_page is None:
+        return {}
+    reader: ReadPage = read_page
+
+    async def browser(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return await search_in_browser(reader, query, max_results)
+
+    return {"browser": browser}
+
+
+def _keyed_attempts(client: WebClient, keys: Mapping[SearchEngine, str] | None) -> dict[SearchEngine, Attempt]:
+    """The tries of the search APIs that take a key of their own, each with its key from ``keys`` if set."""
+    configured: Mapping[SearchEngine, str] = keys or {}
+    return {
+        engine: _keyed_attempt(client, engine, variable, configured.get(engine))
+        for engine, variable in SEARCH_KEYS.items()
+    }
+
+
+def _web_research_attempt(web_research: WebResearchSearch | None) -> Attempt:
+    """The try of the web-research server's search while it runs, else one that says it stopped."""
+    if web_research is None:
+        # The server stopped between the ladder and the search: its rung is passed over, not the search ended.
+        return _absent("the web-research server does not run now")
+    ask: WebResearchSearch = web_research
+
+    async def researched(query: str, max_results: int) -> tuple[SearchHit, ...]:
+        return web_research_hits(await ask(query, max_results), query, max_results)
+
+    return researched
+
+
 def engine_attempts(
     client: WebClient,
     ollama_key: str | None,
@@ -472,71 +563,16 @@ def engine_attempts(
     """The tries of the engines this run can ask: SearXNG's with the URL of the owner's instance, Ollama's with its
     key, Anthropic's with its key and model, the browser's with a page reader; the search APIs with the keys of
     ``keys`` (one without a key says so and is passed over, item 655) and the web-research server's search."""
-
-    async def duckduckgo(query: str, max_results: int) -> tuple[SearchHit, ...]:
-        return await search_duckduckgo(client, query, max_results)
-
-    async def brave(query: str, max_results: int) -> tuple[SearchHit, ...]:
-        return await search_brave(client, query, max_results)
-
-    attempts: dict[SearchEngine, Attempt] = {"duckduckgo": duckduckgo, "brave": brave}
-    if searxng_url is not None and searxng_url.strip():
-        instance: str = searxng_url.strip()
-
-        async def searxng(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            return await search_searxng(client, instance, query, max_results)
-
-        attempts["searxng"] = searxng
-    else:
-
-        async def searxng_unconfigured(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            raise WebError(
-                'search_backend = "searxng" needs [web] searxng_url (the address of a SearXNG instance)',
-                {"query": query},
-            )
-
-        attempts["searxng"] = searxng_unconfigured
-    if ollama_key is not None:
-        key: str = ollama_key
-
-        async def ollama(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            return await search_ollama(client, key, query, max_results)
-
-        attempts["ollama"] = ollama
-    else:
-        # An order may hold it with no key (item 655): it is passed over saying so, as a search API with none is.
-        attempts["ollama"] = _absent("no key: set the Ollama key in Settings › AI services")
-    if anthropic is not None:
-        relay: AnthropicSearch = anthropic
-
-        async def hosted(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            return await search_anthropic(client, relay, query, max_results)
-
-        attempts["anthropic"] = hosted
-    else:
-        attempts["anthropic"] = _absent(
-            "not set up: it needs the Anthropic key in Settings › AI services and an Anthropic model as [models] search"
-        )
-    if read_page is not None:
-        reader: ReadPage = read_page
-
-        async def browser(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            return await search_in_browser(reader, query, max_results)
-
-        attempts["browser"] = browser
-    for engine, variable in SEARCH_KEYS.items():
-        attempts[engine] = _keyed_attempt(client, engine, variable, (keys or {}).get(engine))
-    if web_research is not None:
-        ask: WebResearchSearch = web_research
-
-        async def researched(query: str, max_results: int) -> tuple[SearchHit, ...]:
-            return web_research_hits(await ask(query, max_results), query, max_results)
-
-        attempts["web_research"] = researched
-    else:
-        # The server stopped between the ladder and the search: its rung is passed over, not the search ended.
-        attempts["web_research"] = _absent("the web-research server does not run now")
-    return attempts
+    return {
+        "duckduckgo": _duckduckgo_attempt(client),
+        "brave": _brave_attempt(client),
+        "searxng": _searxng_attempt(client, searxng_url),
+        "ollama": _ollama_attempt(client, ollama_key),
+        "anthropic": _anthropic_attempt(client, anthropic),
+        **_browser_attempts(read_page),
+        **_keyed_attempts(client, keys),
+        "web_research": _web_research_attempt(web_research),
+    }
 
 
 _KEYED: Mapping[SearchEngine, Callable[[WebClient, str, str, int], Awaitable[tuple[SearchHit, ...]]]] = {
