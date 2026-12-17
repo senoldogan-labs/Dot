@@ -223,15 +223,17 @@ declined events are left out, and, when you gave words, those that do not have t
 looks at least every five minutes, and again when the next event comes inside its minutes.
 
 **Limits.** At most `[watchers] tells_per_hour` (20) tells from one watcher in an hour; what comes past it that hour is
-said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the newest
-`judged_per_look` (25) of them (oldest first), and reads at most 50 mails: the rest of a flood is left unjudged and not
-told, and the row says how many. A look ends at 180 seconds, between two mails or in the question it waits for, and
+said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the oldest
+`judged_per_look` (25) of them, and reads at most 50 mails: the rest of a flood is left unjudged, is
+not written down as handled and does not move the look's place, so the next look judges and tells it; the row says how
+many were left (item 3130). A look ends at 180 seconds, between two mails or in the question it waits for, and
 says so on the row with how far it came ("it had dealt with 3 of the 7 new ones (2 told)"); an item it was telling is
 told and written down first. One question of the main model has 30 seconds of its own, under the look's and not the 420
 of `[agent] model_call_timeout_s`, which is for a run's step and which one stalled answer could outlast the look with:
 a question that is not answered is a mail the model could not judge. A watcher that fails (no account, a refused token,
-a provider that cannot be reached, a look that was cut) says so on its row, with the error, and tries again no sooner
-than five minutes later; the others look on.
+a provider that cannot be reached) says so on its row, with the error, tells you once when the failure starts and once
+when it clears, and tries again no sooner than five minutes later; a look cut by its time limit is on the row only,
+since the next look takes the rest on its own. The others look on (item 3130).
 Nothing looks while the emergency stop is engaged. A watcher switches on and off on its row, and at most 20 can be made.
 
 **What a tell is.** A push to your phone (title: the watcher's name; text: the mail's sender and subject with the
