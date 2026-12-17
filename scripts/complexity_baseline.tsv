@@ -14,7 +14,6 @@ src/dotagent/browser/session.py::BrowserSession._observe_sent	12
 src/dotagent/browser/session.py::BrowserSession._run_one	12
 src/dotagent/browser/session.py::BrowserSession._sight_or_still	14
 src/dotagent/browser/session.py::BrowserSession._start_own	11
-src/dotagent/browser/snapshot.py::refs_at_point	11
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/codemode/tool.py::_headline	11
