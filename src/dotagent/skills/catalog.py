@@ -2,7 +2,7 @@
 
 import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from dotagent.config import SkillsConfig
@@ -159,6 +159,47 @@ def read_playbook(file: Path) -> Skill:
     return skill
 
 
+def _root_skill_files(root: SkillRoot) -> tuple[Path, ...] | SkillProblem:
+    """The SKILL.md files under ``root``, or the problem explaining why the root cannot be read."""
+    if not root.path.is_dir():
+        return SkillProblem(path=root.path, reason="the skills directory does not exist")
+    try:
+        return find_skill_files(root.path)
+    except SkillError as exc:
+        return SkillProblem(path=root.path, reason=_reason(exc))
+
+
+def _place_skill(skill: Skill, file: Path, root: SkillRoot, known: Mapping[str, Skill]) -> Skill | SkillProblem | None:
+    """Decide whether ``skill`` joins ``known`` (as-is or renamed for its plugin), is skipped as a copy or shadowed
+    built-in, or produces a :class:`SkillProblem`."""
+    if root.source != PLAYBOOK_SOURCE and skill.name.startswith(PLAYBOOK_PREFIXES):
+        return SkillProblem(
+            path=file,
+            reason=f"the name {skill.name} is kept for the skills Dot learned or was taught "
+            f"({', '.join(PLAYBOOK_PREFIXES)}): give the skill another name",
+        )
+    if skill.name not in known:
+        return skill
+    kept: Skill = known[skill.name]
+    if (kept.description, kept.body) == (skill.description, skill.body):
+        return None
+    renamed: str | None = None if root.plugin is None else plugin_skill_name(root.plugin, skill.name)
+    if renamed is not None and renamed not in known:
+        return skill.model_copy(update={"name": renamed})
+    if root.source == BUILTIN_SOURCE:
+        return None
+    return SkillProblem(path=file, reason=f"another skill is already called {skill.name}: {kept.root}", shadowed=True)
+
+
+def _load_root_skill(file: Path, root: SkillRoot, known: Mapping[str, Skill]) -> Skill | SkillProblem | None:
+    """Read ``file`` for ``root`` and place it against ``known``."""
+    try:
+        skill: Skill = read_playbook(file) if root.source == PLAYBOOK_SOURCE else read_skill(file, root.source)
+    except SkillError as exc:
+        return SkillProblem(path=file, reason=_reason(exc))
+    return _place_skill(skill, file, root, known)
+
+
 def load_catalog(roots: Sequence[SkillRoot]) -> SkillCatalog:
     """Read every root. A root that is missing, a folder that is not a skill, a name used twice, a name that is Dot's
     (:data:`PLAYBOOK_PREFIXES`, on a skill that is not in the playbook folder), or a playbook named apart from its
@@ -175,51 +216,21 @@ def load_catalog(roots: Sequence[SkillRoot]) -> SkillCatalog:
     problems: list[SkillProblem] = []
     seen: set[tuple[int, int] | Path] = set()
     for root in roots:
-        if not root.path.is_dir():
-            problems.append(SkillProblem(path=root.path, reason="the skills directory does not exist"))
+        found: tuple[Path, ...] | SkillProblem = _root_skill_files(root)
+        if isinstance(found, SkillProblem):
+            problems.append(found)
             continue
-        try:
-            files: tuple[Path, ...] = find_skill_files(root.path)
-        except SkillError as exc:
-            problems.append(SkillProblem(path=root.path, reason=_reason(exc)))
-            continue
-        for file in files:
+        for file in found:
             # The file itself, by its device and inode (one stat, where resolving the path took one per part of it).
             real: tuple[int, int] | Path = _identity(file)
             if real in seen:
                 continue
             seen.add(real)
-            try:
-                skill: Skill = read_playbook(file) if root.source == PLAYBOOK_SOURCE else read_skill(file, root.source)
-            except SkillError as exc:
-                problems.append(SkillProblem(path=file, reason=_reason(exc)))
-                continue
-            if root.source != PLAYBOOK_SOURCE and skill.name.startswith(PLAYBOOK_PREFIXES):
-                problems.append(
-                    SkillProblem(
-                        path=file,
-                        reason=f"the name {skill.name} is kept for the skills Dot learned or was taught "
-                        f"({', '.join(PLAYBOOK_PREFIXES)}): give the skill another name",
-                    )
-                )
-                continue
-            if skill.name in skills:
-                kept: Skill = skills[skill.name]
-                copy: bool = (kept.description, kept.body) == (skill.description, skill.body)
-                renamed: str | None = None if root.plugin is None else plugin_skill_name(root.plugin, skill.name)
-                if not copy and renamed is not None and renamed not in skills:
-                    skills[renamed] = skill.model_copy(update={"name": renamed})
-                    continue
-                if root.source != BUILTIN_SOURCE and not copy:
-                    problems.append(
-                        SkillProblem(
-                            path=file,
-                            reason=f"another skill is already called {skill.name}: {kept.root}",
-                            shadowed=True,
-                        )
-                    )
-                continue
-            skills[skill.name] = skill
+            outcome: Skill | SkillProblem | None = _load_root_skill(file, root, skills)
+            if isinstance(outcome, SkillProblem):
+                problems.append(outcome)
+            elif outcome is not None:
+                skills[outcome.name] = outcome
     _forget_gone()
     return SkillCatalog(skills=tuple(skills.values()), problems=tuple(problems))
 

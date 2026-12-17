@@ -320,7 +320,8 @@ final class PhonePush {
     /// Sources excluded from the daemon's fleet in notify/apns_watch.py.
     private static let unwatchedSources: Set<String> = ["schedule", "watcher", "initiative", "reply", "eval"]
 
-    /// Starts one fleet card from a fresh connected list. The daemon owns its live updates and ending.
+    /// Starts one fleet card from a fresh connected list. The daemon owns its live updates and ending; the app ends only a
+    /// card left over once nothing is at work (item 3246).
     func show(_ list: ListProjection) {
         guard !Self.isSimulator else { return }
         guard api != nil, list.freshness == .live else { return }
@@ -328,6 +329,7 @@ final class PhonePush {
             let summary: ThreadSummary = $0.summary
             return !Self.unwatchedSources.contains(summary.source) && (summary.latestStatus == "running" || summary.latestStatus == "blocked")
         }
+        if running.isEmpty { endLeftOverCards() }
         let ids: Set<String> = Set(running.map(\.summary.latestRunId))
         offeredRuns.formIntersection(ids)
         guard UIApplication.shared.applicationState == .active, !ids.subtracting(offeredRuns).isEmpty,
@@ -351,6 +353,16 @@ final class PhonePush {
             observe(activity)
         } catch {
             Self.log.error("Live Activity request failed error=\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Ends the cards a live list with no run at work shows are left over (item 3246). Each end is seen by `observe`, which
+    /// tells the Mac to forget the card's token.
+    private func endLeftOverCards() {
+        let now: Double = Date().timeIntervalSince1970
+        for activity in Activity<DotFleetAttributes>.activities
+        where (activity.activityState == .active || activity.activityState == .stale) && activity.content.state.isLeftOver(at: now) {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
