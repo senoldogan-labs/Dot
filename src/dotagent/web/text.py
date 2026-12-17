@@ -102,7 +102,12 @@ _LINE_TAGS: frozenset[str] = frozenset(
     {"div", "header", "hgroup", "summary", "figcaption", "dt", "dd", "caption", "thead", "tbody", "tfoot", "form"}
 )
 _HEADINGS: frozenset[str] = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_HEADING_ENDERS: frozenset[str] = _PARAGRAPH_TAGS | {"ul", "ol", "li", "tr", "pre", "hr"}
+_HEADING_ENDERS: frozenset[str] = _PARAGRAPH_TAGS | _HEADINGS | {"ul", "ol", "li", "tr", "pre", "hr"}
+_BLOCK_TAGS: frozenset[str] = _HEADINGS | _PARAGRAPH_TAGS | _LINE_TAGS | {"br", "hr", "pre"}
+_LIST_TAGS: frozenset[str] = frozenset({"ul", "ol", "li"})
+_TABLE_TAGS: frozenset[str] = frozenset({"tr", "td", "th"})
+_INLINE_TAGS: frozenset[str] = frozenset({"a", "img", "code"})
+_METADATA_TAGS: frozenset[str] = frozenset({"title", "base", "meta"})
 _MAIN_TAGS: frozenset[str] = frozenset({"main", "article"})
 _UNUSABLE_LINKS: tuple[str, ...] = ("#", "javascript:", "data:", "tel:", "sms:", "about:", "vbscript:")
 _LINK_SCHEMES: frozenset[str] = frozenset({"http", "https", "mailto"})
@@ -199,6 +204,23 @@ def _usable_link(base: str, target: str) -> str:
         # A target that cannot be parsed has no destination; the text of the link stays.
         return ""
     return absolute if scheme in _LINK_SCHEMES and len(absolute) <= _MAX_LINK_CHARS else ""
+
+
+def _tag_break(tag: str) -> int:
+    """The line breaks a plain block or break tag asks for when it opens, or ``0`` for other tags."""
+    if tag in _PARAGRAPH_TAGS or tag == "hr":
+        return 2
+    if tag in _LINE_TAGS or tag == "br":
+        return 1
+    return 0
+
+
+def _meta_description(attributes: dict[str, str]) -> str:
+    """The page description carried by a ``<meta>`` tag, or an empty string when it carries none."""
+    wanted: str = (attributes.get("name") or attributes.get("property") or "").lower()
+    if wanted not in ("description", "og:description"):
+        return ""
+    return _SPACES.sub(" ", attributes.get("content", "")).strip()[:_MAX_DESCRIPTION_CHARS]
 
 
 def _trailing_newlines(value: str, before: int) -> int:
@@ -320,50 +342,62 @@ class _Reader(HTMLParser):
             self._main_stack.append(tag)
 
     def _open(self, tag: str, attributes: dict[str, str]) -> None:
-        if tag in _HEADING_ENDERS or tag in _HEADINGS:
+        if tag in _HEADING_ENDERS:
             self._in_heading = False
-        if tag in _HEADINGS:
+        if tag in _BLOCK_TAGS:
+            self._open_block(tag)
+        elif tag in _LIST_TAGS:
+            self._open_list(tag)
+        elif tag in _TABLE_TAGS:
+            self._open_table(tag)
+        elif tag in _INLINE_TAGS:
+            self._open_inline(tag, attributes)
+        elif tag in _METADATA_TAGS:
+            self._open_metadata(tag, attributes)
+
+    def _open_block(self, tag: str) -> None:
+        if lines := _tag_break(tag):
+            self._break(lines)
+        elif tag in _HEADINGS:
             self._break(2)
             self._emit(_Token("raw", "#" * int(tag[1]) + " "))
             self._in_heading = True
-        elif tag in _PARAGRAPH_TAGS:
-            self._break(2)
-        elif tag in _LINE_TAGS:
-            self._break(1)
-        elif tag in ("ul", "ol"):
-            self._break(1)
-            self._list_stack.append(-1 if tag == "ul" else 0)
-        elif tag == "li":
-            self._open_item()
-        elif tag == "tr":
-            self._break(1)
-            self._row_cells = 0
-        elif tag in ("td", "th"):
-            if self._row_cells:
-                self._emit(_Token("text", " | "))
-            self._row_cells += 1
-        elif tag == "br":
-            self._break(1)
-        elif tag == "hr":
-            self._break(2)
         elif tag == "pre":
             self._break(2)
             self._emit(_Token("raw", "```\n"))
             self._pre_depth += 1
-        elif tag == "code" and not self._pre_depth:
-            self._emit(_Token("text", "`"))
-        elif tag == "a":
+
+    def _open_list(self, tag: str) -> None:
+        if tag == "li":
+            self._open_item()
+            return
+        self._break(1)
+        self._list_stack.append(-1 if tag == "ul" else 0)
+
+    def _open_table(self, tag: str) -> None:
+        if tag == "tr":
+            self._break(1)
+            self._row_cells = 0
+            return
+        if self._row_cells:
+            self._emit(_Token("text", " | "))
+        self._row_cells += 1
+
+    def _open_inline(self, tag: str, attributes: dict[str, str]) -> None:
+        if tag == "a":
             self._open_link(attributes.get("href", ""))
         elif tag == "img":
             self._image(attributes.get("alt", ""))
-        elif tag == "title" and not self._title_done:
+        elif not self._pre_depth:
+            self._emit(_Token("text", "`"))
+
+    def _open_metadata(self, tag: str, attributes: dict[str, str]) -> None:
+        if tag == "title" and not self._title_done:
             self._in_title = True
         elif tag == "base" and attributes.get("href"):
             self._base = urljoin(self._base, attributes["href"])
         elif tag == "meta" and not self.description:
-            wanted: str = (attributes.get("name") or attributes.get("property") or "").lower()
-            if wanted in ("description", "og:description"):
-                self.description = _SPACES.sub(" ", attributes.get("content", "")).strip()[:_MAX_DESCRIPTION_CHARS]
+            self.description = _meta_description(attributes)
 
     def _open_item(self) -> None:
         self._pending_item = None  # the previous item had no content, so its marker is dropped

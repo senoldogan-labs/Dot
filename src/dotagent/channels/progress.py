@@ -89,6 +89,7 @@ _MEMORY_STEPS: dict[str, str] = {
     "forget": "memory_forget",
 }
 _PREFIX_MCP: str = "mcp__"
+_COMMAND_TOOLS: frozenset[str] = frozenset({"shell", "terminal_open", "terminal_send"})
 # The tools whose step names the file they worked on, and the ones whose step names the host of the page, by the key of
 # their phrase.
 _FILE_STEPS: dict[str, str] = {"read_file": "read_file", "write_file": "wrote_file", "edit_file": "edited_file"}
@@ -99,6 +100,12 @@ _PAGE_STEPS: dict[str, str] = {
     "web_crawl": "crawled_site",
     "browser_open": "opened_page",
     "browser_new_tab": "opened_page",
+}
+# The tools whose step carries one clipped text argument when present: ``(arg_key, max_chars, bare_key, detail_key)``.
+_DETAIL_STEPS: dict[str, tuple[str, int, str, str]] = {
+    "web_search": ("query", DETAIL_CHARS, "searched_web", "searched_web_for"),
+    "delegate": ("goal", DETAIL_CHARS, "handed_work", "handed_work_for"),
+    "skill": ("name", _NAME_CHARS, "used_skill", "used_skill_named"),
 }
 
 
@@ -151,6 +158,42 @@ def _page(key: str, args: Mapping[str, object], words: Words) -> str:
     return words.step(f"{key}_on", _clip(host, _NAME_CHARS)) if host else words.step(key)
 
 
+def _page_key(tool: str, args: Mapping[str, object]) -> str | None:
+    """The phrase key of a page step for ``tool`` and ``args``, or ``None`` when ``tool`` is none of them."""
+    if tool == "web_fetch" and args.get("mode") == "crawl":
+        return "crawled_site"
+    return _PAGE_STEPS.get(tool)
+
+
+def _detail_step(tool: str, args: Mapping[str, object], words: Words) -> str | None:
+    """A step with a clipped text detail (query, helper goal or skill name), or ``None``."""
+    spec: tuple[str, int, str, str] | None = _DETAIL_STEPS.get(tool)
+    if spec is None:
+        return None
+    arg_key, chars, bare, with_detail = spec
+    detail: str = _clip(_text(args, arg_key), chars)
+    return words.step(with_detail, detail) if detail else words.step(bare)
+
+
+def _memory_step(args: Mapping[str, object], words: Words) -> str:
+    """A step of ``memory``: its action's phrase when known, or *used memory* when none matches."""
+    step: str | None = _MEMORY_STEPS.get(_text(args, "action"))
+    return words.step(step) if step else words.step("used_tool", tool_words("memory"))
+
+
+def _plain_key(tool: str) -> str | None:
+    """The phrase key of a step told from ``tool``'s name alone, or ``None`` when none is kept."""
+    if tool in _COMMAND_TOOLS:
+        return "ran_command"
+    if tool in _PLAIN:
+        return tool
+    if tool.startswith(("browser_", "safari_")):
+        return "used_browser"
+    if tool.startswith("desktop_"):
+        return "used_desktop"
+    return None
+
+
 def tool_words(tool: str) -> str:
     """A tool's name in words, for a tool this module has no phrase for: an MCP tool by its server and what it does
     (``mcp__tavily__tavily_search`` reads *Tavily · tavily search*), any other by its name with spaces."""
@@ -161,6 +204,12 @@ def tool_words(tool: str) -> str:
     return tool.replace("_", " ")
 
 
+def _plain_step(tool: str, words: Words) -> str:
+    """A step told from ``tool``'s name alone, or *used <tool>* when no fixed phrase covers it."""
+    key: str | None = _plain_key(tool)
+    return words.step(key) if key is not None else words.step("used_tool", tool_words(tool))
+
+
 def step_words(tool: str, args: Mapping[str, object], words: Words = ENGLISH) -> str | None:
     """What the call of ``tool`` with ``args`` is told as, in one line of the owner's language (``words``, item 805), or
     ``None`` for a step a phone does not need to hear of. A command is *ran a command*, never its text; a file read,
@@ -168,33 +217,15 @@ def step_words(tool: str, args: Mapping[str, object], words: Words = ENGLISH) ->
     counts them; any other tool by what it does."""
     if tool in _SKIPPED:
         return None
-    if tool in ("shell", "terminal_open", "terminal_send"):
-        return words.step("ran_command")
-    if tool in _FILE_STEPS:
-        return _file(_FILE_STEPS[tool], args, words)
-    if tool == "web_search":
-        query: str = _clip(_text(args, "query"), DETAIL_CHARS)
-        return words.step("searched_web_for", query) if query else words.step("searched_web")
-    if tool == "web_fetch" and args.get("mode") == "crawl":
-        return _page("crawled_site", args, words)
-    if tool in _PAGE_STEPS:
-        return _page(_PAGE_STEPS[tool], args, words)
-    if tool == "delegate":
-        goal: str = _clip(_text(args, "goal"), DETAIL_CHARS)
-        return words.step("handed_work_for", goal) if goal else words.step("handed_work")
-    if tool == "skill":
-        name: str = _clip(_text(args, "name"), _NAME_CHARS)
-        return words.step("used_skill_named", name) if name else words.step("used_skill")
+    if (file_key := _FILE_STEPS.get(tool)) is not None:
+        return _file(file_key, args, words)
+    if (page_key := _page_key(tool, args)) is not None:
+        return _page(page_key, args, words)
+    if (detailed := _detail_step(tool, args, words)) is not None:
+        return detailed
     if tool == "memory":
-        step: str | None = _MEMORY_STEPS.get(_text(args, "action"))
-        return words.step(step) if step else words.step("used_tool", tool_words(tool))
-    if tool in _PLAIN:
-        return words.step(tool)
-    if tool.startswith(("browser_", "safari_")):
-        return words.step("used_browser")
-    if tool.startswith("desktop_"):
-        return words.step("used_desktop")
-    return words.step("used_tool", tool_words(tool))
+        return _memory_step(args, words)
+    return _plain_step(tool, words)
 
 
 def first_sentence(thought: str, chars: int = THOUGHT_CHARS) -> str:
