@@ -1,5 +1,6 @@
-"""A run asked to keep going in the real loop (item 132): the words turn goal mode on whatever was chosen, the goal
-checker is told of them, and a finish that stops short of the goal is sent back to work.
+"""A run asked to keep going in the real loop (item 132): the words turn goal mode on when none was chosen (an
+explicit off stands, item 3128), the goal checker is told of them, and a finish that stops short of the goal is
+sent back to work.
 
 No network and no model service is used: the scripted model plays the run and answers for the review model too.
 """
@@ -42,7 +43,7 @@ async def login_env() -> dict[str, str]:
 
 
 async def _play(
-    login_env: dict[str, str], goal: str, goal_mode: bool, turns: Sequence[ScriptedTurn], approvals: str = "ask"
+    login_env: dict[str, str], goal: str, goal_mode: bool | None, turns: Sequence[ScriptedTurn], approvals: str = "ask"
 ) -> Played:
     """``goal`` as a task with goal mode chosen as ``goal_mode``, played by the scripted model in a throw-away home."""
     model: RecordingProvider = RecordingProvider(ScriptedProvider(_PROVIDER, turns))
@@ -77,7 +78,7 @@ async def test_a_task_asked_not_to_stop_runs_in_goal_mode_and_its_short_finish_i
     played: Played = await _play(
         login_env,
         ASKED,
-        False,
+        None,
         [
             _finish(SHORT, True),
             _verdict("continue", MISSING),
@@ -106,6 +107,11 @@ async def test_a_task_not_asked_keeps_the_goal_mode_chosen_and_its_checker_is_no
     assert not off.record.goal_mode, off.record
     assert (off.record.status, off.record.result) == ("done", SHORT), off.record
     assert off.data("goal_check") == ()
+    # Item 3128: turning goal mode off for the run stands even when the goal asks it to keep going.
+    asked_off: Played = await _play(login_env, ASKED, False, [_finish(SHORT, True)])
+    assert not asked_off.record.goal_mode, asked_off.record
+    assert (asked_off.record.status, asked_off.record.result) == ("done", SHORT), asked_off.record
+    assert asked_off.data("goal_check") == ()
     on: Played = await _play(
         login_env, NOT_ASKED, True, [_finish(WHOLE, True), _verdict("achieved", "All ten facts are in the answer.")]
     )
@@ -131,7 +137,7 @@ async def test_a_rest_that_waits_on_time_with_no_run_scheduled_is_sent_back_to_s
     played: Played = await _play(
         login_env,
         ASKED,
-        False,
+        None,
         [
             _finish(WAITS, True),
             _verdict("scheduled", "The replies are read later."),
@@ -152,7 +158,7 @@ async def test_a_rest_that_waits_on_a_run_scheduled_in_the_chat_ends_the_run_as_
     played: Played = await _play(
         login_env,
         ASKED,
-        False,
+        None,
         [
             _turn(_call("schedule_create", FOLLOW_UP)),
             _finish(WAITS, True),
@@ -184,7 +190,7 @@ async def test_a_condition_holds_the_run_past_its_patience_until_the_goal_is_met
     model: RecordingProvider = RecordingProvider(ScriptedProvider(_PROVIDER, turns))
     async with _session(config, login_env, model) as (runtime, manager):
         run: RunRecord = await manager.start(
-            HELD, "task", SCRIPTED_MODEL, None, EVAL_SOURCE, None, None, "standard", None, "ask", False, ()
+            HELD, "task", SCRIPTED_MODEL, None, EVAL_SOURCE, None, None, "standard", None, "ask", None, ()
         )
         async with asyncio.timeout(_TIME_LIMIT_S):
             record: RunRecord = await manager.wait(run.id)
