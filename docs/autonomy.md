@@ -494,7 +494,10 @@ or failed firing is left to the schedule's next session. Only the newest run of 
 started, nor one you stopped before its first step. After a shutdown, the chat's queue goes on once the new run ends done; after a crash or a restart, it waits
 until you resume it. A queue whose cut run the daemon does not resume on its own (the next paragraph names them: a run of a
 channel, a schedule or `dotx`, a helper's, one with a call held back, any with `resume = "off"`) has nothing to end done
-and drain it, so the daemon holds it when it starts, and the page shows Resume (item 2716). The daemon still resumes on its own only a run that was cut off, not one that failed or is blocked.
+and drain it, so the daemon holds it when it starts, and the page shows Resume (item 2716). The daemon resumes on its own a run that was cut off, and one failed run: a run of yours that a passing error of
+the model service ended (a provider error, a timeout) is tried once more at once when it made no tool call with a side
+effect and left no call without a result, and that try is not tried again (item 3251, [Runs](runs.md)); any other
+failed or blocked run waits for you.
 
 By default (`resume = "safe"` in `[agent]`, item 248) the daemon also resumes runs on its own when it starts: runs of
 the web UI and the phone, cut off at most `resume_within_s` seconds before (30 minutes) by a restart, a shutdown or a
