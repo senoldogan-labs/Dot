@@ -92,7 +92,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository) }}
     # Dot's own Mac (item 3214): a cloud Mac mini that runs one job at a time on a fresh, single-use runner as a user that
     # holds no credentials, so the account's five GitHub macOS runners are left to ios.yml. A fork's pull request runs
-    # no job here (`select` skips it), and the repository asks the owner to approve outside contributors' runs.
+    # no job here (the `if` above), and the repository asks the owner to approve outside contributors' runs.
     runs-on: [self-hosted, macOS, ARM64, dot-mac]
     timeout-minutes: 60
     env:
