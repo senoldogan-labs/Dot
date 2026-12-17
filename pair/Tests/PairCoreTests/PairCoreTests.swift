@@ -1,0 +1,87 @@
+import Foundation
+import PairCore
+import Testing
+
+private func tailnet(installed: Bool, running: Bool, name: String?, served: Bool, written: Bool) -> TailnetFacts {
+    TailnetFacts(installed: installed, running: running, name: name, served: served, reached: served, written: written)
+}
+
+private let ready: TailnetFacts = tailnet(installed: true, running: true, name: "mac.tail.ts.net", served: true, written: true)
+
+@Test func eachMissingStepIsNamedInOrder() {
+    #expect(reach(engineUp: false, phone: nil) == .engineDown)
+    #expect(reach(engineUp: true, phone: nil) == .checking)
+    let none: TailnetFacts = tailnet(installed: false, running: false, name: nil, served: false, written: false)
+    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: none)) == .installTailscale)
+    let signedOut: TailnetFacts = tailnet(installed: true, running: false, name: nil, served: false, written: false)
+    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: signedOut)) == .signInTailscale)
+    let unserved: TailnetFacts = tailnet(installed: true, running: true, name: "m", served: false, written: true)
+    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: unserved)) == .setUpTailscale)
+    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: ready)) == .restartEngine)
+    let phone: PhoneFacts = PhoneFacts(addresses: ["https://mac.tail.ts.net/"], tailnet: ready)
+    #expect(reach(engineUp: true, phone: phone) == .ready(host: "https://mac.tail.ts.net"))
+}
+
+/// The link must be the text the engine's `GET /api/phone/pair-qr` draws (Python's `urlencode`), which Dot Next's
+/// `pairingStart` reads.
+@Test func linkIsTheEnginesText() {
+    #expect(
+        pairLink(host: "https://mac.tail.ts.net", code: "7KQ2M9XD")
+            == "dotnext://pair?host=https%3A%2F%2Fmac.tail.ts.net&code=7KQ2M9XD"
+    )
+    #expect(rawCode(shown: "7KQ2-M9XD") == "7KQ2M9XD")
+}
+
+@Test func countdownNeverGoesBelowZero() {
+    #expect(secondsLeft(expiresAt: 1_000, now: 400.5) == 599)
+    #expect(secondsLeft(expiresAt: 1_000, now: 1_200) == 0)
+    #expect(clockText(seconds: 545) == "9:05")
+    #expect(clockText(seconds: 600) == "10:00")
+}
+
+@Test func theNewPhoneIsFound() {
+    let first: PairedPhone = PairedPhone(id: "a", name: "Old", pairedAt: 1, lastUsedAt: nil)
+    let second: PairedPhone = PairedPhone(id: "b", name: "New", pairedAt: 2, lastUsedAt: nil)
+    #expect(newlyPaired(before: [first], after: [first, second]) == second)
+    #expect(newlyPaired(before: [first, second], after: [first, second]) == nil)
+    #expect(newlyPaired(before: [first, second], after: [first]) == nil)
+}
+
+@Test func portComesFromTheServerTable() {
+    #expect(enginePort(configText: "") == 8765)
+    #expect(enginePort(configText: "[server]\nport = 9000 # moved\n") == 9000)
+    #expect(enginePort(configText: "[browser]\nport = 9222\n[server]\nhost = \"127.0.0.1\"\n") == 8765)
+    #expect(enginePort(configText: "[server]\nport = 70000\n") == 8765)
+}
+
+@Test func wordsFollowTheMacsLanguage() {
+    #expect(words(languages: ["tr-TR", "en-US"]) == turkishWords)
+    #expect(words(languages: ["de-DE", "en-GB"]) == englishWords)
+    #expect(words(languages: ["fr-FR"]) == englishWords)
+}
+
+@Test func theEnginesAnswersDecode() throws {
+    let phones: PairedPhones = try JSONDecoder().decode(
+        PairedPhones.self,
+        from: Data(#"{"phones":[{"id":"p1","name":"iPhone","paired_at":1.5,"last_used_at":null}],"limit":5}"#.utf8)
+    )
+    #expect(phones.phones.first?.name == "iPhone")
+    let code: PairingCode = try JSONDecoder().decode(
+        PairingCode.self, from: Data(#"{"code":"7KQ2-M9XD","expires_at":1700.0}"#.utf8)
+    )
+    #expect(code.expiresAt == 1700)
+    let grants: GrantFacts = try JSONDecoder().decode(
+        GrantFacts.self,
+        from: Data(
+            #"{"program":"Dot","accessibility":true,"input_events":true,"screen_recording":false,"panes":["screen_recording"],"titles":{},"service":true,"service_problem":null}"#
+                .utf8
+        )
+    )
+    #expect(firstMissingPane(grants) == "screen_recording")
+}
+
+@Test func theHeaderCountsPhonesInWords() {
+    #expect(runningLine(words: turkishWords, phones: 0) == "Çalışıyor")
+    #expect(runningLine(words: turkishWords, phones: 1) == "Çalışıyor · 1 telefon")
+    #expect(runningLine(words: englishWords, phones: 3) == "Running · 3 phones")
+}
