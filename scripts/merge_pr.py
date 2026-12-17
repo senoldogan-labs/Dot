@@ -15,15 +15,14 @@ is red on macOS" says so (item 1899).
 
 The two UI workflows on GitHub hold a merge as the gate does (the owner's decision of 2026-12-09, replacing the
 night-only rule of 2026-12-06): the latest run of each of ios.yml and smoke-macos.yml for the pull request's head
-(:func:`ui_refusal`) must have completed and succeeded. A workflow starts for every pull request and runs its macOS
-jobs for the files its selection names (scripts/ui_ci.py), so a pull request that touches no iPhone or macOS-facing
-file has a run that is one Linux job, and a docs-only one is not held. browser.yml is not one of them: it runs at night
-and by hand, and the browser tests of a pull request are the Mac's, as the next paragraphs say; both must hold, the
-Mac's browser tests passing and the GitHub runs of the head succeeding. A run that is still going, red or cancelled
-refuses the merge; so does a head with no run of a workflow its files can reach (:func:`ui_ci.touches`; a head with
-none of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes
-to `tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged
-by this script (a fork's is never this automation's).
+(:func:`ui_refusal`) must have completed and succeeded. A workflow starts for every pull request and runs its macOS jobs
+for the files its selection names (scripts/ui_ci.py), so a pull request that touches no iPhone or macOS-facing file has
+a run that is one Linux job, and a docs-only one is not held. browser.yml is not one of them: it runs at night and by
+hand, and no browser test runs before a merge, as the next paragraphs say. A run that is still going, red or cancelled
+refuses the merge; so does a head with no run of a workflow its files can reach (:func:`ui_ci.touches`; a head with none
+of them needs none, as a pull request pushed before this rule has no run). A red job is fixed, or a flaky test goes to
+`tests/quarantine.toml` (scripts/quarantine.py); a draft or a fork's pull request runs no macOS job and is not merged by
+this script (a fork's is never this automation's).
 
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
@@ -66,19 +65,12 @@ prose alone (scripts/prose_ci.py) or still takes the fast lane for a fix of a re
 names red now, its `Local-checks:` line, fewer than 200 lines, no closed path), both read again here: a lane the gate
 granted at the push does not outlive the red it fixed.
 
-The browser tests the pull request can break run on this Mac, right before the merge (item 3040, the owner's decision of
-2026-12-09: night-only runs on GitHub let merges break `main` for days, and the Mac is faster). The pull request's head
-is checked out in a worktree of this clone, kept beside its git directory so that its environment is made once
-(`scripts/browser_local.py prepare` makes sure it has what the tests need: the interface tooling and Playwright's
-browsers; one merge at a time), and the test files its changed files can reach run on workers sized to
-this Mac, each with a throw-away `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR`, and `DOT_TAILSCALE` at a path that is
-not there (`scripts/browser_affected.py` picks the files: the map of the last full local run says which test files ran
-or read each changed file, and with no map a guess that errs toward more; what nothing places runs the whole suite).
-The time it took is printed. A pull request whose files no browser test can see (prose, item records, the iPhone app)
-skips it. A failing test refuses the merge: nothing is merged and the failed tests are named. The iPhone UI tests are
-not part of this, nor are the smoke tests on macOS: they stay on GitHub (ios.yml, smoke-macos.yml), and the merge waits
-for those runs first (above), so the Mac's time is spent only on a head GitHub passed. `main`'s whole browser suite is
-`uv run python scripts/browser_local.py full`, at night.
+No browser test runs before a merge (item 3190, the owner's decision of 2026-12-17, which ends the Mac's run of
+item 3040). The phone is Dot's only surface now, and the web interface and the Mac app take no new work; the run of the
+browser tests a change could reach took 27 minutes on the Mac for a pull request that changed one Mac file, at a load
+average of 32, and refused it on tests that were red on `main`. The whole browser suite still runs every night on
+GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone UI
+tests and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
 
 A successful workflow is not evidence that a selected job ran (item 3089). The selected desktop and engine
 jobs in the gate and the selected iPhone build and test parts must have their own successful conclusions. A smoke
@@ -89,7 +81,6 @@ Usage: uv run python scripts/merge_pr.py <number> <rebase|squash>
 Exit 0: merged. Exit 2: brought up to main, run it again once its checks pass. Exit 1: it cannot be merged as it stands.
 """
 
-import fcntl
 import importlib.util
 import json
 import re
@@ -105,8 +96,6 @@ _METHODS: tuple[str, ...] = ("rebase", "squash")
 MARGIN: timedelta = timedelta(minutes=15)
 # The gate's job a pull request that is prose alone, or takes the fast lane, skips.
 CHECKS_JOB: str = "checks"
-# The folder of the git directory that holds the worktree the browser tests run the pull request's head in.
-WORKTREE: str = "browser-tests-worktree"
 
 
 def _sibling(name: str) -> ModuleType:
@@ -122,7 +111,6 @@ def _sibling(name: str) -> ModuleType:
 main_macos_green: ModuleType = _sibling("main_macos_green")
 fast_lane: ModuleType = _sibling("fast_lane")
 prose_ci: ModuleType = _sibling("prose_ci")
-browser_local: ModuleType = _sibling("browser_local")
 ui_ci: ModuleType = _sibling("ui_ci")
 
 
@@ -600,39 +588,6 @@ def _changed_files(number: int) -> list[str]:
     ]
 
 
-def _checkout(head: str) -> Path:
-    """The worktree of this clone, kept beside its git directory so that its `.venv` and `node_modules` are made once,
-    at ``head`` (detached; whatever else is in it goes). The checkout the owner works in stays as it is."""
-    common: Path = Path(_run(["git", "rev-parse", "--git-common-dir"]).strip()).resolve()
-    path: Path = common / WORKTREE
-    if path.is_dir():
-        _run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", head])
-        _run(["git", "-C", str(path), "clean", "--quiet", "-fd"])
-    else:
-        _run(["git", "worktree", "add", "--detach", "--quiet", str(path), head])
-    return path
-
-
-def _browser_check(head: str, changed: list[str]) -> None:
-    """Run the browser tests ``changed`` can break, on this Mac, against the pull request's head (item 3040); a failure
-    refuses the merge. Merges share the worktree, so each holds an exclusive lock on a file in the git directory from
-    the checkout to the end of its tests: a second merge waits instead of swapping the files under the first's run."""
-    common: Path = Path(_run(["git", "rev-parse", "--git-common-dir"]).strip()).resolve()
-    with (common / f"{WORKTREE}.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            result = browser_local.run_selected(_checkout(head), changed)
-        except (browser_local.StepFailed, RuntimeError) as failed:
-            raise MergeRefused(f"the browser tests could not run: {failed}") from failed
-    if result is None:
-        return
-    print(browser_local.summary(result))
-    if not result.passed:
-        raise MergeRefused(
-            f"{len(result.failed)} browser tests failed on this Mac at {head[:12]}: " + ", ".join(result.failed[:10])
-        )
-
-
 def merge(number: int, method: str) -> int:
     """Merge the pull request ``number`` by ``method``, or bring it up to main; the script's exit code.
 
@@ -690,7 +645,6 @@ def merge(number: int, method: str) -> int:
         print(f"main changed {', '.join(shared)} since the checks of {head} began: brought up to main; merge again "
               "once its checks pass")  # fmt: skip
         return 2
-    _browser_check(head, changed)
     _run(["gh", "pr", "merge", str(number), f"--{method}", "--delete-branch", "--match-head-commit", head])
     print(f"merged pull request {number} at {head} ({method})")
     return 0

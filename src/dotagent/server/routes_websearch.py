@@ -101,176 +101,197 @@ class SearchTryView(FrozenModel):
     error: str | None
 
 
+def _needs(ctx: ServerContext, engine: SearchEngine) -> str | None:
+    """What ``engine`` lacks to answer now, or ``None``."""
+    config = ctx.runtime.config
+    if engine in SEARCH_KEYS and engine not in ctx.runtime.search_keys.keyed:
+        return "a key"
+    if engine == "ollama" and not ctx.runtime.search_key_present:
+        return f"the Ollama key ({config.providers.ollama.api_key_env}) in AI services"
+    if engine == "anthropic" and not ctx.runtime.anthropic_key_present:
+        return f"the Anthropic key ({config.providers.anthropic.api_key_env}) in AI services"
+    if engine == "anthropic" and parse_model_ref(config.models.search).provider != "anthropic":
+        return "an Anthropic model as [models] search"
+    if engine == "searxng" and not config.web.searxng_url:
+        return "a SearXNG address ([web] searxng_url in config.toml)"
+    if engine == "web_research" and not web_research_runs(ctx.runtime):
+        return "the web-research server, which is off or did not start (Settings › Connect apps)"
+    if engine == "browser" and not ctx.runtime.browser.human_like:
+        return "Dot's own browser (Settings › Browser)"
+    return None
+
+
+def _order_now(ctx: ServerContext) -> tuple[SearchEngine, ...]:
+    """The order web_search asks the engines in now: the owner's, or the auto ladder as it stands."""
+    keys = ctx.runtime.search_keys
+    if keys.order:
+        return keys.order
+    config = ctx.runtime.config
+    return search_ladder(
+        config.web.search_backend,
+        ctx.runtime.search_key_present,
+        config.web.anthropic_search if ctx.runtime.anthropic_key_present else None,
+        ctx.runtime.browser.human_like,
+        bool(config.web.searxng_url),
+        (),
+        keys.keyed,
+        web_research_runs(ctx.runtime),
+    )
+
+
+def _view_of(ctx: ServerContext, engine: SearchEngine, on: bool) -> SearchEngineView:
+    label, about = _ABOUT[engine]
+    name: str | None = SEARCH_KEYS.get(engine)
+    state: SecretState | None = secret_state(name) if name is not None else None
+    lacking: str | None = _needs(ctx, engine)
+    return SearchEngineView(
+        engine=engine,
+        label=label,
+        about=about,
+        on=on,
+        ready=lacking is None,
+        needs=lacking,
+        key_name=name,
+        key_source=None if state is None else state.source,
+        key_saved=False if state is None else state.saved,
+        key_tail="" if state is None else state.tail,
+    )
+
+
+def _view_now(ctx: ServerContext) -> WebSearchView:
+    order: tuple[SearchEngine, ...] = _order_now(ctx)
+    rest: tuple[SearchEngine, ...] = tuple(engine for engine in SEARCH_ENGINES if engine not in order)
+    return WebSearchView(
+        saved=bool(ctx.runtime.search_keys.order),
+        engines=(
+            *(_view_of(ctx, engine, True) for engine in order),
+            *(_view_of(ctx, engine, False) for engine in rest),
+        ),
+    )
+
+
+async def _set_order(ctx: ServerContext, request: SearchOrderRequest) -> WebSearchView:
+    if not request.order:
+        raise InvalidValueError("a search needs at least one engine", {"order": []})
+    try:
+        checked: list[SearchEngine] = WebConfig.model_validate(
+            {**ctx.runtime.config.web.model_dump(), "search_order": request.order}
+        ).search_order
+    except ValidationError as error:
+        raise InvalidValueError("an order names each engine once", {"order": list(request.order)}) from error
+    await asyncio.to_thread(set_search_order, config_path(), list(checked))
+    ctx.runtime.search_keys.order = tuple(checked)
+    log.info("search_order_set", order=list(checked))
+    return await asyncio.to_thread(_view_now, ctx)
+
+
+def _key_of(engine: SearchEngine) -> str:
+    name: str | None = SEARCH_KEYS.get(engine)
+    if name is None:
+        raise NotFoundError("this engine takes no key", {"engine": engine, "keyed": list(SEARCH_KEYS)})
+    return name
+
+
+async def _save_key(
+    ctx: ServerContext, writing: asyncio.Lock, engine: SearchEngine, request: KeyRequest
+) -> WebSearchView:
+    name: str = _key_of(engine)
+    async with writing:
+        await asyncio.to_thread(write_env_value, env_file_path(), name, request.value)
+    await ctx.runtime.search_keys.read_keyed()
+    log.info("search_key_saved", engine=engine, name=name)
+    return await asyncio.to_thread(_view_now, ctx)
+
+
+async def _remove_key(ctx: ServerContext, writing: asyncio.Lock, engine: SearchEngine) -> WebSearchView:
+    name: str = _key_of(engine)
+    async with writing:
+        removed: bool = await asyncio.to_thread(remove_env_value, env_file_path(), name)
+    if not removed:
+        raise NotFoundError("Dot's .env file has no entry for this key", {"name": name})
+    await ctx.runtime.search_keys.read_keyed()
+    log.info("search_key_removed", engine=engine, name=name)
+    return await asyncio.to_thread(_view_now, ctx)
+
+
+async def _try_engine(ctx: ServerContext, engine: SearchEngine) -> SearchTryView:
+    if engine == "browser":
+        raise InvalidValueError("the browser rung is tried by a search in a chat, as it opens Dot's window", {})
+    lacking: str | None = _needs(ctx, engine)
+    if lacking is not None:
+        return SearchTryView(engine=engine, ok=False, seconds=0.0, titles=(), error=f"It needs {lacking}.")
+    config = ctx.runtime.config
+    keys: dict[SearchEngine, str] = {}
+    name: str | None = SEARCH_KEYS.get(engine)
+    if name is not None:
+        found: str | None = await asyncio.to_thread(optional_secret, name)
+        if found is not None:
+            keys[engine] = found
+    ollama: str | None = (
+        await asyncio.to_thread(optional_secret, config.providers.ollama.api_key_env) if engine == "ollama" else None
+    )
+    relay: AnthropicSearch | None = None
+    if engine == "anthropic":
+        anthropic_key: str | None = await asyncio.to_thread(optional_secret, config.providers.anthropic.api_key_env)
+        if anthropic_key is not None:
+            relay = AnthropicSearch(api_key=anthropic_key, model=parse_model_ref(config.models.search).model)
+    attempts = engine_attempts(
+        ctx.runtime.web,
+        ollama,
+        relay,
+        None,
+        config.web.searxng_url or None,
+        keys,
+        web_research_search(ctx.runtime) if engine == "web_research" else None,
+    )
+    started: float = time.monotonic()
+    try:
+        hits: tuple[SearchHit, ...] = await attempts[engine](_TRY_QUERY, _TRY_RESULTS)
+    except WebError as error:
+        return SearchTryView(
+            engine=engine,
+            ok=False,
+            seconds=round(time.monotonic() - started, 2),
+            titles=(),
+            error=redact_secrets(error.message),
+        )
+    return SearchTryView(
+        engine=engine,
+        ok=True,
+        seconds=round(time.monotonic() - started, 2),
+        titles=tuple(hit.title for hit in hits[:_TRY_RESULTS]),
+        error=None,
+    )
+
+
 def websearch_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     # One change of the key file at a time, as Settings › AI services changes it.
     writing: asyncio.Lock = asyncio.Lock()
 
-    def needs(engine: SearchEngine) -> str | None:
-        """What ``engine`` lacks to answer now, or ``None``."""
-        config = ctx.runtime.config
-        if engine in SEARCH_KEYS and engine not in ctx.runtime.search_keys.keyed:
-            return "a key"
-        if engine == "ollama" and not ctx.runtime.search_key_present:
-            return f"the Ollama key ({config.providers.ollama.api_key_env}) in AI services"
-        if engine == "anthropic" and not ctx.runtime.anthropic_key_present:
-            return f"the Anthropic key ({config.providers.anthropic.api_key_env}) in AI services"
-        if engine == "anthropic" and parse_model_ref(config.models.search).provider != "anthropic":
-            return "an Anthropic model as [models] search"
-        if engine == "searxng" and not config.web.searxng_url:
-            return "a SearXNG address ([web] searxng_url in config.toml)"
-        if engine == "web_research" and not web_research_runs(ctx.runtime):
-            return "the web-research server, which is off or did not start (Settings › Connect apps)"
-        if engine == "browser" and not ctx.runtime.browser.human_like:
-            return "Dot's own browser (Settings › Browser)"
-        return None
-
-    def order_now() -> tuple[SearchEngine, ...]:
-        """The order web_search asks the engines in now: the owner's, or the auto ladder as it stands."""
-        keys = ctx.runtime.search_keys
-        if keys.order:
-            return keys.order
-        config = ctx.runtime.config
-        return search_ladder(
-            config.web.search_backend,
-            ctx.runtime.search_key_present,
-            config.web.anthropic_search if ctx.runtime.anthropic_key_present else None,
-            ctx.runtime.browser.human_like,
-            bool(config.web.searxng_url),
-            (),
-            keys.keyed,
-            web_research_runs(ctx.runtime),
-        )
-
-    def view_of(engine: SearchEngine, on: bool) -> SearchEngineView:
-        label, about = _ABOUT[engine]
-        name: str | None = SEARCH_KEYS.get(engine)
-        state: SecretState | None = secret_state(name) if name is not None else None
-        lacking: str | None = needs(engine)
-        return SearchEngineView(
-            engine=engine,
-            label=label,
-            about=about,
-            on=on,
-            ready=lacking is None,
-            needs=lacking,
-            key_name=name,
-            key_source=None if state is None else state.source,
-            key_saved=False if state is None else state.saved,
-            key_tail="" if state is None else state.tail,
-        )
-
-    def view_now() -> WebSearchView:
-        order: tuple[SearchEngine, ...] = order_now()
-        rest: tuple[SearchEngine, ...] = tuple(engine for engine in SEARCH_ENGINES if engine not in order)
-        return WebSearchView(
-            saved=bool(ctx.runtime.search_keys.order),
-            engines=(*(view_of(engine, True) for engine in order), *(view_of(engine, False) for engine in rest)),
-        )
-
     @router.get("/web/search")
     async def web_search_settings() -> WebSearchView:
         """The engines of web_search, in their order, and the off ones after them."""
-        return await asyncio.to_thread(view_now)
+        return await asyncio.to_thread(_view_now, ctx)
 
     @router.put("/web/search/order")
     async def set_order(request: SearchOrderRequest) -> WebSearchView:
-        """Keep ``order`` as the engines web_search asks, in turn, from the next search on; the config file keeps it as
-        ``[web] search_order``. An empty order is refused: a search must have an engine to ask."""
-        if not request.order:
-            raise InvalidValueError("a search needs at least one engine", {"order": []})
-        try:
-            checked: list[SearchEngine] = WebConfig.model_validate(
-                {**ctx.runtime.config.web.model_dump(), "search_order": request.order}
-            ).search_order
-        except ValidationError as error:
-            raise InvalidValueError("an order names each engine once", {"order": list(request.order)}) from error
-        await asyncio.to_thread(set_search_order, config_path(), list(checked))
-        ctx.runtime.search_keys.order = tuple(checked)
-        log.info("search_order_set", order=list(checked))
-        return await asyncio.to_thread(view_now)
-
-    def key_of(engine: SearchEngine) -> str:
-        name: str | None = SEARCH_KEYS.get(engine)
-        if name is None:
-            raise NotFoundError("this engine takes no key", {"engine": engine, "keyed": list(SEARCH_KEYS)})
-        return name
+        """Keep ``order`` as the engines web_search asks, in turn; an empty order is refused."""
+        return await _set_order(ctx, request)
 
     @router.post("/web/search/keys/{engine}")
     async def save_key(engine: SearchEngine, request: KeyRequest) -> WebSearchView:
-        """Save the key of a search API in Dot's ``.env`` file; it holds from the next search on."""
-        name: str = key_of(engine)
-        async with writing:
-            await asyncio.to_thread(write_env_value, env_file_path(), name, request.value)
-        await ctx.runtime.search_keys.read_keyed()
-        log.info("search_key_saved", engine=engine, name=name)
-        return await asyncio.to_thread(view_now)
+        """Save the key of a search API in Dot's ``.env`` file; it holds from the next search on, never sent back."""
+        return await _save_key(ctx, writing, engine, request)
 
     @router.delete("/web/search/keys/{engine}")
     async def remove_key(engine: SearchEngine) -> WebSearchView:
-        """Remove the key Dot's ``.env`` file holds for a search API. A key from the environment or the Keychain is not
-        Dot's to remove: 404."""
-        name: str = key_of(engine)
-        async with writing:
-            removed: bool = await asyncio.to_thread(remove_env_value, env_file_path(), name)
-        if not removed:
-            raise NotFoundError("Dot's .env file has no entry for this key", {"name": name})
-        await ctx.runtime.search_keys.read_keyed()
-        log.info("search_key_removed", engine=engine, name=name)
-        return await asyncio.to_thread(view_now)
+        """Remove the key Dot's ``.env`` file holds; an environment or Keychain key is not Dot's: 404."""
+        return await _remove_key(ctx, writing, engine)
 
     @router.post("/web/search/try/{engine}")
     async def try_engine(engine: SearchEngine) -> SearchTryView:
-        """Ask ``engine`` one search, as web_search would, and say what came back: a few titles, or why it failed (a
-        search API counts it against the key's allowance). Not the browser rung, which opens a window."""
-        if engine == "browser":
-            raise InvalidValueError("the browser rung is tried by a search in a chat, as it opens Dot's window", {})
-        lacking: str | None = needs(engine)
-        if lacking is not None:
-            return SearchTryView(engine=engine, ok=False, seconds=0.0, titles=(), error=f"It needs {lacking}.")
-        config = ctx.runtime.config
-        keys: dict[SearchEngine, str] = {}
-        name: str | None = SEARCH_KEYS.get(engine)
-        if name is not None:
-            found: str | None = await asyncio.to_thread(optional_secret, name)
-            if found is not None:
-                keys[engine] = found
-        ollama: str | None = (
-            await asyncio.to_thread(optional_secret, config.providers.ollama.api_key_env)
-            if engine == "ollama"
-            else None
-        )
-        relay: AnthropicSearch | None = None
-        if engine == "anthropic":
-            anthropic_key: str | None = await asyncio.to_thread(optional_secret, config.providers.anthropic.api_key_env)
-            if anthropic_key is not None:
-                relay = AnthropicSearch(api_key=anthropic_key, model=parse_model_ref(config.models.search).model)
-        attempts = engine_attempts(
-            ctx.runtime.web,
-            ollama,
-            relay,
-            None,
-            config.web.searxng_url or None,
-            keys,
-            web_research_search(ctx.runtime) if engine == "web_research" else None,
-        )
-        started: float = time.monotonic()
-        try:
-            hits: tuple[SearchHit, ...] = await attempts[engine](_TRY_QUERY, _TRY_RESULTS)
-        except WebError as error:
-            return SearchTryView(
-                engine=engine,
-                ok=False,
-                seconds=round(time.monotonic() - started, 2),
-                titles=(),
-                error=redact_secrets(error.message),
-            )
-        return SearchTryView(
-            engine=engine,
-            ok=True,
-            seconds=round(time.monotonic() - started, 2),
-            titles=tuple(hit.title for hit in hits[:_TRY_RESULTS]),
-            error=None,
-        )
+        """Ask ``engine`` one search, as web_search would, and say what came back; not the browser rung."""
+        return await _try_engine(ctx, engine)
 
     return router
