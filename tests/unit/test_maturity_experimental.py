@@ -49,13 +49,6 @@ EXPERIMENTAL: dict[str, Place] = {
         "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
     ),
     "Railway connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Google Ads connector (item 2147)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Google Analytics 4 connector (item 2147)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
-    ),
-    "Google Search Console connector (item 2147)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
-    ),
     "Charts and product cards (`show_cards`, items 1967 and 2123)": Place(
         "docs/phone.md", "src/dotagent/server/static/js/chatcardchart.js"
     ),

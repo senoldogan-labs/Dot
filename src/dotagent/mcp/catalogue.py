@@ -350,60 +350,6 @@ def _adc_setup(apis: str, scope: str, extra: str) -> str:
 
 MCP_SERVICES: tuple[McpService, ...] = (
     McpService(
-        id="google-ads",
-        name="Google Ads",
-        does="Read advertising cost and conversions from your Google Ads accounts.",
-        command="uvx",
-        args=("--from", "google-ads-mcp==0.0.6", "google-ads-mcp"),
-        env={
-            "GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}",
-            _ADS_TOOLS_CONFIG: str(_ADS_READ_ONLY),
-        },
-        secrets=_adc_file(_ADS_GUIDE),
-        setup=_adc_setup(
-            "the Google Ads API",
-            "adwords",
-            "Use a read-only Ads user. For production accounts, give the Cloud project Explorer API access or "
-            "higher. Dot enables reporting tools only.",
-        ),
-        allow=("list_accessible_customers", "search", "get_resource_metadata"),
-    ),
-    McpService(
-        id="google-analytics",
-        name="Google Analytics 4",
-        does="Read GA4 traffic, key events and the Google Ads accounts tied to a property.",
-        command="uvx",
-        args=("--from", "analytics-mcp==1.1.0", "analytics-mcp"),
-        env={"GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}", "ANALYTICS_MCP_ALLOW_WRITE": "false"},
-        secrets=_adc_file(_ANALYTICS_GUIDE),
-        setup=_adc_setup(
-            "the Google Analytics Admin API and Data API",
-            "analytics.readonly",
-            "Give the signed-in Google account Viewer access to the GA4 property.",
-        ),
-        allow=(
-            "get_account_summaries",
-            "get_property_details",
-            "list_google_ads_links",
-            "list_key_events",
-            "run_report",
-        ),
-    ),
-    McpService(
-        id="google-search-console",
-        name="Google Search Console",
-        does="Read Google Search clicks, impressions, top queries and top pages.",
-        command=sys.executable,
-        args=SEARCH_CONSOLE_ARGS,
-        env={"GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}", "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "true"},
-        secrets=_adc_file(_SEARCH_CONSOLE_GUIDE),
-        setup=_adc_setup(
-            "the Search Console API",
-            "webmasters.readonly",
-            "Give the signed-in Google account read access to the Search Console property.",
-        ),
-    ),
-    McpService(
         id="notion",
         name="Notion",
         does="Search, read and write your Notion pages and databases.",

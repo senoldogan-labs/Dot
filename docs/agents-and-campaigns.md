@@ -207,7 +207,7 @@ a third party's, so **Use template** makes its bot with the actions its card lis
 2242): the files, notes, plans and drafts every template names; the web's tools when its words read the web; Dot's
 Chrome for Slack, X, LinkedIn and Reddit; `mail_search`, `mail_read` and `mail_draft` for Gmail and `calendar_events`
 for Google Calendar (the accounts signed in to Dot); never the shell, a terminal, AppleScript or the desktop. A service
-Dot reaches as a connector (GitHub, Notion, Google Drive and Docs, Search Console, Stripe) names no action: its card's
+Dot reaches as a connector (GitHub, Notion, Google Drive and Docs, Stripe) names no action: its card's
 **Needs** says it, and a run of the bot uses it when you pick that connector for a message. You give the bot more on its
 page. The bot keeps where its words came from (`source`, the file's address). The API: `GET
 /api/agent-templates/catalogue` (each with its `category` and its `source`: collection, repo, path, commit, author,
