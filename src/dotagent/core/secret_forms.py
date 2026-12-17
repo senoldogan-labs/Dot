@@ -9,10 +9,13 @@ imports nothing of Dot's, so that the core and the vault can both use it."""
 import base64
 import html
 import json
+import re
 import string
 from collections.abc import Iterable
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
+
+PHONE_KEY_PATTERN: re.Pattern[str] = re.compile(r"phone\.([0-9a-f]{12})\.([A-Za-z0-9_-]{43})")
 
 # What a browser leaves as it is when it writes a form's field into an address (the URL standard's form encoding).
 _FORM_KEPT: frozenset[str] = frozenset(string.ascii_letters + string.digits + "*-._")
