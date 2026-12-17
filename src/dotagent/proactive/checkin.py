@@ -86,11 +86,14 @@ class CheckinRequest(FrozenModel):
 
 
 class CheckinView(FrozenModel):
-    """The check-in as its card shows it."""
+    """The check-in as its card shows it. ``custom`` says that its schedule fires at a time the card cannot show (it was
+    changed in the list), which saving the card replaces, as the brief's card says of its own."""
 
     enabled: bool
     time: str
     days: BriefDays
+    custom: bool
+    cron: str | None
     zone: str
     schedule_id: str | None
     next_local: str | None
@@ -134,6 +137,8 @@ async def checkin_view(runtime: Runtime) -> CheckinView:
             enabled=False,
             time=state.time,
             days=state.days,
+            custom=False,
+            cron=None,
             zone=runtime.schedule_zone.key,
             schedule_id=None,
             next_local=None,
@@ -147,6 +152,8 @@ async def checkin_view(runtime: Runtime) -> CheckinView:
         enabled=record.enabled,
         time=state.time if parsed is None else parsed[0],
         days=state.days if parsed is None else parsed[1],
+        custom=parsed is None,
+        cron=record.cron,
         zone=zone.key,
         schedule_id=record.id,
         next_local=None if record.next_run_at is None or not record.enabled else format_local(record.next_run_at, zone),
