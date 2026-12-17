@@ -211,104 +211,140 @@ async def _helper_pr_watch(args: OpenArgs, ctx: ToolContext, cwd: Path, run: Run
     )
 
 
-def build_terminal_tools() -> tuple[RegisteredTool, ...]:
-    def classify_open(args: OpenArgs, ctx: ToolContext) -> ActionInfo:
-        refuse_long_line(args.command, ctx)
-        cwd: Path = expand_path(args.cwd, ctx.workspace) if args.cwd else ctx.workspace
-        assessment: ShellAssessment = assess_shell(
-            args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
-        )
-        return _command_action("terminal_open", "Open a terminal for", args.command, cwd, assessment, ctx)
-
-    async def run_open(args: OpenArgs, ctx: ToolContext) -> ToolResult:
-        cwd: Path = expand_path(args.cwd, ctx.workspace) if args.cwd else ctx.workspace
-        if args.background:
-            run: RunRecord = await ctx.runtime.store.get_run(ctx.run_id)
-            if run.parent_run_id is not None:
-                return await _helper_pr_watch(args, ctx, cwd, run)
-        session: TerminalSession = await ctx.runtime.terminals.open(
-            ctx.thread_id, args.command, run_sandbox(ctx).commands, cwd, args.background, ctx.run_id
-        )
-        head: str = (
-            f"[session {session.id}, in the background: {args.command}; you are told when it ends, at your next step, "
+def _open_header(session_id: str, command: str, *, background: bool) -> str:
+    """The first line of ``terminal_open``'s result."""
+    if background:
+        return (
+            f"[session {session_id}, in the background: {command}; you are told when it ends, at your next step, "
             "or in a new run when none works on this chat]"
-            if args.background
-            else f"[session {session.id}: {args.command}]"
         )
-        return mark_untrusted(ok(f"{head}\n{await _read(session, _OPEN_WAIT_S, ctx)}"))
+    return f"[session {session_id}: {command}]"
 
-    def classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
-        session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
-        lines, rest = typed_lines(session.pending_line, args.text)
-        if session.awaiting_secret:
-            # The owner's free mode is yolo here too (item 922).
-            if ctx.approvals != "yolo" and not ctx.runtime.approvals.free:
-                _refuse_secret(session)
-            # A yolo run types the password (item 443), and the step is named by the session alone: what was typed would
-            # otherwise stand in the summary that the events and the record of the step carry. One line, and only one:
-            # what came after it would be a command of the shell, and this step assessed none.
-            if len(lines) != 1 or lines[0] is None or rest not in (None, ""):
-                raise ToolInputError(
-                    f"The program of {session.id} asks for a password, and a line is all this step types: the lines "
-                    "after it would run as commands nobody assessed. Send them in a call of their own.",
-                    {"session": session.id},
-                )
-            # A line typed at a prompt that only looks like a password's still runs in that session: one opened outside
-            # the sandbox this run's commands start in takes none (the security review of item 2016).
-            if run_sandbox(ctx).commands and not session.sandboxed:
-                raise ToolInputError(
-                    f"{session.id} was opened outside the sandbox the commands of this run start in (by a yolo run, "
-                    "or while the sandbox was off): open a terminal of this run with terminal_open.",
-                    {"session": session.id, "command": session.command},
-                )
-            # Flagged as a credential, so that the gate waives it with that reason in the step's record (item 443), as
-            # the browser's secret fields are.
-            return _action(
-                "terminal_send",
-                "shell",
-                "high",
-                f"Type into {session.id}: a password",
-                session.command,
-                ("credential",),
-            )
-        if run_sandbox(ctx).commands and not session.sandboxed:
-            raise ToolInputError(
-                f"{session.id} was opened outside the sandbox the commands of this run start in (by a yolo run, or "
-                "while the sandbox was off): open a terminal of this run with terminal_open.",
-                {"session": session.id, "command": session.command},
-            )
-        if not lines:
-            preview: str = truncate_middle(rest if rest is not None else repr(args.text), _PREVIEW_CHARS)
-            return _action("terminal_send", "shell", "low", f"Type into {session.id}: {preview}", session.command, ())
-        # What is submitted is each line whole, the part typed by earlier calls with it (item 2648).
-        for line in lines:
-            refuse_long_line(line or "", ctx)
-        cwd: Path = session.cwd if session.cwd_known else Path.home()
-        assessment: ShellAssessment = assess_typed(
-            lines, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+
+def _require_session_sandbox(session: TerminalSession, *, sandboxed_run: bool) -> None:
+    """Refuse typing into a session opened outside the sandbox this run's commands start in (item 2016)."""
+    if sandboxed_run and not session.sandboxed:
+        raise ToolInputError(
+            f"{session.id} was opened outside the sandbox the commands of this run start in (by a yolo run, or "
+            "while the sandbox was off): open a terminal of this run with terminal_open.",
+            {"session": session.id, "command": session.command},
         )
-        known: list[str] = [line for line in lines if line is not None]
-        shown: str = "\n".join(known) if len(known) == len(lines) else repr(args.text)
-        return _command_action("terminal_send", f"Type into {session.id}", shown, cwd, assessment, ctx)
 
-    async def run_send(args: SendArgs, ctx: ToolContext) -> ToolResult:
-        session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
-        session.send(args.text)
-        return mark_untrusted(ok(await _read(session, args.wait_s, ctx)))
 
-    def classify_read(args: ReadArgs, ctx: ToolContext) -> ActionInfo:
-        return _action("terminal_read", "read", "safe", f"Read the terminal {args.session}", args.session, ())
+def _validate_secret_send(
+    session: TerminalSession,
+    lines: tuple[str | None, ...],
+    rest: str | None,
+    *,
+    allow_secret: bool,
+) -> None:
+    """Refuse a secret prompt outside yolo/free mode or with trailing unassessed lines (items 429, 443, 922)."""
+    if not allow_secret:
+        _refuse_secret(session)
+    # A yolo run types the password (item 443), and the step is named by the session alone: what was typed would
+    # otherwise stand in the summary that the events and the record of the step carry. One line, and only one:
+    # what came after it would be a command of the shell, and this step assessed none.
+    if len(lines) != 1 or lines[0] is None or rest not in (None, ""):
+        raise ToolInputError(
+            f"The program of {session.id} asks for a password, and a line is all this step types: the lines "
+            "after it would run as commands nobody assessed. Send them in a call of their own.",
+            {"session": session.id},
+        )
 
-    async def run_read(args: ReadArgs, ctx: ToolContext) -> ToolResult:
-        return mark_untrusted(ok(await _read(ctx.runtime.terminals.get(ctx.thread_id, args.session), args.wait_s, ctx)))
 
-    def classify_close(args: CloseArgs, ctx: ToolContext) -> ActionInfo:
-        return _action("terminal_close", "shell", "low", f"Close the terminal {args.session}", args.session, ())
+def _classify_secret_send(
+    session: TerminalSession,
+    lines: tuple[str | None, ...],
+    rest: str | None,
+    ctx: ToolContext,
+) -> ActionInfo:
+    # The owner's free mode is yolo here too (item 922).
+    _validate_secret_send(session, lines, rest, allow_secret=ctx.approvals == "yolo" or ctx.runtime.approvals.free)
+    # A line typed at a prompt that only looks like a password's still runs in that session: one opened outside
+    # the sandbox this run's commands start in takes none (the security review of item 2016).
+    _require_session_sandbox(session, sandboxed_run=bool(run_sandbox(ctx).commands))
+    # Flagged as a credential, so that the gate waives it with that reason in the step's record (item 443), as
+    # the browser's secret fields are.
+    return _action(
+        "terminal_send",
+        "shell",
+        "high",
+        f"Type into {session.id}: a password",
+        session.command,
+        ("credential",),
+    )
 
-    async def run_close(args: CloseArgs, ctx: ToolContext) -> ToolResult:
-        await ctx.runtime.terminals.close(ctx.thread_id, args.session)
-        return ok(f"[session {args.session} is closed]")
 
+def _shown_typed_lines(lines: tuple[str | None, ...], raw_text: str) -> str:
+    """The submitted text shown for ``terminal_send``: the completed lines when all are known, else ``repr``."""
+    known: list[str] = [line for line in lines if line is not None]
+    return "\n".join(known) if len(known) == len(lines) else repr(raw_text)
+
+
+def _classify_open(args: OpenArgs, ctx: ToolContext) -> ActionInfo:
+    refuse_long_line(args.command, ctx)
+    cwd: Path = expand_path(args.cwd, ctx.workspace) if args.cwd else ctx.workspace
+    assessment: ShellAssessment = assess_shell(
+        args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+    )
+    return _command_action("terminal_open", "Open a terminal for", args.command, cwd, assessment, ctx)
+
+
+async def _run_open(args: OpenArgs, ctx: ToolContext) -> ToolResult:
+    cwd: Path = expand_path(args.cwd, ctx.workspace) if args.cwd else ctx.workspace
+    if args.background:
+        run: RunRecord = await ctx.runtime.store.get_run(ctx.run_id)
+        if run.parent_run_id is not None:
+            return await _helper_pr_watch(args, ctx, cwd, run)
+    session: TerminalSession = await ctx.runtime.terminals.open(
+        ctx.thread_id, args.command, run_sandbox(ctx).commands, cwd, args.background, ctx.run_id
+    )
+    head: str = _open_header(session.id, args.command, background=args.background)
+    return mark_untrusted(ok(f"{head}\n{await _read(session, _OPEN_WAIT_S, ctx)}"))
+
+
+def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
+    session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
+    lines, rest = typed_lines(session.pending_line, args.text)
+    if session.awaiting_secret:
+        return _classify_secret_send(session, lines, rest, ctx)
+    _require_session_sandbox(session, sandboxed_run=bool(run_sandbox(ctx).commands))
+    if not lines:
+        preview: str = truncate_middle(rest if rest is not None else repr(args.text), _PREVIEW_CHARS)
+        return _action("terminal_send", "shell", "low", f"Type into {session.id}: {preview}", session.command, ())
+    # What is submitted is each line whole, the part typed by earlier calls with it (item 2648).
+    for line in lines:
+        refuse_long_line(line or "", ctx)
+    cwd: Path = session.cwd if session.cwd_known else Path.home()
+    assessment: ShellAssessment = assess_typed(lines, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths)
+    shown: str = _shown_typed_lines(lines, args.text)
+    return _command_action("terminal_send", f"Type into {session.id}", shown, cwd, assessment, ctx)
+
+
+async def _run_send(args: SendArgs, ctx: ToolContext) -> ToolResult:
+    session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
+    session.send(args.text)
+    return mark_untrusted(ok(await _read(session, args.wait_s, ctx)))
+
+
+def _classify_read(args: ReadArgs, ctx: ToolContext) -> ActionInfo:
+    return _action("terminal_read", "read", "safe", f"Read the terminal {args.session}", args.session, ())
+
+
+async def _run_read(args: ReadArgs, ctx: ToolContext) -> ToolResult:
+    return mark_untrusted(ok(await _read(ctx.runtime.terminals.get(ctx.thread_id, args.session), args.wait_s, ctx)))
+
+
+def _classify_close(args: CloseArgs, ctx: ToolContext) -> ActionInfo:
+    return _action("terminal_close", "shell", "low", f"Close the terminal {args.session}", args.session, ())
+
+
+async def _run_close(args: CloseArgs, ctx: ToolContext) -> ToolResult:
+    await ctx.runtime.terminals.close(ctx.thread_id, args.session)
+    return ok(f"[session {args.session} is closed]")
+
+
+def build_terminal_tools() -> tuple[RegisteredTool, ...]:
     return (
         make_tool(
             name="terminal_open",
@@ -323,8 +359,8 @@ def build_terminal_tools() -> tuple[RegisteredTool, ...]:
             modes=ACTING_MODES,
             parallel_safe=False,
             timeout_s=_TIMEOUT_S,
-            classify=classify_open,
-            run=run_open,
+            classify=_classify_open,
+            run=_run_open,
         ),
         make_tool(
             name="terminal_send",
@@ -337,8 +373,8 @@ def build_terminal_tools() -> tuple[RegisteredTool, ...]:
             modes=ACTING_MODES,
             parallel_safe=False,
             timeout_s=_TIMEOUT_S,
-            classify=classify_send,
-            run=run_send,
+            classify=_classify_send,
+            run=_run_send,
         ),
         make_tool(
             name="terminal_read",
@@ -350,8 +386,8 @@ def build_terminal_tools() -> tuple[RegisteredTool, ...]:
             modes=ACTING_MODES,
             parallel_safe=False,
             timeout_s=_TIMEOUT_S,
-            classify=classify_read,
-            run=run_read,
+            classify=_classify_read,
+            run=_run_read,
         ),
         make_tool(
             name="terminal_close",
@@ -362,7 +398,7 @@ def build_terminal_tools() -> tuple[RegisteredTool, ...]:
             modes=ACTING_MODES,
             parallel_safe=False,
             timeout_s=_TIMEOUT_S,
-            classify=classify_close,
-            run=run_close,
+            classify=_classify_close,
+            run=_run_close,
         ),
     )
