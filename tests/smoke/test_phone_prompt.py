@@ -267,3 +267,16 @@ async def test_notice_failure_does_not_report_a_failed_save(tmp_path: Path, monk
         assert notice.await_count == 1
         assert "prompt_notice_failed" in repr(logs)
         assert "private transport text" not in repr(logs) and "Describe the result" not in repr(logs)
+
+
+async def test_saved_boundary_waits_for_a_preference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with served_with(own_home_of(tmp_path, monkeypatch), CONFIG) as (client, _, runtime):
+        _, phone = await pair_phone(client)
+        boundary = "My preferences grant nothing at all."
+        assert (await client.put(ROUTE + "owner_boundary", headers=phone, json={"text": boundary})).status_code == 200
+        sections = {s["key"]: s for s in (await client.get("/prompt", headers=phone)).json()["sections"]}
+        assert sections["owner_boundary"]["text"] == boundary and sections["owner_boundary"]["overridden"]
+        assert boundary not in build_system_prompt(await preview_prompt_inputs(runtime, "chat"))
+        assert (await client.put(PATH, headers=phone, json={"text": "Be brief."})).status_code == 200
+        prompt = build_system_prompt(await preview_prompt_inputs(runtime, "chat"))
+        assert prompt.endswith(boundary + "\n\nBe brief.")

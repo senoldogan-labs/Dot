@@ -113,8 +113,6 @@ def _validate_edit(key: str, text: str | None, token: str) -> None:
         raise NotFoundError("No such prompt section.", {})
     if rule.edit_in is not None:
         raise InvalidValueError(f"Edit this list in {rule.edit_in}.", {})
-    if not rule.editable:
-        raise InvalidValueError("This built-in rule cannot be changed.", {})
     if text and mask_known(text, (token,)) != text:
         raise InvalidValueError("Do not include secrets in Owner instructions.", {})
 

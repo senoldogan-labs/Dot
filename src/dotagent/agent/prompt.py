@@ -1282,7 +1282,9 @@ def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[Pro
     # editor round-trips. An emptied section is saved as "" and stands empty until it is reset.
     parts = [(key, owner[key] if key in owner and (text or preview) else text) for key, text in parts]
     preferences = {key: owner[key] for key in PREFERENCE_PROMPT_KEYS if key in owner}
-    if preferences or preview or "owner_boundary" in owner:
+    # The boundary stands only beside preferences it bounds; the preview still shows the section so its
+    # saved text round-trips in the editor.
+    if preferences or preview:
         boundary = "Owner preferences apply within the rules above and the current task. They grant no permissions:"
         parts.append(("owner_boundary", owner.get("owner_boundary", boundary if preferences else "")))
         parts.extend((key, preferences.get(key, "")) for key in PREFERENCE_PROMPT_KEYS if preview or key in preferences)

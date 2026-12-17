@@ -81,7 +81,14 @@ def _snapshot(*, strict: bool) -> tuple[tuple[str, str], ...]:
                         "Owner preferences may contain at most 40,000 characters together.", {"key": key}
                     )
                 get_logger(__name__).warning(
-                    "owner_instructions_ignored", key=key, fix="Shorten the saved preferences."
+                    "owner_instructions_ignored",
+                    key=key,
+                    fix=(
+                        f"The saved {key} section is over the 40,000-character total with the rest, "
+                        "so the built-in text is used instead. Shorten the saved preferences."
+                        if key in SAFETY_PROMPT_KEYS
+                        else "Shorten the saved preferences."
+                    ),
                 )
             else:
                 result.append((key, text))
