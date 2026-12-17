@@ -91,8 +91,9 @@ jobs:
       ${{ github.event_name != 'pull_request' || (needs.select.outputs.run == 'true'
       && github.event.pull_request.head.repo.full_name == github.repository) }}
     # Dot's own Mac (item 3214): a cloud Mac mini that runs one job at a time on a fresh, single-use runner as a user that
-    # holds no credentials, so the account's five GitHub macOS runners are left to ios.yml. A fork's pull request runs
-    # no job here (the `if` above), and the repository asks the owner to approve outside contributors' runs.
+    # holds no credentials, then resets and reboots, so the account's five GitHub macOS runners are left to ios.yml. The
+    # runner exists only while a job from this repository waits and no fork's job asks for it (roadmap/3214.md); the
+    # `if` above only keeps this workflow from asking for it for a fork.
     runs-on: [self-hosted, macOS, ARM64, dot-mac]
     timeout-minutes: 60
     env:
