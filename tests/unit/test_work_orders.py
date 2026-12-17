@@ -643,6 +643,75 @@ async def test_the_follow_up_sends_to_review_what_lost_its_run_or_ran_past_its_t
     assert any("Finished late." in note for _, note, _ in desk.runs.told)
 
 
+async def test_a_stale_follow_up_does_not_take_back_an_order_the_lead_escalated(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3074: the follow-up read an overdue order as working, and the lead's turn judged it meanwhile (its attempt
+    ended, then the lead escalated it to the owner). The sweep, which re-read the order's status and took it as the
+    state to move from, moved it from ``escalated`` back to ``in_review`` with an overdue note: the owner's turn was
+    gone, and the lead was told of a stuck order. The order stays as the lead made it, with nothing told."""
+    agent: AgentRecord = await _agent(desk.store)
+    late: WorkOrderRecord = await desk.desk.assign(
+        desk.lead, "task", agent, "Late", "Brief.", "Done.", 1.0, None, False
+    )
+    desk.runs.live.add(late.run_ids[0])
+    real = desk.desk._last_run
+
+    async def held(order: WorkOrderRecord) -> RunRecord | None:
+        # The lead's verdict lands while the sweep holds the order it read.
+        await desk.store.move_work_order(order.id, "in_review", ("working",), note="attempt 1 ended as done")
+        await desk.desk.review(
+            desk.lead,
+            "task",
+            await desk.store.get_work_order(order.id),
+            "escalate",
+            "Needs your say.",
+            "",
+            None,
+            False,
+        )
+        return await real(order)
+
+    monkeypatch.setattr(desk.desk, "_last_run", held)
+    await desk.desk.follow_up((late.due_at or 0.0) + 10, 0.0)
+    kept: WorkOrderRecord = await desk.store.get_work_order(late.id)
+    assert kept.status == "escalated", kept
+    assert "past its due time" not in kept.note
+    assert not any("past its due time" in note for _, note, _ in desk.runs.told)
+    # The next look leaves an escalated order alone as well.
+    monkeypatch.undo()
+    await desk.desk.follow_up((late.due_at or 0.0) + 20, 0.0)
+    assert (await desk.store.get_work_order(late.id)).status == "escalated"
+
+
+async def test_a_move_made_from_an_old_read_changes_nothing_once_the_order_was_written(desk: _Desk) -> None:
+    """Item 3074: a move may be tied to the revision of the order the caller read; one written since (a note, an
+    attempt, the lead's verdict) is left as it is, and the order read again moves."""
+    agent: AgentRecord = await _agent(desk.store)
+    order: WorkOrderRecord = await _assign(desk, agent)
+    await desk.store.move_work_order(order.id, "working", ("working",), note="the lead looked")
+    assert await desk.store.move_work_order(order.id, "in_review", ("working",), revision=order.updated_at) is None
+    assert (await desk.store.get_work_order(order.id)).status == "working"
+    current: WorkOrderRecord = await desk.store.get_work_order(order.id)
+    moved: WorkOrderRecord | None = await desk.store.move_work_order(
+        order.id, "in_review", ("working",), revision=current.updated_at
+    )
+    assert moved is not None and moved.status == "in_review"
+
+
+async def test_the_follow_up_never_takes_an_escalated_order_back_to_review(desk: _Desk) -> None:
+    """Item 3074: an escalated order is the owner's; sending it to review with the order as it was read leaves it."""
+    agent: AgentRecord = await _agent(desk.store)
+    order: WorkOrderRecord = await _assign(desk, agent)
+    escalated: WorkOrderRecord | None = await desk.store.move_work_order(
+        order.id, "escalated", ("working",), note="the lead's turn"
+    )
+    assert escalated is not None
+    await desk.desk._to_review(escalated, "its run is not found", False, None)
+    assert (await desk.store.get_work_order(order.id)).status == "escalated"
+    assert not desk.runs.told
+
+
 async def test_an_order_whose_run_never_started_is_sent_to_review_after_a_while(desk: _Desk) -> None:
     agent: AgentRecord = await _agent(desk.store)
     stuck: WorkOrderRecord = await desk.store.add_work_order(

@@ -43,12 +43,13 @@ class Rig:
         self.queue_moved: AsyncMock = AsyncMock()
 
     async def settle(self) -> None:
-        """Let the writer take what was fed."""
-        for _ in range(20):
-            await asyncio.sleep(0)
-            if self.chat._queue.empty() and not self.chat._lock.locked():
-                break
-        await asyncio.sleep(0.05)
+        """Wait for the writer to take the batch and release it after its last store write."""
+        async with asyncio.timeout(5):
+            while True:
+                async with self.chat._lock:
+                    if self.chat._queue.empty():
+                        return
+                await asyncio.sleep(0)
 
     def heard(self) -> list[EventRecord]:
         return self.feed.waiting()
@@ -218,8 +219,13 @@ async def test_the_end_of_the_call_ends_the_open_run(rig: Rig) -> None:
 
 async def test_feeding_the_chat_never_waits_for_it() -> None:
     """The call's captions go to the page first and to the chat beside it: a chat whose store is stuck holds nothing."""
-    slow: AsyncMock = AsyncMock(side_effect=lambda *_: asyncio.sleep(30))
-    manager: Mock = Mock(spec=RunManager, open_spoken=slow)
+    writing: asyncio.Event = asyncio.Event()
+
+    async def stalled_open(_thread: str, _words: str) -> RunRecord:
+        writing.set()
+        return await asyncio.Future[RunRecord]()
+
+    manager: Mock = Mock(spec=RunManager, open_spoken=stalled_open)
     chat: TalkChat = TalkChat(manager, Mock(), Mock(spec=EventBus), "chat")
     chat.start()
     try:
@@ -228,6 +234,7 @@ async def test_feeding_the_chat_never_waits_for_it() -> None:
             chat.feed(caption("user", f"word {index}"))
             chat.feed({"type": "speech", "phase": "start", "id": index})
         assert time.monotonic() - started < 0.1
+        await asyncio.wait_for(writing.wait(), 3)
         # A task the voice hands over waits no longer than its bound for a chat that does not answer.
         waited: float = time.monotonic()
         await chat.hand_over()

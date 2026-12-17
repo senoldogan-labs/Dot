@@ -11,7 +11,9 @@ reach. For each test file, from the setup of its first test to the start of the 
   reaches the tests that read the folder;
 - ``children``: whether it started a Python process or ``dotx`` (whose code this process cannot see), and whether it
   started ``git`` in the repository (which reads files no audit event names);
-- ``seconds``: the time its tests took, to deal the selected files to shards.
+- ``seconds``: the time its tests took, to deal the selected files to shards;
+- ``ran``: whether any test of the file reached its body. A file only collected (it needs macOS, or its tests
+  were left out here) traces nothing a test does, and the selection treats it by what it imports (item 3076).
 
 A file read while a test file is collected (a module-level read of a workflow or a schema) is the test file's read
 too. A file read outside every test and every test file's collection (a conftest's import, a plugin) goes to the run's
@@ -67,6 +69,7 @@ class FileRecord:
     python_child: bool = False
     git_child: bool = False
     seconds: float = 0.0
+    ran: bool = False
 
 
 class ImpactRecorder:
@@ -229,6 +232,20 @@ class ImpactRecorder:
         finally:
             record.seconds += time.monotonic() - started
 
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_call(self, item: pytest.Item) -> Generator[None, object]:
+        """A test whose body ran marks its file's record as traced; one that skipped itself traced nothing more."""
+        record: FileRecord | None = self._records.get(item.nodeid.split("::", 1)[0])
+        skipped: bool = False
+        try:
+            return (yield)
+        except pytest.skip.Exception:
+            skipped = True
+            raise
+        finally:
+            if record is not None and not skipped:
+                record.ran = True
+
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
         sys.monitoring.set_events(_TOOL_ID, 0)
         self._current = None
@@ -243,6 +260,7 @@ class ImpactRecorder:
                     "python_child": record.python_child,
                     "git_child": record.git_child,
                     "seconds": round(record.seconds, 3),
+                    "ran": record.ran,
                 }
                 for name, record in sorted(self._records.items())
             },
