@@ -1,5 +1,6 @@
-"""The typed judge and the judge_items tool on TypeSafe's wire, against a local stand-in that answers as TypeSafe's API
-reference documents (``POST /v1/systemone``, a bearer key, Noul and Score answers, 422 for a body it rejects): a click
+"""The typed judge and the judge_items tool on Gemini's wire, against a local stand-in that answers as the Gemini
+Decision 2 API documents (``POST /v1beta/decisions``, the key in ``x-goog-api-key``, Noul and Score answers, 400 for a
+body it rejects): a click
 on a control no pattern knows gets the flag the judge finds while a known one is left to the patterns, a refused key
 makes the judge unavailable for the cooldown until a new key, judge_items ranks a list with one question per item in one
 request, and a rejected request is an error event that pauses nothing. A real headless Chrome is used; no model is
@@ -25,8 +26,8 @@ from dotagent.agent.judge import (
     JUDGE_UNAVAILABLE_EVENT,
     ClickFacts,
     ClickJudgment,
-    TypeSafeJudge,
-    TypeSafeService,
+    GeminiJudge,
+    JudgeService,
 )
 from dotagent.agent.manager import RunManager
 from dotagent.agent.owner_words import typed_words
@@ -54,13 +55,13 @@ pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
 GOAL: str = "Grow the list of leads to 50."
 KEY: str = "stand-in-key"
-KEY_ENV: str = "DOT_TEST_TYPESAFE_KEY"
-REFUSED_ENV: str = "DOT_TEST_TYPESAFE_REFUSED_KEY"
+KEY_ENV: str = "DOT_TEST_GEMINI_KEY"
+REFUSED_ENV: str = "DOT_TEST_GEMINI_REFUSED_KEY"
 # The probability of yes the stand-in gives, by the label of the control and the question; anything else gets 0.05.
 _YES: dict[str, dict[str, float]] = {"Boost": {"public_post": 0.95}}
 _CLAIM_PROBABILITY: float = 0.1
 # The stand-in finds a candidate of judge_items on topic when its text has this word; a question with this mark is a
-# body it rejects, as TypeSafe does with HTTP 422.
+# body it rejects, as Gemini does with HTTP 400.
 _TOPIC: str = "python"
 _REJECTED: str = "[reject]"
 _LEVELS: tuple[str, ...] = ("unrelated", "mentions Python in passing", "about Python")
@@ -83,7 +84,7 @@ _PAGES: dict[str, bytes] = {
 
 
 class _Service(ThreadingHTTPServer):
-    """The fixture page and a stand-in for TypeSafe's API, which keeps the path, the authorization and the body of every
+    """The fixture page and a stand-in for Gemini's API, which keeps the path, the key header and the body of every
     request it receives."""
 
     def __init__(self) -> None:
@@ -169,16 +170,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body: JsonObject = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        authorization: str = self.headers.get("Authorization", "")
-        self.server.requests.append((self.path, authorization, body))
-        if authorization != f"Bearer {KEY}":
+        api_key: str = self.headers.get("x-goog-api-key", "")
+        self.server.requests.append((self.path, api_key, body))
+        if api_key != KEY:
             self._send(401, "application/json", b'{"error": "Missing or invalid API key."}')
             return
+        state: JsonValue = json.loads(str(body["input"]))
         questions: JsonValue = body["questions"]
         assert isinstance(questions, dict)
         if any(isinstance(spec, dict) and _REJECTED in str(spec["instructions"]) for spec in questions.values()):
-            detail: bytes = json.dumps({"detail": [{"loc": ["body", "questions"], "msg": "rejected"}]}).encode()
-            self._send(422, "application/json", detail)
+            detail: bytes = json.dumps({"error": {"code": 400, "message": "rejected"}}).encode()
+            self._send(400, "application/json", detail)
             return
         answers: JsonObject = {}
         for question, spec in questions.items():
@@ -186,15 +188,15 @@ class _Handler(BaseHTTPRequestHandler):
             if spec["type"] == "score":
                 criteria: JsonValue = spec["criteria"]
                 assert isinstance(criteria, list) and all(isinstance(level, str) for level in criteria)
-                answers[question] = _score(body["state"], question, [str(level) for level in criteria])
+                answers[question] = _score(state, question, [str(level) for level in criteria])
             elif spec["type"] == "choice":
                 options: JsonValue = spec["criteria"]
                 assert isinstance(options, dict)
-                answers[question] = _choice(body["state"], options)
+                answers[question] = _choice(state, options)
             else:
-                answers[question] = {"type": "noul", "noul": _answer(body["state"], question)}
+                answers[question] = {"type": "noul", "noul": _answer(state, question)}
         reply: JsonObject = {
-            "model": "jev-1.13.0",
+            "model": "gemini-decision-2",
             "answers": answers,
             "usage": {"input_tokens": 40, "output_tokens": 4},
         }
@@ -257,7 +259,7 @@ async def runtime(service: _Service, tmp_path_factory: pytest.TempPathFactory) -
     home: Path = tmp_path_factory.mktemp("home")
     (home / "config.toml").write_text(
         f'[browser]\nheadless = true\n\n[models]\nmain = "{SCRIPTED_MODEL}"\n'
-        f'helpers = ["{HELPER_MODEL}"]\n\n[judge]\nprovider = "typesafe"\n'
+        f'helpers = ["{HELPER_MODEL}"]\n\n[judge]\nprovider = "gemini"\n'
         f'base_url = "{service.base}"\napi_key_env = "{KEY_ENV}"\nitems_per_request = 3\n\n'
         "[agent]\ngoal_mode = false\nstep_router = true",
         encoding="utf-8",
@@ -369,10 +371,13 @@ async def test_a_click_no_pattern_knows_gets_the_flag_the_judge_finds_and_a_know
     assert "judge" not in following.summary
     # The label a pattern knows is the patterns' alone: no third request.
     assert (post.flags, len(service.requests)) == (("public_post",), before + 2)
-    path, authorization, body = asked[0]
-    assert (path, authorization, body["model"]) == ("/v1/systemone", f"Bearer {KEY}", runtime.config.judge.model)
+    path, api_key, body = asked[0]
+    assert (path, api_key, body["model"]) == ("/v1beta/decisions", KEY, runtime.config.judge.model)
     # The page's query and fragment stay home.
-    assert body["state"] == {"control": {"label": "Boost", "role": "button"}, "page": f"{service.base}/"}
+    assert json.loads(str(body["input"])) == {
+        "control": {"label": "Boost", "role": "button"},
+        "page": f"{service.base}/",
+    }
     questions: JsonValue = body["questions"]
     assert isinstance(questions, dict)
     assert set(questions) == {"public_post", "external_send", "financial", "destructive"}
@@ -384,7 +389,7 @@ async def test_a_refused_key_makes_the_judge_unavailable_for_the_cooldown_until_
 ) -> None:
     ctx: ToolContext = await _context(runtime)
     config: JudgeConfig = runtime.config.judge.model_copy(update={"api_key_env": REFUSED_ENV})
-    judge: TypeSafeJudge = TypeSafeJudge(TypeSafeService(config, 600.0, runtime.bus), config)
+    judge: GeminiJudge = GeminiJudge(JudgeService(config, 600.0, runtime.bus), config)
     facts: ClickFacts = ClickFacts(label="Boost", role="button", url=f"{service.base}/")
     before: int = len(service.requests)
     try:
@@ -422,7 +427,7 @@ async def test_judge_items_ranks_a_list_with_one_question_per_item_in_requests_o
         {"question": question, "items": _POSTS}, ctx
     )
     assert (prepared.action.kind, prepared.action.risk, prepared.action.flags) == ("network", "low", ())
-    assert prepared.action.summary == f"Judge 4 items with TypeSafe: {question}"
+    assert prepared.action.summary == f"Judge 4 items with Gemini: {question}"
     result: ToolResult = await prepared.run(ctx)
     assert not result.is_error
     lines: list[str] = result.text.splitlines()
@@ -431,14 +436,14 @@ async def test_judge_items_ranks_a_list_with_one_question_per_item_in_requests_o
     assert [line.split()[1] for line in lines[1:]] == ["p1", "p3", "p2", "p4"]
     assert lines[1] == "1. p1 0.90 — uv 0.5 ships a lockfile format that replaces requirements.t…"
     assert len(service.requests) == before + 2
-    path, authorization, body = service.requests[before]
-    assert (path, authorization, body["model"]) == ("/v1/systemone", f"Bearer {KEY}", runtime.config.judge.model)
-    assert body["state"] == {"candidates": {post["id"]: post["text"] for post in _POSTS[:3]}}
+    path, api_key, body = service.requests[before]
+    assert (path, api_key, body["model"]) == ("/v1beta/decisions", KEY, runtime.config.judge.model)
+    assert json.loads(str(body["input"])) == {"candidates": {post["id"]: post["text"] for post in _POSTS[:3]}}
     questions: JsonValue = body["questions"]
     assert isinstance(questions, dict) and list(questions) == ["p1", "p2", "p3"]
     assert questions["p3"] == {"type": "noul", "instructions": f"About the candidate at `candidates.p3`: {question}"}
     _, _, second = service.requests[before + 1]
-    assert second["state"] == {"candidates": {"p4": _POSTS[3]["text"]}}
+    assert json.loads(str(second["input"])) == {"candidates": {"p4": _POSTS[3]["text"]}}
     # With levels the same list is rated: a Score question per item, its criteria the levels, the likeliest named.
     rated: PreparedCall = await runtime.registry.tools[JUDGE_ITEMS_TOOL].prepare(
         {"question": "How much is this post about Python?", "items": _POSTS[:3], "levels": [*_LEVELS]}, ctx
@@ -464,7 +469,7 @@ async def test_judge_items_ranks_a_list_with_one_question_per_item_in_requests_o
     }
 
 
-async def test_a_request_typesafe_rejects_is_an_error_event_and_pauses_neither_the_tool_nor_the_judge(
+async def test_a_request_gemini_rejects_is_an_error_event_and_pauses_neither_the_tool_nor_the_judge(
     runtime: Runtime, service: _Service
 ) -> None:
     ctx: ToolContext = await _context(runtime)
@@ -473,12 +478,12 @@ async def test_a_request_typesafe_rejects_is_an_error_event_and_pauses_neither_t
     )
     result: ToolResult = await rejected.run(ctx)
     assert result.is_error
-    assert result.text.startswith("TypeSafe rejected the request or answered outside its reference"), result.text
-    assert "HTTP 422" in result.text
+    assert result.text.startswith("The service rejected the request or answered outside its reference"), result.text
+    assert "HTTP 400" in result.text
     errors: list[EventRecord] = await runtime.store.events_of_kind(ctx.run_id, JUDGE_ERROR_EVENT, 10)
     paused: list[EventRecord] = await runtime.store.events_of_kind(ctx.run_id, JUDGE_UNAVAILABLE_EVENT, 10)
     assert len(errors) == 1 and paused == []
-    assert str(errors[0].data["error"]).startswith("provider answered HTTP 422")
+    assert str(errors[0].data["error"]).startswith("provider answered HTTP 400")
     # The next request goes out: the judge still answers, and so does the tool.
     before: int = len(service.requests)
     facts: ClickFacts = ClickFacts(label="Boost", role="button", url=f"{service.base}/")
@@ -525,7 +530,7 @@ async def test_an_action_that_names_what_it_expects_gets_the_judges_numbers_abou
     _, _, body = service.requests[-1]
     questions: JsonValue = body["questions"]
     assert isinstance(questions, dict) and list(questions) == ["expected", "login_wall", "captcha", "error_page"]
-    state: JsonValue = body["state"]
+    state: JsonValue = json.loads(str(body["input"]))
     assert isinstance(state, dict) and state["expected"] == expect
     page: JsonValue = state["page"]
     assert isinstance(page, dict) and page["url"] == f"{service.base}/posted" and page["title"] == "Timeline"
@@ -685,7 +690,7 @@ async def test_a_typed_judgment_sends_a_hard_step_to_the_helper_and_the_others_s
     question: JsonValue = questions["step_model"]
     assert isinstance(question, dict) and question["type"] == "choice"
     assert isinstance(question["criteria"], dict) and list(question["criteria"]) == ["main", "helper"]
-    state: JsonValue = second["state"]
+    state: JsonValue = json.loads(str(second["input"]))
     assert isinstance(state, dict) and state["step"] == 2 and state["failures"] == 0
     assert "ROUTE:helper" in str(state["last_result"])
     assert state["goal"] == "Echo two markers."
