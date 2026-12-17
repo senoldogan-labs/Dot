@@ -846,66 +846,58 @@ def _stats_arguments(parser: argparse.ArgumentParser, raw: dict[str, object], vi
     return {**raw, "days": days}
 
 
+# Commands whose subparser writes ``<name>_action`` and dispatches as ``<name>-<action>``.
+_ACTION_FAMILIES: frozenset[str] = frozenset(
+    {
+        "auth",
+        "autonomy",
+        "backup",
+        "browser",
+        "desktop",
+        "eval",
+        "hooks",
+        "impossible",
+        "mcp",
+        "memory",
+        "playbooks",
+        "replay",
+        "review",
+        "schedule",
+        "scope",
+        "service",
+        "skills",
+    }
+)
+_ACTION_KEYS: frozenset[str] = frozenset(f"{family}_action" for family in _ACTION_FAMILIES)
+
+
+def _models_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Turn ``models_action`` into ``models-profile`` or ``models`` with its optional provider."""
+    cleaned: dict[str, object] = dict(raw)
+    models_action: object = cleaned.pop("models_action", None)
+    if cleaned.get("name") != "models":
+        return cleaned
+    if models_action == "profile":
+        return {**cleaned, "name": "models-profile"}
+    return {**cleaned, "provider": models_action}
+
+
+def _action_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Fold ``<family>_action`` into ``name`` as ``<family>-<action>`` for every subcommand family."""
+    cleaned: dict[str, object] = {key: value for key, value in raw.items() if key not in _ACTION_KEYS}
+    name: object = cleaned.get("name")
+    if isinstance(name, str) and name in _ACTION_FAMILIES:
+        action: object = raw.get(f"{name}_action")
+        return {**cleaned, "name": f"{name}-{action}"}
+    return cleaned
+
+
 def parse_command(parser: argparse.ArgumentParser, arguments: list[str]) -> Command:
     namespace: argparse.Namespace = parser.parse_args(arguments)
     raw: dict[str, object] = dict(vars(namespace))
-    action: object = raw.pop("auth_action", None)
-    browser_action: object = raw.pop("browser_action", None)
-    desktop_action: object = raw.pop("desktop_action", None)
-    memory_action: object = raw.pop("memory_action", None)
-    schedule_action: object = raw.pop("schedule_action", None)
-    hooks_action: object = raw.pop("hooks_action", None)
-    mcp_action: object = raw.pop("mcp_action", None)
-    skills_action: object = raw.pop("skills_action", None)
-    playbooks_action: object = raw.pop("playbooks_action", None)
-    service_action: object = raw.pop("service_action", None)
-    eval_action: object = raw.pop("eval_action", None)
-    backup_action: object = raw.pop("backup_action", None)
-    review_action: object = raw.pop("review_action", None)
-    scope_action: object = raw.pop("scope_action", None)
-    impossible_action: object = raw.pop("impossible_action", None)
-    models_action: object = raw.pop("models_action", None)
-    if raw["name"] == "models" and models_action == "profile":
-        raw["name"] = "models-profile"
-    elif raw["name"] == "models":
-        raw["provider"] = models_action
-    if raw["name"] == "auth":
-        raw["name"] = f"auth-{action}"
-    if raw["name"] == "browser":
-        raw["name"] = f"browser-{browser_action}"
-    if raw["name"] == "desktop":
-        raw["name"] = f"desktop-{desktop_action}"
-    if raw["name"] == "memory":
-        raw["name"] = f"memory-{memory_action}"
-    if raw["name"] == "schedule":
-        raw["name"] = f"schedule-{schedule_action}"
-    if raw["name"] == "hooks":
-        raw["name"] = f"hooks-{hooks_action}"
-    if raw["name"] == "mcp":
-        raw["name"] = f"mcp-{mcp_action}"
-    if raw["name"] == "skills":
-        raw["name"] = f"skills-{skills_action}"
-    if raw["name"] == "playbooks":
-        raw["name"] = f"playbooks-{playbooks_action}"
-    if raw["name"] == "service":
-        raw["name"] = f"service-{service_action}"
-    if raw["name"] == "eval":
-        raw["name"] = f"eval-{eval_action}"
-    if raw["name"] == "scope":
-        raw["name"] = f"scope-{scope_action}"
-    if raw["name"] == "impossible":
-        raw["name"] = f"impossible-{impossible_action}"
-    if raw["name"] == "backup":
-        raw["name"] = f"backup-{backup_action}"
-    if raw["name"] == "review":
-        raw["name"] = f"review-{review_action}"
+    raw = _models_arguments(raw)
+    raw = _action_arguments(raw)
     raw = _stats_arguments(parser, raw, raw.pop("view", None))
-    autonomy_action: object = raw.pop("autonomy_action", None)
-    if raw["name"] == "autonomy":
-        raw["name"] = f"autonomy-{autonomy_action}"
-    replay_action: object = raw.pop("replay_action", None)
-    if raw["name"] == "replay":
-        raw["name"] = f"replay-{replay_action}"
     try:
         return COMMAND_ADAPTER.validate_python(raw)
     except ValidationError as exc:

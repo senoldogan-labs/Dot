@@ -289,6 +289,11 @@ BACKGROUND_SOURCE: str = "background"
 HOP_CARD_ALLOW: str = "Allow once"
 HOP_CARD_STOP: str = "Stop"
 _HOP_GOAL_CHARS: int = 200
+# How many stop counters and hop notices (:meth:`RunManager._forget_drive`, item 3102) this process keeps past a
+# busy spell: when its last drive ends and more remain, both are forgotten whole. The stop counters carry an
+# epoch with them, so a capture taken before the forgetting still mismatches after it (the epoch moved) and no
+# Stop is missed; a hop told again is only a second warning of the same kind.
+_IDLE_COUNTERS_KEPT: int = 256
 # The source of the run that tells the lead's chat that a work order it gave came back while no run of it worked
 # (item 1075): its goal is Dot's note, and it reads the agent's answer first.
 WORK_ORDER_SOURCE: str = "work_order"
@@ -745,8 +750,10 @@ class RunManager:
         # Threads that a run is being launched on and whose handle is not registered yet.
         self._claimed: set[str] = set()
         # How many times each chat was stopped whole (:meth:`stop_chat`, item 1984), so that a request the main model
-        # was asked about before a stop starts no task after it.
+        # was asked about before a stop starts no task after it. Captures read the counter with _stops_epoch
+        # (item 3102): forgetting the counters moves the epoch, so a capture from before still mismatches.
         self._chat_stops: dict[str, int] = {}
+        self._stops_epoch: int = 0
         # Runs stopped for a queued message sent now (:meth:`send_queued_now`): their end starts the queue's first
         # message instead of holding the queue.
         self._sent_now: set[str] = set()
@@ -3273,7 +3280,7 @@ class RunManager:
         if thread.team_id is not None:
             return None
         chat_id: str = thread_id if thread.lane_of is None else thread.lane_of
-        stops: int = self._chat_stops.get(chat_id, 0)
+        stops: tuple[int, int] = (self._stops_epoch, self._chat_stops.get(chat_id, 0))
         separate: bool = await is_separate(
             self._runtime.router,
             self._runtime.main_model.current(),
@@ -3284,7 +3291,11 @@ class RunManager:
         )
         # The run at work may have ended while the main model answered: the chat is free then, and the queue starts the
         # message there at once, as it would have (the pre-push review).
-        if not separate or self._active_on(thread_id) is not holder or self._chat_stops.get(chat_id, 0) != stops:
+        if (
+            not separate
+            or self._active_on(thread_id) is not holder
+            or (self._stops_epoch, self._chat_stops.get(chat_id, 0)) != stops
+        ):
             return None
         run: RunRecord | None
         if self._runtime.config.agent.chat_tasks > 1:
@@ -3499,7 +3510,7 @@ class RunManager:
         open_tasks: list[ChatTask] = [task for task in tasks if task.at_work or task.asked is not None]
         if not open_tasks:
             return None
-        stops: int = self._chat_stops.get(chat_id, 0)
+        stops: tuple[int, int] = (self._stops_epoch, self._chat_stops.get(chat_id, 0))
         verdict: RouteVerdict = await route_message(
             self._runtime.router,
             self._runtime.main_model.current(),
@@ -3512,7 +3523,7 @@ class RunManager:
             text,
         )
         # A Stop of the chat while the main model answered: the message goes where it went before, to a held queue.
-        if verdict.task is None or self._chat_stops.get(chat_id, 0) != stops:
+        if verdict.task is None or (self._stops_epoch, self._chat_stops.get(chat_id, 0)) != stops:
             return None
         log.info("message_routed", thread_id=chat_id, task=verdict.task, tasks=len(open_tasks))
         if verdict.task == 0:
@@ -4718,6 +4729,38 @@ class RunManager:
         if ending:
             await asyncio.wait(ending)
 
+    def _forget_drive(self, run_id: str) -> None:
+        """Forget the drive of the ended run ``run_id`` (its task's end, :meth:`_launch`); when it was this
+        process's last, forget the stop counters and hop notices past :data:`_IDLE_COUNTERS_KEPT` (item 3102),
+        which otherwise grow for the life of the process. Forgetting the counters moves ``_stops_epoch`` with
+        them: a stop capture taken while the model answered (``route_message``, ``start_beside``) reads the
+        counter with the epoch, so it still mismatches after a clear and the message is treated as stopped, as
+        a Stop during the wait requires."""
+        self._drives.pop(run_id, None)
+        if self._drives:
+            return
+        if len(self._chat_stops) > _IDLE_COUNTERS_KEPT:
+            self._chat_stops.clear()
+            self._stops_epoch += 1
+        if len(self._hop_told) > _IDLE_COUNTERS_KEPT:
+            self._hop_told.clear()
+
+    def _forget_stopped_groups(self, run_id: str) -> None:
+        """Forget the process groups told to the run that goes on from ``run_id`` (item 3102): called as that run
+        is registered (:meth:`_register_drive`), so a launch that is refused keeps them for the retry and a run
+        that starts tells them once."""
+        self._stopped_groups.pop(run_id, None)
+
+    def _register_drive(self, handle: RunHandle, opening: RunOpening) -> None:
+        """Register the started run ``handle`` and its drive task (:meth:`_register_run`); the drive's end forgets it
+        (:meth:`_forget_drive`). A run that goes on from another is told that run's stopped groups once, so they are
+        forgotten here, at registration, and not when the resumption is built."""
+        self._handles[handle.run_id] = handle
+        self._drives[handle.run_id] = handle.task
+        handle.task.add_done_callback(lambda _: self._forget_drive(handle.run_id))
+        if opening.resumed is not None:
+            self._forget_stopped_groups(opening.resumed.from_run_id)
+
     def _handle(self, run_id: str) -> RunHandle:
         handle: RunHandle | None = self._handles.get(run_id)
         if handle is None and run_id in self._left_ends:
@@ -5112,7 +5155,11 @@ class RunManager:
     async def _resumption(
         self, old: RunRecord, reason: HandOff, calls: tuple[InterruptedCall, ...], automatic: bool
     ) -> Resumption:
-        """What a run that goes on from ``old`` is handed: the reason, the calls, the newest plan and the ledger ids."""
+        """What a run that goes on from ``old`` is handed: the reason, the calls, the newest plan and the ledger ids.
+        The process groups ``recover`` ended for ``old`` ride along here and are forgotten as the run that goes
+        on from it is registered (:meth:`_forget_stopped_groups`, item 3102) — a refused launch keeps them for
+        the retry. Groups of a run nobody goes on from stay, but `recover` makes them only at a start, one lot
+        per interrupted run."""
         plan: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
         snapshot: EventRecord | None = await self._runtime.store.last_event(old.id, LOOP_STATE_EVENT)
         return Resumption(
@@ -6000,9 +6047,7 @@ class RunManager:
                 eager_start=True,
             )
             handle: RunHandle = RunHandle(run.id, thread_id, parent_run_id, task, gate, cancel, inbox, finished)
-            self._handles[run.id] = handle
-            self._drives[run.id] = task
-            task.add_done_callback(lambda _: self._drives.pop(run.id, None))
+            self._register_drive(handle, opening)
             registered = True
             self._watch_asks()
             if parent_run_id is None and self._untold.get(thread_id):
