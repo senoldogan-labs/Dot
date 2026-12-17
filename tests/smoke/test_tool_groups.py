@@ -247,7 +247,7 @@ async def test_a_call_of_a_tool_whose_group_is_off_turns_the_group_on_and_the_ne
         },
         {
             "step": 3,
-            "on": ["core", "video", "schedule"],
+            "on": ["core", "schedule", "video"],
             "off": [
                 "browser",
                 "todos",
