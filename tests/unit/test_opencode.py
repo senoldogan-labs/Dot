@@ -34,13 +34,16 @@ from dotagent.opencode.events import (
 from dotagent.opencode.run import (
     FREE_TIER_REFUSED,
     _Call,
+    _Step,
     agent_failed,
     bridged_tools,
     harness_prompt,
     local_target,
     meanwhile,
+    message_error,
     opencode_worktree,
     permission_action,
+    step_answer,
     step_result,
 )
 from dotagent.opencode.server import (
@@ -638,3 +641,16 @@ def test_a_link_the_confined_agent_put_in_place_of_its_folder_is_replaced_not_fo
     asyncio.run(_prepared_home(home))
     assert (home / "data").is_dir() and not (home / "data").is_symlink()
     assert token.read_text(encoding="utf-8") == "secret"
+
+
+def test_an_assistant_message_error_and_step_answer_are_read_without_touching_state() -> None:
+    user: MessageSeen = MessageSeen(message_id="u", role="user", error="x", error_detail={}, compaction=False)
+    ok: MessageSeen = MessageSeen(message_id="a", role="assistant", error=None, error_detail={}, compaction=False)
+    bad: MessageSeen = MessageSeen(message_id="c", role="assistant", error="Boom", error_detail={}, compaction=True)
+    assert message_error(user) is None and message_error(ok) is None
+    err = message_error(bad)
+    assert err is not None and err.message == "OpenCode's agent failed: Boom"
+    blank: _Step = _Step(started=1.0, parts={"p1": "thinking", "p2": "text"}, texts={"p1": "hmm", "p2": " \n"})
+    assert step_answer(blank, "kept") == "kept"
+    said: _Step = _Step(started=1.0, parts={"p1": "thinking", "p2": "text"}, texts={"p1": "hmm", "p2": " Ok. "})
+    assert step_answer(said, "kept") == "Ok."
