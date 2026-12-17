@@ -39,6 +39,7 @@ from dotagent.core.errors import (
     ConfigError,
     DotError,
     MissingSecretError,
+    ProviderAuthError,
     ProviderError,
     ProviderHttpError,
     ProviderProtocolError,
@@ -467,7 +468,9 @@ def request_error(error: Exception) -> bool:
     """Whether ``error`` is the service rejecting the request (HTTP 400) or answering outside its reference: an error of
     this code or of the model, not an outage of the service."""
     if isinstance(error, ProviderHttpError):
-        return error.status == _REJECTED_STATUS
+        # A key Google does not know is a 400 too, classified as a refused key: an outage of the judge, not a request
+        # error (llm/decisions.classify_decisions).
+        return error.status == _REJECTED_STATUS and not isinstance(error, ProviderAuthError)
     return isinstance(error, ProviderProtocolError)
 
 

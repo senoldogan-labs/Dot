@@ -514,8 +514,10 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     async def choose_judge(request: JudgeRequest, http: Request) -> JudgeView:
         """Have the typed judge answer through Gemini, or answer nothing, from the next judgment on (item 255): the
         config file keeps it as ``[judge] provider``. Switching it on without its service (its key was not set
-        when the daemon started) is refused, as is a config file that cannot be changed; nothing changes then. The
-        owner may switch it off from the phone as well (item 3191)."""
+        when the daemon started) is refused, as is a config file that cannot be changed; nothing changes then. Switching
+        it off is done on the Mac (item 678): the clicks no pattern knows would then go through unasked."""
+        if request.provider == "none":
+            refuse_from_a_phone(http.scope, "switch the extra checker off")
         before: JudgeProvider = ctx.runtime.judge.provider
         ctx.runtime.judge.set_provider(request.provider)
         try:

@@ -11,8 +11,8 @@ from 0 (no) to 1 (yes); a Score answer is ``{"type": "score", "score": s, "confi
 ...}, "probabilities": {"0": p, ...}}`` with ``s`` the expected level, from 0 for the first level to one less than
 their number for the last; a Choice answer is ``{"type": "choice", "choice": option, "confidence": c,
 "probabilities": {option: p, ...}}``, its question carrying the options as ``criteria: {option: description}``. A
-body it rejects or a safety block is HTTP 400, a rate limit 429; the rate limit is retried, and a refused key is
-classified by its status, as nothing documents what it returns.
+body it rejects or a safety block is HTTP 400, a rate limit 429; the rate limit is retried. A key it does not know is
+also HTTP 400, with the reason ``API_KEY_INVALID`` in the body (measured, item 3191): that one is a refused key.
 """
 
 import json
@@ -21,12 +21,12 @@ import httpx
 from pydantic import JsonValue
 
 from dotagent.config import JudgeConfig
-from dotagent.core.errors import ProviderProtocolError
+from dotagent.core.errors import ProviderAuthError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import post_json
 from dotagent.llm.http import build_client
-from dotagent.llm.provider_errors import classify_generic
+from dotagent.llm.provider_errors import WireError, classify_generic, error_message
 from dotagent.llm.wire import get_obj
 
 _PATH: str = "/v1beta/decisions"
@@ -157,6 +157,21 @@ def _choices(reply: JsonObject, questions: tuple[ChoiceQuestion, ...], url: str)
     return found
 
 
+# The reason Google gives, in a 400's body, for a key it does not know (measured 2026-12-17, item 3191).
+_KEY_INVALID: str = "API_KEY_INVALID"
+
+
+def classify_decisions(
+    status: int, wire: WireError | None, retry_after_s: float | None, detail: JsonObject
+) -> ProviderHttpError:
+    """As :func:`classify_generic`, except that a 400 whose body gives the reason ``API_KEY_INVALID`` is a refused key,
+    so a wrong key pauses the judge instead of failing every judged click as a request error."""
+    body: JsonValue = detail.get("response_body")
+    if status == 400 and isinstance(body, str) and _KEY_INVALID in body:
+        return ProviderAuthError(error_message(status, wire), status, detail)
+    return classify_generic(status, wire, retry_after_s, detail)
+
+
 class DecisionsClient:
     """A connection to the Gemini Decision 2 API with one key."""
 
@@ -206,7 +221,7 @@ class DecisionsClient:
     async def _post(self, state: JsonValue, questions: JsonObject) -> JsonObject:
         text: str = state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)
         payload: JsonObject = {"model": self._model, "input": text, "questions": questions}
-        return await post_json(self._client, self._url, self._headers, payload, classify_generic, _POLICY, "gemini")
+        return await post_json(self._client, self._url, self._headers, payload, classify_decisions, _POLICY, "gemini")
 
     async def aclose(self) -> None:
         await self._client.aclose()

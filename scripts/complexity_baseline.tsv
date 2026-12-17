@@ -108,7 +108,7 @@ src/dotagent/server/routes_queue.py::queue_router	28
 src/dotagent/server/routes_queue.py::queue_router.queue_message	11
 src/dotagent/server/routes_runs.py::runs_router	77
 src/dotagent/server/routes_runs.py::runs_router.start_run	11
-src/dotagent/server/routes_system.py::system_router	80
+src/dotagent/server/routes_system.py::system_router	81
 src/dotagent/server/routes_talk.py::talk_router	14
 src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_threads.py::threads_router	28
