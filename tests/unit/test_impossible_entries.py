@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.impossible import entries as impossible_entries
 from dotagent.impossible.entries import (
     ImpossibleEntry,
     ImpossibleError,
@@ -96,3 +97,23 @@ def test_an_entry_reads_with_its_lines_joined_and_its_check() -> None:
 def test_an_entry_missing_a_part_or_naming_another_is_refused(broken: str, said: str) -> None:
     with pytest.raises(ImpossibleError, match=said):
         parse_entries(broken)
+
+
+def test_split_sections_groups_headings_and_refuses_stray_leading_lines() -> None:
+    assert impossible_entries._split_sections("\n  \n") == ()
+    body = "\n### first\n- **Asked:** a\n\n### second\n- **Asked:** b\n"
+    expected = (("first", ("- **Asked:** a", "")), ("second", ("- **Asked:** b",)))
+    assert impossible_entries._split_sections(body) == expected
+    with pytest.raises(ImpossibleError, match="no part of an entry"):
+        impossible_entries._split_sections("stray text\n### first\n")
+
+
+def test_entry_lines_joins_continuations_and_refuses_bad_lines() -> None:
+    raw = ("- **Asked:** one", "  two", "", "- **Evidence:** three")
+    assert impossible_entries._entry_lines("mcp-example", raw) == {"Asked": "one two", "Evidence": "three"}
+    with pytest.raises(ImpossibleError, match="unknown or repeated"):
+        impossible_entries._entry_lines("mcp-example", ("- **Extra:** bad",))
+    with pytest.raises(ImpossibleError, match="unknown or repeated"):
+        impossible_entries._entry_lines("mcp-example", ("- **Asked:** a", "- **Asked:** b"))
+    with pytest.raises(ImpossibleError, match="no part of an entry"):
+        impossible_entries._entry_lines("mcp-example", ("- **Asked:** a", "", "  dangling"))

@@ -1026,3 +1026,26 @@ def test_loadable_skills_keep_the_skills_a_run_loads_and_say_why_the_others_cann
     assert "not closed by a --- line" in left["skills/open"]
     assert "no instructions" in left["skills/empty"]
     assert left["skills/missing"] == "SKILL.md is not in the archive"
+
+
+async def test_night_stop_classifies_night_ending_errors_and_leaves_earlier_finds(tmp_path: Path) -> None:
+    from dotagent.plugins.scout import night_stop
+
+    assert night_stop(ScoutStopped("stopped", {})) == "stopped"
+    assert night_stop(OutOfRequests("out", {})) == "requests"
+    assert night_stop(TokenRefused("refused", {})) == "token"
+    assert night_stop(GalleryError("503", {})) is None
+    assert night_stop(OSError("disk")) is None
+    assert night_stop(ValueError("bad")) is None
+
+    class _RefusedLater(_GitHub):
+        async def get_json(self, url: str) -> object:
+            if url == f"{API}/repos/partner/skills":
+                self.requests += 1
+                self.token_refused = True
+                raise TokenRefused("GitHub refused the token (401): it is expired or revoked", {"url": url})
+            return await super().get_json(url)
+
+    state: ScoutState = await run_night(_deps(tmp_path, _RefusedLater(_answers())), ScoutState())
+    assert [candidate.id for candidate in state.candidates] == ["sales-reports"]
+    assert state.blind == "token" and state.last_summary.endswith(", GitHub refused the token")
