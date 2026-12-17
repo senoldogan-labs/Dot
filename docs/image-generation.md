@@ -2,6 +2,16 @@
 
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
+Making pictures is a plugin, **off by default** (item 3259): no run is offered `generate_image` and no prompt names it
+until you turn it on in `config.toml` (read when the daemon starts):
+
+```toml
+[image_generation]
+enabled = true
+```
+
+Pictures already made still show in the conversation and on the phone either way.
+
 Dot makes a picture with the tool `generate_image` (item 1969, in the tool group `images`): a logo, a diagram, a social
 card, a cover, an icon, a simple illustration, a chart, or a photo-like image. The PNG is saved in the run's workspace
 at the path the run gives, and it shows in the conversation where it was made, at the conversation's width; a press

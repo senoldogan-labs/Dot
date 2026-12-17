@@ -16,7 +16,7 @@ import pytest_asyncio
 from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
-from dotagent.config import load_default_config
+from dotagent.config import AppConfig, load_default_config
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -78,7 +78,11 @@ async def login_env() -> dict[str, str]:
 @asynccontextmanager
 async def _daemon(login_env: dict[str, str]) -> AsyncIterator[tuple[RunManager, str]]:
     """The daemon in the home of the environment, whose model plays ``_TURNS``, served at the address it yields."""
-    runtime: Runtime = await open_runtime(eval_config(load_default_config()), login_env)
+    defaults: AppConfig = load_default_config()
+    config: AppConfig = defaults.model_copy(
+        update={"image_generation": defaults.image_generation.model_copy(update={"enabled": True})}
+    )
+    runtime: Runtime = await open_runtime(eval_config(config), login_env)
     try:
         await runtime.router.register(_PROVIDER, _SeeingProvider(_PROVIDER, _TURNS))
         manager: RunManager = RunManager(runtime)

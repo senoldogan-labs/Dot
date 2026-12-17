@@ -1733,67 +1733,6 @@
     }
   },
   {
-    "description": "Save and show a PNG. Give one of svg (viewBox), html (static, inline), or photo (requires a billed GOOGLE_API_KEY). Draw by default.",
-    "name": "generate_image",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "aspect_ratio": {
-          "description": "A photo's shape: 1:1, 16:9, 9:16, 4:3, 3:2.",
-          "pattern": "^\\d{1,2}:\\d{1,2}$",
-          "type": "string"
-        },
-        "height": {
-          "default": 1024,
-          "description": "Pixels, for svg or html.",
-          "maximum": 4096,
-          "minimum": 64,
-          "type": "integer"
-        },
-        "html": {
-          "description": "A static HTML page.",
-          "maxLength": 400000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "image": {
-          "description": "With photo: a picture attached to a message in this chat, by path or ID.",
-          "maxLength": 1000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "path": {
-          "description": "Where to save it: a .png path.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "photo": {
-          "description": "The photo, described.",
-          "maxLength": 4000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "svg": {
-          "description": "An SVG document.",
-          "maxLength": 400000,
-          "minLength": 1,
-          "type": "string"
-        },
-        "width": {
-          "default": 1024,
-          "description": "Pixels, for svg or html.",
-          "maximum": 4096,
-          "minimum": 64,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "type": "object"
-    }
-  },
-  {
     "description": "Have a small typed model answer one question about every item of a list in one call, and get the items back ranked: without levels each gets the probability of yes to a yes/no question; with 2 to 10 ordered levels each gets its expected level. Use it to filter or order search hits, posts, links, files or playbooks before reading them, instead of weighing each in your own words; the decision stays yours.",
     "name": "judge_items",
     "parameters": {

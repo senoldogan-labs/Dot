@@ -120,12 +120,13 @@ def _frameworks_stood_in() -> Iterator[None]:
 
 _DEFAULT: AppConfig = load_default_config()
 # Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader and the typed judge's tools (as the freedom contract builds them).
+# reader, making pictures and the typed judge's tools (as the freedom contract builds them).
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
         "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
+        "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
 )
