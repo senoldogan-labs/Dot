@@ -320,18 +320,26 @@ def _add_team_routes(router: APIRouter, ctx: ServerContext) -> None:
 
     @router.get("/team")
     async def team() -> TeamView:
+        """Today's messages between agents, oldest first."""
         return await _team_view(store)
 
     @router.get("/tools")
     async def list_tools() -> list[str]:
+        """The names of the tools an agent may be given, in alphabetical order."""
         return _tool_names(ctx)
 
     @router.get("/agents")
     async def list_agents() -> list[AgentSummary]:
+        """Dot first, then the agents the owner made, oldest first, each with its newest run and the title of the chat
+        that run is in: Dot's in a chat of its own (item 633), which its card said none of while the owner chatted
+        with it every day; and each one's home chat, its conversation with the owner (items 1233 and 1245, Dot's
+        too)."""
         return await _agent_summaries(ctx, store)
 
 
 def _review_view(store: Store, reviews: set[asyncio.Task[None]], state: TeamReviewState) -> TeamReviewView:
+    # Off: none is due; on and never tried, or due already (a try that failed counts as the period's): now, at
+    # the scheduler's next tick.
     due: float | None = None
     if state.every != "off":
         now: float = time.time()
@@ -426,6 +434,8 @@ def _add_work_order_routes(router: APIRouter, ctx: ServerContext) -> None:
 
     @router.get("/work-orders")
     async def list_work_orders() -> list[WorkOrderView]:
+        """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
+        cancelled, each with its agent's name and the objective it serves."""
         return await _work_order_views(store)
 
     _add_work_order_answer(router, ctx)
@@ -446,6 +456,8 @@ def _add_objectives_route(router: APIRouter, ctx: ServerContext) -> None:
 
     @router.get("/objectives")
     async def list_objectives() -> list[ObjectiveRecord]:
+        """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
+        dated lines of progress."""
         return await _objective_records(store)
 
 
