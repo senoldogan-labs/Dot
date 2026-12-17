@@ -43,6 +43,9 @@ from dotagent.agent.resume import cut_off_by, origin_source
 from dotagent.agent.rewind import (
     NOTHING_TO_TAKE_BACK,
     FilesTakenBack,
+    keep_receipt,
+    kept_receipt,
+    not_yet_taken_back,
     opening_files,
     plan_take_back,
     rewind_chat,
@@ -53,9 +56,11 @@ from dotagent.autonomy.reverts import record_reverts
 from dotagent.browser.remote_input import InputBatch, InputResult
 from dotagent.coding_work import CODING_WORK_EVENT, CodingWork
 from dotagent.config import CONTEXT_TOKENS
-from dotagent.core.errors import InvalidValueError, RunConflict
+from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
+from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import workspace_dir
+from dotagent.core.types import JsonObject
 from dotagent.llm.pricing import CostEstimate, PriceBook, TokenUse, estimate, tier_sizes
 from dotagent.llm.router import offers_fast_mode, parse_model_ref
 from dotagent.llm.traits import effective_effort
@@ -243,6 +248,57 @@ async def run_detail(ctx: ServerContext, run_id: str) -> RunDetail:
         team=chat_team(await store.find_team(thread.team_id)),
         context_tokens=CONTEXT_TOKENS,
     )
+
+
+def rewind_router(ctx: ServerContext) -> APIRouter:
+    """The rewind routes: rewinding a chat, and telling what a rewind answered (item 3073). They stand apart from
+    :func:`runs_router`, whose size may not grow (item 3081)."""
+    router: APIRouter = APIRouter(prefix="/api")
+    store: Store = ctx.runtime.store
+
+    @router.post("/runs/{run_id}/rewind")
+    async def rewind_run(run_id: str, request: RewindRequest) -> RewindView:
+        """Rewind the run's chat to before its first message (Edit from here, item 282, see ``agent.rewind``), and take
+        back the file changes of the runs taken out when ``files`` is ``revert``. Returns where the chat ends now and
+        what goes back to the composer; what it answers is kept (item 3073, ``GET`` below) for a page that never gets
+        the response. A chat rewound to before the message already is refused, as before."""
+        files: list[AttachedFile] = await opening_files(store, run_id)
+        taken_out: list[RunRecord] = await store.runs_from(run_id)
+        plan: UndoPlan = (
+            await plan_take_back(ctx.runtime, taken_out) if request.files == "revert" else NOTHING_TO_TAKE_BACK
+        )
+        cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
+        # The receipt is kept as soon as the chat is rewound, before any file is touched (item 3073): a file that cannot
+        # be put back, or a store that fails here, gives the page an error and must not take the message with it. It
+        # says that the files of the plan were not put back (``left``, with why), so that a rewind that stops while the
+        # files go back never reads as one that left none; the fuller one below replaces it when the files are done.
+        made: RewindView = RewindView(
+            thread_id=cut.thread_id,
+            back_to=cut.back_to,
+            text=cut.rewound[0].goal,
+            files=files,
+            reverted=[],
+            left=file_edits(not_yet_taken_back(plan)),
+        )
+        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
+        made = made.model_copy(update={"reverted": file_edits(taken.reverted), "left": file_edits(taken.left)})
+        await keep_receipt(store, run_id, parse_json_object(made.model_dump_json(), "rewind receipt"))
+        await record_reverts(store, taken.reverted, "rewind")
+        return made
+
+    @router.get("/runs/{run_id}/rewind")
+    async def rewind_made(run_id: str) -> RewindView:
+        """What the rewind to before this run's message answered: for a page whose request for it never got its
+        response, which cannot ask again (the chat was rewound already) and must still give the owner the message back.
+        Nothing is rewound by asking; a chat not rewound to before this message is not found."""
+        await store.get_run(run_id)
+        kept: JsonObject | None = await kept_receipt(store, run_id)
+        if kept is None:
+            raise NotFoundError("the chat was not rewound to before this message", {"run_id": run_id})
+        return RewindView.model_validate(kept)
+
+    return router
 
 
 def runs_router(ctx: ServerContext) -> APIRouter:
@@ -468,28 +524,6 @@ def runs_router(ctx: ServerContext) -> APIRouter:
         taken: UndoStep = await undo_path(ctx.runtime.undo_dir, runs, request.path)
         await record_reverts(store, [taken], "undo_file")
         return await actions(run_id)
-
-    @router.post("/runs/{run_id}/rewind")
-    async def rewind_run(run_id: str, request: RewindRequest) -> RewindView:
-        """Rewind the run's chat to before its first message (Edit from here, item 282, see ``agent.rewind``), and take
-        back the file changes of the runs taken out when ``files`` is ``revert``. Returns where the chat ends now and
-        what goes back to the composer."""
-        files: list[AttachedFile] = await opening_files(store, run_id)
-        taken_out: list[RunRecord] = await store.runs_from(run_id)
-        plan: UndoPlan = (
-            await plan_take_back(ctx.runtime, taken_out) if request.files == "revert" else NOTHING_TO_TAKE_BACK
-        )
-        cut: RewindCut = await rewind_chat(ctx.runtime, run_id, [run.id for run in taken_out])
-        taken: FilesTakenBack = await take_back(ctx.runtime, plan)
-        await record_reverts(store, taken.reverted, "rewind")
-        return RewindView(
-            thread_id=cut.thread_id,
-            back_to=cut.back_to,
-            text=cut.rewound[0].goal,
-            files=files,
-            reverted=file_edits(taken.reverted),
-            left=file_edits(taken.left),
-        )
 
     @router.get("/runs/{run_id}/events")
     async def run_events(run_id: str, query: Annotated[EventsQuery, Query()], response: Response) -> list[EventRecord]:

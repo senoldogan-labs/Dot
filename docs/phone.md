@@ -826,7 +826,10 @@ on the same Mac when the browser reports that the network is down.
   it is). A page that cannot use IndexedDB (a private window, a store that is full) goes on as it was, reading from Dot, and so
   does one whose IndexedDB does not answer: what the page waits for from it (a copy of a chat or a list, the claim of
   the cache, the outbox it sends by) is a copy that is not there after two seconds, so that a chat opens and a message
-  goes on a browser whose database hangs.
+  goes on a browser whose database hangs. A chat is kept as the page draws it (item 3086), not only once its events
+  pause, so a phone that goes at once (a locked screen, another app) still finds it offline; the service worker hands
+  each copy it writes to the fetch event (`event.waitUntil`) and keeps a file fetched for a page answered from its copy
+  with that page, when it is of the same build.
 - **What it draws first.** A chat read before is drawn from its copy at once, before Dot is asked anything, with its
   queue; the page then asks only for what changed: the stream goes on after the last event the copy holds, and the run's
   record and its questions are read again. The lists answer from their copy while Dot cannot be reached, so
@@ -908,6 +911,23 @@ on the same Mac when the browser reports that the network is down.
   message on the sign-in screen.
 
 Dot keeping a link to the phone from the Mac is another thing: see [Dot and your iPhone](phone-control.md).
+
+## Dot Pair, the Mac's pairing window (item 3137)
+
+The owner decided on 2026-12-17 that Dot has no desktop app: everything is driven from the phone, and the work runs on
+the Mac. The one window Dot keeps on the Mac is **Dot Pair** (`pair/`, a Swift package of its own; `pair/install.sh`
+builds `Dot Pair.app` and puts it in /Applications). It shows the engine's state, and when the engine does not answer
+it says why: not running, offered **Start Dot** (`launchctl kickstart` without `-k`, which never stops a running
+engine), or answering badly, with the error and **Restart Dot**. It then shows the one step missing before a phone can
+reach the Mac (install or open Tailscale, **Set up** with `POST /api/phone/tailnet`, or a restart so that the engine
+takes up its new name). Once the phone can reach the Mac, it shows a QR code of the same
+`dotnext://pair?host=…&code=…` link as `GET /api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and
+the address of `GET /api/phone`. Beside the QR code are the code, its countdown, **New code** and **Copy link**. A code
+that the engine no longer holds (used, out of tries, or replaced) is replaced at once. **Paired**, with the phone's
+name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
+`GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
+with **Remove** (`DELETE /api/phone/phones/<id>`). The window reads the installation's token from `api-token` for every
+call and never shows it. It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next and the web
 

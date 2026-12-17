@@ -3,7 +3,9 @@ with no link shows at once under the chat as "Waiting to send", survives the pag
 when the link returns (the daemon's saved owner messages are counted), is not sent twice when an answer after the
 daemon took it is lost (the key the daemon dedupes by), can be taken back to be edited or left to the owner after a day,
 and an answer to a question that was answered meanwhile says so. A real daemon in a throw-away home; Chromium with a
-phone's screen sent offline with ``context.set_offline`` (Playwright's WebKit cannot be sent offline).
+phone's screen sent offline with ``context.set_offline`` (Playwright's WebKit cannot be sent offline). Item 3073: two
+pages of one browser share the outbox's store, so what each keeps offline stays kept, and is sent once, whichever page
+is open when the link returns; and a message that the browser could not keep is not told as kept: it stays in the box.
 """
 
 import asyncio
@@ -40,6 +42,12 @@ async def login_env() -> dict[str, str]:
     return await read_login()
 
 
+# A browser whose IndexedDB cannot take a write (a full disk, a private window that refuses): the store opens and reads,
+# and every put fails.
+_NO_WRITES: str = (
+    "IDBObjectStore.prototype.put = function () { throw new DOMException('the disk is full', 'QuotaExceededError'); };"
+)
+
 # A browser whose IndexedDB never answers: a request that neither succeeds nor fails (a Home Screen app just woken).
 _NO_ANSWER: str = "indexedDB.open = () => ({});"
 
@@ -63,6 +71,25 @@ async def _until_sent(working: Scene, expected: list[str]) -> None:
             await asyncio.sleep(0.2)
     await asyncio.sleep(1.5)
     assert await _sent(working) == expected
+
+
+async def _received(working: Scene) -> list[str]:
+    """Every word the daemon holds from the owner in this chat, wherever the router put it: steered into the run,
+    waiting in the queue, or the goal of a run (a message that came after the run at work ended)."""
+    goals: list[str] = [run.goal for run in await working.runtime.store.list_runs(50, working.run.thread_id)]
+    return [*await _sent(working), *await _queued(working), *goals]
+
+
+async def _until_received_once(working: Scene, expected: list[str]) -> None:
+    """Wait until the daemon holds each of ``expected``, then, after a settle in which a second delivery would land,
+    check that it holds each exactly once (the run at work ends after its first steer on the scripted model, so the
+    second message may meet another route than the first)."""
+    async with asyncio.timeout(20):
+        while not set(expected) <= set(await _received(working)):  # noqa: ASYNC110
+            await asyncio.sleep(0.2)
+    await asyncio.sleep(1.5)
+    held: list[str] = await _received(working)
+    assert [held.count(words) for words in expected] == [1] * len(expected), held
 
 
 async def _settled(page: Page) -> None:
@@ -295,6 +322,76 @@ async def test_an_answer_given_with_no_link_to_a_question_answered_meanwhile_say
             await expect(page.locator(".toast")).to_contain_text(
                 "was already answered when your answer reached Dot", timeout=20_000
             )
+            await context.close()
+        finally:
+            await browser.close()
+
+
+async def test_two_pages_of_one_browser_keep_a_message_each_with_no_link_and_each_is_sent_once(
+    login_env: dict[str, str],
+) -> None:
+    """The pages share the outbox's store: the second page's write does not wipe the first's message, and both pages
+    closed, a page opened with no link still shows both, which go once, in the order they were made, when it is back."""
+    async with scene(login_env, "work") as working, async_playwright() as playwright:
+        browser, context, first = await _phone_at_work(playwright, working)
+        try:
+            await keep_shell(first)
+            await _settled(first)
+            second: Page = await open_chat(context, working.address, working.token, working.run.id)
+            await _settled(second)
+            await context.set_offline(True)
+            await _send(first, "From the first page.")
+            await expect(first.locator(".outbox-row", has_text="From the first page.")).to_have_count(1)
+            await _send(second, "From the second page.")
+            await expect(second.locator(".outbox-row", has_text="From the second page.")).to_have_count(1)
+
+            # Both pages are killed; a page opened with no link holds both messages.
+            await first.close()
+            await second.close()
+            third: Page = await context.new_page()
+            await third.goto(f"{working.address}/#/runs/{working.run.id}")
+            rows = third.locator(".outbox-row")
+            await expect(rows).to_have_count(2, timeout=20_000)
+            await expect(rows.nth(0)).to_contain_text("From the first page.")
+            await expect(rows.nth(1)).to_contain_text("From the second page.")
+            assert await _sent(working) == []
+
+            await context.set_offline(False)
+            await expect(rows).to_have_count(0, timeout=20_000)
+            await _until_received_once(working, ["From the first page.", "From the second page."])
+            await context.close()
+        finally:
+            await browser.close()
+
+
+async def test_a_message_the_browser_could_not_keep_is_not_told_as_kept_and_stays_in_the_box(
+    login_env: dict[str, str],
+) -> None:
+    """With no link and a store that takes no write, the message is neither shown as waiting nor taken out of the box:
+    a toast says it was not sent, and the words are still there to send when the link is back."""
+    async with scene(login_env, "work") as working, async_playwright() as playwright:
+        browser: Browser = await playwright.chromium.launch(
+            channel=working.runtime.config.browser.channel, headless=True
+        )
+        try:
+            context: BrowserContext = await phone(browser, playwright)
+            await context.add_init_script(_NO_WRITES)
+            page: Page = await open_chat(context, working.address, working.token, working.run.id)
+            await _settled(page)
+            before: list[str] = await _queued(working)
+            await context.set_offline(True)
+            await _send(page, _WORDS)
+            await expect(page.locator(".toast.error")).to_contain_text("could not keep your message", timeout=20_000)
+            await expect(page.locator(".toast.error")).to_contain_text("still in the box")
+            await expect(page.locator(".composer textarea").first).to_have_value(_WORDS)
+            await expect(page.locator(".outbox-row")).to_have_count(0)
+            assert await _sent(working) == []
+
+            # The words were never lost: with the link back, they go from the box.
+            await context.set_offline(False)
+            await _send(page, _WORDS)
+            await _until_sent(working, [_WORDS])
+            assert await _queued(working) == before
             await context.close()
         finally:
             await browser.close()

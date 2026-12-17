@@ -68,6 +68,7 @@ from dotagent.agent.helpers import (
     Unavailable,
     current_roster,
     paused_model,
+    roster_for,
     unavailable_text,
 )
 from dotagent.agent.judge import ClaimJudgment, TypeSafeService, claim_refused, claim_state, describe_claim
@@ -85,6 +86,7 @@ from dotagent.agent.limits import (
 )
 from dotagent.agent.loop_state import KeptLoopState, LoopState, load_loop_state, remember_loop_state
 from dotagent.agent.owed import OwedCheck, emit_outcome_reminder, missing_of, outcome_note, waits_on_owner
+from dotagent.agent.owner_instructions import read_instructions, run_instructions
 from dotagent.agent.owner_words import reviewed, said_text
 from dotagent.agent.peers import peers_note
 from dotagent.agent.picks import PICKS_EVENT, owner_server_groups, picked_groups, picks_event_data, with_picks
@@ -333,6 +335,7 @@ from dotagent.memory.service import (
 from dotagent.oauth.providers import PROVIDERS
 from dotagent.oauth.tokens import Account
 from dotagent.phone.asks import WAKEABLE_TOOLS
+from dotagent.policy.types import ApprovalMode
 from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, UNWATCHED_SOURCES, WATCHER_SOURCE
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
@@ -341,7 +344,7 @@ from dotagent.scheduler.plans import schedule_timing
 from dotagent.scheduler.timing import format_local
 from dotagent.scopes import authorising_if_readable
 from dotagent.secrets import known_secrets
-from dotagent.server import REVIEW_SOURCE
+from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.skills.catalog import load_skills, unreported
 from dotagent.skills.types import SKILL_TOOL, Skill, SkillCatalog
 from dotagent.store.db import Store
@@ -2375,10 +2378,30 @@ def turn_skills(facts: PromptFacts) -> list[Skill]:
     return [*best, *rest][:_TURN_SKILLS_MOST]
 
 
+@dataclass(frozen=True)
+class _Preview:
+    mode: RunMode
+    approvals: ApprovalMode
+    goal_mode: bool
+    source: str = UI_SOURCE
+    id: str = "preview"
+    agent_id: None = None
+    once: None = None
+
+
+type _PromptRun = RunRecord | _Preview
+
+
 async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence[ToolSpec]) -> PromptInputs:
     """What the system prompt of ``agent``'s run is built from, for ``tools``."""
-    runtime: Runtime = agent.runtime
-    run: RunRecord = agent.run
+    address = devtools_address(facts.browser.config)
+    owner = await asyncio.to_thread(run_instructions)
+    return await _prompt_inputs(agent.runtime, agent.run, facts, tools, address, owner)
+
+
+async def _prompt_inputs(
+    runtime: Runtime, run: _PromptRun, facts: PromptFacts, tools: Sequence[ToolSpec], address: str | None, owner: str
+) -> PromptInputs:
     record: AgentRecord | None = facts.agent_record
     names: AssistantView = runtime.assistant.view()
     tool_names: list[str] = [spec.name for spec in tools]
@@ -2426,12 +2449,13 @@ async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence
             *(account_lines(list(facts.signed_in)) if tools_in(tool_names, ACCOUNTS_GROUP) else ()),
             *owner_prompt_lines(await owner_section(runtime.store)),
         ),
-        devtools_address(facts.browser.config),
+        address,
         runtime.config.agent.prompt,
         facts.lead,
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
+    collected = collected.model_copy(update={"owner_instructions": owner})
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
 
@@ -3466,7 +3490,7 @@ SKIPPED_SKILL_FIX: str = (
 )
 
 
-async def run_skills(runtime: Runtime, run: RunRecord) -> SkillCatalog:
+async def run_skills(runtime: Runtime, run: _PromptRun) -> SkillCatalog:
     """The skills ``run`` is offered (its agent's, item 1022), the same for a run of Dot's own loop and one on the
     owner's Claude plan (item 1068); a skill that could not be read is left out and logged once per process while its
     file stays as it is (item 1305), and stays in the catalog's problems, which Doctor shows."""
@@ -3494,7 +3518,7 @@ async def run_helpers(runtime: Runtime, model: str) -> tuple[str, ...]:
 
 async def withheld_tools(
     runtime: Runtime,
-    run: RunRecord,
+    run: _PromptRun,
     team: Sequence[AgentRecord],
     offered: frozenset[str],
     signed_in: bool,
@@ -3711,13 +3735,29 @@ async def _resolve_run_specs(
         specs = tuple(spec for spec in specs if spec.name != REACT_TOOL)
     uses_helpers: bool = any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs)
     helpers: tuple[str, ...] = await run_helpers(runtime, ref.label) if uses_helpers else ()
+    return await _offered_specs(
+        runtime, run, team, specs, helpers, bool(reads.signed_in), bool(reads.skills.skills), surface, surface_reason
+    )
+
+
+async def _offered_specs(
+    runtime: Runtime,
+    run: _PromptRun,
+    team: Sequence[AgentRecord],
+    specs: tuple[ToolSpec, ...],
+    helpers: tuple[str, ...],
+    signed_in: bool,
+    has_skills: bool,
+    surface: Literal["full", "grouped"],
+    surface_reason: str,
+) -> _ResolvedSpecs:
     withheld: frozenset[str] = await withheld_tools(
         runtime,
         run,
         team,
         frozenset(spec.name for spec in specs),
-        bool(reads.signed_in),
-        bool(reads.skills.skills),
+        signed_in,
+        has_skills,
         helpers,
     )
     specs = tuple(spec for spec in specs if spec.name not in withheld)
@@ -3739,6 +3779,50 @@ async def _resolve_run_specs(
         grouped=grouped,
         callable_tools=_run_tools(runtime.registry, run.mode, specs),
     )
+
+
+async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs:
+    """A fresh tool-capable owner run with no thread, recalls, provider requests or keychain checks."""
+    config = runtime.config
+    model = runtime.main_model.current()
+    run = _Preview(mode, config.policy.approvals, mode != "chat" and config.agent.goal_mode)
+    team = tuple(await runtime.store.list_agents())
+    accounts = tuple(await runtime.accounts.accounts())
+    skills = await run_skills(runtime, run)
+    listing = listed_skills(skills.skills, "", [], config.skills.listed)
+    specs = specs_for_mode(runtime.registry, mode)
+    # Preview the configured helpers, not their keys. A real run checks availability.
+    helpers: tuple[str, ...] = ()
+    if any(spec.name in (CONSULT_TOOL, DELEGATE_TOOL) for spec in specs):
+        choices = config.models.helpers
+        roster = roster_for(choices, {parse_model_ref(m).provider for m in choices}, runtime.router.paused(time.time()))
+        helpers = tuple(m for m in roster.available if m != model)
+    profile = await runtime.store.model_profile(model, PROFILE_RUNS)
+    surface, reason = surface_for(config.agent, scaffold_for(config.agent, profile))
+    offered = await _offered_specs(
+        runtime, run, team, specs, helpers, bool(accounts), bool(skills.skills), surface, reason
+    )
+    held = await asyncio.to_thread(known_secrets, filled=False)
+    free = runtime.approvals.free
+    ask = can_ask_user(run.source, None, run.approvals, free)
+    facts = PromptFacts(
+        can_ask=ask,
+        declined=declines_questions(run.approvals, free),
+        questions=question_mode(config.agent.questions, ask, True),
+        thread=ThreadRecord(id="", title="", source=run.source, created_at=0, updated_at=0, team_id=None),
+        lead=None,
+        listing=listing,
+        fitting=listing,
+        browser=runtime.browser,
+        purposes=runtime.mcp.purposes(held) if config.agent.mcp_purposes else {},
+        agent_record=None,
+        team=team,
+        signed_in=accounts,
+        helpers=helpers,
+        held=held,
+        subject="",
+    )
+    return await _prompt_inputs(runtime, run, facts, offered.specs, None, await asyncio.to_thread(read_instructions))
 
 
 @dataclass(frozen=True)
@@ -3902,6 +3986,159 @@ def spent_rounds(restored: LoopState | None, opening: RunOpening) -> tuple[int, 
     return restored.sent_back, restored.plan_reminders
 
 
+@dataclass(frozen=True)
+class _LoopStart:
+    """What a run's steps start from (item 3095): the loop state a restored run takes over, and the ledger, limits,
+    ladder and progress consultant every run builds as it starts."""
+
+    nudges: int
+    # Whether the run's model was asked again, once, with the grounds of a task it declined (item 1889).
+    refusal_asked: bool
+    # Whether the run moved to a model of another family on a refusal, and whether a model that declined again was
+    # asked to do the parts it would (item 2201).
+    refusal_moved: bool
+    refusal_narrowed: bool
+    sent_back: int
+    plan_reminders: int
+    plan_handed: bool
+    ledger: RunLedger
+    limits: Limits
+    ladder: tuple[Rung, ...]
+    consultant: ProgressConsultant
+    watch: WatchState
+
+
+async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _LoopStart:
+    """The opening state of a run's steps (item 3095, split out of ``run_agent``): the restored run's stored loop
+    state where the opening has one (the goal check's spent rounds by :func:`spent_rounds`), and what a fresh run
+    builds instead: a new ledger of its goal, the configured limits and ladder, a progress consultant and a fresh
+    watch."""
+    runtime: Runtime = agent.runtime
+    run: RunRecord = agent.run
+    config: AgentConfig = runtime.config.agent
+    restored: LoopState | None = None
+    if opening.resumed is not None and opening.resumed.ladder == "restored":
+        restored = await load_loop_state(runtime.store, opening.resumed.from_run_id)
+    # The goal check's rounds, and the finishes sent back for open plan steps (:func:`spent_rounds`).
+    sent_back, plan_reminders = spent_rounds(restored, opening)
+    return _LoopStart(
+        nudges=0 if restored is None else restored.nudges,
+        refusal_asked=False if restored is None else restored.refusal_asked,
+        refusal_moved=False if restored is None else restored.refusal_moved,
+        refusal_narrowed=False if restored is None else restored.refusal_narrowed,
+        sent_back=sent_back,
+        plan_reminders=plan_reminders,
+        plan_handed=False if restored is None else restored.plan_handed,
+        ledger=(new_ledger(run.goal) if restored is None else restored.ledger.model_copy(update={"goal": run.goal})),
+        limits=limits_for(config),
+        ladder=ladder_for(config.stall_escalation, can_ask),
+        consultant=progress_consultant_for(
+            runtime.router,
+            runtime.main_model.current(),
+            config.model_call_timeout_s,
+            f"{run.thread_id}:progress",
+            run.id,
+        ),
+        watch=new_watch() if restored is None else restored.watch,
+    )
+
+
+async def _opening_history(
+    agent: AgentRun,
+    ref: ModelRef,
+    offers_tools: bool,
+    opening: RunOpening,
+    grouped: bool,
+    groups: tuple[str, ...],
+    surface_reason: str,
+) -> tuple[tuple[_Candidate, ...], list[Message], frozenset[str]]:
+    """The routed candidates, the repaired history and the tool groups on at a run's start (item 3095, split out of
+    ``run_agent``): a grouped run starts with core, the groups its thread used and the servers the owner picked for
+    its message (item 318); a run of Dot's own initiative with its list too, so that a thing the owner said not to
+    do is let go at once (item 912: such a run asked the owner instead, three times). A schedule's firing that goes
+    on in its schedule's chat reads what was said in it, not every step of every earlier run (item 1950); the chat
+    itself keeps them."""
+    runtime: Runtime = agent.runtime
+    run: RunRecord = agent.run
+    config: AgentConfig = runtime.config.agent
+    candidates: tuple[_Candidate, ...] = await _routing(agent, ref, offers_tools)
+    history: list[Message] = repair_history(
+        await runtime.store.load_messages(run.thread_id, config.keep_recent_screenshots)
+    )
+    own: tuple[str, ...] = (
+        (TODOS_GROUP,)
+        if run.source == INITIATIVE_SOURCE
+        # A run that reads the owner's mail on its own hands a reply to its chat (item 926) from its first step.
+        else (REPLIES_GROUP,)
+        if run.source in (SCHEDULE_SOURCE, WATCHER_SOURCE)
+        else ()
+    )
+    on: frozenset[str] = (
+        frozenset({CORE_GROUP, *used_groups(history), *picked_groups(opening.picks), *own}) & frozenset(groups)
+        if grouped
+        else frozenset(groups)
+    )
+    if grouped:
+        await runtime.bus.emit(run.id, GROUPS_EVENT, groups_event(0, groups, on, (), surface_reason), True)
+    if run.source == SCHEDULE_SOURCE:
+        history = condensed_chat(history, runtime.config.scheduler.history_chars)
+    return candidates, history, on
+
+
+def _run_context(
+    agent: AgentRun,
+    facts_now: Callable[[], RunFacts],
+    browser: BrowserSession,
+    questions: AskMode,
+    scaffold: Scaffold,
+    specs: tuple[ToolSpec, ...],
+) -> tuple[ToolContext, GoalChecker | None]:
+    """The tool context of a run and its goal checker (item 3095, split out of ``run_agent``): the facts and taint
+    as they stand when a tool asks (the run replaces the facts each step, so ``facts_now`` reads the run's own
+    variable), and a checker only for a run with its goal mode on."""
+    runtime: Runtime = agent.runtime
+    run: RunRecord = agent.run
+    config: AgentConfig = runtime.config.agent
+    context: ToolContext = ToolContext(
+        runtime=runtime,
+        browser=browser,
+        run_id=run.id,
+        agent_id=run.agent_id,
+        thread_id=run.thread_id,
+        mode=run.mode,
+        approvals=run.approvals,
+        questions=questions,
+        workspace=runtime.workspace,
+        gate=agent.gate,
+        user_text=agent.gate.checked_text,
+        cancel=agent.cancel,
+        output_chars=scaffold.tool_output_chars,
+        facts=facts_now,
+        spawner=agent.spawner,
+        # The taint as it stands when a tool asks: a step result of this run may have set it.
+        tainted=lambda: agent.gate.tainted,
+        ever_tainted=lambda: agent.gate.ever_tainted,
+        run_tools=frozenset(spec.name for spec in specs),
+        # The loop reads the inbox between steps: an owner's message in it ends a wait of the step (item 1685).
+        owner_words=agent.inbox,
+        # Whether nobody started the run, as the manager decided as it launched it (item 2016).
+        unattended=agent.gate.unattended,
+    )
+    checker: GoalChecker | None = (
+        goal_checker_for_run(
+            runtime.router,
+            runtime.main_model.current(),
+            runtime.main_model.standby(),
+            config.model_call_timeout_s,
+            f"{run.thread_id}:goal",
+            run.id,
+        )
+        if run.goal_mode
+        else None
+    )
+    return context, checker
+
+
 async def run_agent(agent: AgentRun) -> RunOutcome:
     started: float = time.monotonic()
     runtime: Runtime = agent.runtime
@@ -3984,32 +4221,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     if config.pinned_instructions and run.source != DELEGATE_SOURCE:
         listed = await _pinned_prompt(runtime, run, prompt_inputs, free_line, held_at_start)
         system = system_message(listed.system)
-    candidates: tuple[_Candidate, ...] = await _routing(agent, ref, bool(specs))
-    history: list[Message] = repair_history(
-        await runtime.store.load_messages(run.thread_id, config.keep_recent_screenshots)
-    )
-    # The tool groups that are on; they only grow. A grouped run starts with core, the groups its thread used and the
-    # servers the owner picked for its message (item 318); a run of Dot's own initiative with its list too, so that a
-    # thing the owner said not to do is let go at once (item 912: such a run asked the owner instead, three times).
-    own: tuple[str, ...] = (
-        (TODOS_GROUP,)
-        if run.source == INITIATIVE_SOURCE
-        # A run that reads the owner's mail on its own hands a reply to its chat (item 926) from its first step.
-        else (REPLIES_GROUP,)
-        if run.source in (SCHEDULE_SOURCE, WATCHER_SOURCE)
-        else ()
-    )
-    on: frozenset[str] = (
-        frozenset({CORE_GROUP, *used_groups(history), *picked_groups(opening.picks), *own}) & frozenset(groups)
-        if grouped
-        else frozenset(groups)
-    )
-    if grouped:
-        await runtime.bus.emit(run.id, GROUPS_EVENT, groups_event(0, groups, on, (), surface_reason), True)
-    if run.source == SCHEDULE_SOURCE:
-        # A firing that goes on in its schedule's chat reads what was said in it, not every step of every earlier run
-        # (item 1950); the chat itself keeps them. A firing in a chat of its own has nothing yet to condense.
-        history = condensed_chat(history, runtime.config.scheduler.history_chars)
+    # The routed candidates, the repaired history and the tool groups on (item 3095: _opening_history).
+    candidates, history, on = await _opening_history(agent, ref, bool(specs), opening, grouped, groups, surface_reason)
     goal: Message = await message_with_attachments(
         runtime,
         run.thread_id,
@@ -4087,44 +4300,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         )
     )
     facts: RunFacts = new_facts()
-    context: ToolContext = ToolContext(
-        runtime=runtime,
-        browser=browser,
-        run_id=run.id,
-        agent_id=run.agent_id,
-        thread_id=run.thread_id,
-        mode=run.mode,
-        approvals=run.approvals,
-        questions=questions,
-        workspace=runtime.workspace,
-        gate=agent.gate,
-        user_text=agent.gate.checked_text,
-        cancel=agent.cancel,
-        output_chars=scaffold.tool_output_chars,
-        # The facts as they stand when a tool asks: each step replaces them.
-        facts=lambda: facts,
-        spawner=agent.spawner,
-        # The taint as it stands when a tool asks: a step result of this run may have set it.
-        tainted=lambda: agent.gate.tainted,
-        ever_tainted=lambda: agent.gate.ever_tainted,
-        run_tools=frozenset(spec.name for spec in specs),
-        # The loop reads the inbox between steps: an owner's message in it ends a wait of the step (item 1685).
-        owner_words=agent.inbox,
-        # Whether nobody started the run, as the manager decided as it launched it (item 2016).
-        unattended=agent.gate.unattended,
-    )
-    checker: GoalChecker | None = (
-        goal_checker_for_run(
-            runtime.router,
-            runtime.main_model.current(),
-            runtime.main_model.standby(),
-            config.model_call_timeout_s,
-            f"{run.thread_id}:goal",
-            run.id,
-        )
-        if run.goal_mode
-        else None
-    )
+    # The facts as they stand when a tool asks: each step replaces them, so the context reads this variable (item 3095).
+    context, checker = _run_context(agent, lambda: facts, browser, questions, scaffold, specs)
     steps: int = 0
     # The plan the run was last handed as a note, and at which step (item 825).
     plan_told: str | None = None
@@ -4146,21 +4323,15 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     used_tools: bool = False
     # A run that goes on from another keeps that run's ledger and progress ladder when a snapshot was stored. The
     # limit clock is this run's own either way.
-    restored: LoopState | None = None
-    if opening.resumed is not None and opening.resumed.ladder == "restored":
-        restored = await load_loop_state(runtime.store, opening.resumed.from_run_id)
-    nudges: int = 0 if restored is None else restored.nudges
-    # Whether the run's model was asked again, once, with the grounds of a task it declined (item 1889).
-    refusal_asked: bool = False if restored is None else restored.refusal_asked
-    # Whether the run moved to a model of another family on a refusal, and whether a model that declined again was
-    # asked to do the parts it would (item 2201).
-    refusal_moved: bool = False if restored is None else restored.refusal_moved
-    refusal_narrowed: bool = False if restored is None else restored.refusal_narrowed
-    # The goal check's rounds, and the finishes sent back for open plan steps (:func:`spent_rounds`).
-    sent_back, plan_reminders = spent_rounds(restored, opening)
+    # The opening state of the steps (item 3095: _loop_start): the restored run's loop state where it has one.
+    start: _LoopStart = await _loop_start(agent, opening, can_ask)
+    nudges, refusal_asked = start.nudges, start.refusal_asked
+    refusal_moved, refusal_narrowed = start.refusal_moved, start.refusal_narrowed
+    sent_back, plan_reminders = start.sent_back, start.plan_reminders
+    plan_handed, ledger = start.plan_handed, start.ledger
+    limits, ladder, consultant, watch = start.limits, start.ladder, start.consultant, start.watch
     # How many looks at the run's proof checks it took (item 1853), which tell their calls apart.
     proof_looks: int = 0
-    plan_handed: bool = False if restored is None else restored.plan_handed
     failure_reminded: bool = False
     paths_reminded: bool = False
     # Whether the run was sent back once for acts no call of it was seen to hold (item 2096), or for an outcome the
@@ -4171,19 +4342,6 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # Acting steps in a row whose acts carried one step each on one page or application, and what the last one was.
     single_streak: int = 0
     single_last: SingleAction | None = None
-    ledger: RunLedger = (
-        new_ledger(run.goal) if restored is None else restored.ledger.model_copy(update={"goal": run.goal})
-    )
-    limits: Limits = limits_for(config)
-    ladder: tuple[Rung, ...] = ladder_for(config.stall_escalation, can_ask)
-    consultant: ProgressConsultant = progress_consultant_for(
-        runtime.router,
-        runtime.main_model.current(),
-        config.model_call_timeout_s,
-        f"{run.thread_id}:progress",
-        run.id,
-    )
-    watch: WatchState = new_watch() if restored is None else restored.watch
 
     # What the run stored last of its loop state (item 2320): the same state is not stored again, nor a string masked
     # again under the same secrets.
