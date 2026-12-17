@@ -13,6 +13,7 @@ from dotagent.tools.files import _edit_blocking, atomic_write
 from dotagent.undo import restore
 from dotagent.undo.journal import (
     JOURNAL_FILE,
+    JournalEntry,
     JournalTarget,
     backup_path,
     note_change,
@@ -20,6 +21,7 @@ from dotagent.undo.journal import (
     run_journal,
 )
 from dotagent.undo.restore import (
+    FileState,
     FolderCleanup,
     RunChange,
     UndoStep,
@@ -492,3 +494,60 @@ def test_a_file_made_in_one_letter_case_and_changed_in_another_is_known_by_the_c
     assert paths == [str(work / "Report.txt")] * 2
     plan: list[UndoStep] = _plan(_changes(root, (RUN_ID,)))
     assert [(step.state, step.action, step.changes) for step in plan] == [("ready", "delete", 2)]
+
+
+def _journal_entry(existed: bool, backup: bool, before: str | None, skipped: str | None = None) -> JournalEntry:
+    return JournalEntry(
+        seq=0,
+        ts=1_000.0,
+        tool="write_file",
+        path="/w/notes.txt",
+        existed=existed,
+        mode=0o644 if existed else None,
+        backup=backup,
+        before=before,
+        copied=4 if backup else 0,
+        skipped=skipped,
+        created_dirs=(),
+        after="after-sha",
+        size=4,
+    )
+
+
+def test_blocked_reason_reports_folder_linked_and_unreadable_states() -> None:
+    unreadable: FileState = FileState(kind="unreadable", digest=None, error="Permission denied")
+    expected: str = "it cannot be looked at now, so what it holds is not known: Permission denied"
+    assert restore._blocked_reason(FileState(kind="folder", digest=None)) == "a folder is there now"
+    assert restore._blocked_reason(FileState(kind="linked", digest=None)) == restore._LINKED_REASON
+    assert restore._blocked_reason(unreadable) == expected
+    assert restore._blocked_reason(FileState(kind="absent", digest=None)) is None
+    assert restore._blocked_reason(FileState(kind="file", digest="abc")) is None
+    assert restore._blocked_reason(FileState(kind="other", digest=None)) is None
+
+
+def test_created_verdict_covers_absent_matching_and_changed_paths() -> None:
+    changed: tuple[str, str] = ("conflict", "it changed after the run's last change to it")
+    assert restore._created_verdict("after-sha", FileState(kind="absent", digest=None)) == ("as_before", None)
+    assert restore._created_verdict("after-sha", FileState(kind="file", digest="after-sha")) == ("ready", None)
+    assert restore._created_verdict("after-sha", FileState(kind="file", digest="other-sha")) == changed
+    assert restore._created_verdict("after-sha", FileState(kind="other", digest=None)) == changed
+
+
+def test_existing_verdict_covers_unbacked_restored_ready_deleted_and_changed_paths() -> None:
+    unbacked: JournalEntry = _journal_entry(True, False, None, skipped="too large")
+    backed: JournalEntry = _journal_entry(True, True, "before-sha")
+    now_after: FileState = FileState(kind="file", digest="after-sha")
+    now_before: FileState = FileState(kind="file", digest="before-sha")
+    now_absent: FileState = FileState(kind="absent", digest=None)
+    now_other: FileState = FileState(kind="other", digest=None)
+    now_folder: FileState = FileState(kind="folder", digest=None)
+    no_copy: tuple[str, str] = ("cannot", "no copy of it was kept: too large")
+    deleted: tuple[str, str] = ("conflict", "it was deleted after the run's last change to it")
+    changed: tuple[str, str] = ("conflict", "it changed after the run's last change to it")
+    folder_blocked: tuple[str, str] = ("cannot", "a folder is there now")
+    assert restore._existing_verdict(unbacked, "after-sha", now_after) == no_copy
+    assert restore._existing_verdict(backed, "after-sha", now_before) == ("as_before", None)
+    assert restore._existing_verdict(backed, "after-sha", now_after) == ("ready", None)
+    assert restore._existing_verdict(backed, "after-sha", now_absent) == deleted
+    assert restore._existing_verdict(backed, "after-sha", now_other) == changed
+    assert restore._verdict(backed, "after-sha", now_folder) == folder_blocked
