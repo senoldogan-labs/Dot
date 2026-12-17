@@ -305,3 +305,44 @@ async def test_a_call_of_the_key_in_use_that_finds_its_money_spent_still_pauses_
     assert set(router.paused(time.time())) == {_REF.label}
     assert told == ["quota exhausted"]
     await router.aclose()
+
+
+async def test_keyed_provider_spec_selects_env_and_builder_for_single_key_builtins() -> None:
+    providers = load_default_config().providers
+    expected = (
+        ("opencode_go", providers.opencode_go.api_key_env, router_module.OpenCodeGoProvider),
+        ("anthropic", providers.anthropic.api_key_env, router_module.AnthropicProvider),
+        ("openrouter", providers.openrouter.api_key_env, router_module.OpenRouterProvider),
+        ("google", providers.google.api_key_env, router_module.GoogleProvider),
+    )
+    for name, env_name, provider_type in expected:
+        spec = router_module._keyed_provider_spec(name, providers)
+        assert spec is not None
+        assert spec.api_key_env == env_name
+        built: ChatProvider = spec.build("sk-test")
+        try:
+            assert isinstance(built, provider_type)
+            assert built.name == name
+        finally:
+            await built.aclose()
+    for other in ("ollama", "openai", "antigravity", "opencode", "claude_code", "custom_unknown"):
+        assert router_module._keyed_provider_spec(other, providers) is None
+
+
+async def test_local_provider_builds_keyless_builtins_and_returns_none_for_others() -> None:
+    providers = load_default_config().providers
+    expected = (
+        ("antigravity", router_module.AntigravityProvider),
+        ("opencode", router_module.OpenCodeProvider),
+        ("claude_code", router_module.ClaudeCodeProvider),
+    )
+    for name, provider_type in expected:
+        built = router_module._local_provider(name, providers, {"PATH": "/usr/bin"})
+        assert built is not None
+        try:
+            assert isinstance(built, provider_type)
+            assert built.name == name
+        finally:
+            await built.aclose()
+    for other in ("ollama", "openai", "opencode_go", "anthropic", "openrouter", "google", "custom_unknown"):
+        assert router_module._local_provider(other, providers, {}) is None
