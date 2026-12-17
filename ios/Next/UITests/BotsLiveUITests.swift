@@ -149,6 +149,8 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertTrue(app.buttons["More"].isHittable, "and its ⋯ menu")
         let newField: XCUIElement = app.descendants(matching: .any)["composer.field"]
         XCTAssertTrue(newField.waitForExistence(timeout: 10))
+        XCTAssertFalse(
+            app.descendants(matching: .any)["chatStarters"].exists, "an empty chat offers no suggestion cards (item 3308)")
         XCTAssertEqual(greeting.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1, "centred across")
         let above: CGFloat = greeting.frame.minY - bar.frame.maxY
         let below: CGFloat = newField.frame.minY - greeting.frame.maxY

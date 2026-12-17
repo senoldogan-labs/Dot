@@ -26,19 +26,6 @@ final class ChatListLiveUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'chats.row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
-    func testANewChatsSuggestionFillsAnEditableDraftWithoutSending() throws {
-        let app = try launch()
-        XCTAssertTrue(app.buttons["chats.new"].waitForExistence(timeout: 20))
-        app.buttons["chats.new"].tap()
-        let starter = app.buttons["chatStarter.week"]
-        XCTAssertTrue(starter.waitForExistence(timeout: 10))
-        starter.tap()
-        let field = any(app, "composer.field").firstMatch
-        XCTAssertTrue((field.value as? String)?.contains("Help me make a simple plan for the week.") == true)
-        XCTAssertTrue(any(app, "botNewChat").firstMatch.exists, "a suggestion must not start a chat")
-        XCTAssertFalse(starter.exists, "the owner has an editable draft now")
-    }
-
     /// A new chat with a model, level and approval mode picked before its first message: the run starts on them (the
     /// script reads the run record). The model is the one the script names (`DOTNEXT_E2E_MODEL`, a real model's label).
     func testANewChatRunsOnTheSettingsPickedBeforeItsFirstMessage() throws {

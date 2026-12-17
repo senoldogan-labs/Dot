@@ -3425,17 +3425,6 @@
         }
       }
     },
-    "Ask what I'd like to understand, then explain it in plain language with one example.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neyi anlamak istediğimi sor, sonra bir örnekle sade bir dille açıkla."
-          }
-        }
-      }
-    },
     "Ask you": {
       "comment": "Tool row of Dot's own tool: a question to the owner",
       "localizations": {
@@ -4560,17 +4549,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yazımı kontrol edin ya da yeni bir arama deneyin."
-          }
-        }
-      }
-    },
-    "Check today's calendar": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugünün takvimine bak"
           }
         }
       }
@@ -7560,17 +7538,6 @@
         }
       }
     },
-    "Draft a message": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir mesaj taslağı yaz"
-          }
-        }
-      }
-    },
     "Draft discarded.": {
       "comment": "Draft: it was dropped",
       "localizations": {
@@ -7611,17 +7578,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sırayı değiştirmek için bir satırı tutamacından sürükleyin."
-          }
-        }
-      }
-    },
-    "Draw a little cartoon": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Küçük bir karikatür çiz"
           }
         }
       }
@@ -8260,17 +8216,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son kullanma (AA / YY)"
-          }
-        }
-      }
-    },
-    "Explain something simply": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir konuyu basitçe açıkla"
           }
         }
       }
@@ -9561,50 +9506,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bekletiliyor"
-          }
-        }
-      }
-    },
-    "Help me draft a message. Ask who it's for and what I want to say. Don't send it.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir mesaj taslağı yazmama yardım et. Kime yazdığımı ve ne söylemek istediğimi sor. Mesajı gönderme."
-          }
-        }
-      }
-    },
-    "Help me make a simple cartoon as a drawing. Ask me what to draw first.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Basit bir karikatür çizmemize yardım et. Önce ne çizmek istediğimi sor."
-          }
-        }
-      }
-    },
-    "Help me make a simple plan for the week. Start by asking what matters most.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haftam için basit bir plan yapmama yardım et. Önce benim için en önemli şeyleri sor."
-          }
-        }
-      }
-    },
-    "Help me think through an idea. Ask me to describe it, then suggest where to start.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir fikir üzerinde düşünmeme yardım et. Önce fikri anlatmamı iste, sonra nereden başlayabileceğimi öner."
           }
         }
       }
@@ -11305,17 +11206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önce ajan projelerine bak"
-          }
-        }
-      }
-    },
-    "Look at my Downloads folder and suggest how to tidy it. Don't move or delete anything yet.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İndirilenler klasörüme bak ve nasıl düzenleyebileceğimi öner. Henüz hiçbir şeyi taşıma veya silme."
           }
         }
       }
@@ -15859,17 +15749,6 @@
         }
       }
     },
-    "Plan my week": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haftamı planla"
-          }
-        }
-      }
-    },
     "Plan, %lld of %lld steps done": {
       "comment": "VoiceOver: the plan chip beside the working capsule; the arguments are the steps done and all steps",
       "localizations": {
@@ -16659,17 +16538,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sigorta koşullarını oku"
-          }
-        }
-      }
-    },
-    "Read today's email and tell me what needs an answer. Don't send anything.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugünün e-postalarını oku ve hangilerinin yanıt beklediğini söyle. Hiçbir şey gönderme."
           }
         }
       }
@@ -20264,17 +20132,6 @@
         }
       }
     },
-    "Summarise today's email": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugünün e-postalarını özetle"
-          }
-        }
-      }
-    },
     "Supervised": {
       "comment": "Approval mode: the owner approves every change",
       "localizations": {
@@ -20932,17 +20789,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'a kendinden bahset"
-          }
-        }
-      }
-    },
-    "Tell me what's on my calendar today and what I should prepare for.": {
-      "comment": "Empty chat suggestion prompt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugün takvimimde neler olduğunu ve neye hazırlanmam gerektiğini söyle."
           }
         }
       }
@@ -22146,17 +21992,6 @@
         }
       }
     },
-    "Think through an idea": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir fikri birlikte düşün"
-          }
-        }
-      }
-    },
     "Thinking": {
       "comment": "Capsule: the run's model is thinking",
       "localizations": {
@@ -22577,17 +22412,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ana Cadde'deki klinikte perşembe 15:30 boş. Klinik **20 € kapora** istiyor, bu yüzden ödemeden önce durdum; yer [randevu sayfasında](https://clinic.example.invalid/book) on dakika tutuluyor."
-          }
-        }
-      }
-    },
-    "Tidy my Downloads": {
-      "comment": "Empty chat suggestion title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İndirilenler'i düzenle"
           }
         }
       }
@@ -24201,17 +24025,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un sizin hakkınızda hatırladıkları"
-          }
-        }
-      }
-    },
-    "What I can do for you": {
-      "comment": "Suggestions above an empty composer",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Senin için neler yapabilirim?"
           }
         }
       }
