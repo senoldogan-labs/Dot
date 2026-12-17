@@ -1,9 +1,5 @@
-"""The browser suite on this Mac (item 3040): the whole of it at night, and the part a pull request can break before it
-merges (scripts/merge_pr.py calls :func:`run_selected` for that).
-
-The owner's decision of 2026-12-09: the browser tests run on the owner's Mac, not on GitHub's. Measured on the Mac
-(10 cores, 16 GB) that day, the whole suite (1,176 tests, :data:`browser_affected.MARKS`) took 23 minutes with `-n 6`,
-load average peaking near 18, against about 39 minutes of wall clock over four macOS runners.
+"""Optional browser tests on this Mac (item 3040): run the whole suite, or the files a change can break.
+Merging does not invoke this script (item 3190). The hosted browser night is separate.
 
 Commands (each one runs in the repository's root; ``uv run python scripts/browser_local.py <command>``):
 
@@ -17,8 +13,8 @@ Commands (each one runs in the repository's root; ``uv run python scripts/browse
   DOT_LOG_DIR and DOT_CHROME_DIR, DOT_TAILSCALE at a path that is not there, and ``-n`` workers (default
   :func:`default_workers`: six on ten cores). It prints the wall time, the peak load average and each test that failed,
   exits 1 on a failure, and, unless ``--no-record``, keeps what each test file ran and read in the repository's git
-  directory (:func:`browser_affected.map_path`) so that the next pull request runs only the files its change can
-  reach, and the seconds of each file for the order of the next run. A night that runs this is the nightly QA job's.
+  directory (:func:`browser_affected.map_path`) for use by the next local selection, and the
+  seconds of each file for the order of the next full run.
 - ``files FILE... [-n N]``: only those test files, the same way; it records nothing.
 - ``plan [--base origin/main]``: the files a change runs, without running them (scripts/browser_affected.py).
 - ``bench [--workers 6 8]``: ``full`` once for each worker count, recording nothing, and a table of wall time and peak
@@ -299,25 +295,6 @@ def run_full(root: Path, workers: int, record: bool) -> Result:
 
 def _times_json(times: dict[str, float]) -> str:
     return json.dumps(dict(sorted(times.items())), indent=1) + "\n"
-
-
-def run_selected(root: Path, changed: list[str], workers: int | None = None) -> Result | None:
-    """The browser tests a change can break, run in the checkout ``root`` (a worktree of the pull request's head), after
-    :func:`prepare` made what they need there; None, and nothing made or run, when no browser test can see the
-    change."""
-    every: frozenset[str] = browser_affected.collected_browser_tests(root)
-    selection = browser_affected.plan_for(root, changed, browser_affected.map_path(root), every)
-    if selection.full:
-        print(f"browser tests: the whole suite ({selection.reason})", flush=True)
-        files: list[str] = sorted(every)
-    elif not selection.files:
-        print(f"browser tests skipped: {selection.reason}", flush=True)
-        return None
-    else:
-        files = list(selection.files)
-        print(f"browser tests: {selection.reason}", flush=True)
-    prepare(root)
-    return run_files(root, files, workers or default_workers(os.cpu_count() or 1))
 
 
 def _report(result: Result, label: str) -> int:
