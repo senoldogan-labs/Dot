@@ -78,20 +78,25 @@ public struct BotChatRow: Sendable, Hashable, Identifiable {
 }
 
 /// How a chat's row stands in the chats sheet (pure): what waits on the owner, what works, else whether it is unread.
-public func chatStand(_ row: ThreadRow) -> ChatStand {
+/// Unread is the one rule of item 2843 (`ordinaryUnread`), as the web's sheet has it (items 3084 and 3125): a muted
+/// bot's or group's unread does not count, an ask always does, and a group's chats all count where a bot's own work
+/// does not. `group` says the chats are a team's; `muted` is that bot's or group's.
+public func chatStand(_ row: ThreadRow, group: Bool, muted: Bool) -> ChatStand {
     switch rowState(row) {
     case .needsYou: .needsYou
     case .working, .waitingOnHelpers: .working
     // A task's unread is its chat's (item 2756): no list holds a lane.
-    case .waiting, .rest: row.summary.hasUnread ? .unread : .rest
+    case .waiting, .rest: !muted && ordinaryUnread(row, group: group) ? .unread : .rest
     }
 }
 
 /// The chats the bot's chats sheet lists while its screen shows `open` (pure): every conversation the owner holds with
-/// the bot that is not hidden, a chat of Dot's own work while an ask waits in it (item 2756: a schedule's question
-/// lit Dot's mark, and no chat in the sheet said why), and the open one whatever it is; those that wait on the owner or
-/// work first, then those unread, then the rest, each part by the latest move first.
-public func botChatRows(_ rows: [ThreadRow], open: String) -> [BotChatRow] {
+/// the bot that is not hidden (a group's chats all count, a work source's among them), a chat that needs the owner
+/// whatever it is (item 2756: a schedule's question lit Dot's mark, and no chat in the sheet said why; a blocked run
+/// waits too, items 3084 and 3125), and the open one whatever it is; those that wait on the owner or work first, then
+/// those unread, then the rest, each part by the latest move first. The web's sheet (`botchatwords.js`) lists the
+/// same; `tests/fixtures/bot_chat_rows.json` holds the cases both are read against.
+public func botChatRows(_ rows: [ThreadRow], open: String, group: Bool, muted: Bool) -> [BotChatRow] {
     func rank(_ stand: ChatStand) -> Int {
         switch stand {
         case .needsYou: 0
@@ -101,8 +106,8 @@ public func botChatRows(_ rows: [ThreadRow], open: String) -> [BotChatRow] {
         }
     }
     return rows
-        .filter { $0.summary.id == open || $0.asks > 0 || (isConversation($0.summary) && $0.summary.hiddenAt == nil) }
-        .map { (row: $0, stand: chatStand($0)) }
+        .filter { $0.summary.id == open || needsOwner($0) || ((group || isConversation($0.summary)) && $0.summary.hiddenAt == nil) }
+        .map { (row: $0, stand: chatStand($0, group: group, muted: muted)) }
         .sorted { one, other in
             if rank(one.stand) != rank(other.stand) { return rank(one.stand) < rank(other.stand) }
             return (one.row.summary.updatedAt, one.row.summary.id) > (other.row.summary.updatedAt, other.row.summary.id)

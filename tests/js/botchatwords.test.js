@@ -2,6 +2,7 @@
 // with, in the order the phone's sheet has them. Pure, so it runs under Node.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { botChatRows, chatStand, mainChatId, mayHaveMore, nextLimit, otherChatsAttention, READ_LIMIT, selectableChats, selectAllChats, standWords } from "../../src/dotagent/server/static/js/botchatwords.js";
@@ -197,3 +198,22 @@ test("Show more reads another page of chats while the last read came back full, 
   assert.equal(mayHaveMore(37, READ_LIMIT), false, "a read that came back short holds every chat");
   assert.equal(mayHaveMore(500, 500), false, "the daemon answers no more than 500");
 });
+
+// The shared cases of tests/fixtures/bot_chat_rows.json (item 3125), which DotEngine's BotChatRowsTests reads too, so
+// that the web and the phone cannot drift apart on what the sheet lists or how a chat stands in it.
+
+const BOT_CHAT_ROWS = JSON.parse(readFileSync(new URL("./../fixtures/bot_chat_rows.json", import.meta.url), "utf8"));
+
+for (const one of BOT_CHAT_ROWS.cases) {
+  test(`shared sheet case: ${one.name}`, () => {
+    const team = one.group ? { id: "team_1" } : null;
+    const rows = one.rows.map(({ asks, ...summary }) => ({
+      asks,
+      summary: { ...summary, title: `Chat ${summary.id}`, latest_run_id: `run-${summary.id}`, actor_id: team?.id ?? null, team },
+    }));
+    const chats = botChatRows(rows, one.open, one.muted);
+    assert.deepEqual(chats.map((chat) => chat.id), one.expect.ids);
+    assert.deepEqual(chats.map((chat) => chat.stand), one.expect.stands);
+    assert.equal(otherChatsAttention(chats), one.expect.attention);
+  });
+}
