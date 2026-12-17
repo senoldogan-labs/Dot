@@ -248,8 +248,8 @@ def _header(headers: Mapping[str, str], name: str) -> str:
     return headers.get(name.lower(), "")
 
 
-def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
-    """The stack the headers and the body name, each once, at most :data:`_MAX_TECH` of them."""
+def _server_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """The server, stack and proxy names in ``headers``, each trimmed to its first part."""
     found: list[str] = []
     server: str = _header(headers, "server")
     if server:
@@ -260,20 +260,55 @@ def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
     via: str = _header(headers, "via")
     if via:
         found.append(f"via {via.split(',')[0].strip()[:30]}")
+    return tuple(found)
+
+
+def _edge_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """The edge and cloud networks whose request headers appear in ``headers``."""
+    found: list[str] = []
     if _header(headers, "cf-ray"):
         found.append("Cloudflare")
     if _header(headers, "x-vercel-id"):
         found.append("Vercel")
     if _header(headers, "x-amz-cf-id") or _header(headers, "x-amz-request-id"):
         found.append("AWS")
+    return tuple(found)
+
+
+def _generator_technology(body: str) -> tuple[str, ...]:
+    """The generator meta tag's content in ``body``, when one is present."""
     generator: re.Match[str] | None = _GENERATOR.search(body)
-    if generator is not None:
-        found.append(generator.group(1).strip()[:60])
+    if generator is None:
+        return ()
+    return (generator.group(1).strip()[:60],)
+
+
+def _marked_technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
+    """The stacks whose markers appear in ``body`` or in ``headers``."""
+    header_text: str = " ".join(headers.values())
+    found: list[str] = []
     for pattern, name in _TECH_MARKS:
-        if pattern.search(body) or pattern.search(" ".join(headers.values())):
+        if pattern.search(body) or pattern.search(header_text):
             found.append(name)
+    return tuple(found)
+
+
+def _shopify_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """``("Shopify",)`` when ``headers`` carries a Shopify header, or ``()``."""
     if _header(headers, "x-shopify-stage") or _header(headers, "x-shopid"):
-        found.append("Shopify")
+        return ("Shopify",)
+    return ()
+
+
+def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
+    """The stack the headers and the body name, each once, at most :data:`_MAX_TECH` of them."""
+    found: tuple[str, ...] = (
+        *_server_headers(headers),
+        *_edge_headers(headers),
+        *_generator_technology(body),
+        *_marked_technology(headers, body),
+        *_shopify_headers(headers),
+    )
     return tuple(dict.fromkeys(found))[:_MAX_TECH]
 
 
