@@ -23,6 +23,12 @@ boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that 
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a
 run does is still what you asked.
 
+`GET /api/prompt` previews a new tool-capable chat (`mode` also accepts `task` and `research`). It masks known secrets
+and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
+The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
+`/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
+they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
 (item 2670), on a line of 1.6 (25.6 px, item 2920; the answers' size and the code under it follow Settings › Appearance),
@@ -1097,9 +1103,9 @@ message that reaches the run too late to be read get none.
 | Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write`, and the pages of the owner's own Safari: `safari_open`, `safari_read`, `safari_act` (item 1959, [Browser and computer use](browser-and-computer-use.md#the-owners-own-safari)) |
 | Phone           | while `[phone] enabled` (item 1196): `phone_status`, whether the owner's iPhone answers over WebDriverAgent and is locked ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
-| macOS           | `apple_script`, `notify`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
+| macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821), `objective_add`, `objective_update`, `objectives` (the owner's objectives, item 908; Dot's own runs only, tool group `todos`) |
-| Orchestration   | `delegate`, `consult`, `update_plan`, `mark_plan_step`, `ask_user`, `ask_secret` (a key on a card, item 857), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
+| Orchestration   | `delegate`, `consult`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key on a card, item 857), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
 | Office          | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
 | Worktrees       | `track_coding_work` |
@@ -1245,7 +1251,7 @@ of holding it all in its context, and names the file in its answer. The file is 
 It is the only file a `research` run may write, and the write lands on that file or nowhere: a link at the notes folder
 or at the file, which a command of a `task` run can make, is refused, never followed (item 556).
 
-**Pages in the conversation.** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
+**Pages in the conversation (Experimental (Deneysel), see [Maturity](maturity.md)).** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
 chart, a table, a diagram, a 3D view, a mockup, or a plan or a ranked list (item 2458), a short one too (item 2575):
 the run's reply is then a line or two that names it, and the page is a document, an h1 title, a summary of two lines,
 the line that matters in `<aside class="callout">` (a blue box) and the steps in `<ol class="steps">` (numbered on a

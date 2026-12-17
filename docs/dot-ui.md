@@ -370,6 +370,9 @@ until you switch it on in Settings › General › Voice › *Talk to Dot (Gemin
 what then leaves the Mac ([Safety](safety.md#what-leaves-this-mac)); it uses your Google AI Studio key
 (`[providers.google]`), and it needs a Mac with Apple silicon (Cadence's onnxruntime has no Intel wheel).
 
+- Speaking over Dot takes the floor: clear, sustained speech after about a third of a second, a hesitant word, a cough
+  or a "hı hı" only after a longer check. A line that only asks Dot to stop or wait ("dur", "bekle", "stop", "wait"), or
+  that is said to someone else in the room, gets no spoken answer (Cadence `e7071cf`, item 3194).
 - What the voice model can answer itself (a greeting, general knowledge) it says at once; everything about you, your
   data, memory and earlier chats, and every task, goes to Dot (`ask_dot`): the request becomes a **run of the chat** of
   the source `voice`, with the chat's own mode, model and approvals, queued behind a run at work there. The voice says

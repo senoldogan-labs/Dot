@@ -23,6 +23,9 @@ let it work on its own there, which is the offer in place of a default; the tell
 
 ## Morning brief
 
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-09 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
+
 The **Morning brief** card stands under your schedules in Settings › Scheduled tasks, as one line: its name, when it writes
 ("Every day at 08:00", or Off) and its switch (item 609); its **Settings** button opens them in a dialog, so that the
 page keeps its size (item 615). The settings are the time of day (08:00, read in `[scheduler]
@@ -98,9 +101,16 @@ goes to your phone's push service and, with iMessage on, to Apple's iMessage ser
 
 ## Evening check-in
 
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-08 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
+
 The morning brief's twin at the end of the day (item 930), after Codync's lead bot, which checks in at 09:00 and 18:00
 to follow up on what is open and offer the next step. Scheduled tasks › Evening check-in is one line: its time and its
-switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). On, Dot
+switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
+brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
+the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
+showing the card's time, so you see it before a change on the card replaces that schedule with the card's time
+(item 3133). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the objectives and work orders, the runs that failed), and one part of its
@@ -223,15 +233,17 @@ declined events are left out, and, when you gave words, those that do not have t
 looks at least every five minutes, and again when the next event comes inside its minutes.
 
 **Limits.** At most `[watchers] tells_per_hour` (20) tells from one watcher in an hour; what comes past it that hour is
-said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the newest
-`judged_per_look` (25) of them (oldest first), and reads at most 50 mails: the rest of a flood is left unjudged and not
-told, and the row says how many. A look ends at 180 seconds, between two mails or in the question it waits for, and
+said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the oldest
+`judged_per_look` (25) of them, and reads at most 50 mails: the rest of a flood is left unjudged, is
+not written down as handled and does not move the look's place, so the next look judges and tells it; the row says how
+many were left (item 3130). A look ends at 180 seconds, between two mails or in the question it waits for, and
 says so on the row with how far it came ("it had dealt with 3 of the 7 new ones (2 told)"); an item it was telling is
 told and written down first. One question of the main model has 30 seconds of its own, under the look's and not the 420
 of `[agent] model_call_timeout_s`, which is for a run's step and which one stalled answer could outlast the look with:
 a question that is not answered is a mail the model could not judge. A watcher that fails (no account, a refused token,
-a provider that cannot be reached, a look that was cut) says so on its row, with the error, and tries again no sooner
-than five minutes later; the others look on.
+a provider that cannot be reached) says so on its row, with the error, tells you once when the failure starts and once
+when it clears, and tries again no sooner than five minutes later; a look cut by its time limit is on the row only,
+since the next look takes the rest on its own. The others look on (item 3130).
 Nothing looks while the emergency stop is engaged. A watcher switches on and off on its row, and at most 20 can be made.
 
 **What a tell is.** A push to your phone (title: the watcher's name; text: the mail's sender and subject with the
