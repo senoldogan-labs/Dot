@@ -509,10 +509,13 @@ async def test_the_program_waits_for_the_plugin_scout_before_it_restarts_the_dae
     scout is finished, and asked with the API token."""
     night: list[bytes] = [b'{"night_work": ["plugin_scout"]}']
     heard: list[bytes] = []
+    status_asked: asyncio.Event = asyncio.Event()
 
     async def daemon(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         head: bytes = await reader.readuntil(b"\r\n\r\n")
         heard.append(head)
+        if head.startswith(b"GET /api/status "):
+            status_asked.set()
         body: bytes = night[0] if head.startswith(b"GET /api/status ") else b'{"ok": true, "version": "test"}'
         writer.write(
             f"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {len(body)}\r\n"
@@ -530,7 +533,9 @@ async def test_the_program_waits_for_the_plugin_scout_before_it_restarts_the_dae
         await install_restart_job(plist, b"<plist/>\n", UID)
         with capture_logs() as logs:
             program: asyncio.Task[int] = asyncio.create_task(restart_when_idle.run(UID))
-            await asyncio.sleep(0.2)
+            # The first status request comes after the program's own checks; a loaded runner can be late, so wait
+            # for it rather than for a fixed time (as item 3329 did for the run poll).
+            await asyncio.wait_for(status_asked.wait(), 10.0)
             assert not program.done()
             assert not any(call.startswith(f"bootout gui/{UID}/{LABEL}") for call in _calls(launchctl))
             asked: list[bytes] = [head for head in heard if head.startswith(b"GET /api/status ")]

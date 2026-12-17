@@ -70,7 +70,7 @@ def gemini() -> Iterator[str]:
 async def runtime(tmp_path_factory: pytest.TempPathFactory, gemini: str) -> AsyncIterator[Runtime]:
     home: Path = tmp_path_factory.mktemp("home")
     (home / "config.toml").write_text(
-        f'[providers.google]\nimage_base_url = "{gemini}"\n',
+        f'[providers.google]\nimage_base_url = "{gemini}"\n[image_generation]\nenabled = true\n',
         encoding="utf-8",
     )
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
