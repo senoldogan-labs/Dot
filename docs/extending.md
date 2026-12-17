@@ -37,6 +37,8 @@ name (Cloudflare, Supabase, MongoDB and Hugging Face), where that address opens 
 
 ## Settings › Plugins
 
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
 **Plugins** (item 542) is the gallery of the plugins Dot installs, after Qoder's page: a head that says what a plugin
 is, with the search (it reads the names, the publishers, the kinds and the names of the skills); **New & noteworthy**,
 the plugins the gallery features; and **All plugins**, with **All**, **Featured** and **Installed** (each with its
@@ -887,6 +889,8 @@ as a read, with no flag; any other counts as one that may change things (`destru
 (`external_send`), unless its server says it does not.
 
 ## Skills and plugins
+
+**Experimental (Deneysel).** See [Maturity](maturity.md).
 
 Use `dotx skills list` on your Mac to see the skills Dot reads and why a skill was left out.
 

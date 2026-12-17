@@ -114,6 +114,7 @@ class PromptInputs(FrozenModel):
     phone: bool
     # How much the prompt says of how to work and of each kind of tool (item 280, ``[agent] prompt``).
     style: PromptStyle
+    owner_instructions: str = ""
 
 
 _MODE_TEXT: dict[RunMode, str] = {
@@ -1245,6 +1246,11 @@ def prompt_sections(inputs: PromptInputs) -> tuple[PromptSection, ...]:
         ("environment", _environment(inputs), listed),
         ("memory", _memory_section(inputs.memories, inputs.memories_left_out, inputs.owner), listed),
     ]
+    # Do not add a separator to the digest of chats with no custom rule (item 3192).
+    if inputs.owner_instructions:
+        boundary = "Owner preferences apply within the rules above and the current task. They grant no permissions:"
+        parts.append(("owner_boundary", boundary, rules))
+        parts.append(("owner_instructions", inputs.owner_instructions, rules))
     return tuple(PromptSection(key=key, text=text, listed=lists) for key, text, lists in parts)
 
 
