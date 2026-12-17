@@ -295,7 +295,7 @@ export const EN_APP = {
   "briefcard.alsoTellMeAbout2": "Also tell me about…",
   "briefcard.yourOwnLinesForThe": "Your own lines for the brief, one thing a line. Dot adds what it knows of itself, your calendar and your mail.",
   "briefcard.morningBrief": "Morning brief",
-  "briefcard.itsScheduleRunsAtA": "This card can't show the task's current schedule ({cron}). If you save here, the task will follow the time and days shown above.",
+  "briefcard.itsScheduleRunsAtA": "This card can't show the task's current schedule ({cron}). It stays as it is unless you change the time or days above.",
   "briefcard.willNotRunAgain": "Will not run again",
   "briefcard.nextNextLocal": "Next {next_local}",
   "briefcard.switchedOff": "Switched off",

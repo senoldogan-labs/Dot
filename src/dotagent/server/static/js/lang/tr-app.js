@@ -296,7 +296,7 @@ export const TR_APP = {
   "briefcard.alsoTellMeAbout2": "Bana şunları da anlat…",
   "briefcard.yourOwnLinesForThe": "Özet için kendi satırlarınız, satır başına bir konu. Dot, kendisiyle, takviminizle ve postanızla ilgili bildiklerini ekler.",
   "briefcard.morningBrief": "Sabah özeti",
-  "briefcard.itsScheduleRunsAtA": "Bu kart görevin mevcut zamanlamasını gösteremiyor ({cron}). Burada kaydederseniz görev yukarıda görünen saat ve günlerde çalışır.",
+  "briefcard.itsScheduleRunsAtA": "Bu kart görevin mevcut zamanlamasını gösteremiyor ({cron}). Yukarıdaki saat veya günleri değiştirmedikçe olduğu gibi kalır.",
   "briefcard.willNotRunAgain": "Bir daha çalışmayacak",
   "briefcard.nextNextLocal": "Sonraki: {next_local}",
   "briefcard.switchedOff": "Kapatıldı",
