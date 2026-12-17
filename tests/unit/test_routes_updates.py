@@ -139,6 +139,7 @@ def test_the_get_without_a_check_yet_and_with_an_unreadable_state(
     assert answered.status_code == 200
     body = answered.json()
     assert body["checked_at"] is None and body["programs"] == [] and body["problem"]
+    assert str(state_path()) not in body["problem"], "the phone gets the words, not the Mac's path"
     assert body["policy"]["time"] == "04:30" and body["app_version"] == __version__
 
 
@@ -208,4 +209,5 @@ def test_the_post_with_an_unreadable_state_answers_a_typed_problem(
     assert answered.status_code == 200
     body = answered.json()
     assert body["checked_at"] is None and body["programs"] == [] and body["problem"]
+    assert str(state_path()) not in body["problem"], "the phone gets the words, not the Mac's path"
     assert state_path().read_text(encoding="utf-8") == "not json"

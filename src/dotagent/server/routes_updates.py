@@ -133,7 +133,7 @@ def updates_router(ctx: ServerContext) -> APIRouter:
         try:
             state: UpdatesState | None = await asyncio.to_thread(read_state, state_path())
         except UpdateError as error:
-            return updates_view(None, config, ctx.runtime.schedule_zone, str(error))
+            return updates_view(None, config, ctx.runtime.schedule_zone, error.message)
         return updates_view(state, config, ctx.runtime.schedule_zone, None)
 
     @router.post("/updates/check")
@@ -146,7 +146,7 @@ def updates_router(ctx: ServerContext) -> APIRouter:
             async with registry_client() as client:
                 state: UpdatesState = await check_now(ctx.runtime.config, ctx.runtime.shell_env, client)
         except UpdateError as error:
-            return updates_view(None, config, ctx.runtime.schedule_zone, str(error))
+            return updates_view(None, config, ctx.runtime.schedule_zone, error.message)
         return updates_view(state, config, ctx.runtime.schedule_zone, None)
 
     return router
