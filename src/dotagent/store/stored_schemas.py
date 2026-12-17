@@ -434,78 +434,109 @@ def removed_values(before: JsonObject, after: JsonObject, model: str) -> list[st
     return found
 
 
-def _compare(before: object, after: object, where: str, found: list[str], refs: _Refs, seen: frozenset[str]) -> None:
-    """Walk two JSON schemas side by side, adding what ``after`` no longer accepts to ``found``."""
-    if not isinstance(before, dict) or not isinstance(after, dict):
-        return
-    if not _named(before) and _named(after):
-        found.append(f"{where} accepted any value and now accepts only {_branch(after)}")
-        return
+def _unfolded_ref(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    refs: _Refs,
+    seen: frozenset[str],
+) -> tuple[dict[str, Any], dict[str, Any], frozenset[str]] | None:
+    """When one side is a ``$ref`` and the other is inline, unfold the ``$ref`` to compare its target."""
     old_ref: object = before.get("$ref")
     new_ref: object = after.get("$ref")
     if not isinstance(old_ref, str) and isinstance(new_ref, str):
         # A field that becomes a model: read the model it names against what the field held before.
         target: dict[str, Any] | None = _target(new_ref, refs.after, seen)
         if target is not None:
-            _compare(before, target, where, found, refs, seen | {_ref_name(new_ref)})
-            return
+            return before, target, seen | {_ref_name(new_ref)}
     elif isinstance(old_ref, str) and not isinstance(new_ref, str) and not _names_ref(after, old_ref):
         # A field that was a model and is written out now: read the model it was against what it is.
         target = _target(old_ref, refs.before, seen)
         if target is not None:
-            _compare(target, after, where, found, refs, seen | {_ref_name(old_ref)})
-            return
+            return target, after, seen | {_ref_name(old_ref)}
+    return None
+
+
+def _lost_values(before: dict[str, Any], after: dict[str, Any], where: str) -> list[str]:
+    """Values of an ``enum`` or ``const`` that ``after`` drops, or a ``type`` narrowed to fixed values."""
     old_values: list[object] | None = _accepted_values(before)
     new_values: list[object] | None = _accepted_values(after)
     if old_values is not None and new_values is not None:
-        found.extend(
-            f"{where} no longer accepts the value {_value(member)}" for member in old_values if member not in new_values
-        )
-    elif old_values is None and new_values is not None:
+        return [f"{where} no longer accepts the value {_value(one)}" for one in old_values if one not in new_values]
+    if old_values is None and new_values is not None:
         old_types: set[str] = _type_names(before.get("type"))
         if old_types:
-            found.append(
-                f"{where} is narrower: it accepted any {' or '.join(sorted(old_types))}, now only "
-                + ", ".join(_value(member) for member in new_values)
-            )
-    for keyword in ("anyOf", "oneOf"):
-        _union(before, after, keyword, where, found, refs, seen)
+            kinds: str = " or ".join(sorted(old_types))
+            allowed: str = ", ".join(_value(member) for member in new_values)
+            return [f"{where} is narrower: it accepted any {kinds}, now only {allowed}"]
+    return []
+
+
+def _lost_ref_or_types(before: dict[str, Any], after: dict[str, Any], where: str) -> list[str]:
+    """A ``$ref`` or ``type`` that ``before`` accepted and ``after`` no longer does."""
+    found: list[str] = []
+    old_ref: object = before.get("$ref")
+    new_ref: object = after.get("$ref")
     if isinstance(old_ref, str) and old_ref != new_ref and not _names_ref(after, old_ref) and _named(after):
-        found.append(
-            f"{where} no longer accepts {_ref_name(old_ref)}"
-            + (f" (it now accepts {_ref_name(new_ref)})" if isinstance(new_ref, str) else "")
-        )
-    old_types = _type_names(before.get("type"))
-    new_types = _type_names(after.get("type"))
+        now: str = f" (it now accepts {_ref_name(new_ref)})" if isinstance(new_ref, str) else ""
+        found.append(f"{where} no longer accepts {_ref_name(old_ref)}{now}")
+    old_types: set[str] = _type_names(before.get("type"))
+    new_types: set[str] = _type_names(after.get("type"))
     if old_types and new_types:
         lost: set[str] = old_types - new_types
         # A JSON number is every number, the integers among them.
         if "number" in new_types:
             lost.discard("integer")
         found.extend(f"{where} no longer accepts the type {one}" for one in sorted(lost))
-    found.extend(_narrower(before, after, where))
+    return found
+
+
+def _compare_properties(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    where: str,
+    found: list[str],
+    refs: _Refs,
+    seen: frozenset[str],
+) -> None:
+    """Compare ``properties``: fields ``after`` drops, then each shared field's schema."""
     old_properties: object = before.get("properties")
     new_properties: object = after.get("properties")
-    old_map: dict[str, Any] = cast(dict[str, Any], old_properties) if isinstance(old_properties, dict) else {}
-    new_map: dict[str, Any] = cast(dict[str, Any], new_properties) if isinstance(new_properties, dict) else {}
-    if isinstance(old_properties, dict) and isinstance(new_properties, dict):
-        found.extend(
-            f"{where} no longer has the field {name!r}" for name in old_properties if name not in new_properties
-        )
-    for name, schema in old_map.items():
-        if name in new_map:
-            _compare(schema, new_map[name], f"{where}.{name}", found, refs, seen)
-    old_required: object = before.get("required")
+    if not isinstance(old_properties, dict) or not isinstance(new_properties, dict):
+        return
+    found.extend(f"{where} no longer has the field {name!r}" for name in old_properties if name not in new_properties)
+    for name, schema in old_properties.items():
+        if name in new_properties:
+            _compare(schema, new_properties[name], f"{where}.{name}", found, refs, seen)
+
+
+def _new_required_fields(before: dict[str, Any], after: dict[str, Any], where: str) -> list[str]:
+    """Required fields ``after`` adds with no ``default``, which a stored document written before it lacks."""
     new_required: object = after.get("required")
-    if isinstance(new_required, list):
-        was: set[str] = {str(name) for name in old_required} if isinstance(old_required, list) else set()
-        for name in new_required:
-            if str(name) in was:
-                continue
-            field: object = new_map.get(str(name))
-            if isinstance(field, dict) and "default" in field:
-                continue
-            found.append(f"{where} has a new required field {name!r}, which a stored document written before it lacks")
+    if not isinstance(new_required, list):
+        return []
+    old_required: object = before.get("required")
+    new_properties: object = after.get("properties")
+    was: set[str] = {str(name) for name in old_required} if isinstance(old_required, list) else set()
+    found: list[str] = []
+    for name in new_required:
+        if str(name) in was:
+            continue
+        field: object = new_properties.get(str(name)) if isinstance(new_properties, dict) else None
+        if isinstance(field, dict) and "default" in field:
+            continue
+        found.append(f"{where} has a new required field {name!r}, which a stored document written before it lacks")
+    return found
+
+
+def _compare_extra_properties(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    where: str,
+    found: list[str],
+    refs: _Refs,
+    seen: frozenset[str],
+) -> None:
+    """Compare ``additionalProperties``: closed objects and narrowed extra-field schemas."""
     old_extra: object = before.get("additionalProperties")
     new_extra: object = after.get("additionalProperties")
     if new_extra is False and old_extra is not False:
@@ -515,28 +546,69 @@ def _compare(before: object, after: object, where: str, found: list[str], refs: 
             _compare(old_extra, new_extra, where, found, refs, seen)
         elif (old_extra is None or old_extra is True) and _named(new_extra):
             found.append(f"{where} is narrower: extra fields must now be {_branch(new_extra)}")
+
+
+def _item_pairs(before: dict[str, Any], after: dict[str, Any], where: str) -> list[tuple[object, object, str]]:
+    """Paired item schemas from ``items`` and ``prefixItems``."""
+    pairs: list[tuple[object, object, str]] = []
     for key in ("items", "prefixItems"):
         old_items: object = before.get(key)
         new_items: object = after.get(key)
         if isinstance(old_items, list) and isinstance(new_items, list):
-            for one, other in zip(old_items, new_items, strict=False):
-                _compare(one, other, where, found, refs, seen)
+            pairs.extend((one, other, where) for one, other in zip(old_items, new_items, strict=False))
         elif isinstance(old_items, dict) and isinstance(new_items, dict):
-            _compare(old_items, new_items, where, found, refs, seen)
+            pairs.append((old_items, new_items, where))
+    return pairs
+
+
+def _all_of_pairs(before: dict[str, Any], after: dict[str, Any], where: str) -> list[tuple[object, object, str]]:
+    """Paired schemas from ``allOf``, or a one-branch ``allOf`` written out directly in ``after``."""
     old_all: object = before.get("allOf")
     new_all: object = after.get("allOf")
     if isinstance(old_all, list) and isinstance(new_all, list):
-        for one, other in zip(old_all, new_all, strict=False):
-            _compare(one, other, where, found, refs, seen)
-    elif isinstance(old_all, list) and len(old_all) == 1 and _branch_key(old_all[0]) == _branch_key(after):
-        _compare(old_all[0], after, where, found, refs, seen)
+        return [(one, other, where) for one, other in zip(old_all, new_all, strict=False)]
+    if isinstance(old_all, list) and len(old_all) == 1 and _branch_key(old_all[0]) == _branch_key(after):
+        return [(old_all[0], after, where)]
+    return []
+
+
+def _definition_pairs(before: dict[str, Any], after: dict[str, Any]) -> list[tuple[object, object, str]]:
+    """Paired schemas of definitions named in both ``$defs`` or ``definitions`` maps."""
+    pairs: list[tuple[object, object, str]] = []
     for key in ("$defs", "definitions"):
         old_defs: object = before.get(key)
         new_defs: object = after.get(key)
         if isinstance(old_defs, dict) and isinstance(new_defs, dict):
-            for name, schema in old_defs.items():
-                if name in new_defs:
-                    _compare(schema, new_defs[name], str(name), found, refs, seen)
+            pairs.extend((schema, new_defs[name], str(name)) for name, schema in old_defs.items() if name in new_defs)
+    return pairs
+
+
+def _compare(before: object, after: object, where: str, found: list[str], refs: _Refs, seen: frozenset[str]) -> None:
+    """Walk two JSON schemas side by side, adding what ``after`` no longer accepts to ``found``."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return
+    if not _named(before) and _named(after):
+        found.append(f"{where} accepted any value and now accepts only {_branch(after)}")
+        return
+    unfolded: tuple[dict[str, Any], dict[str, Any], frozenset[str]] | None = _unfolded_ref(before, after, refs, seen)
+    if unfolded is not None:
+        _compare(unfolded[0], unfolded[1], where, found, refs, unfolded[2])
+        return
+    found.extend(_lost_values(before, after, where))
+    for keyword in ("anyOf", "oneOf"):
+        _union(before, after, keyword, where, found, refs, seen)
+    found.extend(_lost_ref_or_types(before, after, where))
+    found.extend(_narrower(before, after, where))
+    _compare_properties(before, after, where, found, refs, seen)
+    found.extend(_new_required_fields(before, after, where))
+    _compare_extra_properties(before, after, where, found, refs, seen)
+    nested: list[tuple[object, object, str]] = [
+        *_item_pairs(before, after, where),
+        *_all_of_pairs(before, after, where),
+        *_definition_pairs(before, after),
+    ]
+    for left, right, child_where in nested:
+        _compare(left, right, child_where, found, refs, seen)
 
 
 def _union(
