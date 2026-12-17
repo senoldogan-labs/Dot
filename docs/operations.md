@@ -370,6 +370,13 @@ what no later call did, never what it acted on; the acts a run's cut list did no
 the goal check's notes by their first words. Only `--days` goes with it. It is where the verifier's false alarms are told
 from tasks that failed: a "not verified" that only lacked a read-back is the former. The database is only read.
 
+**The weekly completion rate** (item 3253): `dotx stats completion [--weeks N]` reads each of the last weeks on its
+own, oldest first — of the runs started in a week, how many ended done, whole and by provider and by schedule — so a
+change in the rate is seen against the weeks before it. A week is seven days counted back from the reading, so the
+newest week is the seven days up to now, still filling; a run still going counts as started and not done, and a week
+no run started in has no rate. `GET /api/completion?weeks=N` serves the same reading. Only `--weeks` goes with the
+command. The database is only read.
+
 **The baseline of the prompt and tool diet** (item 3006): `dotx stats prompt` turns what the design of item 3005
 measures before and after each step of the diet into numbers anyone can run again. It counts the runs created in a
 window, all sources (the owner's chats, schedules, teams, helpers, initiative runs, reviews) and all harnesses, and

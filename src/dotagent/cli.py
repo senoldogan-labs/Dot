@@ -127,6 +127,7 @@ _FAMILIES: dict[str, str] = {
     "eval-costs": "dotagent.cli_eval_real",
     "stats": "dotagent.cli_stats",
     "stats-failures": "dotagent.cli_stats",
+    "stats-completion": "dotagent.cli_stats",
     "stats-prompt": "dotagent.cli_stats_prompt",
     "autonomy-report": "dotagent.cli_autonomy",
     "replay-check": "dotagent.cli_replay",
@@ -777,20 +778,24 @@ def _add_eval_measure_commands(commands: argparse._SubParsersAction[argparse.Arg
 
 
 def _add_stats_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``stats``: the numbers about runs, failures and the prompt baseline."""
+    """``stats``: the numbers about runs, failures, the weekly completion rate and the prompt baseline."""
     stats = commands.add_parser(
         "stats", help="numbers about the runs that really happened: how they ended, tokens and tool errors per model"
     )
     stats.add_argument(
         "view",
         nargs="?",
-        choices=["failures", "prompt"],
+        choices=["failures", "prompt", "completion"],
         default=None,
         help="failures: why the runs did not end done, by source, model, last tool, open acts and the goal check; "
+        "completion: the weekly completion rate, done over started, by provider and by schedule; "
         "prompt: the baseline of the prompt and tool diet (what runs carried, which tools and groups they used, the "
         "cache and the first word, by source, harness, provider and mode)",
     )
     stats.add_argument("--days", type=int, default=None, help="only the runs of the last N days (default 30)")
+    stats.add_argument(
+        "--weeks", type=int, default=None, help="completion: the last N weeks, a week being seven days (default 4)"
+    )
     stats.add_argument(
         "--since", type=date.fromisoformat, default=None, metavar="DATE", help="prompt: runs from this UTC date on"
     )
@@ -941,13 +946,32 @@ def build_parser() -> argparse.ArgumentParser:
 _STATS_DEFAULT_DAYS: int = 30
 
 
+def _completion_arguments(
+    parser: argparse.ArgumentParser, raw: dict[str, object], own: dict[str, object], weeks: object
+) -> dict[str, object]:
+    """The arguments of ``dotx stats completion`` (item 3253), which takes ``--weeks`` and nothing else."""
+    if (
+        raw["by"] != "all"
+        or raw["run"] is not None
+        or raw["days"] is not None
+        or any(value is not None for value in own.values())
+    ):
+        parser.error("dotx stats completion takes --weeks only, not --days, --by or --run")
+    return {"name": "stats-completion", "weeks": 4 if weeks is None else weeks}
+
+
 def _stats_arguments(parser: argparse.ArgumentParser, raw: dict[str, object], view: object) -> dict[str, object]:
-    """The arguments of a ``dotx stats`` command as the command of its view takes them: ``failures`` and ``prompt`` are
-    commands of their own (items 2612 and 3006), each with the options that are its alone; any other command is
-    returned as it was."""
+    """The arguments of a ``dotx stats`` command as the command of its view takes them: ``failures``, ``prompt`` and
+    ``completion`` are commands of their own (items 2612, 3006 and 3253), each with the options that are its alone;
+    any other command is returned as it was."""
     if raw["name"] != "stats":
         return raw
     own: dict[str, object] = {key: raw.pop(key) for key in ("since", "until", "json_path")}
+    weeks: object = raw.pop("weeks")
+    if view == "completion":
+        return _completion_arguments(parser, raw, own, weeks)
+    if weeks is not None:
+        parser.error("--weeks belongs to dotx stats completion")
     if view == "prompt":
         if raw["by"] != "all" or raw["run"] is not None:
             parser.error("dotx stats prompt takes --days or --since and --until, and --json, not --by or --run")

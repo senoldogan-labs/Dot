@@ -101,6 +101,7 @@ from dotagent.server.views import (
     AwayQuery,
     AwayRead,
     AwayView,
+    CompletionQuery,
     DecisionRequest,
     EventsQuery,
     LoopRequest,
@@ -123,6 +124,7 @@ from dotagent.server.views import (
     picks_of,
     sent_choices,
 )
+from dotagent.store.completion import CompletionReport
 from dotagent.store.db import Store
 from dotagent.store.endings import classify_ending
 from dotagent.store.models import (
@@ -792,6 +794,7 @@ def _register_run_loop(router: APIRouter, ctx: ServerContext, making_loops: asyn
 
 def _register_run_routes(router: APIRouter, ctx: ServerContext) -> None:
     """Register the run routes up to the loop route."""
+    _register_completion(router, ctx.runtime.store)
     _register_run_reads(router, ctx)
     making_loops: asyncio.Lock = asyncio.Lock()
     _register_run_start(router, ctx, making_loops)
@@ -800,6 +803,16 @@ def _register_run_routes(router: APIRouter, ctx: ServerContext) -> None:
     _register_run_events(router, ctx)
     _register_run_notes(router, ctx)
     _register_run_loop(router, ctx, making_loops)
+
+
+def _register_completion(router: APIRouter, store: Store) -> None:
+    """Register the weekly completion rate (item 3253)."""
+
+    @router.get("/completion")
+    async def completion(query: Annotated[CompletionQuery, Query()]) -> CompletionReport:
+        """The weekly completion rate of the last ``weeks`` weeks (item 3253): of the runs started in each week, how
+        many ended done, whole and by provider and by schedule, oldest week first."""
+        return await store.completion(query.weeks)
 
 
 def runs_router(ctx: ServerContext) -> APIRouter:

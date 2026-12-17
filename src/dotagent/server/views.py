@@ -413,6 +413,13 @@ class UsageQuery(FrozenModel):
     days: int = Field(default=7, ge=1, le=92)
 
 
+class CompletionQuery(FrozenModel):
+    """``GET /api/completion``: how many weeks back the weekly completion rate is read (item 3253): four unless
+    asked, at most a year."""
+
+    weeks: int = Field(default=4, ge=1, le=52)
+
+
 class StreamQuery(FrozenModel):
     """``stored``: end after the events stored when the stream was asked for, as for a run that is over (item 734)."""
 

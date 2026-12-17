@@ -50,6 +50,7 @@ from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
+from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
@@ -5529,6 +5530,10 @@ class Store:
     async def ended_since(self, since: float) -> ResultCount:
         """The runs created since ``since`` that ended, and how many ended done (item 2139)."""
         return await asyncio.to_thread(ended_since, self._database, since)
+
+    async def completion(self, weeks: int) -> CompletionReport:
+        """The weekly completion rate of the last ``weeks`` weeks (item 3253), read on a read-only connection."""
+        return await asyncio.to_thread(read_completion, self._database, time.time(), weeks)
 
     async def routines_since(self, since: float) -> dict[str, ResultCount]:
         """The runs of each schedule created since ``since`` that ended, by schedule (item 2139)."""
