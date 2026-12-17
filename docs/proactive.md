@@ -23,6 +23,9 @@ let it work on its own there, which is the offer in place of a default; the tell
 
 ## Morning brief
 
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-09 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
+
 The **Morning brief** card stands under your schedules in Settings › Scheduled tasks, as one line: its name, when it writes
 ("Every day at 08:00", or Off) and its switch (item 609); its **Settings** button opens them in a dialog, so that the
 page keeps its size (item 615). The settings are the time of day (08:00, read in `[scheduler]
@@ -98,9 +101,16 @@ goes to your phone's push service and, with iMessage on, to Apple's iMessage ser
 
 ## Evening check-in
 
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-08 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
+
 The morning brief's twin at the end of the day (item 930), after Codync's lead bot, which checks in at 09:00 and 18:00
 to follow up on what is open and offer the next step. Scheduled tasks › Evening check-in is one line: its time and its
-switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). On, Dot
+switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
+brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
+the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
+showing the card's time, so you see it before a change on the card replaces that schedule with the card's time
+(item 3133). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the objectives and work orders, the runs that failed), and one part of its
