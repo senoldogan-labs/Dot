@@ -47,7 +47,6 @@ src/dotagent/opencode/run.py::_Follow.tool	14
 src/dotagent/plugins/gallery.py::unpack	13
 src/dotagent/policy/drafting.py::rule_from_draft	14
 src/dotagent/policy/shell.py::_applescript_findings	11
-src/dotagent/policy/shell.py::_assess_command_body	47
 src/dotagent/policy/shell.py::_assess_git	12
 src/dotagent/policy/shell.py::_assess_reader	14
 src/dotagent/policy/shell.py::_assess_simple	13
