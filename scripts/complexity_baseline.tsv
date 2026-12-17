@@ -144,7 +144,6 @@ src/dotagent/tools/recon.py::technology	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
 src/dotagent/tools/schedule.py::_create_tool	11
-src/dotagent/tools/schema.py::_transform	17
 src/dotagent/tools/scope.py::build_scope_add_tool	11
 src/dotagent/tools/security.py::_Forms.handle_starttag	12
 src/dotagent/tools/team.py::_create_team_tool	11
