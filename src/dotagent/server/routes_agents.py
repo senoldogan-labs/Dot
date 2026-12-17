@@ -461,45 +461,174 @@ def _add_objectives_route(router: APIRouter, ctx: ServerContext) -> None:
         return await _objective_records(store)
 
 
-def _add_overview_routes(router: APIRouter, ctx: ServerContext) -> None:
-    """The first group of ``agents_router`` routes, registered in their original order (item 3380, slice 1)."""
+def _add_grouped_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The grouped ``agents_router`` routes, registered in their original order (items 3380 and 3388)."""
     _add_team_routes(router, ctx)
     _add_team_review_routes(router, ctx)
     _add_work_order_routes(router, ctx)
     _add_objectives_route(router, ctx)
+    _add_creation_routes(router, ctx)
 
 
-def agents_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
+async def _saved_agent(store: Store, checked: AgentRequest) -> AgentRecord:
+    """The agent of a request ``_checked`` passed."""
+    return await store.create_agent(
+        checked.name,
+        checked.role,
+        checked.instructions,
+        checked.effort,
+        checked.approvals,
+        new_agent_tools(checked.tools),
+        None,
+        checked.look,
+        checked.refuses or "",
+        checked.source,
+    )
+
+
+async def _created_agent(ctx: ServerContext, request: AgentRequest) -> AgentRecord:
+    """An agent made from ``request``, its name and tools checked first (item 3388, slice 2)."""
     store: Store = ctx.runtime.store
+    # A new agent never takes the lead's name (the review of 2026-11-01) nor another bot's (item 2717); one named
+    # so before is still changed.
+    refusal: str | None = name_refusal(request.name, [agent.name for agent in await store.list_agents()])
+    if refusal is not None:
+        raise InvalidValueError(refusal, {"name": request.name})
+    return await _saved_agent(store, _checked(request, _known(ctx)))
 
-    def known() -> frozenset[str]:
-        return _known(ctx)
 
-    _add_overview_routes(router, ctx)
-
-    async def created(request: AgentRequest) -> AgentRecord:
-        # A new agent never takes the lead's name (the review of 2026-11-01) nor another bot's (item 2717); one named
-        # so before is still changed.
-        refusal: str | None = name_refusal(request.name, [agent.name for agent in await store.list_agents()])
-        if refusal is not None:
-            raise InvalidValueError(refusal, {"name": request.name})
-        return await saved(_checked(request, known()))
-
-    async def saved(checked: AgentRequest) -> AgentRecord:
-        """The agent of a request ``_checked`` passed."""
-        return await store.create_agent(
-            checked.name,
-            checked.role,
-            checked.instructions,
-            checked.effort,
-            checked.approvals,
-            new_agent_tools(checked.tools),
-            None,
-            checked.look,
-            checked.refuses or "",
-            checked.source,
+async def _written_instructions(ctx: ServerContext, request: BotInstructionsRequest) -> WrittenInstructions:
+    """A new bot's instructions written from the owner's brief, nothing saved (item 3388, slice 2)."""
+    known_tools: frozenset[str] = _known(ctx)
+    unknown: list[str] = sorted(set(request.tools or ()) - known_tools)
+    if unknown:
+        raise InvalidValueError(
+            f"a bot names actions that do not exist here: {', '.join(unknown)}", {"tools": ", ".join(unknown)}
         )
+    ref: ModelRef = parse_model_ref(ctx.manager.main_model())
+    if not answers_single_question(ref.provider):
+        raise ConfigError(
+            f"{ref.label} cannot write a bot's instructions: it answers only as its own agent; make another "
+            "model the default in the model menu of the message box",
+            {"model": ref.label},
+        )
+    descriptions: dict[str, str] = {
+        name: tool.spec.description for name, tool in ctx.runtime.registry.tools.items() if name in known_tools
+    }
+    question: WriterQuestion = WriterQuestion(
+        name=request.name,
+        role=request.role,
+        brief=request.brief,
+        tools=tool_lines(descriptions, request.tools),
+        language=request.language,
+    )
+    secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    return await write_instructions(ctx.runtime.router, ref, question, secrets_held)
+
+
+async def _imported_template(ctx: ServerContext, request: TemplateImport) -> BotDraft:
+    """A draft of a bot from a pasted or addressed profile, nothing made (item 3388, slice 2)."""
+    known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+    if request.url.strip() == "":
+        return draft_of_text(request.text, "", known_now)
+    address: str = profile_address(request.url)
+    try:
+        document: FetchedDocument = await ctx.runtime.web.get(address, _PROFILE_BYTES)
+        if document.status >= 400:
+            raise InvalidValueError(
+                f"the address answered HTTP {document.status}", {"url": address, "status": document.status}
+            )
+        if not readable_type(document.media_type):
+            raise InvalidValueError(
+                "the address is a web page, not a profile's file: give the address of its raw file, or paste its text",
+                {"url": document.url, "media_type": document.media_type},
+            )
+        if document.truncated:
+            raise InvalidValueError(
+                "the file is too long to be a bot's profile", {"url": document.url, "limit": _PROFILE_BYTES}
+            )
+        text: str = decode_body(document.body, document.charset)
+    except WebError as exc:
+        # An address refused by the address rules, or one that could not be reached: the owner's to change.
+        raise InvalidValueError(f"the address could not be read: {exc.message}", exc.context) from exc
+    return draft_of_text(text, document.url, known_now)
+
+
+async def _matched_templates(ctx: ServerContext, request: TemplateMatchRequest) -> TemplateMatch:
+    """The ready-made bots that fit what the owner needs, nothing made (item 3388, slice 2)."""
+    secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    return await match_templates(
+        ctx.runtime.router,
+        parse_model_ref(ctx.runtime.main_model.current()),
+        request.need,
+        request.language,
+        (*TEMPLATES, *catalogue()),
+        secrets_held,
+    )
+
+
+async def _used_template(ctx: ServerContext, template_id: str, use: TemplateUse | None) -> AgentRecord:
+    """An agent made from a template, with the owner's answers in its instructions (item 3388, slice 2)."""
+    chosen: AgentTemplate = find_any_template(template_id)
+    request: AgentRequest = _template_request(chosen)
+    if use is not None and any(answer.strip() for answer in use.answers):
+        known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
+        request = request.model_copy(update={"instructions": with_answers(chosen, use.answers, known_now)})
+    return await _created_agent(ctx, request)
+
+
+async def _joined_agent(store: Store, record: AgentRecord) -> AgentRecord:
+    """``record`` able to message its teammates: ``message_agent`` added to the tools it names."""
+    return await store.update_agent(
+        record.id,
+        record.name,
+        record.role,
+        record.instructions,
+        record.effort,
+        record.approvals,
+        (*record.tools, MESSAGE_AGENT_TOOL),
+        record.look,
+    )
+
+
+async def _used_team(ctx: ServerContext, team_id: str) -> TeamUse:
+    """A ready team's agents made or kept, and the team the owner's (item 3388, slice 2)."""
+    store: Store = ctx.runtime.store
+    chosen: AgentTeam = find_team(team_id)
+    agents: list[AgentRecord] = await store.list_agents()
+    have_them: list[AgentRecord] = []
+    to_make: list[AgentRequest] = []
+    for template in (find_template(member) for member in chosen.members):
+        have: AgentRecord | None = find_agent(agents, template.name)
+        if have is None:
+            to_make.append(_checked(_template_request(template), _known(ctx)))
+        else:
+            have_them.append(have)
+    made: list[AgentRecord] = [await _saved_agent(store, request) for request in to_make]
+    joined: list[str] = [record.name for record in have_them if _cannot_message(record)]
+    kept: list[AgentRecord] = [
+        await _joined_agent(store, record) if _cannot_message(record) else record for record in have_them
+    ]
+    by_name: dict[str, AgentRecord] = {record.name.casefold(): record for record in [*made, *kept]}
+    members: list[AgentRecord] = [by_name[find_template(each).name.casefold()] for each in chosen.members]
+    team: TeamRecord | None = await store.find_ready_team(chosen.id)
+    if team is None:
+        team = await store.create_team(chosen.name, chosen.purpose, [member.id for member in members], chosen.id)
+        await store.mark_made_with_team(team.id, [record.id for record in made])
+        return TeamUse(made=made, kept=kept, joined=joined, team=team, created=True, added=[])
+    lacking: list[AgentRecord] = [member for member in members if member.id not in team.agents]
+    if lacking:
+        team = await store.update_team(
+            team.id, team.name, team.purpose, [*team.agents, *(member.id for member in lacking)]
+        )
+    await store.mark_made_with_team(team.id, [record.id for record in made])
+    return TeamUse(
+        made=made, kept=kept, joined=joined, team=team, created=False, added=[member.name for member in lacking]
+    )
+
+
+def _add_agent_create_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """``POST /api/agents/instructions`` and ``POST /api/agents`` (item 3388, slice 2)."""
 
     @router.post("/agents/instructions")
     async def write_agent_instructions(request: BotInstructionsRequest) -> WrittenInstructions:
@@ -507,35 +636,15 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         (item 2150), on the main model. Nothing is saved: the owner reads the draft, edits it and saves the bot with
         it. An action the registry does not hold is refused, as the bot's own save refuses it; so is a main model that
         answers only as its own agent."""
-        known_tools: frozenset[str] = known()
-        unknown: list[str] = sorted(set(request.tools or ()) - known_tools)
-        if unknown:
-            raise InvalidValueError(
-                f"a bot names actions that do not exist here: {', '.join(unknown)}", {"tools": ", ".join(unknown)}
-            )
-        ref: ModelRef = parse_model_ref(ctx.manager.main_model())
-        if not answers_single_question(ref.provider):
-            raise ConfigError(
-                f"{ref.label} cannot write a bot's instructions: it answers only as its own agent; make another "
-                "model the default in the model menu of the message box",
-                {"model": ref.label},
-            )
-        descriptions: dict[str, str] = {
-            name: tool.spec.description for name, tool in ctx.runtime.registry.tools.items() if name in known_tools
-        }
-        question: WriterQuestion = WriterQuestion(
-            name=request.name,
-            role=request.role,
-            brief=request.brief,
-            tools=tool_lines(descriptions, request.tools),
-            language=request.language,
-        )
-        secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        return await write_instructions(ctx.runtime.router, ref, question, secrets_held)
+        return await _written_instructions(ctx, request)
 
     @router.post("/agents", status_code=201)
     async def create_agent(request: AgentRequest) -> AgentRecord:
-        return await created(request)
+        return await _created_agent(ctx, request)
+
+
+def _add_agent_template_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The agent-template routes (items 315, 2286-2287, 2684; item 3388, slice 2)."""
 
     @router.get("/agent-templates")
     async def agent_templates() -> list[AgentTemplate]:
@@ -555,31 +664,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         draft in the new bot's form, changes it and saves it, and its tools are the ones its words lean on, never every
         tool. An address is read by the web tools' client: public addresses only, every redirect checked as the first
         request, the time the web tools have and a size limit; a web page is refused (its raw file is read)."""
-        known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
-        if request.url.strip() == "":
-            return draft_of_text(request.text, "", known_now)
-        address: str = profile_address(request.url)
-        try:
-            document: FetchedDocument = await ctx.runtime.web.get(address, _PROFILE_BYTES)
-            if document.status >= 400:
-                raise InvalidValueError(
-                    f"the address answered HTTP {document.status}", {"url": address, "status": document.status}
-                )
-            if not readable_type(document.media_type):
-                raise InvalidValueError(
-                    "the address is a web page, not a profile's file: give the address of its raw file, or paste its "
-                    "text",
-                    {"url": document.url, "media_type": document.media_type},
-                )
-            if document.truncated:
-                raise InvalidValueError(
-                    "the file is too long to be a bot's profile", {"url": document.url, "limit": _PROFILE_BYTES}
-                )
-            text: str = decode_body(document.body, document.charset)
-        except WebError as exc:
-            # An address refused by the address rules, or one that could not be reached: the owner's to change.
-            raise InvalidValueError(f"the address could not be read: {exc.message}", exc.context) from exc
-        return draft_of_text(text, document.url, known_now)
+        return await _imported_template(ctx, request)
 
     @router.post("/agent-templates/match")
     async def match_need(request: TemplateMatchRequest) -> TemplateMatch:
@@ -587,26 +672,17 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         why each fits, and a one-job bot for just that, its name and the questions it asks: one call of the main model,
         with no tool, the owner's sentence fenced as data and the secrets Dot holds masked from it. Nothing is made: a
         pick is used as its card's Use makes it, and the one-job bot goes through the new-bot form."""
-        secrets_held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-        return await match_templates(
-            ctx.runtime.router,
-            parse_model_ref(ctx.runtime.main_model.current()),
-            request.need,
-            request.language,
-            (*TEMPLATES, *catalogue()),
-            secrets_held,
-        )
+        return await _matched_templates(ctx, request)
 
     @router.post("/agent-templates/{template_id}/use", status_code=201)
     async def use_template(template_id: str, use: TemplateUse | None = None) -> AgentRecord:
         """An agent made from a template, Dot's own or the catalogue's: a copy, which the owner then changes as any
         agent, with what the owner answered its questions in its instructions (item 876)."""
-        chosen: AgentTemplate = find_any_template(template_id)
-        request: AgentRequest = _template_request(chosen)
-        if use is not None and any(answer.strip() for answer in use.answers):
-            known_now: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=False)
-            request = request.model_copy(update={"instructions": with_answers(chosen, use.answers, known_now)})
-        return await created(request)
+        return await _used_template(ctx, template_id, use)
+
+
+def _add_agent_team_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The agent-team routes (item 504; item 3388, slice 2)."""
 
     @router.get("/agent-teams")
     async def agent_teams() -> list[AgentTeam]:
@@ -627,53 +703,27 @@ def agents_router(ctx: ServerContext) -> APIRouter:
         The team is then the owner's (item 610): a record of the agents, in the team's order, made when the owner has
         none from this ready team and found, completed with the members it lacked, when they have. The owner may
         have renamed it or taken an agent out; a Use brings the missing members back and keeps the rest as it is."""
-        chosen: AgentTeam = find_team(team_id)
-        agents: list[AgentRecord] = await store.list_agents()
-        have_them: list[AgentRecord] = []
-        to_make: list[AgentRequest] = []
-        for template in (find_template(member) for member in chosen.members):
-            have: AgentRecord | None = find_agent(agents, template.name)
-            if have is None:
-                to_make.append(_checked(_template_request(template), known()))
-            else:
-                have_them.append(have)
-        made: list[AgentRecord] = [await saved(request) for request in to_make]
-        joined: list[str] = [record.name for record in have_them if _cannot_message(record)]
-        kept: list[AgentRecord] = [await _joined(record) if _cannot_message(record) else record for record in have_them]
-        by_name: dict[str, AgentRecord] = {record.name.casefold(): record for record in [*made, *kept]}
-        members: list[AgentRecord] = [by_name[find_template(each).name.casefold()] for each in chosen.members]
-        team: TeamRecord | None = await store.find_ready_team(chosen.id)
-        if team is None:
-            team = await store.create_team(chosen.name, chosen.purpose, [member.id for member in members], chosen.id)
-            await store.mark_made_with_team(team.id, [record.id for record in made])
-            return TeamUse(made=made, kept=kept, joined=joined, team=team, created=True, added=[])
-        lacking: list[AgentRecord] = [member for member in members if member.id not in team.agents]
-        if lacking:
-            team = await store.update_team(
-                team.id, team.name, team.purpose, [*team.agents, *(member.id for member in lacking)]
-            )
-        await store.mark_made_with_team(team.id, [record.id for record in made])
-        return TeamUse(
-            made=made, kept=kept, joined=joined, team=team, created=False, added=[member.name for member in lacking]
-        )
+        return await _used_team(ctx, team_id)
 
-    async def _joined(record: AgentRecord) -> AgentRecord:
-        """``record`` able to message its teammates: ``message_agent`` added to the tools it names."""
-        return await store.update_agent(
-            record.id,
-            record.name,
-            record.role,
-            record.instructions,
-            record.effort,
-            record.approvals,
-            (*record.tools, MESSAGE_AGENT_TOOL),
-            record.look,
-        )
+
+def _add_creation_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """The second group of ``agents_router`` routes, registered in their original order (item 3388, slice 2)."""
+    _add_agent_create_routes(router, ctx)
+    _add_agent_template_routes(router, ctx)
+    _add_agent_team_routes(router, ctx)
+
+
+def agents_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    store: Store = ctx.runtime.store
+
+    _add_grouped_routes(router, ctx)
 
     @router.post("/agents/import", status_code=201)
     async def import_agent(file: AgentFile) -> AgentRecord:
         """An agent from its file (item 315): the same agent, whose tools must be at hand in this home."""
-        return await created(
+        return await _created_agent(
+            ctx,
             AgentRequest(
                 name=file.name,
                 role=file.role,
@@ -684,7 +734,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
                 look=file.look,
                 refuses=file.refuses,
                 source=FILE_IMPORT_SOURCE,
-            )
+            ),
         )
 
     @router.get("/agents/{agent_id}/export")
@@ -714,7 +764,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
             runs=await store.agent_runs(agent_id, _PAGE_RUNS),
             messages=await team_messages(store, await store.agent_messages(agent_id, _PAGE_MESSAGES)),
             learned=await agent_learning(store, agent_id, ctx.runtime.config.agent.skill_rest_days),
-            usage=agent_usage(record, await store.agent_tool_use(agent_id, _USAGE_WINDOW), known()),
+            usage=agent_usage(record, await store.agent_tool_use(agent_id, _USAGE_WINDOW), _known(ctx)),
             work=agent_work(await store.agent_work_orders(agent_id)),
             home=(await store.agent_home_chats(_HOME_SOURCES, ctx.runtime.config.scheduler.same_chat, agent_id)).get(
                 agent_id
@@ -726,7 +776,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
     async def update_agent(agent_id: str, request: AgentRequest) -> AgentRecord:
         if agent_id == DOT_AGENT_ID:
             raise InvalidValueError("Dot is not an agent to change", {"agent_id": agent_id})
-        checked: AgentRequest = _checked(request, known())
+        checked: AgentRequest = _checked(request, _known(ctx))
         saved: AgentRecord = await store.get_agent(agent_id)
         # A name that is taken is refused, a bot's own name (in any case) and the name of a duplicate kept from before
         # item 2717 are not: such a bot loads and is changed as any, and is told to take another name when it renames.
