@@ -149,7 +149,8 @@ async def _connect_server(
     config: McpServerConfig, login_env: Mapping[str, str], auth: httpx2.Auth | None
 ) -> _Connected:
     """Connect to ``config``, signing in with ``auth``, and take its tools; the connection is closed again when they
-    cannot be used. The paths of Dot's own install it names are this install's (:func:`on_this_install`)."""
+    cannot be used. An owner's client saved without its service's sign-in parameters takes them first
+    (:func:`on_this_install`)."""
     config = on_this_install(config)
     secrets: dict[str, str] = await resolve_server_secrets(config)
     env: dict[str, str] = server_environment(config, login_env, secrets)
