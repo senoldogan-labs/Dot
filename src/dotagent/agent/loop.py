@@ -2401,7 +2401,12 @@ async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence
 
 
 async def _prompt_inputs(
-    runtime: Runtime, run: _PromptRun, facts: PromptFacts, tools: Sequence[ToolSpec], address: str | None, owner: str
+    runtime: Runtime,
+    run: _PromptRun,
+    facts: PromptFacts,
+    tools: Sequence[ToolSpec],
+    address: str | None,
+    owner: tuple[tuple[str, str], ...],
 ) -> PromptInputs:
     record: AgentRecord | None = facts.agent_record
     names: AssistantView = runtime.assistant.view()
@@ -2456,7 +2461,7 @@ async def _prompt_inputs(
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
-    collected = collected.model_copy(update={"owner_instructions": owner})
+    collected = collected.model_copy(update={"owner_preferences": owner})
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
