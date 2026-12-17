@@ -109,18 +109,6 @@
       "statements": 89
     },
     {
-      "file": "src/dotagent/server/routes_gallery.py",
-      "name": "gallery_router",
-      "lines": 183,
-      "statements": 4
-    },
-    {
-      "file": "src/dotagent/server/routes_threads.py",
-      "name": "threads_router",
-      "lines": 179,
-      "statements": 3
-    },
-    {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
       "name": "_new_tasks",
       "lines": 177,
@@ -143,12 +131,6 @@
       "name": "_run_checked",
       "lines": 157,
       "statements": 88
-    },
-    {
-      "file": "src/dotagent/tools/terminal.py",
-      "name": "build_terminal_tools",
-      "lines": 155,
-      "statements": 1
     },
     {
       "file": "src/dotagent/store/db.py",

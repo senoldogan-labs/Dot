@@ -12,8 +12,9 @@ other, so every mix works. Each has a default in the configuration, and a single
 `GET /api/status` reports the configured defaults. A run keeps the values it was started with; the run page and the
 facts under More on its side panel show them. The composer of the web UI sends nothing for a picker you did
 not touch, so the daemon applies its current default. A task or research run starts in goal mode unless you turn it
-off (`--no-goal-mode`, `goal_mode: false`, or the composer switch), but for one whose goal asks to keep going until it
-is done, which your words turn on whatever you chose (items 132 and 2200, below). A chat never has goal mode. Approvals stay `ask`
+off (`--no-goal-mode`, `goal_mode: false`, or the composer switch). Turning it off for a run stands even when its
+goal asks to keep going until it is done (item 3128); with no choice made for the run, those words turn it on
+(items 132 and 2200, below). A chat never has goal mode. Approvals stay `ask`
 unless you choose otherwise, and a run is sent back at most `goal_patience` times (4), but one held to your words until its limit (below, item 2200). The `yolo` choice (Ask only to pay) is remembered
 by the browser, and the run page carries a chip for it.
 
@@ -251,7 +252,8 @@ done (whole words such as "don't stop", "keep going", "never stop", "until it is
 kadar", "tamamlanana kadar"; not "don't stop the server", "wait until it is done" or "bitene kadar bekle"), or names a
 condition it is not to come back without ("bulmadan gelme", "bulana kadar", "don't come back without", "until you
 find", "don't give up", "pes etme"; not "eve gelme saati" or "wait until you find it"), the run is
-in goal mode whatever the switch says, and the facts under the panel's More show "On, asked not to stop". Its goal check
+in goal mode when nothing was chosen for it, and the facts under the panel's More show "On, asked not to stop"; goal
+mode turned off for the run stands over the words (item 3128). Its goal check
 is told that you asked: it accepts a finish only when every part of the goal is done and the evidence shows it, and a
 stop to report progress is `continue`, unless what is left waits on time and a run scheduled in the chat picks it up
 (`scheduled`): work the run could do now never waits for that run. A run that ends so with no run scheduled is sent

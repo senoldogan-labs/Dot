@@ -421,6 +421,7 @@ export const TR_APP = {
   "choicecard.closedBecause": "Artık gerekmiyor: {reason}",
   "choicecard.expired": "Artık açık değil",
   // checkincard.js
+  "checkincard.onAtTimesThisCard": "Açık; bu kartın gösteremediği saatlerde: ne zaman olduğunu yukarıdaki listesindeki programı söyler",
   "checkincard.offAtTheEndOf": "Kapalı: günün sonunda yapılanlar, sizi bekleyenler ve sonraki adım",
   "checkincard.weekdays": "Hafta içi",
   "checkincard.everyDay": "Her gün",
