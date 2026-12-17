@@ -43,12 +43,6 @@
       "statements": 4
     },
     {
-      "file": "src/dotagent/cli.py",
-      "name": "build_parser",
-      "lines": 512,
-      "statements": 224
-    },
-    {
       "file": "src/dotagent/claude_code/run.py",
       "name": "run_in_claude_code",
       "lines": 205,
