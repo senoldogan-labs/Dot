@@ -49,16 +49,10 @@
       "statements": 224
     },
     {
-      "file": "src/dotagent/server/routes_browser.py",
-      "name": "browser_router",
-      "lines": 211,
-      "statements": 6
-    },
-    {
       "file": "src/dotagent/claude_code/run.py",
       "name": "run_in_claude_code",
-      "lines": 285,
-      "statements": 117
+      "lines": 205,
+      "statements": 69
     },
     {
       "file": "src/dotagent/agent/manager.py",
@@ -91,12 +85,6 @@
       "statements": 3
     },
     {
-      "file": "src/dotagent/server/routes_data.py",
-      "name": "memories_router",
-      "lines": 185,
-      "statements": 3
-    },
-    {
       "file": "src/dotagent/desktop/session.py",
       "name": "DesktopSession._run_steps",
       "lines": 184,
@@ -107,12 +95,6 @@
       "name": "_new_tasks",
       "lines": 177,
       "statements": 4
-    },
-    {
-      "file": "src/dotagent/agent/executor.py",
-      "name": "_run_checked",
-      "lines": 157,
-      "statements": 88
     },
     {
       "file": "src/dotagent/store/db.py",
