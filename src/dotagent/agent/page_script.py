@@ -130,6 +130,100 @@ def _divides(tokens: list[Token]) -> bool:
     return True
 
 
+def _after_space_or_comment(script: str, at: int) -> int:
+    """Where the scan stands after one space or comment starting at ``at``, or ``at`` when neither starts there."""
+    if script[at].isspace():
+        return at + 1
+    if script.startswith("//", at):
+        line_end: int = script.find("\n", at)
+        return len(script) if line_end == -1 else line_end
+    if script.startswith("/*", at):
+        closed: int = script.find("*/", at + 2)
+        if closed == -1:
+            raise Unreadable("a comment does not end")
+        return closed + 2
+    return at
+
+
+def _string_token(script: str, start: int) -> tuple[Token, int]:
+    """The string token opening at ``start`` and the index after its closing quote."""
+    end: int = _string_end(script, start)
+    text: str = script[start + 1 : end]
+    # Only a plain word is kept: the name of a member reached by its text, a key, a method of a request.
+    return Token(kind="str", text=text if _WORD.fullmatch(text) else ""), end + 1
+
+
+def _template_tokens(script: str, start: int, before: Token | None) -> tuple[list[Token], int]:
+    """The tokens of the template opening at ``start`` and the index after its closing backtick."""
+    if _value_ends(before):
+        raise Unreadable("a tagged template calls its tag")
+    # A template is a value put together: ( "" + (code) + "" ).
+    tokens: list[Token] = [Token(kind="p", text="("), Token(kind="str", text="")]
+    at: int = start + 1
+    while True:
+        if at >= len(script):
+            raise Unreadable("a template does not end")
+        if script[at] == "\\":
+            at += 2
+            continue
+        if script[at] == "`":
+            tokens.append(Token(kind="p", text=")"))
+            return tokens, at + 1
+        if script.startswith("${", at):
+            inner, at = _scan(script, at + 2, True)
+            tokens.extend([Token(kind="p", text="+"), Token(kind="p", text="("), *inner])
+            tokens.extend([Token(kind="p", text=")"), Token(kind="p", text="+"), Token(kind="str", text="")])
+            continue
+        at += 1
+
+
+def _check_division_slash(script: str, at: int) -> None:
+    """Refuse a slash after a value when the rest of its line would read as a regular expression holding a quote."""
+    line_end: int = script.find("\n", at)
+    rest: str = script[at + 1 : len(script) if line_end == -1 else line_end]
+    again: int = rest.find("/")
+    if again != -1 and any(quote in rest[:again] for quote in _QUOTES):
+        raise Unreadable("a slash may open a regular expression that holds a quote")
+
+
+def _value_token(script: str, at: int, divides: bool) -> tuple[Token, int] | None:
+    """A string, regular expression, identifier or number starting at ``at``, with where it ends, or ``None``."""
+    char: str = script[at]
+    if char in "'\"":
+        return _string_token(script, at)
+    if char == "/":
+        if not divides:
+            end: int = _regex_end(script, at)
+            return Token(kind="re", text=""), end
+        _check_division_slash(script, at)
+        return None
+    if _ID_START.match(char):
+        name: re.Match[str] | None = _ID.match(script, at)
+        if name is None:
+            raise Unreadable("a name that cannot be read")
+        return Token(kind="id", text=name.group(0)), name.end()
+    dot_digit: bool = char == "." and at + 1 < len(script) and script[at + 1].isdigit()
+    number: re.Match[str] | None = _NUM.match(script, at) if char.isdigit() or dot_digit else None
+    if number is not None:
+        return Token(kind="num", text=""), number.end()
+    return None
+
+
+def _punctuator_at(script: str, at: int) -> str:
+    """The longest punctuator starting at ``at``, or :class:`Unreadable`."""
+    punctuator: str | None = next((each for each in _PUNCTUATORS if script.startswith(each, at)), None)
+    if punctuator is None:
+        raise Unreadable("a character no script has")
+    return punctuator
+
+
+def _template_depth(in_template: bool, punctuator: str, depth: int) -> int:
+    """The brace depth inside a template ``${...}`` after ``punctuator`` (``-1`` at its closing brace)."""
+    if not in_template or punctuator not in ("{", "}"):
+        return depth
+    return depth + 1 if punctuator == "{" else depth - 1
+
+
 def _scan(script: str, start: int, in_template: bool) -> tuple[list[Token], int]:
     """The tokens of ``script`` from ``start``: to its end, or (``in_template``) to the brace that closes a template's
     ``${``; and where the scan stopped."""
@@ -137,86 +231,23 @@ def _scan(script: str, start: int, in_template: bool) -> tuple[list[Token], int]
     depth: int = 0
     at: int = start
     while at < len(script):
-        char: str = script[at]
-        if char.isspace():
-            at += 1
+        after: int = _after_space_or_comment(script, at)
+        if after != at:
+            at = after
             continue
-        if script.startswith("//", at):
-            line_end: int = script.find("\n", at)
-            at = len(script) if line_end == -1 else line_end
+        if script[at] == "`":
+            piece, at = _template_tokens(script, at, tokens[-1] if tokens else None)
+            tokens.extend(piece)
             continue
-        if script.startswith("/*", at):
-            closed: int = script.find("*/", at + 2)
-            if closed == -1:
-                raise Unreadable("a comment does not end")
-            at = closed + 2
+        found: tuple[Token, int] | None = _value_token(script, at, _divides(tokens))
+        if found is not None:
+            token, at = found
+            tokens.append(token)
             continue
-        if char in "'\"":
-            end: int = _string_end(script, at)
-            text: str = script[at + 1 : end]
-            # Only a plain word is kept: the name of a member reached by its text, a key, a method of a request.
-            tokens.append(Token(kind="str", text=text if _WORD.fullmatch(text) else ""))
-            at = end + 1
-            continue
-        if char == "`":
-            if _value_ends(tokens[-1] if tokens else None):
-                raise Unreadable("a tagged template calls its tag")
-            # A template is a value put together: ( "" + (code) + "" ).
-            tokens.append(Token(kind="p", text="("))
-            tokens.append(Token(kind="str", text=""))
-            at += 1
-            while True:
-                if at >= len(script):
-                    raise Unreadable("a template does not end")
-                if script[at] == "\\":
-                    at += 2
-                    continue
-                if script[at] == "`":
-                    at += 1
-                    break
-                if script.startswith("${", at):
-                    inner, at = _scan(script, at + 2, True)
-                    tokens.extend([Token(kind="p", text="+"), Token(kind="p", text="("), *inner])
-                    tokens.extend([Token(kind="p", text=")"), Token(kind="p", text="+"), Token(kind="str", text="")])
-                    continue
-                at += 1
-            tokens.append(Token(kind="p", text=")"))
-            continue
-        if char == "/" and not _divides(tokens):
-            at = _regex_end(script, at)
-            tokens.append(Token(kind="re", text=""))
-            continue
-        if char == "/":
-            # A slash after a value divides. Where the rest of the line would read as a regular expression that holds
-            # a quote, taking it for a division would take code for a string: nothing is said then.
-            line_end = script.find("\n", at)
-            rest: str = script[at + 1 : len(script) if line_end == -1 else line_end]
-            again: int = rest.find("/")
-            if again != -1 and any(quote in rest[:again] for quote in _QUOTES):
-                raise Unreadable("a slash may open a regular expression that holds a quote")
-        if _ID_START.match(char):
-            name: re.Match[str] | None = _ID.match(script, at)
-            if name is None:
-                raise Unreadable("a name that cannot be read")
-            tokens.append(Token(kind="id", text=name.group(0)))
-            at = name.end()
-            continue
-        number = _NUM.match(script, at)
-        if number is not None and (
-            char.isdigit() or (char == "." and at + 1 < len(script) and script[at + 1].isdigit())
-        ):
-            tokens.append(Token(kind="num", text=""))
-            at = number.end()
-            continue
-        punctuator: str | None = next((each for each in _PUNCTUATORS if script.startswith(each, at)), None)
-        if punctuator is None:
-            raise Unreadable("a character no script has")
-        if in_template and punctuator == "}":
-            if depth == 0:
-                return tokens, at + 1
-            depth -= 1
-        elif in_template and punctuator == "{":
-            depth += 1
+        punctuator: str = _punctuator_at(script, at)
+        depth = _template_depth(in_template, punctuator, depth)
+        if depth < 0:
+            return tokens, at + 1
         tokens.append(Token(kind="p", text=punctuator))
         at += len(punctuator)
     if in_template:
