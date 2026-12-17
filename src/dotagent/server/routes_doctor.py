@@ -54,14 +54,17 @@ class _FullDoctor:
                 "a full doctor check is already running on the Mac; read its result back when it finishes",
                 {"started_at": self._running_since},
             )
-        started_at: float = time.time()
-        self._running_since = started_at
+        # Read before the flag is set: a failure here answers 500 and leaves no check marked running.
         config: AppConfig = _config_now(ctx)
         limit: float = full_check_timeout_s(config)
+        started_at: float = time.time()
+        self._running_since = started_at
         try:
-            async with asyncio.timeout(limit):
+            async with asyncio.timeout(limit) as deadline:
                 checks: list[CheckResult] = await run_checks(config)
         except TimeoutError:
+            if not deadline.expired():
+                raise  # a check's own TimeoutError, not this limit
             self._view = self._view.model_copy(
                 update={
                     "state": "timed_out",

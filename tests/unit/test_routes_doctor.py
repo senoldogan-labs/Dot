@@ -152,3 +152,44 @@ def test_the_time_limit_is_taken_from_the_checks_own_timeouts() -> None:
         update={"shell": config.shell.model_copy(update={"login_env_timeout_s": config.shell.login_env_timeout_s + 7})}
     )
     assert full_check_timeout_s(longer) == limit + 7
+
+
+def test_a_failure_before_the_run_leaves_no_check_marked_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found by the pre-push review of item 3402: the running flag was set before the configuration and the
+    limit were read, so one failure there left every later ask answering 409 until the daemon restarted."""
+    calls: list[int] = []
+
+    def limit_once(config: AppConfig) -> float:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("the desktop driver did not load")
+        return full_check_timeout_s(config)
+
+    async def stand_in(_config: AppConfig) -> list[CheckResult]:
+        return ROWS
+
+    monkeypatch.setattr(routes_doctor, "full_check_timeout_s", limit_once)
+    monkeypatch.setattr(routes_doctor, "run_checks", stand_in)
+    client, _config = _client()
+
+    with pytest.raises(RuntimeError):
+        client.post("/api/doctor/full")
+    assert client.get("/api/doctor/full").json()["state"] == "never"
+    again = client.post("/api/doctor/full")
+    assert again.status_code == 200
+    assert again.json()["state"] == "done"
+
+
+def test_a_checks_own_timeout_is_not_reported_as_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found by the pre-push review of item 3402: a TimeoutError raised inside a check was answered as the
+    whole run outrunning its limit."""
+
+    async def times_out(_config: AppConfig) -> list[CheckResult]:
+        raise TimeoutError("a probe gave up")
+
+    monkeypatch.setattr(routes_doctor, "run_checks", times_out)
+    client, _config = _client()
+
+    with pytest.raises(TimeoutError):
+        client.post("/api/doctor/full")
+    assert client.get("/api/doctor/full").json()["state"] == "never"
