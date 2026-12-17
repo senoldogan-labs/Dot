@@ -11,7 +11,6 @@ src/dotagent/agent/manager.py::RunManager.wake_for_helpers	15
 src/dotagent/agent/manager.py::RunManager.watch_commands	18
 src/dotagent/agent/orders.py::WorkDesk.review	15
 src/dotagent/agent/page_script.py::_call_acts	17
-src/dotagent/agent/page_script.py::_scan	25
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
 src/dotagent/agent/team_review.py::team_findings	11
@@ -74,7 +73,6 @@ src/dotagent/policy/shell.py::_names_by_a_built_name	12
 src/dotagent/policy/shell.py::_read	24
 src/dotagent/policy/shell.py::_read_switches	15
 src/dotagent/policy/shell.py::_walked_roots	17
-src/dotagent/pr_review/job.py::review_pass	15
 src/dotagent/previews/paths.py::_in_workspace	13
 src/dotagent/proactive/initiative.py::Initiative.tick	11
 src/dotagent/process_groups.py::stop_orphans	12
