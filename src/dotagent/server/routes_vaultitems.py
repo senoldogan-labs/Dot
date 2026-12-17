@@ -76,71 +76,121 @@ class PhotoRequest(FrozenModel):
     image: SecretStr = Field(min_length=1, max_length=_MOST_PHOTO_CHARS)
 
 
-def vault_items_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api/vault")
+def _on_the_mac(request: Request) -> None:
+    if not on_this_mac(request):
+        raise VaultRefused("show it on the Mac itself: a secret of the vault is shown to this Mac's own page alone", {})
 
-    def on_the_mac(request: Request) -> None:
-        if not on_this_mac(request):
-            raise VaultRefused(
-                "show it on the Mac itself: a secret of the vault is shown to this Mac's own page alone", {}
-            )
 
-    async def listing() -> VaultList:
-        return VaultList(items=await ctx.runtime.vault_items.items(), counts=await ctx.runtime.vault_items.counts())
+async def _listing(ctx: ServerContext) -> VaultList:
+    return VaultList(items=await ctx.runtime.vault_items.items(), counts=await ctx.runtime.vault_items.counts())
+
+
+async def _items(ctx: ServerContext) -> VaultList:
+    return await _listing(ctx)
+
+
+async def _create(ctx: ServerContext, body: ITEM_DRAFT) -> VaultRecord:
+    return await ctx.runtime.vault_items.create(body)
+
+
+async def _import_logins(ctx: ServerContext, body: ImportRequest) -> ImportReport:
+    return await ctx.runtime.vault_items.import_logins(body.csv.get_secret_value())
+
+
+async def _remove_many(ctx: ServerContext, body: RemoveRequest) -> Removal:
+    return await ctx.runtime.vault_items.remove_many(body.ids)
+
+
+async def _item(ctx: ServerContext, item_id: str) -> VaultRecord:
+    return await ctx.runtime.vault_items.item(item_id)
+
+
+async def _change(ctx: ServerContext, item_id: str, body: ITEM_DRAFT) -> VaultRecord:
+    return await ctx.runtime.vault_items.update(item_id, body)
+
+
+async def _remove(ctx: ServerContext, item_id: str) -> Removed:
+    await ctx.runtime.vault_items.remove(item_id)
+    return Removed(id=item_id)
+
+
+async def _reveal(ctx: ServerContext, item_id: str, body: RevealRequest, request: Request) -> Revealed:
+    _on_the_mac(request)
+    value: str = (await ctx.runtime.vault_items.reveal(item_id, body.part)).get_secret_value()
+    # A secret may be on the screen from here: a screenshot of the Mac leaves out Dot's own windows for a while.
+    note_shown()
+    return Revealed(value=value)
+
+
+async def _card_photo(body: PhotoRequest) -> CardPhoto:
+    try:
+        image: bytes = base64.b64decode(body.image.get_secret_value(), validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise InvalidValueError("the picture could not be read: send a photo of the card", {}) from error
+    return await read_card_photo(image, date.fromtimestamp(time.time()))
+
+
+def _register_item_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the list, save, import and remove-several routes, in their original order."""
 
     @router.get("/items")
     async def items() -> VaultList:
         """The vault's items by label, with their counts: no secret among them."""
-        return await listing()
+        return await _items(ctx)
 
     @router.post("/items")
     async def create(body: ITEM_DRAFT) -> VaultRecord:
         """Save a login, a card or a contact: its secrets in the Keychain, its record in the database."""
-        return await ctx.runtime.vault_items.create(body)
+        return await _create(ctx, body)
 
     @router.post("/items/import")
     async def import_logins(body: ImportRequest) -> ImportReport:
         """Save the logins of a CSV export of a password manager. The text is read in memory and dropped."""
-        return await ctx.runtime.vault_items.import_logins(body.csv.get_secret_value())
+        return await _import_logins(ctx, body)
 
     @router.post("/items/remove")
     async def remove_many(body: RemoveRequest) -> Removal:
         """Remove several items, their Keychain items and their records; an id the vault does not hold is passed
         over."""
-        return await ctx.runtime.vault_items.remove_many(body.ids)
+        return await _remove_many(ctx, body)
+
+
+def _register_one_item_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the one-item read, change, remove and reveal routes, in their original order."""
 
     @router.get("/items/{item_id}")
     async def item(item_id: str) -> VaultRecord:
-        return await ctx.runtime.vault_items.item(item_id)
+        return await _item(ctx, item_id)
 
     @router.put("/items/{item_id}")
     async def change(item_id: str, body: ITEM_DRAFT) -> VaultRecord:
         """Change an item: what the request leaves out stays as it is."""
-        return await ctx.runtime.vault_items.update(item_id, body)
+        return await _change(ctx, item_id, body)
 
     @router.delete("/items/{item_id}")
     async def remove(item_id: str) -> Removed:
         """Remove an item: its Keychain item and its record."""
-        await ctx.runtime.vault_items.remove(item_id)
-        return Removed(id=item_id)
+        return await _remove(ctx, item_id)
 
     @router.post("/items/{item_id}/reveal")
     async def reveal(item_id: str, body: RevealRequest, request: Request) -> Revealed:
         """Show one secret part of an item to the owner who pressed the eye: to this Mac's own page alone."""
-        on_the_mac(request)
-        value: str = (await ctx.runtime.vault_items.reveal(item_id, body.part)).get_secret_value()
-        # A secret may be on the screen from here: a screenshot of the Mac leaves out Dot's own windows for a while.
-        note_shown()
-        return Revealed(value=value)
+        return await _reveal(ctx, item_id, body, request)
+
+
+def _register_card_photo_route(router: APIRouter) -> None:
+    """Register the card photo route, after the item routes as before."""
 
     @router.post("/card-photo")
     async def card_photo(body: PhotoRequest) -> CardPhoto:
         """The number, expiry and name that Vision reads in a card's photo, on this Mac: for the dialog to fill in and
         the owner to check."""
-        try:
-            image: bytes = base64.b64decode(body.image.get_secret_value(), validate=True)
-        except (binascii.Error, ValueError) as error:
-            raise InvalidValueError("the picture could not be read: send a photo of the card", {}) from error
-        return await read_card_photo(image, date.fromtimestamp(time.time()))
+        return await _card_photo(body)
 
+
+def vault_items_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api/vault")
+    _register_item_routes(router, ctx)
+    _register_one_item_routes(router, ctx)
+    _register_card_photo_route(router)
     return router
