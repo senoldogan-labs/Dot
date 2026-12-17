@@ -123,4 +123,3 @@ src/dotagent/web/crawl.py::_Crawl.read	11
 src/dotagent/web/search.py::engine_attempts	15
 src/dotagent/web/search.py::parse_anthropic	11
 src/dotagent/web/text.py::_Reader._close	12
-src/dotagent/web/text.py::_render	15
