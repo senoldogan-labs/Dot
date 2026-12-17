@@ -108,7 +108,8 @@ struct SettingsSheet: View {
                 PageRow(page: .routineAgenda, systemImage: "calendar", title: String(localized: "Next 7 days", comment: "Settings row and page: the coming week's runs of the schedules"), description: nil, detail: nil)
                 PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .unscheduled, systemImage: "tray", title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts"), description: nil, detail: nil)
-                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)"), description: nil, detail: nil)
+                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "Skills", comment: "Skills elsewhere: skills section"), description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.skills")
                 PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
                 PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: String(localized: "iMessage and progress messages", comment: "Settings: the line under Channels"), detail: nil)
             }
@@ -370,7 +371,7 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "web search engine google duckduckgo brave tavily exa serper searxng order key",
             String(localized: "web search engine order key", comment: "Settings search synonyms of Web search (space separated)"), .webSearch),
         entry(
-            "skills-elsewhere", String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)"), agents,
+            "skills-elsewhere", String(localized: "Skills", comment: "Skills elsewhere: skills section"), agents,
             "skills other agents claude code codex import found elsewhere",
             String(localized: "skills other ai apps import", comment: "Settings search synonyms of From other agents (space separated)"), .skillsElsewhere),
         entry(

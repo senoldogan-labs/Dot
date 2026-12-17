@@ -58,7 +58,7 @@ def _skill_save_tool() -> RegisteredTool:
             return _refused(
                 "this run has read content others can write (a page, a mail, a tool's output), and a skill is an "
                 "instruction every later run follows. Ask the owner to say the steps in a chat that has not, or to "
-                "add a skill from another AI app (Settings › From other AI apps on the iPhone) or a plugin (Settings › "
+                "add a skill from another AI app (Settings › Skills on the iPhone) or a plugin (Settings › "
                 "Plugins on the web)."
             )
         if await ctx.runtime.store.opened_by(ctx.thread_id) == INITIATIVE_SOURCE:

@@ -33,15 +33,28 @@ struct BotProfileAbilities: View {
             LoadedPage(state: palette, macPlace: String(localized: "Agents", comment: "Where on the Mac: the Agents page"), retry: { Task { await load() } }) { value in
                 let abilities = BotProfileCapabilities(allowed: tools, palette: value)
                 let skills = abilities.skills + ownSkills.filter { !abilities.skills.contains($0) }
-                ListRow(
+                AbilityFold(
                     systemImage: "square.grid.2x2", title: String(localized: "Connected apps", comment: "Bot profile: apps it can reach"),
-                    description: words(abilities.apps), accessory: .none)
-                ListRow(
+                    detail: abilities.apps.count.formatted()
+                ) {
+                    foldWords(words(abilities.apps))
+                }
+                AbilityFold(
                     systemImage: "sparkles", title: String(localized: "Skills", comment: "Bot profile: skills it can use"),
-                    description: words(skills), accessory: .none)
+                    detail: skills.count.formatted()
+                ) {
+                    foldWords(words(skills))
+                }
             }
         }
         .task(id: model.transport == .up) { await load() }
+    }
+
+    private func foldWords(_ text: String) -> some View {
+        Text(text).textRole(.footnote).foregroundStyle(Tone.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.groupedGutter)
+            .padding(.bottom, Space.s)
     }
 
     private func words(_ names: [String]) -> String {
