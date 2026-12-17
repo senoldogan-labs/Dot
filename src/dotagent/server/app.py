@@ -402,5 +402,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
-    app.mount("/", ServedPages(pages), name="ui")
+    # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
+    # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
+    if "index.html" in pages.files:
+        app.mount("/", ServedPages(pages), name="ui")
     return app
