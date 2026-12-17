@@ -186,6 +186,7 @@ from dotagent.core.errors import (
     RunCancelled,
     RunHoldLapsed,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
@@ -876,6 +877,7 @@ class _Follow:
         return self.agent.runtime
 
     async def show(self, delta: StreamDelta) -> None:
+        mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
     async def emit(self, kind: str, data: JsonObject, persisted: bool) -> None:
@@ -957,102 +959,31 @@ class _Follow:
             return True
         config: AgentConfig = self.runtime.config.agent
         finished: FinishArgs | None = self.quiet.finished
-        if finished is None and record.used_tools and record.nudges < config.finish_nudges:
+        uncalled: RunOutcome | SendBack | None = _uncalled_finish(
+            finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
+        )
+        if isinstance(uncalled, SendBack):
             record.nudges += 1
-            await self.note(NO_TOOL_NOTE if self.last_text else EMPTY_NOTE)
+            await self.note(uncalled.note)
             return False
-        if finished is None and record.used_tools and not self.last_text:
-            # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
-            record.settled = RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+        if isinstance(uncalled, RunOutcome):
+            record.settled = uncalled
             return True
-        ended: RunOutcome = (
-            # The reply that ended the turn is the answer, not an earlier step's words (the pre-push review).
-            RunOutcome(status="done", result=self.last_text or self.answer, needs="")
-            if finished is None
-            else RunOutcome(
-                status="done" if finished.success else "failed",
-                result=finished.answer,
-                needs=finished.needs_from_user or "",
-                # The questions it named: a claim of success is not reached while they are pending (item 2502).
-                owner_questions=len(finished.questions or []),
-            )
-        )
-        if hands_back(ended, self.agent.run) and not self.agent.inbox.asks():
-            # A part not reached in whole goes back to the run that asked, said in the answer, as in Dot's own loop
-            # (item 2243): no plan reminder or goal check holds a finish that already says it did not get there. Before
-            # this, every finish was settled here and the hand-back in `_outcome` was never reached (item 2258).
-            record.settled = handed_back_end(ended)
+        ended: RunOutcome = _turn_outcome(finished, self.last_text, self.answer)
+        handed_back: RunOutcome | None = _hand_back_outcome(ended, self.agent.run, self.agent.inbox.asks())
+        if handed_back is not None:
+            record.settled = handed_back
             return True
-        plan: PlanPayload = await current_plan(self.agent)
-        unclosed: tuple[int, ...] = open_steps(plan.steps)
-        if unclosed and record.plan_reminders < config.stall_limit:
-            record.plan_reminders += 1
-            record.nudges = 0
-            await self.emit("plan_reminder", {"open_steps": list(unclosed)}, True)
-            await self.note(plan_note(unclosed))
-            return False
-        if unclosed and (self.checker is None or record.plan_handed):
-            steps: str = ", ".join(str(number) for number in unclosed)
-            stopped: str = stop_result(
-                f"finish was called while plan step(s) {steps} were still open",
-                record.ledger,
-                plan_lines(plan),
-            )
-            record.settled = RunOutcome(status="failed", result=stopped, needs="")
-            return True
-        # The record holds a finish with success to the acts it shows held (item 2096), as in Dot's own loop. A run told
-        # that its limit is reached is not sent back to look: it ends not verified at once.
-        recorded: RunOutcome | SendBack | None = evidence_end(
-            record.facts, ended, record.evidence_reminded or self.told is not None
-        )
-        if isinstance(recorded, SendBack):
-            record.evidence_reminded = True
-            record.nudges = 0
-            self.quiet.finished = None
-            await emit_evidence_reminder(self.agent, record.facts)
-            await self.note(recorded.note)
-            return False
-        if isinstance(recorded, RunOutcome):
-            if self.agent.inbox.asks():
-                # The owner sent something during this turn, such as the answer to a question the run left: the run
-                # reads it before it ends, as Dot's own loop does (the pre-push review).
-                return False
-            record.settled = recorded
-            return True
-        # An outcome the owner's request owes and the record does not show delivered (item 2581) sends the finish back
-        # once, with the same budget as the acts above, as in Dot's own loop; past the limit nothing sends it back, and
-        # the end is assessed where it is stored.
-        if (
-            ended.status == "done"
-            and not record.evidence_reminded
-            and self.told is None
-            and not waits_on_owner(ended.needs, ended.owner_questions)
-        ):
-            undelivered: tuple[OwedCheck, ...] = await missing_of(self.runtime.store, self.agent.run.id)
-            if undelivered:
-                record.evidence_reminded = True
-                record.nudges = 0
-                self.quiet.finished = None
-                await emit_outcome_reminder(self.runtime.bus, self.agent.run.id, undelivered)
-                await self.note(outcome_note(undelivered))
-                return False
-        if self.checker is None:
-            # Its inbox is drained as it arrives (_pump_inbox), so a hold could not wake on the answer (item 2888).
-            record.settled = await asked_owner_end(self.agent, ended, False)
-            return True
-        record.plan_handed = record.plan_handed or bool(unclosed)
-        settled: RunOutcome | SendBack = await check_goal(
-            self.agent, self.checker, record.history, record.goal, ended, record.sent_back, record.facts, False
-        )
-        if isinstance(settled, RunOutcome):
-            record.settled = settled
-            return True
-        record.sent_back += 1
-        record.nudges = 0
-        # What the finish said is what the check did not accept: the run's end is the next one's.
-        self.quiet.finished = None
-        await self.note(settled.note)
-        return False
+        unclosed, plan_settled = await _settle_plan(self, record, config.stall_limit)
+        if plan_settled is not None:
+            return plan_settled
+        verified: bool | None = await _settle_evidence(self, record, ended)
+        if verified is not None:
+            return verified
+        owed: bool | None = await _settle_owed(self, record, ended)
+        if owed is not None:
+            return owed
+        return await _settle_goal(self, record, ended, unclosed)
 
     async def seen(self, event: ClaudeEvent) -> bool:
         """Show ``event``; whether the run is over after it."""
@@ -1346,6 +1277,158 @@ class _Follow:
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
         await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.opened + self.added))
+
+
+def _uncalled_finish(
+    finished: FinishArgs | None, used_tools: bool, nudges: int, finish_nudges: int, last_text: str
+) -> RunOutcome | SendBack | None:
+    """What happens when a turn ended without calling ``finish`` after tool work (item 1694): a nudge while within
+    ``finish_nudges``, ``RESULT_EMPTY_REPLIES`` when empty replies ran out of nudges, or ``None`` when the reply
+    stands."""
+    if finished is not None or not used_tools:
+        return None
+    if nudges < finish_nudges:
+        return SendBack(note=NO_TOOL_NOTE if last_text else EMPTY_NOTE)
+    if not last_text:
+        # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
+        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+    return None
+
+
+def _turn_outcome(finished: FinishArgs | None, last_text: str, answer: str) -> RunOutcome:
+    """The candidate outcome of the turn that just ended: its ``finish`` call's status, answer, needs and question
+    count (item 2502), or ``done`` with the turn's reply (else the run's answer so far) when ``finish`` was not
+    called."""
+    if finished is None:
+        # The reply that ended the turn is the answer, not an earlier step's words (the pre-push review).
+        return RunOutcome(status="done", result=last_text or answer, needs="")
+    return RunOutcome(
+        status="done" if finished.success else "failed",
+        result=finished.answer,
+        needs=finished.needs_from_user or "",
+        # The questions it named: a claim of success is not reached while they are pending (item 2502).
+        owner_questions=len(finished.questions or []),
+    )
+
+
+def _hand_back_outcome(ended: RunOutcome, run: RunRecord, inbox_asks: bool) -> RunOutcome | None:
+    """The handed-back end of a child run whose ``finish`` did not succeed when nothing waits in its inbox (items 2243
+    and 2258): no plan reminder or goal check holds a finish that already says it did not get there."""
+    if hands_back(ended, run) and not inbox_asks:
+        return handed_back_end(ended)
+    return None
+
+
+def _open_plan_outcome(
+    plan: PlanPayload,
+    plan_reminders: int,
+    stall_limit: int,
+    has_checker: bool,
+    plan_handed: bool,
+    ledger: RunLedger,
+) -> tuple[tuple[int, ...], RunOutcome | SendBack | None]:
+    """The open step numbers of ``plan`` and what they do to the turn's end: send the model back while within
+    ``stall_limit``, fail the run when no goal check will read them (or already did), or let the goal check see them."""
+    unclosed: tuple[int, ...] = open_steps(plan.steps)
+    if not unclosed:
+        return (), None
+    if plan_reminders < stall_limit:
+        return unclosed, SendBack(note=plan_note(unclosed))
+    if not has_checker or plan_handed:
+        steps: str = ", ".join(str(number) for number in unclosed)
+        stopped: str = stop_result(
+            f"finish was called while plan step(s) {steps} were still open", ledger, plan_lines(plan)
+        )
+        return unclosed, RunOutcome(status="failed", result=stopped, needs="")
+    return unclosed, None
+
+
+def _checks_owed_outcomes(ended: RunOutcome, evidence_reminded: bool, told: LimitReached | None) -> bool:
+    """Whether a successful end still has its one reminder budget to check for owed outcomes (item 2581): ``done``, not
+    reminded yet, not past a run limit, and not waiting on the owner."""
+    return (
+        ended.status == "done"
+        and not evidence_reminded
+        and told is None
+        and not waits_on_owner(ended.needs, ended.owner_questions)
+    )
+
+
+async def _settle_plan(follow: _Follow, record: _Record, stall_limit: int) -> tuple[tuple[int, ...], bool | None]:
+    """Check the run's plan at the end of a turn: remind or fail when open steps hold the finish, else pass them on."""
+    plan: PlanPayload = await current_plan(follow.agent)
+    unclosed, decision = _open_plan_outcome(
+        plan, record.plan_reminders, stall_limit, follow.checker is not None, record.plan_handed, record.ledger
+    )
+    if isinstance(decision, SendBack):
+        record.plan_reminders += 1
+        record.nudges = 0
+        await follow.emit("plan_reminder", {"open_steps": list(unclosed)}, True)
+        await follow.note(decision.note)
+        return unclosed, False
+    if isinstance(decision, RunOutcome):
+        record.settled = decision
+        return unclosed, True
+    return unclosed, None
+
+
+async def _settle_evidence(follow: _Follow, record: _Record, ended: RunOutcome) -> bool | None:
+    """Hold a ``finish`` with success to the acts its record shows held (item 2096); ``None`` when none is open."""
+    # A run told that its limit is reached is not sent back to look: it ends not verified at once.
+    recorded: RunOutcome | SendBack | None = evidence_end(
+        record.facts, ended, record.evidence_reminded or follow.told is not None
+    )
+    if isinstance(recorded, SendBack):
+        record.evidence_reminded = True
+        record.nudges = 0
+        follow.quiet.finished = None
+        await emit_evidence_reminder(follow.agent, record.facts)
+        await follow.note(recorded.note)
+        return False
+    if isinstance(recorded, RunOutcome):
+        if follow.agent.inbox.asks():
+            # The owner sent something during this turn, such as the answer to a question the run left: the run reads
+            # it before it ends, as Dot's own loop does (the pre-push review).
+            return False
+        record.settled = recorded
+        return True
+    return None
+
+
+async def _settle_owed(follow: _Follow, record: _Record, ended: RunOutcome) -> bool | None:
+    """Send a ``done`` finish back once when an outcome the owner's request owes is still missing (item 2581)."""
+    if not _checks_owed_outcomes(ended, record.evidence_reminded, follow.told):
+        return None
+    undelivered: tuple[OwedCheck, ...] = await missing_of(follow.runtime.store, follow.agent.run.id)
+    if not undelivered:
+        return None
+    record.evidence_reminded = True
+    record.nudges = 0
+    follow.quiet.finished = None
+    await emit_outcome_reminder(follow.runtime.bus, follow.agent.run.id, undelivered)
+    await follow.note(outcome_note(undelivered))
+    return False
+
+
+async def _settle_goal(follow: _Follow, record: _Record, ended: RunOutcome, unclosed: tuple[int, ...]) -> bool:
+    """Settle the turn's end through ``asked_owner_end`` when goal mode is off, else through ``check_goal``."""
+    if follow.checker is None:
+        # Its inbox is drained as it arrives (_pump_inbox), so a hold could not wake on the answer (item 2888).
+        record.settled = await asked_owner_end(follow.agent, ended, False)
+        return True
+    record.plan_handed = record.plan_handed or bool(unclosed)
+    settled: RunOutcome | SendBack = await check_goal(
+        follow.agent, follow.checker, record.history, record.goal, ended, record.sent_back, record.facts, False
+    )
+    if isinstance(settled, RunOutcome):
+        record.settled = settled
+        return True
+    record.sent_back += 1
+    record.nudges = 0
+    # What the finish said is what the check did not accept: the run's end is the next one's.
+    follow.quiet.finished = None
+    await follow.note(settled.note)
+    return False
 
 
 def _images(files: tuple[StoredAttachment, ...], vision: bool) -> tuple[ImageData, ...]:
