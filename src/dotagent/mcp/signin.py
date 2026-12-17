@@ -450,33 +450,37 @@ async def _read_metadata(client: httpx.AsyncClient, url: str) -> httpx.Response:
         ) from error
 
 
-async def found_server(server_url: str, issuer: str | None, client: httpx.AsyncClient) -> FoundServer:
-    """Find where ``server_url`` signs in: its protected resource metadata, at the well-known addresses RFC 9728 names,
-    and the metadata of the first authorization server it lists (RFC 8414, then OpenID's). ``issuer``, when given, is
-    the only authorization server taken. Raises McpError when either cannot be found or does not hold together."""
-    resource: ProtectedResourceMetadata | None = None
+def _resource_from_answer(url: str, status_code: int, content: bytes) -> ProtectedResourceMetadata | None:
+    """The protected resource metadata in one well-known answer; ``None`` when the address is not there."""
+    if status_code >= _HTTP_SERVER_ERROR:
+        raise McpError("the MCP server could not say where to sign in", {"url": url, "status": status_code})
+    if status_code != _HTTP_OK:
+        return None
+    try:
+        return ProtectedResourceMetadata.model_validate_json(content)
+    except ValidationError as error:
+        raise McpError(
+            "the MCP server's protected resource metadata cannot be read",
+            {"url": url, "errors": error.error_count()},
+        ) from error
+
+
+async def _discover_resource_metadata(server_url: str, client: httpx.AsyncClient) -> ProtectedResourceMetadata:
     for url in build_protected_resource_metadata_discovery_urls(None, server_url):
         response: httpx.Response = await _read_metadata(client, url)
-        if response.status_code >= _HTTP_SERVER_ERROR:
-            raise McpError(
-                "the MCP server could not say where to sign in", {"url": url, "status": response.status_code}
-            )
-        if response.status_code != _HTTP_OK:
-            continue
-        try:
-            resource = ProtectedResourceMetadata.model_validate_json(response.content)
-        except ValidationError as error:
-            raise McpError(
-                "the MCP server's protected resource metadata cannot be read",
-                {"url": url, "errors": error.error_count()},
-            ) from error
-        break
-    if resource is None:
-        raise McpError(
-            "the MCP server names no authorization server (no protected resource metadata), so a client of yours "
-            "cannot sign in to it",
-            {"server_url": server_url},
-        )
+        resource: ProtectedResourceMetadata | None = _resource_from_answer(url, response.status_code, response.content)
+        if resource is not None:
+            return resource
+    raise McpError(
+        "the MCP server names no authorization server (no protected resource metadata), so a client of yours "
+        "cannot sign in to it",
+        {"server_url": server_url},
+    )
+
+
+def _checked_auth_server(server_url: str, resource: ProtectedResourceMetadata, issuer: str | None) -> str:
+    """The first authorization server ``resource`` names for ``server_url``, checked against ``server_url`` and
+    ``issuer``."""
     if not check_resource_allowed(resource_url_from_server_url(server_url), str(resource.resource)):
         raise McpError(
             "the MCP server's metadata is for another resource",
@@ -488,28 +492,51 @@ async def found_server(server_url: str, issuer: str | None, client: httpx.AsyncC
             "the MCP server sends you to an authorization server other than the one your client was registered with",
             {"named": auth_server_url, "registered_with": issuer},
         )
+    return auth_server_url
+
+
+def _oauth_from_answer(url: str, status_code: int, content: bytes, auth_server_url: str) -> OAuthMetadata | None:
+    """The authorization server's metadata in one well-known answer, checked against ``auth_server_url`` and for an
+    https token endpoint; ``None`` when the address is not there."""
+    if status_code >= _HTTP_SERVER_ERROR:
+        raise McpError("the authorization server could not say how to sign in", {"url": url, "status": status_code})
+    if status_code != _HTTP_OK:
+        return None
+    try:
+        metadata: OAuthMetadata = OAuthMetadata.model_validate_json(content)
+    except ValidationError as error:
+        raise McpError(
+            "the authorization server's metadata cannot be read",
+            {"url": url, "errors": error.error_count()},
+        ) from error
+    if not issuers_match(str(metadata.issuer), auth_server_url):
+        raise McpError(
+            "the authorization server's metadata names another issuer",
+            {"url": url, "issuer": str(metadata.issuer), "expected": auth_server_url},
+        )
+    checked_endpoint(str(metadata.token_endpoint), "token endpoint")
+    return metadata
+
+
+async def _discover_oauth_metadata(server_url: str, auth_server_url: str, client: httpx.AsyncClient) -> OAuthMetadata:
     for url in build_oauth_authorization_server_metadata_discovery_urls(auth_server_url, server_url):
-        response = await _read_metadata(client, url)
-        if response.status_code >= _HTTP_SERVER_ERROR:
-            raise McpError(
-                "the authorization server could not say how to sign in", {"url": url, "status": response.status_code}
-            )
-        if response.status_code != _HTTP_OK:
-            continue
-        try:
-            metadata: OAuthMetadata = OAuthMetadata.model_validate_json(response.content)
-        except ValidationError as error:
-            raise McpError(
-                "the authorization server's metadata cannot be read", {"url": url, "errors": error.error_count()}
-            ) from error
-        if not issuers_match(str(metadata.issuer), auth_server_url):
-            raise McpError(
-                "the authorization server's metadata names another issuer",
-                {"url": url, "issuer": str(metadata.issuer), "expected": auth_server_url},
-            )
-        checked_endpoint(str(metadata.token_endpoint), "token endpoint")
-        return FoundServer(resource=resource, auth_server_url=auth_server_url, metadata=metadata)
+        response: httpx.Response = await _read_metadata(client, url)
+        metadata: OAuthMetadata | None = _oauth_from_answer(
+            url, response.status_code, response.content, auth_server_url
+        )
+        if metadata is not None:
+            return metadata
     raise McpError("the authorization server publishes no metadata", {"auth_server_url": auth_server_url})
+
+
+async def found_server(server_url: str, issuer: str | None, client: httpx.AsyncClient) -> FoundServer:
+    """Find where ``server_url`` signs in: its protected resource metadata, at the well-known addresses RFC 9728 names,
+    and the metadata of the first authorization server it lists (RFC 8414, then OpenID's). ``issuer``, when given, is
+    the only authorization server taken. Raises McpError when either cannot be found or does not hold together."""
+    resource: ProtectedResourceMetadata = await _discover_resource_metadata(server_url, client)
+    auth_server_url: str = _checked_auth_server(server_url, resource, issuer)
+    metadata: OAuthMetadata = await _discover_oauth_metadata(server_url, auth_server_url, client)
+    return FoundServer(resource=resource, auth_server_url=auth_server_url, metadata=metadata)
 
 
 def resource_of(server_url: str, resource: ProtectedResourceMetadata) -> str:
