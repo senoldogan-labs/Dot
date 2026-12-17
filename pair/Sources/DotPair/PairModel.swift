@@ -9,11 +9,10 @@ final class PairModel {
     private let client: EngineClient
     let words: Words
 
-    private(set) var engineUp: Bool?
+    private(set) var engine: EngineState = .unknown
     private(set) var phone: PhoneFacts?
     private(set) var code: PairingCode?
     private(set) var phones: [PairedPhone] = []
-    private(set) var phoneLimit: Int = 0
     private(set) var grants: GrantFacts?
     private(set) var justPaired: PairedPhone?
     private(set) var problem: String?
@@ -21,6 +20,7 @@ final class PairModel {
     private(set) var now: Date = Date()
 
     private var polling: Task<Void, Never>?
+    private var refreshing: Bool = false
     private var pairedShownUntil: Date?
 
     init(client: EngineClient, words: Words) {
@@ -28,7 +28,7 @@ final class PairModel {
         self.words = words
     }
 
-    var step: Reach { reach(engineUp: engineUp ?? true, phone: engineUp == nil ? nil : phone) }
+    var step: Reach { reach(engine: engine, phone: phone) }
 
     var secondsLeft: Int {
         code.map { PairCore.secondsLeft(expiresAt: $0.expiresAt, now: now.timeIntervalSince1970) } ?? 0
@@ -54,24 +54,33 @@ final class PairModel {
         }
     }
 
-    /// Reads everything the window shows; a failed read leaves the last answer and says what failed.
+    /// Reads everything the window shows, one read at a time; a failed read keeps the last answer and says what failed.
     func refresh() async {
-        let up: Bool = await client.isUp()
-        engineUp = up
-        guard up else {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        // The phones before any wait: a phone that pairs meanwhile must show up as new.
+        let before: [PairedPhone] = phones
+        engine = await client.health()
+        if case .failing(let detail) = engine {
+            problem = detail
+        }
+        guard engine == .up else {
             code = nil
             return
         }
         do {
             phone = try await client.phone()
             let listed: PairedPhones = try await client.phones()
-            if code != nil, let new: PairedPhone = newlyPaired(before: phones, after: listed.phones) {
+            if code != nil, let new: PairedPhone = newlyPaired(before: before, after: listed.phones) {
                 justPaired = new
                 code = nil
                 pairedShownUntil = Date().addingTimeInterval(4)
+            } else if code != nil, case .ready = step, !(try await client.codeIsHeld()) {
+                // Used by a wrong try too many, or replaced: the QR on screen would pair nothing.
+                code = nil
             }
             phones = listed.phones
-            phoneLimit = listed.limit
             grants = try await client.grants()
             problem = nil
         } catch {
@@ -118,12 +127,22 @@ final class PairModel {
         }
     }
 
+    /// Starts an engine that does not run.
     func startEngine() {
+        launch { try DotPair.startEngine() }
+    }
+
+    /// Stops a failing engine and starts it again, on the owner's word.
+    func restartEngine() {
+        launch { try DotPair.restartEngine() }
+    }
+
+    private func launch(_ work: @escaping @Sendable () throws -> Void) {
         guard !busy else { return }
         busy = true
         Task {
             do {
-                try await Task.detached { try kickstartEngine() }.value
+                try await Task.detached { try work() }.value
                 problem = nil
             } catch {
                 problem = "\(words.failed): \(error)"

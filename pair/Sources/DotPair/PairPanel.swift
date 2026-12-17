@@ -14,10 +14,10 @@ struct PairPanel: View {
         VStack(spacing: 18) {
             header
             center
-            if let pane: String = firstMissingPane(model.grants), model.engineUp == true {
+            if let pane: String = firstMissingPane(model.grants), model.engine == .up {
                 grantRow(pane: pane)
             }
-            if model.engineUp == true {
+            if model.engine == .up {
                 phoneList
             }
             if let problem: String = model.problem {
@@ -51,18 +51,20 @@ struct PairPanel: View {
     // MARK: Header
 
     private var statusText: String {
-        switch model.engineUp {
-        case .none: words.checking
-        case .some(true): runningLine(words: words, phones: model.phones.count)
-        case .some(false): words.engineDown
+        switch model.engine {
+        case .unknown: words.checking
+        case .up: runningLine(words: words, phones: model.phones.count)
+        case .notRunning: words.engineDown
+        case .failing: words.engineFailing
         }
     }
 
     private var lampColor: Color {
-        switch model.engineUp {
-        case .none: .secondary
-        case .some(true): .green
-        case .some(false): .red
+        switch model.engine {
+        case .unknown: .secondary
+        case .up: .green
+        case .notRunning: .red
+        case .failing: .orange
         }
     }
 
@@ -108,6 +110,10 @@ struct PairPanel: View {
             ProgressView().controlSize(.large).frame(height: 160)
         case .engineDown:
             stepCard(symbol: "power", why: words.engineDown, action: words.startEngine) { model.startEngine() }
+        case .engineFailing:
+            stepCard(symbol: "exclamationmark.triangle", why: words.engineFailing, action: words.restartEngine) {
+                model.restartEngine()
+            }
         case .installTailscale:
             stepCard(symbol: "arrow.down.app", why: words.installTailscaleWhy, action: words.installTailscale) {
                 model.act { try await $0.openTailscale() }

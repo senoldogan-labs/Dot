@@ -9,17 +9,19 @@ private func tailnet(installed: Bool, running: Bool, name: String?, served: Bool
 private let ready: TailnetFacts = tailnet(installed: true, running: true, name: "mac.tail.ts.net", served: true, written: true)
 
 @Test func eachMissingStepIsNamedInOrder() {
-    #expect(reach(engineUp: false, phone: nil) == .engineDown)
-    #expect(reach(engineUp: true, phone: nil) == .checking)
+    #expect(reach(engine: .unknown, phone: nil) == .checking)
+    #expect(reach(engine: .notRunning, phone: nil) == .engineDown)
+    #expect(reach(engine: .failing("401"), phone: nil) == .engineFailing)
+    #expect(reach(engine: .up, phone: nil) == .checking)
     let none: TailnetFacts = tailnet(installed: false, running: false, name: nil, served: false, written: false)
-    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: none)) == .installTailscale)
+    #expect(reach(engine: .up, phone: PhoneFacts(addresses: [], tailnet: none)) == .installTailscale)
     let signedOut: TailnetFacts = tailnet(installed: true, running: false, name: nil, served: false, written: false)
-    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: signedOut)) == .signInTailscale)
+    #expect(reach(engine: .up, phone: PhoneFacts(addresses: [], tailnet: signedOut)) == .signInTailscale)
     let unserved: TailnetFacts = tailnet(installed: true, running: true, name: "m", served: false, written: true)
-    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: unserved)) == .setUpTailscale)
-    #expect(reach(engineUp: true, phone: PhoneFacts(addresses: [], tailnet: ready)) == .restartEngine)
+    #expect(reach(engine: .up, phone: PhoneFacts(addresses: [], tailnet: unserved)) == .setUpTailscale)
+    #expect(reach(engine: .up, phone: PhoneFacts(addresses: [], tailnet: ready)) == .restartEngine)
     let phone: PhoneFacts = PhoneFacts(addresses: ["https://mac.tail.ts.net/"], tailnet: ready)
-    #expect(reach(engineUp: true, phone: phone) == .ready(host: "https://mac.tail.ts.net"))
+    #expect(reach(engine: .up, phone: phone) == .ready(host: "https://mac.tail.ts.net"))
 }
 
 /// The link must be the text the engine's `GET /api/phone/pair-qr` draws (Python's `urlencode`), which Dot Next's
@@ -84,4 +86,14 @@ private let ready: TailnetFacts = tailnet(installed: true, running: true, name: 
     #expect(runningLine(words: turkishWords, phones: 0) == "Çalışıyor")
     #expect(runningLine(words: turkishWords, phones: 1) == "Çalışıyor · 1 telefon")
     #expect(runningLine(words: englishWords, phones: 3) == "Running · 3 phones")
+}
+
+/// Review of item 3137: a slow or refusing engine was shown as stopped, and Start Dot (`kickstart -k`) would kill it.
+/// Only a refused connection is "not running"; a timeout, a 401 or a body that is not Dot's is a failing engine.
+@Test func onlyARefusedConnectionIsAStoppedEngine() {
+    #expect(engineState(connectionRefused: true, status: nil, saysDot: false, detail: "x") == .notRunning)
+    #expect(engineState(connectionRefused: false, status: nil, saysDot: false, detail: "timed out") == .failing("timed out"))
+    #expect(engineState(connectionRefused: false, status: 401, saysDot: false, detail: "401") == .failing("401"))
+    #expect(engineState(connectionRefused: false, status: 200, saysDot: false, detail: "other") == .failing("other"))
+    #expect(engineState(connectionRefused: false, status: 200, saysDot: true, detail: "") == .up)
 }

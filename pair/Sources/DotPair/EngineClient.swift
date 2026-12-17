@@ -72,13 +72,35 @@ struct EngineClient: Sendable {
         }
     }
 
-    /// Whether the engine answers `GET /api/health` as Dot.
-    func isUp() async -> Bool {
+    /// What `GET /api/health` says: up, not running (nothing listens on the port), or failing with the reason.
+    func health() async -> EngineState {
         struct Health: Decodable { let ok: Bool }
-        guard let data: Data = try? await call("GET", "api/health", json: nil),
-            let health: Health = try? JSONDecoder().decode(Health.self, from: data)
-        else { return false }
-        return health.ok
+        var request: URLRequest = URLRequest(url: base.appendingPathComponent("api/health"))
+        request.timeoutInterval = 8
+        do {
+            let (data, response): (Data, URLResponse) = try await session.data(for: request)
+            let status: Int? = (response as? HTTPURLResponse)?.statusCode
+            let saysDot: Bool = (try? JSONDecoder().decode(Health.self, from: data))?.ok == true
+            let detail: String = "api/health answered \(status.map(String.init) ?? "nothing"): "
+                + String(decoding: data.prefix(200), as: UTF8.self)
+            return engineState(connectionRefused: false, status: status, saysDot: saysDot, detail: detail)
+        } catch let error as URLError {
+            let refused: Bool = error.code == .cannotConnectToHost
+            return engineState(connectionRefused: refused, status: nil, saysDot: false, detail: "api/health: \(error)")
+        } catch {
+            return engineState(connectionRefused: false, status: nil, saysDot: false, detail: "api/health: \(error)")
+        }
+    }
+
+    /// Whether the code the window shows is still the one the engine holds: `GET /api/phone/pair-qr` draws only that
+    /// code and answers 422 when there is none (used, out of tries, or out of date).
+    func codeIsHeld() async throws -> Bool {
+        do {
+            _ = try await call("GET", "api/phone/pair-qr", json: nil)
+            return true
+        } catch let error as EngineError where error.status == 422 {
+            return false
+        }
     }
 
     func phone() async throws -> PhoneFacts {
@@ -121,17 +143,29 @@ struct EngineClient: Sendable {
     }
 }
 
-/// Starts the engine's launchd job (`dotx service install` made it), or restarts it when it hangs.
-func kickstartEngine() throws {
+/// Starts the engine's launchd job (`dotx service install` made it) when it does not run; a running engine is left as
+/// it is.
+func startEngine() throws {
+    try launchctl(["kickstart", "gui/\(getuid())/dev.dotagent.dot"])
+}
+
+/// Stops the engine and starts it again: only on the owner's Restart, as it ends what the engine is doing.
+func restartEngine() throws {
+    try launchctl(["kickstart", "-k", "gui/\(getuid())/dev.dotagent.dot"])
+}
+
+private func launchctl(_ arguments: [String]) throws {
     let process: Process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-    process.arguments = ["kickstart", "-k", "gui/\(getuid())/dev.dotagent.dot"]
+    process.arguments = arguments
     let errors: Pipe = Pipe()
     process.standardError = errors
     try process.run()
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
         let said: String = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        throw EngineError(path: "launchctl kickstart", status: Int(process.terminationStatus), body: said)
+        throw EngineError(
+            path: "launchctl \(arguments.joined(separator: " "))", status: Int(process.terminationStatus), body: said
+        )
     }
 }

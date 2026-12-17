@@ -30,10 +30,33 @@ public struct PhoneFacts: Decodable, Equatable, Sendable {
     }
 }
 
+/// What `GET /api/health` told about the engine.
+public enum EngineState: Equatable, Sendable {
+    /// Not asked yet.
+    case unknown
+    /// It answered as Dot.
+    case up
+    /// Nothing listens on its port: the engine is not running.
+    case notRunning
+    /// Something answered badly, or too slowly, or the token could not be read: what went wrong.
+    case failing(String)
+}
+
+/// The engine's state from one health call (pure): a refused connection is an engine that does not run; only a 200 that
+/// says it is Dot is up; anything else (a timeout, a status, a body that is not Dot's) is a failing engine, which may be
+/// busy and must never be taken for a stopped one.
+public func engineState(connectionRefused: Bool, status: Int?, saysDot: Bool, detail: String) -> EngineState {
+    if connectionRefused { return .notRunning }
+    if status == 200, saysDot { return .up }
+    return .failing(detail)
+}
+
 /// How far the Mac is from showing a code a phone can pair with, and the one step that moves it on.
 public enum Reach: Equatable, Sendable {
-    /// Dot's engine does not answer on this Mac.
+    /// Dot's engine does not run on this Mac.
     case engineDown
+    /// Dot's engine runs but answers badly or too slowly.
+    case engineFailing
     /// The engine answers; its phone facts are not read yet.
     case checking
     /// Tailscale is not on this Mac: install it.
@@ -49,8 +72,13 @@ public enum Reach: Equatable, Sendable {
 }
 
 /// The step the Mac is at, from whether the engine answers and what it says about the phone's way in (pure).
-public func reach(engineUp: Bool, phone: PhoneFacts?) -> Reach {
-    guard engineUp else { return .engineDown }
+public func reach(engine: EngineState, phone: PhoneFacts?) -> Reach {
+    switch engine {
+    case .unknown: return .checking
+    case .notRunning: return .engineDown
+    case .failing: return .engineFailing
+    case .up: break
+    }
     guard let phone: PhoneFacts = phone else { return .checking }
     let tailnet: TailnetFacts = phone.tailnet
     if !tailnet.installed { return .installTailscale }

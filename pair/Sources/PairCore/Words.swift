@@ -6,6 +6,7 @@ public struct Words: Equatable, Sendable {
     public let onePhone: String
     public let manyPhones: String
     public let engineDown: String
+    public let engineFailing: String
     public let checking: String
     public let startEngine: String
     public let restartEngine: String
@@ -29,7 +30,6 @@ public struct Words: Equatable, Sendable {
     public let grantsMissing: String
     public let grant: String
     public let close: String
-    public let expired: String
     public let failed: String
 }
 
@@ -38,6 +38,7 @@ public let englishWords: Words = Words(
     onePhone: "1 phone",
     manyPhones: "%d phones",
     engineDown: "Dot is not running",
+    engineFailing: "Dot is not answering as it should",
     checking: "Checking…",
     startEngine: "Start Dot",
     restartEngine: "Restart Dot",
@@ -61,7 +62,6 @@ public let englishWords: Words = Words(
     grantsMissing: "Dot cannot use the screen yet",
     grant: "Allow",
     close: "Close",
-    expired: "The code ran out",
     failed: "Dot did not answer"
 )
 
@@ -70,6 +70,7 @@ public let turkishWords: Words = Words(
     onePhone: "1 telefon",
     manyPhones: "%d telefon",
     engineDown: "Dot çalışmıyor",
+    engineFailing: "Dot düzgün cevap vermiyor",
     checking: "Bakılıyor…",
     startEngine: "Dot'u başlat",
     restartEngine: "Dot'u yeniden başlat",
@@ -93,7 +94,6 @@ public let turkishWords: Words = Words(
     grantsMissing: "Dot henüz ekranı kullanamıyor",
     grant: "İzin ver",
     close: "Kapat",
-    expired: "Kodun süresi doldu",
     failed: "Dot cevap vermedi"
 )
 
