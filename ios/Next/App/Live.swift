@@ -835,11 +835,15 @@ struct BotNewChat: View {
         }
     }
 
-    /// The bot's face and name, with its role under them, centred.
+    /// The bot's face and name, with its role under them, centred. Where the header shows Dot's mascot the centred head
+    /// would show the same face and name again, so only the words under it stand (item 3287); other bots, teams and
+    /// the mascot switched off keep the head.
     private func greeting(_ bot: Bot) -> some View {
         VStack(spacing: Space.s) {
-            BotFace(id: bot.id, look: bot.record.look, size: 72)
-            Text(bot.record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+            if mascotHead == nil {
+                BotFace(id: bot.id, look: bot.record.look, size: 72)
+                Text(bot.record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+            }
             if !bot.record.role.isEmpty {
                 Text(shownRole(bot.record)).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
             } else if bot.isDot && welcomes {

@@ -465,8 +465,10 @@ struct ChatScreen: View {
                         .onAppear { if ownerScrolls, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
                 }
                 // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
-                // block is the first one drawn; a group chat's faces stand beside its messages.
-                if !hidden, chat?.hasEarlier != true, botChat?.team == nil {
+                // block is the first one drawn; a group chat's faces stand beside its messages. Where the header shows
+                // Dot's mascot the same face and name would stand twice at the top, so there is no hero there (item 3287);
+                // other bots, teams and the mascot switched off keep it.
+                if !hidden, chat?.hasEarlier != true, botChat?.team == nil, mascotHead == nil {
                     ChatHero(
                         id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look,
                         name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"))

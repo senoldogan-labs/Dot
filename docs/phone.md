@@ -276,8 +276,7 @@ check from the simulator with no Google key. The same by hand:
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
    are the capsule's Agents. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
-   between sister helpers in place, the number of other chats with something unread or waiting on you beside its back
-   button (item 2756: chats, as the web counts them), which opens the one when only one is, else goes back to the home
+   between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731 and 2756: **Unread chats**,
    with **Show all** to bring every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
@@ -338,7 +337,6 @@ check from the simulator with no Google key. The same by hand:
 
 On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, **Working**, or **Unread**.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat.
-The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
 A bot’s profile shows its face, role and status, its connected apps and skills, and up to five recent chats.
 Tap a chat to open it. Technical settings are under **Advanced** on the bot’s page in Agents.
@@ -406,7 +404,8 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey the pages stand on in
    light, the card's tone in dark) and the cards of a chat (an ask, a choice, a shown card, the picker) on the same grey.
    At the top of a chat with one speaker its face is centred, round, with its name under it (`ChatHero`); a group chat
-   has none. The toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
+   has none, and neither does a chat with Dot while its header shows the mascot, nor Dot's empty chat its centred head
+   (item 3287: each thing once; other bots, teams and the mascot switched off keep them). The toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
    (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
 
    **Its look** (items 2282 and 2283): by default one neutral graphite family taken from the web app's Graphite theme,
