@@ -25,6 +25,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from io import FileIO
 from pathlib import Path
 from typing import Literal
 
@@ -384,17 +385,23 @@ def _ended(state: _State, wall: float) -> Ended:
     )
 
 
-async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> Ended:
-    """Start the code of ``plan`` in its sandbox and see it to its end. ``handler`` answers each call of the code;
-    ``cancel`` is the run's Stop. Whatever ends this function, the code's process group does not outlive it."""
+@dataclass(frozen=True)
+class _Started:
+    """A started sandbox process and the daemon's two unbuffered ends of its bridge."""
+
+    process: asyncio.subprocess.Process
+    requests: FileIO
+    responses: FileIO
+
+
+def _unstartable(detail: str) -> Ended:
+    """The result when the code could not be written or its sandbox could not start: nothing ran."""
+    return Ended("unstartable", "", 0, None, None, detail, 0, 0.0, 0.0, 0.0)
+
+
+def _command_words(plan: RunPlan, code_file: Path, requests_write: int, replies_read: int) -> tuple[str, ...]:
+    """The sandbox command that starts ``code_file`` with its resource limits and the bridge's two pipe numbers."""
     layout: Layout = plan.layout
-    try:
-        code_file: Path = await asyncio.to_thread(_write_code, plan)
-    except OSError as error:
-        detail: str = f"the code could not be written into the run's folder ({type(error).__name__}: {error})"
-        return Ended("unstartable", "", 0, None, None, detail, 0, 0.0, 0.0, 0.0)
-    requests_read, requests_write = os.pipe()
-    replies_read, replies_write = os.pipe()
     limits_json: str = json.dumps(
         {
             "cpu_s": math.ceil(plan.limits.seconds) + 5,
@@ -402,7 +409,7 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
             "nofile": OPEN_FILES_MAX,
         }
     )
-    words: tuple[str, ...] = launch_words(
+    return launch_words(
         plan.interpreter,
         layout,
         layout.tools / "launcher.py",
@@ -415,6 +422,19 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
             limits_json,
         ),
     )
+
+
+async def _start_sandbox(plan: RunPlan) -> _Started | Ended:
+    """Write the code and start its sandboxed process with the two bridge pipes, or return ``unstartable``."""
+    layout: Layout = plan.layout
+    try:
+        code_file: Path = await asyncio.to_thread(_write_code, plan)
+    except OSError as error:
+        detail: str = f"the code could not be written into the run's folder ({type(error).__name__}: {error})"
+        return _unstartable(detail)
+    requests_read, requests_write = os.pipe()
+    replies_read, replies_write = os.pipe()
+    words: tuple[str, ...] = _command_words(plan, code_file, requests_write, replies_read)
     try:
         process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
             *words,
@@ -429,22 +449,90 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
     except OSError as error:
         for descriptor in (requests_read, requests_write, replies_read, replies_write):
             os.close(descriptor)
-        return Ended("unstartable", "", 0, None, None, f"{type(error).__name__}: {error}", 0, 0.0, 0.0, 0.0)
+        return _unstartable(f"{type(error).__name__}: {error}")
     # The code has its ends; these are the daemon's copies of them, and holding them would keep the bridge open.
     os.close(requests_write)
     os.close(replies_read)
-    requests = os.fdopen(requests_read, "rb", buffering=0)
-    responses = os.fdopen(replies_write, "wb", buffering=0)
+    return _Started(
+        process=process,
+        requests=os.fdopen(requests_read, "rb", buffering=0),
+        responses=os.fdopen(replies_write, "wb", buffering=0),
+    )
+
+
+def _task_error(task: asyncio.Task[None]) -> BaseException | None:
+    """The exception an ended, uncancelled task raised, or ``None``."""
+    if task.done() and not task.cancelled():
+        return task.exception()
+    return None
+
+
+def _first_task_error(tasks: tuple[asyncio.Task[None], ...]) -> BaseException | None:
+    """The first exception raised by an uncancelled task in ``tasks``, or ``None``."""
+    for task in tasks:
+        raised: BaseException | None = _task_error(task)
+        if raised is not None:
+            return raised
+    return None
+
+
+def _kill_on_task_error(process: asyncio.subprocess.Process, task: asyncio.Task[None]) -> None:
+    """A task that ends in an error (a call the handler could not make, a stop of the run raised through it) leaves
+    a code that waits for an answer that will not come: the group is killed at once, and the error is raised."""
+    if _task_error(task) is not None and process.returncode is None:
+        kill_group(process.pid)
+
+
+def _start_tasks(
+    plan: RunPlan,
+    state: _State,
+    reader: asyncio.StreamReader,
+    write_transport: asyncio.WriteTransport,
+    replies: _Replies,
+    handler: Handler,
+    cancel: asyncio.Event,
+) -> tuple[asyncio.Task[None], ...]:
+    """Start the output pump, bridge server and resource watch for a running process."""
+    stream: asyncio.StreamReader | None = state.process.stdout
+    if stream is None:
+        return ()
+    tasks: tuple[asyncio.Task[None], ...] = (
+        asyncio.create_task(_pump(stream, state)),
+        asyncio.create_task(_serve(reader, write_transport, replies, handler, plan.limits, state)),
+        asyncio.create_task(_watch(plan, state, cancel)),
+    )
+    for task in tasks:
+        task.add_done_callback(lambda done: _kill_on_task_error(state.process, done))
+    return tasks
+
+
+async def _drain_output(tasks: tuple[asyncio.Task[None], ...]) -> None:
+    """Give the output pump up to :data:`_DRAIN_GRACE_S` to read what the ended process left in its pipe."""
+    if tasks:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(tasks[0]), timeout=_DRAIN_GRACE_S)
+
+
+def _close_pipe(transport: asyncio.BaseTransport | None, pipe: FileIO) -> None:
+    """Close a bridge pipe through its transport once connected, or directly when setup did not reach it."""
+    if transport is None:
+        pipe.close()
+    else:
+        transport.close()
+
+
+async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> Ended:
+    """Start the code of ``plan`` in its sandbox and see it to its end. ``handler`` answers each call of the code;
+    ``cancel`` is the run's Stop. Whatever ends this function, the code's process group does not outlive it."""
+    started: _Started | Ended = await _start_sandbox(plan)
+    if isinstance(started, Ended):
+        return started
+    process: asyncio.subprocess.Process = started.process
+    requests: FileIO = started.requests
+    responses: FileIO = started.responses
     read_transport: asyncio.ReadTransport | None = None
     write_transport: asyncio.WriteTransport | None = None
     tasks: tuple[asyncio.Task[None], ...] = ()
-
-    def failed(task: asyncio.Task[None]) -> None:
-        """A task that ends in an error (a call the handler could not make, a stop of the run raised through it) leaves
-        a code that waits for an answer that will not come: the group is killed at once, and the error is raised."""
-        if not task.cancelled() and task.exception() is not None and process.returncode is None:
-            kill_group(process.pid)
-
     try:
         record_group(process.pid, plan.run_id, "codemode", f"code {plan.serial}")
         loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
@@ -454,37 +542,19 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
         write_transport, _ = await loop.connect_write_pipe(lambda: replies, responses)
         write_transport.set_write_buffer_limits(high=1, low=0)
         state: _State = _State(process, OutputWindow(plan.limits.window_bytes, plan.limits.window_bytes))
-        stream: asyncio.StreamReader | None = process.stdout
-        if stream is not None:
-            tasks = (
-                asyncio.create_task(_pump(stream, state)),
-                asyncio.create_task(_serve(reader, write_transport, replies, handler, plan.limits, state)),
-                asyncio.create_task(_watch(plan, state, cancel)),
-            )
-            for task in tasks:
-                task.add_done_callback(failed)
+        tasks = _start_tasks(plan, state, reader, write_transport, replies, handler, cancel)
         await process.wait()
-        if tasks:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(tasks[0]), timeout=_DRAIN_GRACE_S)
-        for task in tasks:
-            if task.done() and not task.cancelled():
-                raised: BaseException | None = task.exception()
-                if raised is not None:
-                    raise raised
+        await _drain_output(tasks)
+        raised: BaseException | None = _first_task_error(tasks)
+        if raised is not None:
+            raise raised
         return _ended(state, state.clock.wall())
     finally:
         if process.returncode is None:
             kill_group(process.pid)
         await _cancelled(tasks)
-        if read_transport is None:
-            requests.close()
-        else:
-            read_transport.close()
-        if write_transport is None:
-            responses.close()
-        else:
-            write_transport.close()
+        _close_pipe(read_transport, requests)
+        _close_pipe(write_transport, responses)
         try:
             # The child's output can fill its pipe before the pump starts. Drain it after stopping the pump so the
             # subprocess transport can finish closing even when the bridge was cancelled during setup.

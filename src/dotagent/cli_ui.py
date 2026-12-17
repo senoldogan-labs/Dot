@@ -209,7 +209,7 @@ class EmbeddingFailedPayload(Payload):
 
 
 class JudgeErrorPayload(Payload):
-    """TypeSafe rejected a request of the judge or of judge_items, or answered outside its reference: an error of the
+    """The service rejected a request of the judge or of judge_items, or answered outside its reference: an error of the
     code or the model, not an outage, so nothing is paused."""
 
     error: str
@@ -556,7 +556,7 @@ class TerminalUi:
                 )
             case "judge_error":
                 rejected = JudgeErrorPayload.model_validate(data)
-                self._line(self._paint(f"  ⚠ TypeSafe rejected a request: {rejected.error}", "33"))
+                self._line(self._paint(f"  ⚠ The judge service rejected a request: {rejected.error}", "33"))
             case "takeover":
                 taken = TakeoverPayload.model_validate(data)
                 where: str = "" if taken.url is None else f" at {taken.url}"
