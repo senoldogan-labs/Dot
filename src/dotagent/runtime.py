@@ -302,7 +302,8 @@ class Runtime:
 def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[RegisteredTool, ...], ...]:
     """The tools of this installation: the terminal tools only exist when a chat may open a terminal session, the
     code_fetch tool only when [policy] code_sources names an application, judge_items only when the judge's key is saved
-    (``judge_items``), the Mac desktop tools only when the desktop is enabled."""
+    (``judge_items``), generate_image only while [image_generation] is on (item 3259), the Mac desktop tools only when
+    the desktop is enabled."""
     core: tuple[tuple[RegisteredTool, ...], ...] = (
         build_file_tools(),
         (build_shell_tool(),),
@@ -335,7 +336,8 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_meta_tools(),
         build_page_tools(),
         (build_cards_tool(),),
-        build_image_tools(),
+        # Making pictures is a plugin, off by default (item 3259): the tool exists only while the owner has it on.
+        *((build_image_tools(),) if config.image_generation.enabled else ()),
         (build_coding_work_tool(),),
         (build_skill_tool(), build_find_help_tool(), build_skill_save_tool()),
         build_contacts_tools(),
