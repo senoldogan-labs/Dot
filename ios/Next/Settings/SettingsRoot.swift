@@ -123,6 +123,8 @@ struct SettingsSheet: View {
             }
             GroupedSection(header: String(localized: "System", comment: "Settings section: health, version"), footer: nil) {
                 PageRow(page: .maintenance, systemImage: "arrow.triangle.2.circlepath", title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), description: nil, detail: nil)
+                PageRow(page: .backups, systemImage: "externaldrive", title: BackupsPage.title, description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.backups")
                 // Health and version is developer mode's (item 3020); the emergency stop's release stays below.
                 if model.developerMode {
                     PageRow(page: .system, systemImage: "heart.text.square", title: String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), description: nil, detail: nil)
@@ -230,6 +232,7 @@ struct SettingsDestination: View {
         case .agents: AgentsHome()
         case .system: SystemPage()
         case .usage: UsagePage()
+        case .backups: BackupsPage()
         case .maintenance: MaintenancePage()
         case .keys: KeysPage()
         case .key(let name): KeyPage(name: name)
@@ -352,6 +355,9 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
         entry(
             "usage", String(localized: "Usage", comment: "Settings row: the tokens of the last days"), "", "usage tokens days stats",
             String(localized: "usage word pieces tokens days", comment: "Settings search synonyms of Usage (space separated)"), .usage),
+        entry(
+            "backups", BackupsPage.title, system, "backup copies restore recovery",
+            String(localized: "backup copies restore recovery", comment: "Settings search synonyms of Backups (space separated)"), .backups),
         entry(
             "maintenance", String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), system,
             developerMode

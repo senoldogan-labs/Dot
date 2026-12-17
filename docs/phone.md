@@ -94,6 +94,9 @@ on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a
 as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
 as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
+**Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
+and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
+read the folder, the page says so rather than showing an empty list.
 **Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into

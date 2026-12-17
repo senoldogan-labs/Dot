@@ -30,6 +30,7 @@ enum SettingsPage: Hashable, Sendable {
     case agents
     case system
     case usage
+    case backups
     case maintenance
     case keys
     case key(String)

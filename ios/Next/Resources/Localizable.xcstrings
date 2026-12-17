@@ -3744,6 +3744,17 @@
         }
       }
     },
+    "Backups": {
+      "comment": "Settings page listing the Mac's database copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedekler"
+          }
+        }
+      }
+    },
     "Before an event": {
       "comment": "Standing orders: it starts before a calendar event",
       "localizations": {
@@ -5309,6 +5320,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopyalandı"
+          }
+        }
+      }
+    },
+    "Copies kept": {
+      "comment": "Backups: total count, including copies not listed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanan kopyalar"
           }
         }
       }
@@ -10858,6 +10880,17 @@
         }
       }
     },
+    "Last successful backup": {
+      "comment": "Backups: date of the most recent confirmed copy",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son başarılı yedekleme"
+          }
+        }
+      }
+    },
     "Last week": {
       "comment": "Speed: the last 7 days",
       "localizations": {
@@ -12782,6 +12815,17 @@
         }
       }
     },
+    "Newest copies": {
+      "comment": "Backups: recent copies returned by the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yeni kopyalar"
+          }
+        }
+      }
+    },
     "Next": {
       "comment": "Find in chat: the find after",
       "localizations": {
@@ -12881,6 +12925,17 @@
         }
       }
     },
+    "No backups yet": {
+      "comment": "Backups: the Mac found no copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz yedek yok"
+          }
+        }
+      }
+    },
     "No bot is left in this group: Edit to put one in.": {
       "comment": "Group profile: a team whose bots were all deleted or taken out",
       "localizations": {
@@ -12976,6 +13031,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz sohbet yok"
+          }
+        }
+      }
+    },
+    "No confirmed time": {
+      "comment": "Backups: copies exist but none is dated in the past",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulanmış bir zaman yok"
           }
         }
       }
@@ -17367,6 +17433,17 @@
         }
       }
     },
+    "Restore on your Mac": {
+      "comment": "Backups: directions only; restoration is done on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inizde geri yükleme"
+          }
+        }
+      }
+    },
     "Restored as revision %lld": {
       "comment": "Saved: after a restore; the argument is the new current revision",
       "localizations": {
@@ -21383,6 +21460,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un çalıştığı uygulamalar ve hizmetler"
+          }
+        }
+      }
+    },
+    "The backup folder could not be read.": {
+      "comment": "Backups: the Mac cannot list copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedek klasörü okunamadı."
           }
         }
       }
@@ -25626,6 +25714,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ olarak"
+          }
+        }
+      }
+    },
+    "backup copies restore recovery": {
+      "comment": "Settings search synonyms of Backups (space separated)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yedek kopyalar geri yükleme kurtarma"
           }
         }
       }
