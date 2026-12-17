@@ -146,3 +146,19 @@ def test_a_character_set_that_cannot_read_the_page_is_a_web_error() -> None:
     with pytest.raises(WebError, match="not known"):
         decode_body(b"<p>x</p>", "no-such-charset")
     assert decode_body(b"caf\xe9", "latin-1") == "café"
+
+
+_METADATA_AND_BREAKS: str = """<!doctype html><html><head>
+<base href="https://other.test/sub/">
+<meta name="viewport" content="width=device-width">
+<meta property="OG:Description" content="  First   summary.  ">
+<meta name="description" content="Second summary.">
+</head><body>
+<p>One<br>two</p><hr><div><a href="page">Link</a> <img alt="  Diagram  "> <img alt="no"></div>
+</body></html>"""
+
+
+def test_breaks_rules_images_base_and_open_graph_descriptions_are_kept() -> None:
+    page = html_to_text(_METADATA_AND_BREAKS, _BASE)
+    assert page.description == "First summary."
+    assert page.text == "One\ntwo\n\n[Link](https://other.test/sub/page) [image: Diagram]"

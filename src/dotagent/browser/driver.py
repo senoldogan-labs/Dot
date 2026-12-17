@@ -1832,6 +1832,210 @@ async def element_now(page: Page, ref: str, timeout_ms: int) -> Element | None:
     return element_in(raw, ref)
 
 
+_TEXT_STEPS: frozenset[str] = frozenset({"fill", "type", "insert", "select"})
+
+
+def _drag_points(step: Step, url: str) -> tuple[float, float, float, float]:
+    """The start and end coordinates of a ``drag_at`` step, refusing when any is missing."""
+    if step.x is None or step.y is None or step.to_x is None or step.to_y is None:
+        raise StepNotSent("drag_at needs x, y, to_x and to_y", {"url": url})
+    return step.x, step.y, step.to_x, step.to_y
+
+
+def _click_point(step: Step, url: str) -> tuple[float, float]:
+    """The pixel coordinates of a ``click_at`` step, refusing when either is missing."""
+    if step.x is None or step.y is None:
+        raise StepNotSent("click_at needs x and y", {"url": url})
+    return step.x, step.y
+
+
+def _remaining_press_ms(timeout_ms: int, started: float, now: float) -> int:
+    """The time a press keeps after a preliminary check (``started`` to ``now``), at least :data:`_LEAST_PRESS_MS`."""
+    return max(timeout_ms - round((now - started) * 1000), _LEAST_PRESS_MS)
+
+
+def _holds_replaced(reading: FieldReading, wanted: str) -> bool:
+    """Whether ``reading`` already holds ``wanted`` as a fill checks it (:func:`judge_replaced`)."""
+    return judge_replaced(reading.value, reading.value, wanted).status == "verified"
+
+
+async def _drag_at(page: Page, step: Step) -> StepResult:
+    x, y, to_x, to_y = _drag_points(step, page.url)
+    try:
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(to_x, to_y, steps=_DRAG_MOVES)
+        await page.mouse.up()
+    except PlaywrightError as error:
+        with contextlib.suppress(PlaywrightError):
+            await page.mouse.up()  # a drag that fails after the press leaves the button down
+        raise _failure("drag_at failed", page, {"from": f"{x},{y}", "to": f"{to_x},{to_y}"}, error) from error
+    return _NO_CHECK
+
+
+async def _click_at(page: Page, step: Step) -> StepResult:
+    x, y = _click_point(step, page.url)
+    try:
+        await page.mouse.click(x, y)
+    except PlaywrightError as error:
+        raise _failure("click_at failed", page, {"x": str(x), "y": str(y)}, error) from error
+    return _NO_CHECK
+
+
+async def _press_page_key(page: Page, step: Step, secret_field: SecretFieldCheck) -> StepResult:
+    key: str = _key_of(step)
+    try:
+        if key_enters_text(key):
+            await _check_secret_field(page, await _focused_marking(page), None, secret_field)
+        await page.keyboard.press(key)
+    except PlaywrightError as error:
+        raise _failure("press failed", page, {"key": step.key}, error) from error
+    return _NO_CHECK
+
+
+async def _click_ref(locator: Locator, timeout_ms: int, force: bool) -> StepResult:
+    asked: float = time.monotonic()
+    submits: bool = await _submits_form(locator)
+    # The press keeps what is left of its time after that question too.
+    left_ms: int = _remaining_press_ms(timeout_ms, asked, time.monotonic())
+    await locator.click(timeout=left_ms, force=force)
+    return StepResult(checks=(), note="", submits=submits)
+
+
+async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, timeout_ms: int) -> StepResult:
+    started: float = time.monotonic()
+    force: bool = await _through_own_label(page, locator, step, ref, timeout_ms)
+    # A press keeps what is left of its time after its looks.
+    left_ms: int = _remaining_press_ms(timeout_ms, started, time.monotonic())
+    match step.action:
+        case "click":
+            return await _click_ref(locator, left_ms, force)
+        case "double_click":
+            await locator.dblclick(timeout=left_ms, force=force)
+        case "right_click":
+            await locator.click(button="right", timeout=left_ms, force=force)
+        case "check":
+            return await _tick(locator, True, left_ms, force)
+        case "uncheck":
+            return await _tick(locator, False, left_ms, force)
+    return _NO_CHECK
+
+
+async def _fill_ref(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    marking, held = await _marked_reading(locator, timeout_ms)
+    text: str = _text_of(step)
+    await _check_secret_field(page, marking, ref, secret_field, text)
+    edited: StepResult | None = await _into_editor(
+        page, locator, ref, timeout_ms, secret_field, text, lambda: locator.fill(text, timeout=timeout_ms)
+    )
+    if edited is not None:
+        return edited
+    await locator.fill(text, timeout=timeout_ms)
+    filled: FieldReading = await _read_after(locator, held, timeout_ms, lambda reading: _holds_replaced(reading, text))
+    return _written(held, filled, text, judge_replaced)
+
+
+def _editor_writer(page: Page, action: str, text: str) -> Callable[[], Awaitable[None]]:
+    if action == "insert":
+        return lambda: page.keyboard.insert_text(text)
+    return lambda: page.keyboard.type(text)
+
+
+async def _write_at_caret(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    text: str = _text_of(step)
+    inserting: bool = step.action == "insert"
+    edited: StepResult | None = await _into_editor(
+        page, locator, ref, timeout_ms, secret_field, text, _editor_writer(page, step.action, text)
+    )
+    if edited is not None:
+        return edited
+    await locator.focus(timeout=timeout_ms)
+    await _check_secret_field(page, await _focused_marking(page), ref, secret_field, text)
+    if inserting and not await locator.evaluate(_TAKES_TEXT_SCRIPT, timeout=timeout_ms):
+        raise StepNotSent(
+            "insert needs a text field or an editor that takes the focus; this element takes no text",
+            {"ref": ref, "url": page.url},
+        )
+    held: FieldReading = await _read_field(locator)
+    if inserting:
+        await page.keyboard.insert_text(text)
+    else:
+        await locator.press_sequentially(text, timeout=timeout_ms)
+    return await _keyed(locator, held, text, timeout_ms)
+
+
+async def _select_ref(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    marking, held = await _marked_reading(locator, timeout_ms)
+    wanted: str = _text_of(step)
+    await _check_secret_field(page, marking, ref, secret_field, wanted)
+    await _select_option(page, locator, ref, wanted, timeout_ms)
+    chosen: FieldReading = await _read_after(locator, held, timeout_ms, lambda reading: _shows_option(reading, wanted))
+    return _chosen(held, chosen, wanted)
+
+
+async def _run_text_step(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    if step.action == "fill":
+        return await _fill_ref(page, locator, ref, step, timeout_ms, secret_field)
+    if step.action == "select":
+        return await _select_ref(page, locator, ref, step, timeout_ms, secret_field)
+    return await _write_at_caret(page, locator, ref, step, timeout_ms, secret_field)
+
+
+async def _drag_ref(
+    page: Page, locator: Locator, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    target: Locator = await _step_locator(page, _to_ref_of(step), "drag")
+    await _check_secret_field(
+        page, await target.evaluate(_FIELD_MARKING_SCRIPT, timeout=timeout_ms), step.to_ref, secret_field
+    )
+    try:
+        await locator.drag_to(target, steps=_DRAG_MOVES, timeout=timeout_ms)
+    except BaseException:
+        await page.mouse.up()  # a drag that fails or is cancelled after the press leaves the button down
+        raise
+    return _NO_CHECK
+
+
+async def _press_ref_key(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    key: str = _key_of(step)
+    if key_enters_text(key):
+        await locator.focus(timeout=timeout_ms)
+        await _check_secret_field(page, await _focused_marking(page), ref, secret_field)
+    await locator.press(key, timeout=timeout_ms)
+    return _NO_CHECK
+
+
+async def _run_ref_step(
+    page: Page, locator: Locator, ref: str, step: Step, timeout_ms: int, secret_field: SecretFieldCheck
+) -> StepResult:
+    if step.action in _PRESSES:
+        return await _run_press_step(page, locator, step, ref, timeout_ms)
+    if step.action in _TEXT_STEPS:
+        return await _run_text_step(page, locator, ref, step, timeout_ms, secret_field)
+    match step.action:
+        case "hover":
+            await locator.hover(timeout=timeout_ms)
+        case "drag":
+            return await _drag_ref(page, locator, step, timeout_ms, secret_field)
+        case "press":
+            return await _press_ref_key(page, locator, ref, step, timeout_ms, secret_field)
+        case "scroll_into_view":
+            await locator.scroll_into_view_if_needed(timeout=timeout_ms)
+        case "click_at":
+            raise BrowserError("click_at is handled before refs are resolved", {"url": page.url})
+    return _NO_CHECK
+
+
 async def run_step(page: Page, step: Step, timeout_ms: int, secret_field: SecretFieldCheck) -> StepResult:
     """Perform one step against the latest snapshot, and return what it checked of itself (item 1145): what the field
     a ``fill``, ``type`` or ``insert`` wrote into holds after it, the option a ``select`` left chosen, whether the box
@@ -1841,155 +2045,17 @@ async def run_step(page: Page, step: Step, timeout_ms: int, secret_field: Secret
     that puts text in, is about to send its text. A step refused before anything went to the page raises
     :class:`StepNotSent`."""
     if step.action == "drag_at":
-        if step.x is None or step.y is None or step.to_x is None or step.to_y is None:
-            raise StepNotSent("drag_at needs x, y, to_x and to_y", {"url": page.url})
-        try:
-            await page.mouse.move(step.x, step.y)
-            await page.mouse.down()
-            await page.mouse.move(step.to_x, step.to_y, steps=_DRAG_MOVES)
-            await page.mouse.up()
-        except PlaywrightError as error:
-            with contextlib.suppress(PlaywrightError):
-                await page.mouse.up()  # a drag that fails after the press leaves the button down
-            raise _failure(
-                "drag_at failed", page, {"from": f"{step.x},{step.y}", "to": f"{step.to_x},{step.to_y}"}, error
-            ) from error
-        return _NO_CHECK
+        return await _drag_at(page, step)
     if step.action == "click_at":
-        if step.x is None or step.y is None:
-            raise StepNotSent("click_at needs x and y", {"url": page.url})
-        try:
-            await page.mouse.click(step.x, step.y)
-        except PlaywrightError as error:
-            raise _failure("click_at failed", page, {"x": str(step.x), "y": str(step.y)}, error) from error
-        return _NO_CHECK
+        return await _click_at(page, step)
     if step.action == "press" and step.ref is None:
-        key: str = _key_of(step)
-        try:
-            if key_enters_text(key):
-                await _check_secret_field(page, await _focused_marking(page), None, secret_field)
-            await page.keyboard.press(key)
-        except PlaywrightError as error:
-            raise _failure("press failed", page, {"key": step.key}, error) from error
-        return _NO_CHECK
+        return await _press_page_key(page, step, secret_field)
     ref: str = _ref_of(step)
     locator: Locator = await _step_locator(page, ref, step.action)
     try:
-        started: float = time.monotonic()
-        force: bool = await _through_own_label(page, locator, step, ref, timeout_ms)
-        if step.action in _PRESSES:
-            # A press keeps what is left of its time after its looks.
-            timeout_ms = max(timeout_ms - round((time.monotonic() - started) * 1000), _LEAST_PRESS_MS)
-        match step.action:
-            case "click":
-                asked: float = time.monotonic()
-                submits: bool = await _submits_form(locator)
-                # The press keeps what is left of its time after that question too.
-                left_ms: int = max(timeout_ms - round((time.monotonic() - asked) * 1000), _LEAST_PRESS_MS)
-                await locator.click(timeout=left_ms, force=force)
-                return StepResult(checks=(), note="", submits=submits)
-            case "double_click":
-                await locator.dblclick(timeout=timeout_ms, force=force)
-            case "right_click":
-                await locator.click(button="right", timeout=timeout_ms, force=force)
-            case "hover":
-                await locator.hover(timeout=timeout_ms)
-            case "fill":
-                marking, held = await _marked_reading(locator, timeout_ms)
-                await _check_secret_field(page, marking, ref, secret_field, _text_of(step))
-                edited: StepResult | None = await _into_editor(
-                    page,
-                    locator,
-                    ref,
-                    timeout_ms,
-                    secret_field,
-                    _text_of(step),
-                    lambda: locator.fill(_text_of(step), timeout=timeout_ms),
-                )
-                if edited is not None:
-                    return edited
-                await locator.fill(_text_of(step), timeout=timeout_ms)
-                filled: FieldReading = await _read_after(
-                    locator,
-                    held,
-                    timeout_ms,
-                    # A field that held the text already is as it was, and holds it.
-                    lambda reading: judge_replaced(reading.value, reading.value, _text_of(step)).status == "verified",
-                )
-                return _written(held, filled, _text_of(step), judge_replaced)
-            case "type":
-                edited = await _into_editor(
-                    page,
-                    locator,
-                    ref,
-                    timeout_ms,
-                    secret_field,
-                    _text_of(step),
-                    lambda: page.keyboard.type(_text_of(step)),
-                )
-                if edited is not None:
-                    return edited
-                await locator.focus(timeout=timeout_ms)
-                await _check_secret_field(page, await _focused_marking(page), ref, secret_field, _text_of(step))
-                held = await _read_field(locator)
-                await locator.press_sequentially(_text_of(step), timeout=timeout_ms)
-                return await _keyed(locator, held, _text_of(step), timeout_ms)
-            case "insert":
-                edited = await _into_editor(
-                    page,
-                    locator,
-                    ref,
-                    timeout_ms,
-                    secret_field,
-                    _text_of(step),
-                    lambda: page.keyboard.insert_text(_text_of(step)),
-                )
-                if edited is not None:
-                    return edited
-                await locator.focus(timeout=timeout_ms)
-                await _check_secret_field(page, await _focused_marking(page), ref, secret_field, _text_of(step))
-                if not await locator.evaluate(_TAKES_TEXT_SCRIPT, timeout=timeout_ms):
-                    raise StepNotSent(
-                        "insert needs a text field or an editor that takes the focus; this element takes no text",
-                        {"ref": ref, "url": page.url},
-                    )
-                held = await _read_field(locator)
-                await page.keyboard.insert_text(_text_of(step))
-                return await _keyed(locator, held, _text_of(step), timeout_ms)
-            case "drag":
-                target: Locator = await _step_locator(page, _to_ref_of(step), "drag")
-                await _check_secret_field(
-                    page, await target.evaluate(_FIELD_MARKING_SCRIPT, timeout=timeout_ms), step.to_ref, secret_field
-                )
-                try:
-                    await locator.drag_to(target, steps=_DRAG_MOVES, timeout=timeout_ms)
-                except BaseException:
-                    await page.mouse.up()  # a drag that fails or is cancelled after the press leaves the button down
-                    raise
-            case "select":
-                marking, held = await _marked_reading(locator, timeout_ms)
-                await _check_secret_field(page, marking, ref, secret_field, _text_of(step))
-                await _select_option(page, locator, ref, _text_of(step), timeout_ms)
-                chosen: FieldReading = await _read_after(
-                    locator, held, timeout_ms, lambda reading: _shows_option(reading, _text_of(step))
-                )
-                return _chosen(held, chosen, _text_of(step))
-            case "press":
-                if key_enters_text(_key_of(step)):
-                    await locator.focus(timeout=timeout_ms)
-                    await _check_secret_field(page, await _focused_marking(page), ref, secret_field)
-                await locator.press(_key_of(step), timeout=timeout_ms)
-            case "check":
-                return await _tick(locator, True, timeout_ms, force)
-            case "uncheck":
-                return await _tick(locator, False, timeout_ms, force)
-            case "scroll_into_view":
-                await locator.scroll_into_view_if_needed(timeout=timeout_ms)
-            case "click_at":
-                raise BrowserError("click_at is handled before refs are resolved", {"url": page.url})
+        return await _run_ref_step(page, locator, ref, step, timeout_ms, secret_field)
     except PlaywrightError as error:
         raise _failure(f"{step.action} failed", page, {"ref": ref}, error) from error
-    return _NO_CHECK
 
 
 async def _keyed(locator: Locator, before: FieldReading, text: str, timeout_ms: int) -> StepResult:

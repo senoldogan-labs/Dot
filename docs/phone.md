@@ -971,8 +971,11 @@ Dot Next's QR code.
 
 DotNext registers APNs and Live Activity tokens using its paired key and the existing phone routes. Its lock-screen
 card shows running tasks, each task's live line and its elapsed time. Tapping it opens the task's chat. The daemon
-updates the card and ends it when the last run ends. A long task on the Mac can start a card by push, with the silent
-announcement Apple requires for remote starts.
+updates the card and ends it when the last run ends. An end that APNs did not take (out of reach, busy, or its own
+fault) goes again every 30 seconds until it does; an end APNs refuses for good, such as a gone token, is not sent again.
+When the app is open and its live list shows no task at work, it ends a card none of whose rows started in the last
+minute itself, so a lost end cannot leave the card saying "Working". A long task on the Mac can start a card by push, with
+the silent announcement Apple requires for remote starts.
 
 DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
 found blocked. The app opens the chat so the owner can read an ask before answering. The phone's language selects the
