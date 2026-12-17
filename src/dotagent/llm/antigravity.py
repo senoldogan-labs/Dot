@@ -39,6 +39,7 @@ from dotagent.llm.types import (
     ModelReply,
     StreamDelta,
     ToolCall,
+    ToolSpec,
     Usage,
     invalid_arguments,
 )
@@ -377,12 +378,11 @@ def _image_type(image: ImageData) -> str:
     return image.media_type or "image/png"
 
 
-def build_request_body(request: ChatRequest, traits: ModelTraits, project: str) -> JsonObject:
-    """The Cloud Code envelope around a Gemini request for one chat call."""
-    origin: str = f"antigravity:{request.model}"
+def _request_contents(messages: tuple[Message, ...], origin: str) -> list[JsonValue]:
+    """The non-system turns as Gemini ``contents``; consecutive tool results share one user content."""
     contents: list[JsonValue] = []
-    answers_calls: bool = False
-    for message in request.messages:
+    tool_parts: list[JsonValue] | None = None
+    for message in messages:
         if message.role == "system":
             continue
         parts: list[JsonValue] = _parts_of(message, origin)
@@ -390,27 +390,37 @@ def build_request_body(request: ChatRequest, traits: ModelTraits, project: str) 
             continue
         # Gemini takes every answer to the calls of one turn in the content of that turn: a run that called three
         # tools at once sends their three results as one user content, not three.
-        if message.role == "tool" and answers_calls and contents:
-            previous = contents[-1]
-            if isinstance(previous, dict):
-                previous["parts"] = [*previous["parts"], *parts]  # type: ignore[misc]
-                continue
-        contents.append({"role": "model" if message.role == "assistant" else "user", "parts": parts})
-        answers_calls = message.role == "tool"
-    gemini: JsonObject = {"contents": contents}
-    system: str = "\n\n".join(
-        message.content for message in request.messages if message.role == "system" and message.content
-    )
-    if system:
-        system_parts: list[JsonValue] = [{"text": system}]
-        gemini["systemInstruction"] = {"parts": system_parts}
+        if message.role == "tool" and tool_parts is not None:
+            tool_parts.extend(parts)
+            continue
+        turn: JsonObject = {"role": "model" if message.role == "assistant" else "user", "parts": parts}
+        contents.append(turn)
+        tool_parts = parts if message.role == "tool" else None
+    return contents
+
+
+def _system_instruction(messages: tuple[Message, ...]) -> JsonObject | None:
+    """The system messages joined as a Gemini ``systemInstruction``, or ``None`` when there are none."""
+    system: str = "\n\n".join(message.content for message in messages if message.role == "system" and message.content)
+    if not system:
+        return None
+    system_parts: list[JsonValue] = [{"text": system}]
+    return {"parts": system_parts}
+
+
+def _tool_declarations(tools: tuple[ToolSpec, ...]) -> list[JsonValue]:
+    """The tool definitions wrapped as Gemini ``tools``, or an empty list when the request declares none."""
     declarations: list[JsonValue] = [
-        {"name": spec.name, "description": spec.description, "parameters": _schema(spec.parameters)}
-        for spec in request.tools
+        {"name": spec.name, "description": spec.description, "parameters": _schema(spec.parameters)} for spec in tools
     ]
-    if declarations:
-        tool_groups: list[JsonValue] = [{"functionDeclarations": declarations}]
-        gemini["tools"] = tool_groups
+    if not declarations:
+        return []
+    tool_groups: list[JsonValue] = [{"functionDeclarations": declarations}]
+    return tool_groups
+
+
+def _generation_config(request: ChatRequest, traits: ModelTraits) -> JsonObject:
+    """Sampling, output-limit and thinking settings for one Gemini request."""
     config: JsonObject = {}
     if request.temperature is not None and traits.temperature:
         config["temperature"] = request.temperature
@@ -419,6 +429,20 @@ def build_request_body(request: ChatRequest, traits: ModelTraits, project: str) 
     level: str | None = choose_effort(traits.efforts, request.effort)
     if level is not None:
         config["thinkingConfig"] = {"thinkingLevel": level}
+    return config
+
+
+def build_request_body(request: ChatRequest, traits: ModelTraits, project: str) -> JsonObject:
+    """The Cloud Code envelope around a Gemini request for one chat call."""
+    origin: str = f"antigravity:{request.model}"
+    gemini: JsonObject = {"contents": _request_contents(request.messages, origin)}
+    system: JsonObject | None = _system_instruction(request.messages)
+    if system is not None:
+        gemini["systemInstruction"] = system
+    tools: list[JsonValue] = _tool_declarations(request.tools)
+    if tools:
+        gemini["tools"] = tools
+    config: JsonObject = _generation_config(request, traits)
     if config:
         gemini["generationConfig"] = config
     return {
