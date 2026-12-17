@@ -23,6 +23,9 @@ let it work on its own there, which is the offer in place of a default; the tell
 
 ## Morning brief
 
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-09 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
+
 The **Morning brief** card stands under your schedules in Settings › Scheduled tasks, as one line: its name, when it writes
 ("Every day at 08:00", or Off) and its switch (item 609); its **Settings** button opens them in a dialog, so that the
 page keeps its size (item 615). The settings are the time of day (08:00, read in `[scheduler]
@@ -97,6 +100,9 @@ above, and what the mail and calendar tools return, go to the model the run runs
 goes to your phone's push service and, with iMessage on, to Apple's iMessage servers. Nothing is sent anywhere else.
 
 ## Evening check-in
+
+**Experimental (Deneysel).** See [Maturity](maturity.md): last proven 2026-11-08 and switched off since, so it is
+unproven until a real firing proves it again (item 3133).
 
 The morning brief's twin at the end of the day (item 930), after Codync's lead bot, which checks in at 09:00 and 18:00
 to follow up on what is open and offer the next step. Scheduled tasks › Evening check-in is one line: its time and its
