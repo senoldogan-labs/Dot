@@ -83,8 +83,7 @@ src/dotagent/server/routes_data.py::memories_router	30
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_data.py::schedules_router	21
 src/dotagent/server/routes_files.py::files_router	21
-src/dotagent/server/routes_mcp.py::mcp_router	98
-src/dotagent/server/routes_mcp.py::mcp_router.add_server	11
+src/dotagent/server/routes_mcp.py::mcp_router	72
 src/dotagent/server/routes_phone.py::phone_router	25
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
 src/dotagent/server/routes_providers.py::providers_router	19
