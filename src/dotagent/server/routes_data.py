@@ -304,49 +304,83 @@ def rules_router(ctx: ServerContext) -> APIRouter:
 _MOST_PROPOSALS: int = 200
 
 
+async def _memory_page(index: MemoryIndex, query: MemoriesQuery) -> MemoryPage:
+    items: list[MemoryRecord] = await index.store.list_memories(query.limit, query.offset, query.order)
+    now: float = time.time()
+    ids: list[str] = [record.id for record in items]
+    recent: dict[str, MemoryScore] = await recent_scores(index, ids, now)
+    resting_ids: list[str] = [
+        record.id
+        for record in items
+        if resting(record, now, index.config.rest_days, recent.get(record.id), index.config.score_min_uses)
+    ]
+    dated: dict[str, float] = {}
+    for record in items:
+        since: float | None = rested_since(record, now, index.config.rest_days)
+        if record.id in resting_ids and since is not None:
+            dated[record.id] = since
+    return MemoryPage(
+        total=await index.store.count_memories(),
+        items=items,
+        sections={record.id: memory_section(record) for record in items},
+        resting=resting_ids,
+        rested=dated,
+        scores=await index.store.memory_scores(ids, 0.0),
+        agents={agent.id: agent.name for agent in await index.store.list_agents()},
+        to_check=await notes_to_check(index.store),
+    )
+
+
+async def _forget_proposals_view(index: MemoryIndex) -> ForgetProposalsView:
+    found: list[ForgetProposal] = await forget_proposals(index, time.time())
+    return ForgetProposalsView(
+        items=[ForgetProposalView(record=proposal.record, rested_since=proposal.rested_since) for proposal in found],
+        forget_after_days=index.config.forget_after_days,
+        trash_days=index.config.trash_days,
+    )
+
+
+async def _trash_view(index: MemoryIndex) -> TrashView:
+    days: int = index.config.trash_days
+    return TrashView(
+        items=[
+            TrashedNote(record=found.record, trashed_at=found.trashed_at, purged_at=found.trashed_at + days * 86400.0)
+            for found in await trash_of(index)
+        ],
+        total=await trash_total(index),
+        trash_days=days,
+    )
+
+
+async def _pin_or_unpin(index: MemoryIndex, memory_id: str, pinned: bool) -> MemoryRecord:
+    if pinned:
+        return await pin_memory(index, memory_id, time.time())
+    return await unpin_memory(index, memory_id)
+
+
 def memories_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     index: MemoryIndex = ctx.runtime.memory
+    # In this order: "owner", "about-you", "search", "proposed" and "waiting" are not ids, so the routes that name
+    # them register before "/memories/{memory_id}".
+    _memory_collection_routes(router, index)
+    _memory_waiting_routes(router, ctx, index)
+    _memory_note_routes(router, index)
+    return router
+
+
+def _memory_collection_routes(router: APIRouter, index: MemoryIndex) -> None:
+    """The memory page's list, the forget proposals and the trash, and what Dot knows about the owner."""
 
     @router.get("/memories")
     async def list_memories(query: Annotated[MemoriesQuery, Query()]) -> MemoryPage:
-        items: list[MemoryRecord] = await index.store.list_memories(query.limit, query.offset, query.order)
-        now: float = time.time()
-        ids: list[str] = [record.id for record in items]
-        recent: dict[str, MemoryScore] = await recent_scores(index, ids, now)
-        resting_ids: list[str] = [
-            record.id
-            for record in items
-            if resting(record, now, index.config.rest_days, recent.get(record.id), index.config.score_min_uses)
-        ]
-        dated: dict[str, float] = {}
-        for record in items:
-            since: float | None = rested_since(record, now, index.config.rest_days)
-            if record.id in resting_ids and since is not None:
-                dated[record.id] = since
-        return MemoryPage(
-            total=await index.store.count_memories(),
-            items=items,
-            sections={record.id: memory_section(record) for record in items},
-            resting=resting_ids,
-            rested=dated,
-            scores=await index.store.memory_scores(ids, 0.0),
-            agents={agent.id: agent.name for agent in await index.store.list_agents()},
-            to_check=await notes_to_check(index.store),
-        )
+        return await _memory_page(index, query)
 
     @router.get("/memories/proposals")
     async def memory_proposals() -> ForgetProposalsView:
         """The notes that have rested for ``[memory] forget_after_days``, the longest first (item 584).
         This read changes nothing; ``POST /memories/proposals/forget`` acts on the notes the owner chose."""
-        found: list[ForgetProposal] = await forget_proposals(index, time.time())
-        return ForgetProposalsView(
-            items=[
-                ForgetProposalView(record=proposal.record, rested_since=proposal.rested_since) for proposal in found
-            ],
-            forget_after_days=index.config.forget_after_days,
-            trash_days=index.config.trash_days,
-        )
+        return await _forget_proposals_view(index)
 
     @router.post("/memories/proposals/forget")
     async def forget_proposed_notes(request: NoteIdsRequest) -> ProposalOutcome:
@@ -365,20 +399,7 @@ def memories_router(ctx: ServerContext) -> APIRouter:
     @router.get("/memories/trash")
     async def memory_trash() -> TrashView:
         """The notes the owner forgot, the newest first, with when each is deleted for good."""
-        return await _trash_view()
-
-    async def _trash_view() -> TrashView:
-        days: int = index.config.trash_days
-        return TrashView(
-            items=[
-                TrashedNote(
-                    record=found.record, trashed_at=found.trashed_at, purged_at=found.trashed_at + days * 86400.0
-                )
-                for found in await trash_of(index)
-            ],
-            total=await trash_total(index),
-            trash_days=days,
-        )
+        return await _trash_view(index)
 
     @router.post("/memories/trash/{memory_id}/restore")
     async def restore_memory_note(memory_id: str) -> MemoryRecord:
@@ -391,12 +412,16 @@ def memories_router(ctx: ServerContext) -> APIRouter:
         it."""
         if not await delete_for_good(index, memory_id):
             raise NotFoundError("the note is not in the trash", {"memory_id": memory_id})
-        return await _trash_view()
+        return await _trash_view(index)
 
     @router.get("/memories/owner")
     async def get_owner_section() -> OwnerSection:
         """What Dot knows about the owner: the lines Dot wrote earlier and the owner's own."""
         return await owner_section(index.store)
+
+
+def _memory_waiting_routes(router: APIRouter, ctx: ServerContext, index: MemoryIndex) -> None:
+    """The owner's lines, search, proposed changes, and the notes runs held for the owner to save or dismiss."""
 
     @router.put("/memories/owner")
     async def set_owner_lines(request: OwnerLinesRequest) -> OwnerSection:
@@ -435,6 +460,10 @@ def memories_router(ctx: ServerContext) -> APIRouter:
         """Dismiss a note a run held for the owner: it is not saved (409 when it was decided already)."""
         await ctx.manager.dismiss_held_note(run_id, index)
         return await waiting_proposals(ctx.runtime.store, time.time())
+
+
+def _memory_note_routes(router: APIRouter, index: MemoryIndex) -> None:
+    """One note at a time: reading, saving, editing, vouching, proposals, forgetting, pinning and unmerging it."""
 
     # After the routes above: "owner", "about-you", "search", "proposed" and "waiting" are not ids.
     @router.get("/memories/{memory_id}")
@@ -477,9 +506,7 @@ def memories_router(ctx: ServerContext) -> APIRouter:
     @router.put("/memories/{memory_id}/pin")
     async def pin_memory_note(memory_id: str, request: PinRequest) -> MemoryRecord:
         """Pin a note, so that it never rests (a resting note wakes), or take the pin off (item 584)."""
-        if request.pinned:
-            return await pin_memory(index, memory_id, time.time())
-        return await unpin_memory(index, memory_id)
+        return await _pin_or_unpin(index, memory_id, request.pinned)
 
     @router.post("/memories/{memory_id}/unmerge")
     async def unmerge_memory_note(memory_id: str) -> UnmergeView:
@@ -487,8 +514,6 @@ def memories_router(ctx: ServerContext) -> APIRouter:
         merge made)."""
         undone: Unmerged = await undo_merge(index, memory_id, time.time())
         return UnmergeView(merged=undone.merged, woken=list(undone.woken))
-
-    return router
 
 
 async def thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadAutomation]:
