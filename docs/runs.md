@@ -23,6 +23,12 @@ boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that 
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a
 run does is still what you asked.
 
+`GET /api/prompt` previews a new tool-capable chat (`mode` also accepts `task` and `research`). It masks known secrets
+and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
+The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
+`/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
+they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
 (item 2670), on a line of 1.6 (25.6 px, item 2920; the answers' size and the code under it follow Settings › Appearance),
@@ -1243,7 +1249,7 @@ of holding it all in its context, and names the file in its answer. The file is 
 It is the only file a `research` run may write, and the write lands on that file or nowhere: a link at the notes folder
 or at the file, which a command of a `task` run can make, is refused, never followed (item 556).
 
-**Pages in the conversation.** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
+**Pages in the conversation (Experimental (Deneysel), see [Maturity](maturity.md)).** `show_page(title, html | path)` shows you a page the run writes in HTML, in the chat: a
 chart, a table, a diagram, a 3D view, a mockup, or a plan or a ranked list (item 2458), a short one too (item 2575):
 the run's reply is then a line or two that names it, and the page is a document, an h1 title, a summary of two lines,
 the line that matters in `<aside class="callout">` (a blue box) and the steps in `<ol class="steps">` (numbered on a
