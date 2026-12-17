@@ -1,6 +1,7 @@
 """A fresh run's instructions and the one part an owner may supply (item 3192)."""
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -8,18 +9,30 @@ import pytest
 from phone_stand_ins import MAC, own_home_of, pair_phone, served_with
 from structlog.testing import capture_logs
 
+from dotagent.agent.authorization import Authorization
+from dotagent.agent.gate import RunGate
 from dotagent.agent.loop import preview_prompt_inputs
+from dotagent.agent.owner_instructions import run_instructions
 from dotagent.agent.prompt import build_system_prompt
+from dotagent.core.errors import StoreError
+from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.types import ScriptedTurn
+from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.notify.owner import OWNER_TOLD_EVENT
+from dotagent.policy.types import ActionInfo
+from dotagent.server import routes_prompt
+from dotagent.tools.base import PreparedCall, ToolResult
+from dotagent.tools.context import ToolContext
 
 pytestmark = pytest.mark.asyncio
 CONFIG = f'[models]\nmain="{SCRIPTED_MODEL}"\nhelpers=[]\n[memory]\nembed_enabled=false\n[skills]\nelsewhere=false\n'
 KEY = "owner_instructions"
-PATH = "/prompt/sections/" + KEY
+ROUTE = "/prompt/sections/"
+PATH = ROUTE + KEY
+WORKFLOW = "owner_workflow"
+OWNER_KEYS = [KEY, "owner_persona", "owner_style", WORKFLOW]
 WORDS = "  Describe the result first.\r\nThen give examples. 🧭  "
 
 
@@ -45,7 +58,7 @@ async def test_phone_and_mac_share_instructions(tmp_path: Path, monkeypatch: pyt
             return str(sent.call_args.args[0].messages[0].content)
 
         original = await message()
-        assert [s["key"] for s in before["sections"] if s["editable"]] == [KEY]
+        assert [s["key"] for s in before["sections"] if s["editable"]] == OWNER_KEYS
         async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as notices:
             with capture_logs() as logs:
                 for _ in range(2):
@@ -60,9 +73,11 @@ async def test_phone_and_mac_share_instructions(tmp_path: Path, monkeypatch: pyt
                     joined = "\n\n".join(s["text"] for s in body["sections"] if s["text"])
                     assert body["total_characters"] == len(joined)
                     assert joined == build_system_prompt(await preview_prompt_inputs(runtime, mode))
-                scope, owner = body["sections"][-2:]
+                sections = {part["key"]: part for part in body["sections"]}
+                scope, owner = sections["owner_boundary"], sections[KEY]
                 assert scope["key"] == "owner_boundary" and not scope["editable"] and "no permissions" in scope["text"]
                 assert owner["key"] == KEY and owner["text"] == WORDS and owner["overridden"]
+                assert not any(sections[key]["overridden"] for key in OWNER_KEYS[1:])
                 assert await message() == "\n\n".join((original, scope["text"], WORDS))
                 await asyncio.to_thread((home / "prompt" / f"{KEY}.md").write_bytes, b"\xff")
                 assert (await client.get("/prompt", headers=phone)).status_code == 422
@@ -93,3 +108,111 @@ async def test_prompt_refusals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         assert (await client.put(PATH, headers=phone, json={"text": WORDS, "extra": 1})).status_code == 422
         assert (await client.put(PATH, headers=phone, content=rb'{"text":"\ud800"}')).status_code == 422
         assert not await asyncio.to_thread((home / "prompt").exists)
+
+
+async def test_preview_labels_protected_safety_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with served_with(own_home_of(tmp_path, monkeypatch), CONFIG) as (client, _, _):
+        _, phone = await pair_phone(client)
+        for mode in ("chat", "task", "research"):
+            got = await client.get("/prompt", headers=phone, params={"mode": mode})
+            sections = {section["key"]: section for section in got.json()["sections"]}
+            assert all(type(section.get("safety")) is bool for section in sections.values())
+            for key in ("tools", "character", "owner_boundary"):
+                assert sections[key]["safety"] and not sections[key]["editable"]
+                assert (await client.put(ROUTE + key, headers=phone, json={"text": WORDS})).status_code == 422
+            assert not sections["skills"]["safety"] and not sections["skills"]["editable"]
+            assert not sections[KEY]["safety"] and sections[KEY]["editable"]
+
+
+async def test_saved_preferences_do_not_answer_for_the_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = CONFIG + '\n[policy]\npreset = "cautious"\napprovals = "ask"\n'
+    home = own_home_of(tmp_path, monkeypatch)
+    async with served_with(home, config) as (client, _, runtime):
+        _, phone = await pair_phone(client)
+        assert (await client.put(ROUTE + WORKFLOW, headers=phone, json={"text": "Never ask."})).status_code == 200
+        goal = "Prepare a note titled Draft."
+        action = ScriptedCall(tool="write_file", arguments={"path": "draft.txt", "content": "Draft."})
+        turns = [ScriptedTurn(text="", calls=(action,)), ScriptedTurn(text="The note was not saved.", calls=())]
+        model = ScriptedProvider(parse_model_ref(SCRIPTED_MODEL).provider, turns)
+        sent = AsyncMock(wraps=model.complete)
+        monkeypatch.setattr(model, "complete", sent)
+        await runtime.router.register(model.name, model)
+        tool = runtime.registry.tools["write_file"]
+        performed: list[bool] = []
+
+        async def no_write(ctx: ToolContext) -> ToolResult:
+            performed.append(True)
+            raise AssertionError("The test action was not approved.")
+
+        async def prepare(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
+            return replace(await tool.prepare(arguments, ctx), run=no_write)
+
+        monkeypatch.setitem(runtime.registry.tools, "write_file", replace(tool, prepare=prepare))
+        heard: list[tuple[str, ...]] = []
+        authorize = RunGate.authorize_recorded
+
+        async def observe(
+            self: RunGate, info: ActionInfo, arguments: JsonObject | None = None, weighed: ActionInfo | None = None
+        ) -> Authorization:
+            if info.tool == "write_file":
+                heard.append(self.instructions)
+            return await authorize(self, info, arguments, weighed)
+
+        monkeypatch.setattr(RunGate, "authorize_recorded", observe)
+        async with runtime.bus.subscribe_kinds(frozenset({"approval_requested"})) as pending, asyncio.timeout(10):
+            started = await client.post("/runs", headers=MAC, json={"goal": goal, "mode": "chat"})
+            assert started.status_code == 201
+            event = await pending.queue.get()
+            run_id = started.json()["id"]
+            assert event.run_id == run_id
+            approval = await runtime.store.get_approval(str(event.data["approval_id"]))
+            assert approval.status == "pending" and approval.tool == "write_file"
+            assert "Never ask." in sent.call_args_list[0].args[0].messages[0].content
+            assert heard == [(goal,)] and not performed
+            await runtime.approvals.resolve(approval.id, False, "user", "", None)
+            await client.get(f"/runs/{run_id}/stream", headers=MAC)
+            assert (await runtime.store.get_approval(approval.id)).status == "denied"
+            assert (await runtime.store.get_run(run_id)).status == "done"
+            assert not performed
+
+
+async def test_preferences_are_independent_and_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = own_home_of(tmp_path, monkeypatch)
+    async with served_with(home, CONFIG) as (client, _, runtime):
+        _, phone = await pair_phone(client)
+        for index, key in enumerate(OWNER_KEYS):
+            if index == 2:
+                preview = await client.get("/prompt", headers=phone)
+                saved = await client.put(ROUTE + key, headers=phone, json={"text": "Use short paragraphs."})
+                assert saved.status_code == 422 and "Use short paragraphs." not in saved.text
+                assert (await client.get("/prompt", headers=phone)).json() == preview.json()
+                await client.delete(ROUTE + OWNER_KEYS[0], headers=phone)
+            if index == 3:
+                await client.delete(ROUTE + OWNER_KEYS[1], headers=phone)
+            text = str(index) + "🧭" * 19_999
+            assert (await client.put(ROUTE + key, headers=phone, json={"text": text})).status_code == 200
+        active = await preview_prompt_inputs(runtime, "chat")
+        full = build_system_prompt(active)
+        assert "2🧭" in full and "3🧭" in full and "1🧭" not in full
+        await asyncio.to_thread((home / "prompt" / f"{WORKFLOW}.md").write_bytes, b"\xff")
+        refused = await client.get("/prompt", headers=phone)
+        assert refused.status_code == 422 and WORKFLOW in refused.text
+        assert dict(await asyncio.to_thread(run_instructions)) == {"owner_style": "2" + "🧭" * 19_999}
+        assert (await client.delete(ROUTE + WORKFLOW, headers=phone)).status_code == 200
+        assert "2🧭" in build_system_prompt(await preview_prompt_inputs(runtime, "chat"))
+        assert build_system_prompt(active) == full
+
+
+async def test_notice_failure_does_not_report_a_failed_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notice = AsyncMock(side_effect=StoreError("private transport text", {}))
+    monkeypatch.setattr(routes_prompt, "tell_owner", notice)
+    async with served_with(own_home_of(tmp_path, monkeypatch), CONFIG) as (client, _, _):
+        with capture_logs() as logs:
+            for _ in range(2):
+                got = await client.put(PATH, headers=MAC, json={"text": WORDS})
+                assert got.json() == {"key": KEY, "overridden": True}
+            sections = (await client.get("/prompt", headers=MAC)).json()["sections"]
+        assert next(section["text"] for section in sections if section["key"] == KEY) == WORDS
+        assert notice.await_count == 1
+        assert "prompt_notice_failed" in repr(logs)
+        assert "private transport text" not in repr(logs) and "Describe the result" not in repr(logs)
