@@ -49,16 +49,10 @@
       "statements": 224
     },
     {
-      "file": "src/dotagent/server/routes_browser.py",
-      "name": "browser_router",
-      "lines": 211,
-      "statements": 6
-    },
-    {
       "file": "src/dotagent/claude_code/run.py",
       "name": "run_in_claude_code",
-      "lines": 285,
-      "statements": 117
+      "lines": 205,
+      "statements": 69
     },
     {
       "file": "src/dotagent/agent/manager.py",
@@ -73,12 +67,6 @@
       "statements": 127
     },
     {
-      "file": "src/dotagent/server/routes_phone.py",
-      "name": "phone_router",
-      "lines": 179,
-      "statements": 5
-    },
-    {
       "file": "src/dotagent/server/routes_data.py",
       "name": "schedules_router",
       "lines": 203,
@@ -89,12 +77,6 @@
       "name": "RunManager._drive",
       "lines": 189,
       "statements": 90
-    },
-    {
-      "file": "src/dotagent/server/routes_data.py",
-      "name": "memories_router",
-      "lines": 185,
-      "statements": 3
     },
     {
       "file": "src/dotagent/desktop/session.py",
@@ -109,22 +91,10 @@
       "statements": 4
     },
     {
-      "file": "src/dotagent/agent/executor.py",
-      "name": "_run_checked",
-      "lines": 157,
-      "statements": 88
-    },
-    {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
       "lines": 153,
       "statements": 17
-    },
-    {
-      "file": "src/dotagent/policy/shell.py",
-      "name": "_assess_command_body",
-      "lines": 134,
-      "statements": 102
     },
     {
       "file": "src/dotagent/policy/shell.py",

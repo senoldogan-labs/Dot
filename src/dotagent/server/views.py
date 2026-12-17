@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
+from pydantic import Field, JsonValue, StrictBool, StringConstraints, field_validator, model_validator
 
 from dotagent.agent.account import RunAccount
 from dotagent.agent.attachments import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, AttachedFile, AttachmentKind
@@ -1084,10 +1084,21 @@ class ResumeView(FrozenModel):
     resume_within_s: int
 
 
+# What the Dot Next builds made before item 3191 send to switch the extra checker on (``DaemonAPI+Safety.swift``).
+_OLD_JUDGE_ON: str = "typesafe"
+
+
 class JudgeRequest(FrozenModel):
-    """Whether the typed judge answers through TypeSafe or answers nothing (item 255): ``[judge] provider``."""
+    """Whether the typed judge answers through the judge service or answers nothing (item 255): ``[judge] provider``.
+    An installed phone app built before item 3191 still sends ``typesafe`` to switch it on; that is read as
+    ``gemini``, so its switch keeps working until the app sends ``gemini`` itself."""
 
     provider: JudgeProvider
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _old_app_on(cls, value: object) -> object:
+        return "gemini" if value == _OLD_JUDGE_ON else value
 
 
 class JudgeView(FrozenModel):

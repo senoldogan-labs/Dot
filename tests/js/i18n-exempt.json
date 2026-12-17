@@ -75,7 +75,6 @@
   "The dotx command that drove this run was told to end while the run was active.": "the daemon's own result of a run cut off, matched (store/endings.py)",
   "The run was stopped.": "the daemon's own result of a stopped run, matched (store/endings.py)",
   "Troy": "a product's or a person's name, written the same in every language",
-  "TypeSafe": "a product's or a person's name, written the same in every language",
   "Türkçe": "a language's name in itself",
   "Ultracode": "a product's or a person's name, written the same in every language",
   "Ultrathink": "a product's or a person's name, written the same in every language",
