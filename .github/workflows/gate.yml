@@ -674,7 +674,15 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request'
       && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
-    runs-on: macos-latest
+    # Main's runs (its pushes and runs by hand on main) take Dot's own Mac (item 3410): a runner the dispatcher makes for
+    # them alone and before any other, with the label `dot-mac-main` that no pull request's job asks for. On 2026-12-17
+    # this job waited for hours on `macos-latest` behind the pull requests' iPhone jobs. The runner is single-use, holds
+    # no credentials and is reset after the job (item 3214). Nothing moves the job to GitHub's runners: when Dot's Mac is
+    # down the dispatcher cancels a run whose job waited 20 minutes, a stop that reads as red and holds merges. A
+    # release's tag keeps GitHub's runner.
+    runs-on: >-
+      ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted", "macOS", "ARM64", "dot-mac-main"]')
+      || 'macos-latest' }}
     # Room for one retry of the smoke tests below. A second failure still ends the job, inside this bound.
     timeout-minutes: 50
     env:
