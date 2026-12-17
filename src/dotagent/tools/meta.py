@@ -49,6 +49,7 @@ from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import KNOWN_SECRET_MIN_CHARS
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.notify.owner import tell_owner
 from dotagent.policy.types import ActionInfo
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import ApprovalRecord, EventRecord, OwnerWord, RunMode
@@ -467,12 +468,18 @@ def _notify_tool() -> RegisteredTool:
         return _meta_action(NOTIFY_TOOL, f"Show a notification: {args.title}")
 
     async def run(args: NotifyArgs, ctx: ToolContext) -> ToolResult:
-        await ctx.runtime.notify(args.title, args.message)
+        # Item 3132 (audit #1959 F20): through tell_owner, the one way Dot reaches the owner where they are (the
+        # phone's push, the pages, the channels); a macOS banner alone reaches nobody away from the Mac. A tap
+        # opens this run.
+        await tell_owner(ctx.runtime.bus, args.title, args.message, f"#/runs/{ctx.run_id}", "system", "")
         return ok("Notification shown.")
 
     return make_tool(
         name=NOTIFY_TOOL,
-        description="Show a macOS notification to the user, e.g. when a long task needs attention.",
+        description=(
+            "Tell the user something now, e.g. when a long task needs attention: it reaches them where they are, "
+            "on their phone, and a tap opens this run."
+        ),
         args_model=NotifyArgs,
         modes=ALL_MODES,
         parallel_safe=True,

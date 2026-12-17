@@ -2138,7 +2138,7 @@
     }
   },
   {
-    "description": "Show a macOS notification to the user, e.g. when a long task needs attention.",
+    "description": "Tell the user something now, e.g. when a long task needs attention: it reaches them where they are, on their phone, and a tap opens this run.",
     "name": "notify",
     "parameters": {
       "additionalProperties": false,
