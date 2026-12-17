@@ -99,7 +99,7 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "watch_video": "video",
     # A check that must pass before the run counts as done (item 1853): asked for, so out of core.
     "add_proof": "proof",
-    # TypeSafe's list judge and the one-time code of a message: each only offered once configured, and used by few runs,
+    # The list judge and the one-time code of a message: each only offered once configured, and used by few runs,
     # so neither costs every run its schema in core (item 2769).
     "judge_items": "judge",
     "code_fetch": "codes",

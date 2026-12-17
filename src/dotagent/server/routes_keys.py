@@ -1,17 +1,13 @@
-"""Routes for the API keys of the model providers and of the typed judge's service: where the key each one uses comes
-from, and saving or removing the one in Dot's ``.env`` file. A key goes in and never comes back out: a view carries at
-most its last four characters.
-
-A paired phone reaches them too (item 2054; ``roadmap/2054.md`` says what must hold): within limits of its own
-(:data:`PHONE_CHANGES`, :data:`PHONE_CHECK_EVERY_S`), and every key it saves or removes is told to the owner at once, so
-that a phone that was taken cannot put a key of someone else's account in place of the owner's unseen."""
+"""Routes for the API keys of the model providers: where the key each one uses comes from, and saving or removing the
+one in Dot's ``.env`` file. A key goes in and never comes back out: a view carries at most its last four characters.
+The typed judge asks with the google key (item 3191), so it has no row of its own here."""
 
 import asyncio
 import time
 
 from fastapi import APIRouter, Request
 
-from dotagent.config import JUDGE_SERVICE, AppConfig, providers_by_key
+from dotagent.config import AppConfig, providers_by_key
 from dotagent.core.errors import NotFoundError, TooManyRequests
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import env_file_path
@@ -26,7 +22,7 @@ from dotagent.server.views import KeyCheck, KeyRequest, KeysView, KeyView
 log = get_logger(__name__)
 
 # How many keys a phone may save or remove in :data:`PHONE_CHANGES_WINDOW_S`, and how seldom it may ask a provider's
-# check of one key: Ollama's check is one hosted search and TypeSafe's one small judgment. The installation's token has
+# check of one key: Ollama's check is one hosted search. The installation's token has
 # no such limit.
 PHONE_CHANGES: int = 5
 PHONE_CHANGES_WINDOW_S: float = 600.0
@@ -40,7 +36,6 @@ _LABELS: dict[str, str] = {
     "openrouter": "OpenRouter",
     "google": "Google AI Studio",
     "ollama": "Ollama",
-    JUDGE_SERVICE: "TypeSafe",
 }
 
 
@@ -99,11 +94,12 @@ def keys_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
     changes: dict[str, tuple[float, ...]] = {}
     asked: dict[str, tuple[float, ...]] = {}
 
-    async def retire(provider: str) -> None:
-        if provider == JUDGE_SERVICE:
+    async def retire(provider: str, name: str) -> None:
+        await ctx.runtime.router.retire(provider)
+        if name == config.judge.api_key_env:
+            # The judge asks with this key too (item 3191): its client goes with the provider's connector, and the
+            # judge route reports keySet=false until a key is set again.
             await ctx.runtime.judge.retire()
-        else:
-            await ctx.runtime.router.retire(provider)
 
     def provider_of(name: str) -> str:
         known: dict[str, str] = providers()
@@ -167,7 +163,7 @@ def keys_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         log.info("key_saved", provider=provider, name=name, phone=phone)
         if phone is not None:
             await tell_phone_change(phone, provider, "saved")
-        await retire(provider)
+        await retire(provider, name)
         return await asyncio.to_thread(_view, provider, name, None)
 
     @router.delete("/keys/{name}")
@@ -191,7 +187,7 @@ def keys_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         log.info("key_removed", provider=provider, name=name, phone=phone)
         if phone is not None:
             await tell_phone_change(phone, provider, "removed")
-        await retire(provider)
+        await retire(provider, name)
         return await asyncio.to_thread(_view, provider, name, checks.get(name))
 
     @router.post("/keys/{name}/check")

@@ -1,5 +1,5 @@
 """The pure parts of judge_items: the batches a list goes in, the state and the questions of one request, the ranking
-and its rendering, the arguments it refuses, and how TypeSafe's score answers and its failures are read."""
+and its rendering, the arguments it refuses, and how the judge service's score answers and its failures are read."""
 
 import pytest
 from pydantic import ValidationError
@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from dotagent.agent.judge import request_error
 from dotagent.core.errors import ProviderAuthError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.types import JsonObject
-from dotagent.llm.typesafe import ScoreAnswer, ScoreQuestion, _scores
+from dotagent.llm.decisions import ScoreAnswer, ScoreQuestion, _scores
 from dotagent.tools.judge_items import (
     Item,
     Judged,
@@ -129,7 +129,7 @@ def test_a_score_answer_is_read_as_the_reference_documents_it_and_anything_else_
 
 
 def test_a_rejected_request_and_a_malformed_answer_are_request_errors_and_an_outage_is_not() -> None:
-    assert request_error(ProviderHttpError("provider answered HTTP 422", 422, {}))
+    assert request_error(ProviderHttpError("provider answered HTTP 400", 400, {}))
     assert request_error(ProviderProtocolError("no score", {}))
     assert not request_error(ProviderHttpError("provider answered HTTP 500", 500, {}))
     assert not request_error(ProviderAuthError("provider answered HTTP 401", 401, {}))

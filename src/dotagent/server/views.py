@@ -1085,7 +1085,7 @@ class ResumeView(FrozenModel):
 
 
 class JudgeRequest(FrozenModel):
-    """Whether the typed judge answers through TypeSafe or answers nothing (item 255): ``[judge] provider``."""
+    """Whether the typed judge answers through the judge service or answers nothing (item 255): ``[judge] provider``."""
 
     provider: JudgeProvider
 

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from dotagent.agent.approvals import ApprovalBroker
 from dotagent.agent.gate import SiteLocks
 from dotagent.agent.held_secrets import held_dir, mask_all_held
-from dotagent.agent.judge import SwitchedJudge, TypeSafeService, judge_for
+from dotagent.agent.judge import JudgeService, SwitchedJudge, judge_for
 from dotagent.agent.peers import Peers
 from dotagent.assistant import Assistant, mac_first_name
 from dotagent.awake import KeepAwake
@@ -223,8 +223,8 @@ class Runtime:
     # The one model of Dot's work: the default of the runs that name none, and what Dot's own background work asks.
     main_model: MainModel
     judge: SwitchedJudge
-    # TypeSafe's service, shared by the judge and judge_items; ``None`` when neither is on.
-    typesafe: TypeSafeService | None
+    # The judge's service, shared by the judge and judge_items; ``None`` when neither is on.
+    judge_service: JudgeService | None
     # The browser sessions: ``browser`` is the main one (the configured mode), ``browsers`` gives the one of a mode.
     browser: BrowserSession
     browsers: BrowserPool
@@ -302,7 +302,7 @@ class Runtime:
 
 def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[RegisteredTool, ...], ...]:
     """The tools of this installation: the terminal tools only exist when a chat may open a terminal session, the
-    code_fetch tool only when [policy] code_sources names an application, judge_items only when TypeSafe's key is saved
+    code_fetch tool only when [policy] code_sources names an application, judge_items only when the judge's key is saved
     (``judge_items``), the Mac desktop tools only when the desktop is enabled."""
     core: tuple[tuple[RegisteredTool, ...], ...] = (
         build_file_tools(),
@@ -659,7 +659,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
     plugins_read = asyncio.create_task(asyncio.to_thread(load_plugins, config.plugins, config.mcp))
     push_read = asyncio.create_task(asyncio.to_thread(read_or_create_keys, vapid_path()))
     await await_together((keys_read, plugins_read, push_read))
-    ollama_key, anthropic_key, typesafe_key = keys_read.result()
+    ollama_key, anthropic_key, judge_key = keys_read.result()
     plugins: PluginCatalog = plugins_read.result()
     for problem in plugins.problems:
         log.warning("plugin_skipped", path=str(problem.path), reason=problem.reason)
@@ -686,14 +686,14 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         await prices.load()
         owner_name: str | None = await asyncio.to_thread(mac_first_name)
         mcp: McpHub = await opening
-        registry: ToolRegistry = build_registry((*_tool_groups(config, typesafe_key), build_mcp_tools(mcp)))
+        registry: ToolRegistry = build_registry((*_tool_groups(config, judge_key), build_mcp_tools(mcp)))
         bus: EventBus = EventBus(store)
         # The embedding service's failures are told to the owner once (item 1308).
         if memory.embedder is not None:
             memory = replace(memory, embedder=WatchedEmbedder(memory.embedder, bus))
-        typesafe: TypeSafeService | None = (
-            TypeSafeService(config.judge, config.models.helper_cooldown_s, bus)
-            if typesafe_key or config.judge.provider == "typesafe"
+        judge_service: JudgeService | None = (
+            JudgeService(config.judge, config.models.helper_cooldown_s, bus)
+            if judge_key or config.judge.provider == "gemini"
             else None
         )
         peers: Peers = Peers()
@@ -729,8 +729,8 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             vault_items=VaultItems(store, LoginKeychain(keychain_file())),
             router=router,
             main_model=main_model,
-            judge=judge_for(config, typesafe),
-            typesafe=typesafe,
+            judge=judge_for(config, judge_service),
+            judge_service=judge_service,
             browser=browsers.main,
             browsers=browsers,
             desktop=DesktopSession(
@@ -799,8 +799,8 @@ async def close_runtime(runtime: Runtime) -> None:
         closing.push_async_callback(close_memory_index, runtime.memory)
         if runtime.help_vectors is not None:
             closing.push_async_callback(runtime.help_vectors.aclose)
-        if runtime.typesafe is not None:
-            closing.push_async_callback(runtime.typesafe.aclose)
+        if runtime.judge_service is not None:
+            closing.push_async_callback(runtime.judge_service.aclose)
         closing.push_async_callback(runtime.judge.aclose)
         closing.push_async_callback(runtime.router.aclose)
         closing.push_async_callback(runtime.web.aclose)
