@@ -24,6 +24,18 @@ final class SavedTests: XCTestCase {
         XCTAssertTrue(restored.hasPrefix(earlier), "and says nothing else of it")
     }
 
+    func testTheBookmarkSavesThenUnsavesAndASecondTapWhileWorkingDoesNothing() {
+        XCTAssertEqual(SaveState.unsaved.tapped(), .saving)
+        XCTAssertEqual(SaveState.saving.finished(true), .saved)
+        XCTAssertEqual(SaveState.saving.finished(false), .unsaved, "a failed save can be tried again")
+        XCTAssertEqual(SaveState.saved.tapped(), .removing, "a second tap on the filled bookmark unsaves")
+        XCTAssertEqual(SaveState.removing.finished(true), .unsaved)
+        XCTAssertEqual(SaveState.removing.finished(false), .saved, "a failed removal stays saved")
+        XCTAssertNil(SaveState.unknown.tapped())
+        XCTAssertNil(SaveState.saving.tapped())
+        XCTAssertNil(SaveState.removing.tapped())
+    }
+
     func testRestoreIsOfferedForAnEarlierRevisionOnly() {
         XCTAssertTrue(savedCanRestore(viewing: 1, current: 3))
         XCTAssertFalse(savedCanRestore(viewing: 3, current: 3), "restoring the current one would change nothing")
