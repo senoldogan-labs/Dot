@@ -43,7 +43,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The open acts of a run sent back to look at them (item 2096), masked as a call's own event masks its action.
     "agent/loop.py:emit_evidence_reminder": (True,),
     # The bot instructions writer (item 2150): what the writer model is asked is masked before it leaves the Mac.
-    "server/routes_agents.py:agents_router.write_agent_instructions": (True,),
+    "server/routes_agents.py:_instructions_written": (True,),
     # The ready-made bots that fit a need (item 2684): the owner's sentence is masked before the main model is shown it.
     "server/routes_agents.py:agents_router.match_need": (True,),
     # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
