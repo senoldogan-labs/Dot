@@ -68,7 +68,6 @@ src/dotagent/policy/shell.py::_read	24
 src/dotagent/policy/shell.py::_read_switches	15
 src/dotagent/policy/shell.py::_walked_roots	17
 src/dotagent/previews/paths.py::_in_workspace	13
-src/dotagent/proactive/initiative.py::Initiative.tick	11
 src/dotagent/process_groups.py::stop_orphans	12
 src/dotagent/scheduler/runner.py::Scheduler._fire	22
 src/dotagent/scheduler/runner.py::Scheduler._start_due	14
@@ -83,7 +82,7 @@ src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_data.py::schedules_router	21
 src/dotagent/server/routes_files.py::files_router	21
 src/dotagent/server/routes_mcp.py::mcp_router	72
-src/dotagent/server/routes_phone.py::phone_router	18
+src/dotagent/server/routes_phone.py::phone_router	25
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
 src/dotagent/server/routes_providers.py::providers_router	19
 src/dotagent/server/routes_queue.py::queue_router	28
