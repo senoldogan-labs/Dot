@@ -115,12 +115,6 @@
       "statements": 4
     },
     {
-      "file": "src/dotagent/browser/driver.py",
-      "name": "run_step",
-      "lines": 158,
-      "statements": 91
-    },
-    {
       "file": "src/dotagent/agent/executor.py",
       "name": "_run_checked",
       "lines": 157,
