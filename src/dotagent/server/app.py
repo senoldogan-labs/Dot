@@ -49,6 +49,7 @@ from dotagent.core.errors import (
     VaultRefused,
     VoiceError,
 )
+from dotagent.core.first_word import begin_request
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import looks_dir, phone_access_path, phones_path
 from dotagent.core.text import redact_json, redact_secrets, truncate_middle
@@ -259,6 +260,18 @@ def _phone_held(ctx: ServerContext, phone_id: str) -> bool:
     return desk is not None and desk.handover.leased_phone(phone_id)
 
 
+class _FirstWordRequest:
+    """Start the first-word timing trace of a run request (item 3257)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app: ASGIApp = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/runs":
+            begin_request()
+        await self._app(scope, receive, send)
+
+
 def create_app(ctx: ServerContext) -> FastAPI:
     """Build the application for one running Dot; the guard wraps everything, the UI files answer last, as they were
     when it was built (item 309, :mod:`dotagent.server.kept_pages`)."""
@@ -371,6 +384,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         hook_call=is_hook_call,
         hook_most=HOOK_MOST,
     )
+    app.add_middleware(_FirstWordRequest)
     app.add_middleware(
         LocalGuard,
         token=ctx.token,
