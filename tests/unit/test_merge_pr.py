@@ -44,6 +44,20 @@ def test_markdown_counts_when_a_test_names_it_and_the_index_never() -> None:
         assert not merge_pr.asks_the_tests(code) and merge_pr.counts(code, False)
 
 
+def test_the_ratchet_baselines_never_count_and_the_prompt_surface_still_does() -> None:
+    """Item 3254: the two baselines most pull requests edit no longer send one back to main; what the removal
+    pull requests chain (the prompt surface, the tool budget, the limits page) still does."""
+    for baseline in ["scripts/complexity_baseline.tsv", "scripts/function_size_baseline.json"]:
+        assert not merge_pr.counts(baseline, True) and not merge_pr.counts(baseline, False)
+    for chained in ["tests/fixtures/prompt_surface/summary.txt", "tests/fixtures/tool_budget.json"]:
+        assert merge_pr.counts(chained, False)
+    assert merge_pr.counts("docs/limits.md", True)
+    assert (
+        frozenset({"roadmap/INDEX.md", "scripts/complexity_baseline.tsv", "scripts/function_size_baseline.json"})
+        == merge_pr.NEVER_SHARED
+    )
+
+
 def test_the_newest_run_of_the_gate_counts_and_none_refuses_the_merge() -> None:
     newest = merge_pr.GateRun(run_id=2, created_at="2026-11-03T10:00:00Z", status="completed", conclusion="success")
     older = merge_pr.GateRun(run_id=1, created_at="2026-11-03T09:00:00Z", status="completed", conclusion="failure")
@@ -188,6 +202,34 @@ def test_a_pull_request_this_automation_opened_is_merged_when_main_did_not_touch
     assert _touched(calls) == [
         ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"]
     ]
+
+
+def test_a_baseline_main_also_changed_merges_at_once_and_a_conflict_still_stops_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3254: a refactor that edits a baseline and its own file is merged when main has since edited the baselines
+    and other files only; when its baseline edit conflicts with main's, GitHub's merge refuses it and nothing else
+    happens to it."""
+    answers = _answers(_OURS, "scripts/complexity_baseline.tsv\nscripts/function_size_baseline.json\nsrc/other.py\n")
+    answers[("gh", "api", "--paginate")] = "scripts/complexity_baseline.tsv\nsrc/dotagent/agent/loop.py\n"
+    calls: list[list[str]] = _install(monkeypatch, answers, False, frozenset())
+    assert merge_pr.merge(7, "squash") == 0
+    assert _touched(calls) == [
+        ["gh", "pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", "abc123"]
+    ]
+    conflicted: list[list[str]] = _install(monkeypatch, answers, False, frozenset())
+    real_run = merge_pr._run  # pyright: ignore[reportPrivateUsage] -- the recording stand-in _install set
+
+    def refuse_merge(argv: list[str]) -> str:
+        if argv[1:3] == ["pr", "merge"]:
+            conflicted.append(list(argv))
+            raise merge_pr.MergeRefused("gh pr merge 7 failed (1): Pull request is not mergeable: conflicts")
+        return real_run(argv)
+
+    monkeypatch.setattr(merge_pr, "_run", refuse_merge)
+    with pytest.raises(merge_pr.MergeRefused, match="not mergeable"):
+        merge_pr.merge(7, "squash")
+    assert [argv for argv in _touched(conflicted) if argv[1:3] == ["pr", "update-branch"]] == []
 
 
 def test_a_fix_names_the_red_runs_by_id_or_by_link_on_its_own_line() -> None:

@@ -27,7 +27,13 @@ this script (a fork's is never this automation's).
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
 minutes of checks again. `roadmap/INDEX.md` never counts: the gate's item-records check fails a stale one, and the rows
-two pull requests add at the same place conflict, which makes the second unmergeable rather than wrong. Any other
+two pull requests add at the same place conflict, which makes the second unmergeable rather than wrong. The two
+ratchets' baselines, `scripts/complexity_baseline.tsv` and `scripts/function_size_baseline.json`, never count either
+(item 3254): on 2026-12-17, 30 of 54 open pull requests edited the first, each at the lines of its own functions, and
+every merge sent the other 29 back to run their checks again, macOS included (33 updates against 17 merges that
+morning). Two edits at the same place conflict, and `gh pr merge` refuses the second; two that merge cleanly leave a
+baseline that still holds, and `main`'s push runs both ratchets on the merge, so a bad combination shows at once. The
+prompt surface's fixtures, `tool_budget.json` and `docs/limits.md` still count. Any other
 Markdown file counts when a test names it: its file name, quoted, in a file under `tests/` of `main` or of the pull
 request's head (`tests/unit/test_css_tokens.py` reads `docs/daemon.md` as `"daemon.md"`), so a test added tomorrow
 counts without a list to keep. The items' records (`roadmap/<n>.md`, `changes/<n>.md`, which a test may name by number)
@@ -168,10 +174,17 @@ def asks_the_tests(path: str) -> bool:
     )
 
 
+NEVER_SHARED: frozenset[str] = frozenset(
+    {"roadmap/INDEX.md", "scripts/complexity_baseline.tsv", "scripts/function_size_baseline.json"}
+)
+"""Files that never send a pull request back to main (items 1863 and 3254): the roadmap's index and the two ratchets'
+baselines, which most pull requests edit at their own lines."""
+
+
 def counts(path: str, named_by_a_test: bool) -> bool:
     """Whether ``main`` changing ``path`` under the pull request sends it back to run its checks on main: every file
-    but `roadmap/INDEX.md` and Markdown no test names (``named_by_a_test``, read only for :func:`asks_the_tests`)."""
-    if path == "roadmap/INDEX.md":
+    but :data:`NEVER_SHARED` and Markdown no test names (``named_by_a_test``, read only for :func:`asks_the_tests`)."""
+    if path in NEVER_SHARED:
         return False
     return named_by_a_test if asks_the_tests(path) else True
 
