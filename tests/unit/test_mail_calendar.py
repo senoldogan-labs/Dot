@@ -13,10 +13,20 @@ from pydantic import ValidationError
 from dotagent.connectors.google import gmail_message, google_events_of
 from dotagent.connectors.graph import graph_page, has_words, outlook_events_of, outlook_message, search_value
 from dotagent.connectors.http import refused, wait_asked
-from dotagent.connectors.types import Attachment, CalendarEvent, MailMessage
-from dotagent.core.errors import AccountApiError
+from dotagent.connectors.types import Attachment, CalendarEvent, EventList, MailList, MailMessage, MailSummary
+from dotagent.core.errors import AccountApiError, ToolInputError
 from dotagent.oauth.tokens import Account
-from dotagent.tools.mail_calendar import CalendarEventsArgs, account_lines, fence_account, moment_of, span_text
+from dotagent.tools.mail_calendar import (
+    CalendarEventsArgs,
+    account_lines,
+    calendar_window,
+    events_result,
+    fence_account,
+    moment_of,
+    read_result,
+    search_result,
+    span_text,
+)
 
 _ISTANBUL: ZoneInfo = ZoneInfo("Europe/Istanbul")
 
@@ -274,3 +284,70 @@ def test_a_list_the_provider_cut_says_so_and_a_next_page_is_only_ever_graphs() -
     for address in (elsewhere, "http://graph.microsoft.com/v1.0/me/events"):
         with pytest.raises(AccountApiError, match="not Graph's"):
             graph_page(address)
+
+
+def test_search_read_and_calendar_helpers_format_empty_cut_and_refused_windows() -> None:
+    empty_inbox = search_result("Gmail of ada@gmail.com", "   ", MailList(messages=(), more=False), _ISTANBUL)
+    assert not empty_inbox.untrusted and empty_inbox.text == "Gmail of ada@gmail.com: no message in the inbox."
+    empty_query = search_result("Gmail of ada@gmail.com", " invoice ", MailList(messages=(), more=False), _ISTANBUL)
+    assert not empty_query.untrusted and empty_query.text == "Gmail of ada@gmail.com: no message for 'invoice'."
+    summary = MailSummary(
+        id="m-1",
+        subject="Invoice",
+        sender="Bob <bob@example.com>",
+        to=("ada@gmail.com",),
+        received=dt.datetime(2026, 10, 21, 6, 0, tzinfo=dt.UTC),
+        snippet="Pay soon",
+        unread=True,
+    )
+    listed = search_result("Gmail of ada@gmail.com", "", MailList(messages=(summary,), more=False), _ISTANBUL)
+    assert listed.untrusted and "More match than these" not in listed.text
+    assert listed.text.startswith(
+        "Gmail of ada@gmail.com: 1 message in the inbox, times in Europe/Istanbul. Read one whole with mail_read, "
+        "its id as message_id.\n<account_content nonce="
+    )
+    read = read_result(
+        "Gmail of ada@gmail.com",
+        MailMessage(summary=summary, cc=(), text="Body line", attachments=()),
+        _ISTANBUL,
+    )
+    assert read.untrusted and "Body line" in read.text and "Nothing was marked read." in read.text
+    start, end = calendar_window("2026-10-21", "2026-10-22", _ISTANBUL)
+    assert (start, end) == (dt.datetime(2026, 10, 21, tzinfo=_ISTANBUL), dt.datetime(2026, 10, 22, tzinfo=_ISTANBUL))
+    with pytest.raises(ToolInputError, match=r"calendar_events: end \(2026-10-21\) must come after start"):
+        calendar_window("2026-10-21", "2026-10-21", _ISTANBUL)
+    none_cut = events_result(
+        "Google Calendar of ada@gmail.com",
+        start,
+        end,
+        " budget ",
+        EventList(events=(), more=True),
+        _ISTANBUL,
+    )
+    assert not none_cut.untrusted
+    assert none_cut.text == (
+        "Google Calendar of ada@gmail.com: no event with 'budget' among the events read from Wed 21 Oct 2026 00:00 "
+        "to Thu 22 Oct 2026 00:00 (Europe/Istanbul), but the time holds more than are read at once: narrow it."
+    )
+    event = CalendarEvent(
+        id="e-1",
+        title="Standup",
+        start=dt.datetime(2026, 10, 21, 6, 0, tzinfo=dt.UTC),
+        end=dt.datetime(2026, 10, 21, 6, 30, tzinfo=dt.UTC),
+        location="",
+        organizer="",
+        attendees=(),
+        your_answer="accepted",
+        notes="",
+        link="",
+        cancelled=False,
+    )
+    events_cut = events_result(
+        "Google Calendar of ada@gmail.com",
+        start,
+        end,
+        "",
+        EventList(events=(event,), more=True),
+        _ISTANBUL,
+    )
+    assert events_cut.untrusted and "The time may hold more: narrow it, or raise limit (up to 100)." in events_cut.text
