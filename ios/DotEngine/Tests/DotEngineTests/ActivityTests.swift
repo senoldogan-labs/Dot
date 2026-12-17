@@ -96,6 +96,8 @@ final class ActivityTests: XCTestCase {
         let checkin: CheckinView = try await api().checkin()
         XCTAssertFalse(checkin.enabled)
         XCTAssertEqual([checkin.time, checkin.days], ["18:00", "every"])
+        XCTAssertFalse(checkin.custom)
+        XCTAssertNil(checkin.cron)
         XCTAssertNil(checkin.scheduleId)
     }
 
@@ -229,7 +231,7 @@ private enum Answers {
 {"enabled":true,"time":"07:30","days":"weekdays","custom":false,"cron":"30 7 * * 1-5","lines":["The roof repair"],"zone":"Europe/Helsinki","schedule_id":"sch_mwvofvpd_52ba77","next_local":"Wed 2026-11-25 07:30","last_local":null,"last_status":"","last_run_id":null,"accounts":0}
 """#
     static let checkin: String = #"""
-{"enabled":false,"time":"18:00","days":"every","zone":"Europe/Helsinki","schedule_id":null,"next_local":null,"last_local":null,"last_run_id":null}
+{"enabled":false,"time":"18:00","days":"every","custom":false,"cron":null,"zone":"Europe/Helsinki","schedule_id":null,"next_local":null,"last_local":null,"last_run_id":null}
 """#
     static let initiative: String = #"""
 {"enabled":false,"looked_at":null,"todos":[{"id":"todo_mwvofpdc_4a2052","title":"Tidy the Downloads folder","why":"It holds 2,000 files from the last year.","source":"run","status":"open","attempts":0,"run_id":null,"note":"","updated_at":1795584139.8244},{"id":"todo_mwvofvme_f9b319","title":"Renew the domain before December","why":"","source":"owner","status":"open","attempts":0,"run_id":null,"note":"","updated_at":1795584147.926933},{"id":"todo_mwvofvmp_68e79e","title":"Sort the photo library","why":"","source":"owner","status":"dropped","attempts":0,"run_id":null,"note":"You took it off the list.","updated_at":1795584147.986083}],"idle_readable":true,"approvals":"yolo","peak_hours_utc":[],"costly_tokens":5000000}
