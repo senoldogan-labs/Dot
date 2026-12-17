@@ -32,10 +32,15 @@ from dotagent.tools.recon import (
     TlsInfo,
     _audit_findings,
     _covers,
+    _edge_headers,
+    _generator_technology,
     _http,
+    _marked_technology,
     _read_certificate,
     _run,
     _scope_footer,
+    _server_headers,
+    _shopify_headers,
     _split_addresses,
     _tls,
     header_findings,
@@ -463,3 +468,42 @@ def test_the_pure_helpers_split_addresses_cap_findings_and_format_the_scope_line
     assert _scope_footer("api.beta.com", owned_and_scoped) == "\n\nScope: HackerOne · Acme — 5 req/s"
     assert _scope_footer("gamma.com", owned_and_scoped) == "\n\nScope: Bugcrowd · Gamma"
     assert _scope_footer("elsewhere.test", owned_and_scoped) == ""
+
+
+def test_the_technology_helpers_read_headers_marks_and_cap_duplicates() -> None:
+    edge_host = "edge" * 10
+    via_value = f"1.1 {edge_host}.example.net, 1.1 second-proxy"
+    server_headers = {
+        "server": "Apache/2.4.58 (Unix)",
+        "x-powered-by": "Express, Next.js",
+        "via": via_value,
+    }
+    assert _server_headers({}) == ()
+    assert _server_headers(server_headers) == ("Apache", "Express", f"via {via_value[:30]}")
+    assert _edge_headers({}) == ()
+    edge = {"cf-ray": "1", "x-vercel-id": "2", "x-amz-cf-id": "3"}
+    assert _edge_headers(edge) == ("Cloudflare", "Vercel", "AWS")
+    assert _edge_headers({"x-amz-request-id": "req-1"}) == ("AWS",)
+    assert _generator_technology("<html></html>") == ()
+    meta = '<meta name="generator" content="  Ghost 5.80  ">'
+    assert _generator_technology(meta) == ("Ghost 5.80",)
+    cookies = {"set-cookie": "laravel_session=1; PHPSESSID=2"}
+    body = '<div ng-app="shop"><script src="https://cdn.shopify.com/s.js"></script></div>'
+    assert _marked_technology(cookies, body) == ("Shopify", "Angular", "Laravel", "PHP")
+    assert _shopify_headers({}) == ()
+    assert _shopify_headers({"x-shopify-stage": "production"}) == ("Shopify",)
+    assert _shopify_headers({"x-shopid": "42"}) == ("Shopify",)
+    many = server_headers | edge | cookies | {"x-shopid": "42"}
+    stacked = technology(many, f"{meta}{body}")
+    assert len(stacked) == dot_recon._MAX_TECH
+    assert stacked == (
+        "Apache",
+        "Express",
+        f"via {via_value[:30]}",
+        "Cloudflare",
+        "Vercel",
+        "AWS",
+        "Ghost 5.80",
+        "Shopify",
+    )
+    assert technology({"x-shopid": "42"}, body) == ("Shopify", "Angular")
