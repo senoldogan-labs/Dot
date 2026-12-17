@@ -701,8 +701,9 @@ without asking, which would outlast its removal (item 678, 403): add a connected
 command at each start of the daemon), but a service of the list that signs in with Dot's own client and takes no key,
 no client and no address (item 2459: its server runs nothing on the Mac, the sign-in is yours to give in the sheet, and
 Disconnect on either side takes it back), unless it moves money or would replace a server you added on the Mac (item
-2483), or one another agent of the Mac set up, switch Dot's safe box for commands or its
-extra checker (the typed judge) off, add or switch on a rule that lets steps through
+2483), or one another agent of the Mac set up, switch Dot's safe box for commands off
+(the extra checker, the typed judge, may be switched off from the phone: the owner's decision of 2026-12-17, item
+3191), add or switch on a rule that lets steps through
 (allow, pre-approved), delete or
 switch off a rule that asks, delete or switch off an allow rule that a pre-approved rule after it would stand in for
 (an allow rule asks of a run that read outside content where a pre-approved one does not; item 981), or move any rule; what narrows (a rule that asks, the safe box on) it still does. Free mode (item 922) is yours to switch
