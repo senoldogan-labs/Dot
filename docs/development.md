@@ -18,12 +18,11 @@ A guard that fails says what to do; its message is the rule. What no check holds
 - A batch of items is one pull request, opened from the items' records: `gh pr create --title "$(uv run python
   scripts/pr_body.py N M --title)" --body "$(uv run python scripts/pr_body.py N M)"`.
 - Merge only with `uv run python scripts/merge_pr.py <n> rebase` (`squash` for one item): it alone refuses a red gate.
-  It waits for the gate (`ci`), for the browser tests on the owner's Mac and for the iPhone and macOS smoke runs on
-  GitHub that the pull request's files select (the owner's decision of 2026-12-09, items 3039 and 3040, which replace
-  the night-only rule of 2026-12-06, item 2723; both must hold: the browser tests pass on the Mac AND the GitHub runs of
-  the head passed). The browser tests are the Mac's ("Browser tests on the Mac" below) and not GitHub's: four shards for
-  every pull request would have been about 4,000 macOS runner-minutes a day against five runners, and a queue of hours
-  for each merge. The browser suite's GitHub night run stays, as the deploy check's record and a clean runner's view (item 3040).
+  It waits for the gate (`ci`) and for the iPhone and macOS smoke runs on GitHub that the pull request's files select
+  (the owner's decision of 2026-12-09, item 3039, which replaced the night-only rule of 2026-12-06, item 2723). No
+  browser test runs before a merge (item 3190, the owner's decision of 2026-12-17: the phone is Dot's only surface, and
+  the Mac's run took 27 minutes for a one-file change); the whole browser suite runs every night on GitHub
+  (`browser.yml`) and on the Mac by hand ("Browser tests on the Mac" below), and a red night opens its fix item.
   `ios.yml` and `smoke-macos.yml` start for every pull request, a Linux `select` job asks
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
   iPhone the compile of any native change and the UI test parts that hold what changed (a test class's file its parts, a
@@ -98,7 +97,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
 
 ## Browser tests on the Mac
 
-The owner's decision of 2026-12-09 (item 3040): the browser suite runs on the owner's Mac before each merge.
+The owner's decision of 2026-12-09 (item 3040) ran the browser suite on the owner's Mac before each merge; since item 3190
+(2026-12-17) no browser test runs before a merge, and the Mac runs the whole suite by hand (`full`, below).
 Night-only runs on GitHub let merges break `main` for days, and the Mac is faster: measured on it that day (10 cores,
 16 GB), the whole suite (1,176 tests, `browser and not live and not internet and not hosted and not desktop`) took 23
 minutes with `-n 6`, load average peaking near 18, memory fine, against about 39 minutes of wall clock over four macOS
@@ -123,15 +123,8 @@ of the message of each test that failed or errored, so the next one says exactly
 `npm run build:web` into the checkout is not needed, and one that is there changes what the other tests load: they run
 on the source modules, or with `DOT_WEB_SOURCE=1`.
 
-**Before a merge.** `uv run python scripts/merge_pr.py <n> rebase` (`squash` for one item) runs the browser tests the
-pull request can break, after the gate's checks and the GitHub iPhone and smoke runs of the head (a head they did not
-pass does not spend the Mac's time) and before `gh pr merge`, and refuses to merge on a failure, naming the tests. It checks the head out in a worktree of the clone (`browser-tests-worktree` in its git directory, made once, with its own
-`.venv` and `node_modules`; one merge at a time), runs the test files `scripts/browser_affected.py` picks
-with `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR` at fresh `mktemp` folders and `DOT_TAILSCALE` at a path that is not
-there, on `-n` workers sized to the Mac (60% of its cores, six on ten), and prints the time. A pull request whose files
-no browser test can see (prose, item records, the iPhone app, the desktop app, the workflows, scripts no browser test
-names) skips it. To see what a branch would run without running it: `uv run python scripts/browser_local.py plan
---base origin/main`.
+**Before a merge.** Nothing (item 3190). `uv run python scripts/browser_local.py plan --base origin/main` still prints
+the browser test files a branch can reach, to run them by hand when a change needs it.
 
 **What a change runs.** The selection reuses the gate's (`scripts/test_impact.py`): the test files whose tests ran code
 of, or read, a changed file, which for a web file under `src/dotagent/server/static/` is the files that loaded it and
