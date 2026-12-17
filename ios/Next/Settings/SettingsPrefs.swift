@@ -36,6 +36,8 @@ enum PrefKey {
     /// The phone's copy of developer mode as the Mac last said it (item 3020): the Mac keeps the setting, and this copy
     /// draws the screens before the Mac answers.
     static let developerMode: String = "developerMode"
+    /// Whether shaking the iPhone opens a problem report with a picture of the screen (item 3138, on until turned off).
+    static let shakeToReport: String = "shakeToReport"
 }
 
 extension AppTheme {

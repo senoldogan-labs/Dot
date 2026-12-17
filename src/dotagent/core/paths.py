@@ -37,6 +37,11 @@ def token_path() -> Path:
     return dot_home() / "api-token"
 
 
+def problem_reports_dir() -> Path:
+    """The problem reports the owner sent from the phone (item 3138): one folder each, with its pictures."""
+    return dot_home() / "problem-reports"
+
+
 def hooks_path() -> Path:
     """The hooks that start work when called (:mod:`dotagent.hooks`): each one's binding, template, secret and last
     calls, readable by the owner only."""

@@ -2932,3 +2932,22 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3138: shake to report a problem, with pictures of the screen.
+TR.update(
+    {
+        "A picture from Photos could not be read.": "Fotoğraflar'dan bir resim okunamadı.",
+        "Add from Photos": "Fotoğraflar'dan ekle",
+        "Could not send: %@": "Gönderilemedi: %@",
+        "Describe what went wrong": "Neyin ters gittiğini yaz",
+        "Pictures": "Resimler",
+        "Problems": "Sorunlar",
+        "Remove picture": "Resmi kaldır",
+        "Report %@ is kept on your Mac. Thank you.": "%@ numaralı rapor Mac'ine kaydedildi. Teşekkürler.",
+        "Report a problem": "Sorun bildir",
+        "Shake the iPhone on another screen to add a picture of it. The report and its pictures are kept on your Mac.": "Başka bir ekranın resmini eklemek için o ekranda iPhone'u salla. Rapor ve resimleri Mac'inde saklanır.",
+        "Shake to report a problem": "Sallayınca sorun bildir",
+        "Shaking the iPhone opens a report with a picture of the screen.": "iPhone'u sallamak, ekranın resmiyle bir rapor açar.",
+        "What happened?": "Ne oldu?",
+    }
+)
