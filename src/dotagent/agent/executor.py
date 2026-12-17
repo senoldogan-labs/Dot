@@ -35,7 +35,7 @@ from dotagent.core.text import mask_known, redact_json, redact_known, strip_blob
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, ToolCall, ToolSpec, invalid_arguments_text
 from dotagent.mcp.masking import masked_error
-from dotagent.policy.types import TAINTING_KINDS, ActionInfo
+from dotagent.policy.types import TAINTING_KINDS, ActionInfo, ApprovalMode
 from dotagent.secrets import known_secrets
 from dotagent.store.models import OwnerWord
 from dotagent.tools.apple import APPLE_SCRIPT_TOOL, script_apps
@@ -415,6 +415,156 @@ def answered_yes(decision: StepDecision | None) -> bool:
     return decision is not None and decision.answered_by in ("user", "reviewer")
 
 
+@dataclass(frozen=True)
+class _CallState:
+    """The running state of an authorised call across its attempts and any diagnostic failover."""
+
+    result: ToolResult
+    action: ActionInfo | None
+    note: str
+    decision: StepDecision | None
+    held_s: float
+    fallback: str = ""
+
+
+def _waits_for_hold(tool_name: str, approvals: ApprovalMode) -> bool:
+    """Whether ``tool_name`` waits while the owner holds the run under ``approvals`` (item 809)."""
+    return not (tool_name in _HOLD_FREE_TOOLS and approvals in _HOLD_FREE_APPROVALS)
+
+
+def _retry_error_text(exc: TimeoutError | DotError, tool: RegisteredTool, limit_s: float) -> str:
+    """What the retry log records when a read-only attempt raises ``exc``."""
+    return _describe_failure(exc, tool, limit_s) if isinstance(exc, McpError) else str(exc)
+
+
+def _failover_reader(tool_name: str, tools: Mapping[str, RegisteredTool]) -> tuple[str, RegisteredTool] | None:
+    """The diagnostic reader ``(name, tool)`` for a failed acting tool, or ``None``."""
+    alt_name: str | None = _TOOL_FAILOVERS.get(tool_name)
+    if alt_name is None:
+        return None
+    alt_tool: RegisteredTool | None = tools.get(alt_name)
+    return None if alt_tool is None else (alt_name, alt_tool)
+
+
+def _decorate_result(result: ToolResult, fallback: str, note: str, held_s: float) -> ToolResult:
+    """Attach any failover banner, approval note and owner-hold note to ``result`` in order."""
+    if fallback:
+        result = result.model_copy(update={"text": f"{fallback}\n\n{result.text}"})
+    noted: ToolResult = _with_approval_note(result, note)
+    if held_s > 0.0:
+        return noted.model_copy(update={"text": f"{noted.text}\n\n{hold_note(held_s)}"})
+    return noted
+
+
+def _taints_on_error(action: ActionInfo | None, exc: Exception) -> bool:
+    """Whether ``exc`` from ``action`` taints the run with outside words (item 551)."""
+    return action is not None and action.kind in TAINTING_KINDS and _may_hold_outside_words(exc)
+
+
+def _failure_result(exc: Exception, tool: RegisteredTool, limit_s: float, note: str) -> ToolResult:
+    """The result a raised ``exc`` turns into for the model, with any approval ``note`` attached (item 2245)."""
+    text: str = _describe_failure(exc, tool, limit_s)
+    if isinstance(exc, HandedOff):
+        base: ToolResult = ok(text)
+    elif isinstance(exc, PolicyDenied):
+        base = refuse(text)
+    else:
+        base = fail(text)
+    noted: ToolResult = _with_approval_note(base, note)
+    return noted.model_copy(update={"steered": True}) if isinstance(exc, ToolSteer) else noted
+
+
+async def _run_once(
+    prepared: PreparedCall, run_ctx: ToolContext, limit_s: float, at_gate: _GateTime, in_tool: _ToolTime
+) -> ToolResult:
+    """Run one timed attempt of ``prepared`` with its clock paused during inner gate waits."""
+    with in_tool.attempt(at_gate):
+        async with asyncio.timeout(limit_s) as scope:
+            paused: _PausedClock = _PausedClock(run_ctx.gate, scope, at_gate)
+            return await prepared.run(replace(run_ctx, gate=paused, off_clock=paused.off_clock))
+
+
+async def _run_attempts(
+    prepared: PreparedCall,
+    tool: RegisteredTool,
+    run_ctx: ToolContext,
+    max_attempts: int,
+    limit_s: float,
+    at_gate: _GateTime,
+    in_tool: _ToolTime,
+) -> ToolResult:
+    """Run ``prepared`` up to ``max_attempts`` times, retrying read-only failures once."""
+    for attempt in range(1, max_attempts):
+        try:
+            result: ToolResult = await _run_once(prepared, run_ctx, limit_s, at_gate, in_tool)
+        except (RunCancelled, FailSafeTriggered):
+            raise
+        except (TimeoutError, DotError) as exc:
+            log.info("tool_retry", tool=tool.spec.name, attempt=attempt, error=_retry_error_text(exc, tool, limit_s))
+            continue
+        if not result.is_error:
+            return result
+        log.info("tool_retry_result", tool=tool.spec.name, attempt=attempt, text=result.text)
+    return await _run_once(prepared, run_ctx, limit_s, at_gate, in_tool)
+
+
+async def _maybe_failover(
+    tool_name: str, call: ToolCall, ctx: ToolContext, gate: RunGate, state: _CallState
+) -> _CallState:
+    """Fall over to a diagnostic reader when an acting tool's final result is an error (item 809)."""
+    if not state.result.is_error:
+        return state
+    reader: tuple[str, RegisteredTool] | None = _failover_reader(tool_name, ctx.runtime.registry.tools)
+    if reader is None:
+        return state
+    alt_name, alt_tool = reader
+    added_held_s: float = 0.0
+    try:
+        arguments: JsonObject = _failover_arguments(call)
+        alt_prepared: PreparedCall = await alt_tool.prepare(arguments, ctx)
+        alt_action: ActionInfo = alt_prepared.action
+        # The reader is a step as any: it is checked against the other runs, decided by the gate, and waits
+        # while the owner holds the run, before it reads the page or the window they have taken.
+        if ctx.runtime.peers.conflict(ctx.run_id, alt_name, alt_action) is not None:
+            return state
+        alt_authorized: Authorization = await gate.authorize_recorded(alt_action, arguments, alt_prepared.weighed)
+        added_held_s = await gate.wait_free()
+        held_s: float = state.held_s + added_held_s
+        if ctx.runtime.peers.take(ctx.run_id, alt_name, alt_action) is not None:
+            return replace(state, held_s=held_s)
+        async with asyncio.timeout(alt_tool.timeout_s):
+            alt_result: ToolResult = await alt_prepared.run(replace(ctx, gate=gate))
+        banner: str = (
+            f"[fallback] {tool_name} failed; {alt_name} answered instead. The original action was not performed."
+        )
+        return _CallState(alt_result, alt_action, alt_authorized.note, alt_authorized.decision, held_s, banner)
+    except (RunCancelled, FailSafeTriggered):
+        raise
+    except Exception as exc:  # noqa: BLE001 - a broken reader must not eat the original failure
+        log.info("tool_failover_failed", tool=alt_name, error=str(exc))
+        return replace(state, held_s=state.held_s + added_held_s)
+
+
+async def _checked_from_state(
+    call_name: str,
+    tool_name: str,
+    ctx: ToolContext,
+    gate: RunGate,
+    state: _CallState,
+    at_gate: _GateTime,
+    in_tool: _ToolTime,
+) -> _Checked:
+    """Observe a completed call on the gate and peers, decorate its result, and record yolo state."""
+    if state.action is not None and not state.result.is_error:
+        gate.observe(state.action)
+        ctx.runtime.peers.saw(ctx.run_id, call_name, state.action)
+    if state.result.untrusted:
+        gate.taint()
+    noted: ToolResult = _decorate_result(state.result, state.fallback, state.note, state.held_s)
+    noted = await _record_yolo(ctx, tool_name, state.action, noted)
+    return _Checked(noted, state.action, at_gate.seconds, state.decision, in_tool.seconds, in_tool.attempts > 0)
+
+
 async def _run_checked(
     call: ToolCall, tool: RegisteredTool, ctx: ToolContext, gate: RunGate, nesting: "_Nesting | None" = None
 ) -> _Checked:
@@ -424,7 +574,6 @@ async def _run_checked(
     in_tool: _ToolTime = _ToolTime(ctx.run_id, tool.spec.name, limit_s)
     note: str = ""
     decision: StepDecision | None = None
-    held_s: float = 0.0
     try:
         prepared: PreparedCall = await tool.prepare(call.arguments, ctx)
         action = prepared.action
@@ -438,88 +587,24 @@ async def _run_checked(
             authorized: Authorization = await gate.authorize_recorded(action, call.arguments, prepared.weighed)
             # What the user wrote when approving the call: the model reads it with the result, a failed one's too.
             note, decision = authorized.note, authorized.decision
-            # The user may hold the run (a takeover of the browser): the call waits here, not on its own clock. In auto
-            # and yolo a read that touches neither the browser nor the screen goes on (item 809); the approval above
-            # decided it all the same.
-            if not (tool.spec.name in _HOLD_FREE_TOOLS and ctx.approvals in _HOLD_FREE_APPROVALS):
-                held_s = await gate.wait_free()
+            held_s: float = await gate.wait_free() if _waits_for_hold(tool.spec.name, ctx.approvals) else 0.0
         finally:
             at_gate.seconds += time.monotonic() - asked_at
         # The wait may have been long, and another run may have taken the app or changed the file since: checked again,
         # and from here the check and the footprint are one step, before the call runs (item 305).
-
         taken: str | None = ctx.runtime.peers.take(ctx.run_id, call.name, action)
         if taken is not None:
-            return _Checked(
-                result=_with_approval_note(fail(taken), note),
-                action=action,
-                waited_s=at_gate.seconds,
-                decision=decision,
-            )
-
-        # A read-only call that times out or fails may be tried once more: it changes nothing, so a second try is a
-        # retry, not a repeated action. An acting tool is run once; if it fails, the chain has a diagnostic reader to
-        # show the page or the window instead, and its result says the action itself was not performed.
+            return _Checked(_with_approval_note(fail(taken), note), action, at_gate.seconds, decision)
+        run_ctx: ToolContext = replace(
+            ctx,
+            nested=nesting,
+            approved=answered_yes(decision),
+            allowance=authorized.allowance,
+        )
         max_attempts: int = 2 if call_retries(tool, call.arguments) else 1
-        fallback: str = ""
-        for attempt in range(1, max_attempts + 1):
-            try:
-                with in_tool.attempt(at_gate):
-                    async with asyncio.timeout(limit_s) as scope:
-                        paused: _PausedClock = _PausedClock(ctx.gate, scope, at_gate)
-                        result: ToolResult = await prepared.run(
-                            replace(
-                                ctx,
-                                gate=paused,
-                                nested=nesting,
-                                off_clock=paused.off_clock,
-                                approved=answered_yes(decision),
-                                allowance=authorized.allowance,
-                            )
-                        )
-            except (RunCancelled, FailSafeTriggered):
-                raise
-            except (TimeoutError, DotError) as exc:
-                if attempt >= max_attempts:
-                    raise
-                error: str = _describe_failure(exc, tool, limit_s) if isinstance(exc, McpError) else str(exc)
-                log.info("tool_retry", tool=tool.spec.name, attempt=attempt, error=error)
-                continue
-            if not result.is_error:
-                break
-            if attempt < max_attempts:
-                log.info("tool_retry_result", tool=tool.spec.name, attempt=attempt, text=result.text)
-                continue
-            alt_name: str | None = _TOOL_FAILOVERS.get(tool.spec.name)
-            alt_tool: RegisteredTool | None = None if alt_name is None else ctx.runtime.registry.tools.get(alt_name)
-            if alt_name is not None and alt_tool is not None:
-                try:
-                    arguments: JsonObject = _failover_arguments(call)
-                    alt_prepared: PreparedCall = await alt_tool.prepare(arguments, ctx)
-                    alt_action: ActionInfo = alt_prepared.action
-                    # The reader is a step as any: it is checked against the other runs, decided by the gate, and waits
-                    # while the owner holds the run, before it reads the page or the window they have taken.
-                    alt_held: str | None = ctx.runtime.peers.conflict(ctx.run_id, alt_name, alt_action)
-                    if alt_held is None:
-                        alt_authorized: Authorization = await gate.authorize_recorded(
-                            alt_action, arguments, alt_prepared.weighed
-                        )
-                        held_s += await gate.wait_free()
-                        alt_taken: str | None = ctx.runtime.peers.take(ctx.run_id, alt_name, alt_action)
-                        if alt_taken is None:
-                            async with asyncio.timeout(alt_tool.timeout_s):
-                                result = await alt_prepared.run(replace(ctx, gate=gate))
-                            action = alt_action
-                            note, decision = alt_authorized.note, alt_authorized.decision
-                            fallback = (
-                                f"[fallback] {tool.spec.name} failed; {alt_name} answered instead. "
-                                "The original action was not performed."
-                            )
-                except (RunCancelled, FailSafeTriggered):
-                    raise
-                except Exception as exc:  # noqa: BLE001 - a broken reader must not eat the original failure
-                    log.info("tool_failover_failed", tool=alt_name, error=str(exc))
-            break
+        result: ToolResult = await _run_attempts(prepared, tool, run_ctx, max_attempts, limit_s, at_gate, in_tool)
+        state: _CallState = _CallState(result, action, note, decision, held_s)
+        state = await _maybe_failover(tool.spec.name, call, ctx, gate, state)
     except (RunCancelled, FailSafeTriggered):
         raise
     except Exception as exc:
@@ -527,51 +612,13 @@ async def _run_checked(
         # is a fault in Dot, logged with its traceback.
         if not isinstance(exc, DotError | TimeoutError | OSError):
             log.exception("tool_crashed", run_id=ctx.run_id, tool=tool.spec.name)
-        text: str = _describe_failure(exc, tool, limit_s)
-        # The model reads the error of a call that reached outside as it reads an answer: the run is untrusted from then
-        # on when the error may hold words that third parties write (item 551).
-        if action is not None and action.kind in TAINTING_KINDS and _may_hold_outside_words(exc):
+        failed: ToolResult = _failure_result(exc, tool, limit_s, note)
+        if _taints_on_error(action, exc):
             gate.taint()
-        handed_off: bool = isinstance(exc, HandedOff)
-        # A call the policy said no to is a refusal, not a failure (item 2245): the first one is answered with the way
-        # forward it names, and the same call refused a second time ends the run rather than looking for another way to
-        # it. The owner's no to one approval, and a step handed to them, are neither: the run goes on without them.
-        no_by_policy: bool = isinstance(exc, PolicyDenied)
-        failed: ToolResult = _with_approval_note(
-            ok(text) if handed_off else refuse(text) if no_by_policy else fail(text),
-            note,
-        )
-        if isinstance(exc, ToolSteer):
-            failed = failed.model_copy(update={"steered": True})
         failed = await _record_yolo(ctx, tool.spec.name, action, failed)
-        return _Checked(
-            result=failed,
-            action=action,
-            waited_s=at_gate.seconds,
-            decision=decision,
-            ran_s=in_tool.seconds,
-            ran=in_tool.attempts > 0,
-            refused=isinstance(exc, PolicyDenied | ApprovalRejected | HandedOff),
-        )
-    if action is not None and not result.is_error:
-        gate.observe(action)
-        ctx.runtime.peers.saw(ctx.run_id, call.name, action)
-    if result.untrusted:
-        gate.taint()
-    if fallback:
-        result = result.model_copy(update={"text": f"{fallback}\n\n{result.text}"})
-    noted: ToolResult = _with_approval_note(result, note)
-    if held_s > 0.0:
-        noted = noted.model_copy(update={"text": f"{noted.text}\n\n{hold_note(held_s)}"})
-    noted = await _record_yolo(ctx, tool.spec.name, action, noted)
-    return _Checked(
-        result=noted,
-        action=action,
-        waited_s=at_gate.seconds,
-        decision=decision,
-        ran_s=in_tool.seconds,
-        ran=in_tool.attempts > 0,
-    )
+        refused: bool = isinstance(exc, PolicyDenied | ApprovalRejected | HandedOff)
+        return _Checked(failed, action, at_gate.seconds, decision, in_tool.seconds, in_tool.attempts > 0, refused)
+    return await _checked_from_state(call.name, tool.spec.name, ctx, gate, state, at_gate, in_tool)
 
 
 async def _record_yolo(ctx: ToolContext, tool_name: str, action: ActionInfo | None, result: ToolResult) -> ToolResult:
