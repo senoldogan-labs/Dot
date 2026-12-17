@@ -301,159 +301,238 @@ def rewind_router(ctx: ServerContext) -> APIRouter:
     return router
 
 
+async def _list_runs(ctx: ServerContext, query: RunsQuery) -> list[RunRecord]:
+    """List the daemon's runs, newest first, with ``limit``, ``thread_id`` and ``before``."""
+    store: Store = ctx.runtime.store
+    return [ctx.manager.as_shown(run) for run in await store.list_runs(query.limit, query.thread_id, query.before)]
+
+
+async def _coding_work(ctx: ServerContext, run_id: str) -> CodingWork | None:
+    """The coding work recorded on the run, or None."""
+    store: Store = ctx.runtime.store
+    await store.get_run(run_id)
+    records = await store.events_of_kind(run_id, CODING_WORK_EVENT, 1)
+    return None if not records else CodingWork.model_validate(records[0].data)
+
+
+async def _keep_auto(ctx: ServerContext, run: RunRecord, mode: str) -> None:
+    """Keep Auto as the mode of the chat of ``run`` when the message ran with Auto (item 495)."""
+    if mode != "auto":
+        return
+    store: Store = ctx.runtime.store
+    kept: ChatChoices | None = await store.chat_choices(run.thread_id)
+    if kept is not None and kept.mode != "auto":
+        await store.set_chat_choices(run.thread_id, kept.model_copy(update={"mode": "auto"}))
+
+
+async def _make_loop(
+    ctx: ServerContext, making_loops: asyncio.Lock, run_id: str, every: str, text: str
+) -> ScheduleRecord:
+    """The chat's loop asking ``text`` again on ``every``, or the one there is (items 281 and 291)."""
+    store: Store = ctx.runtime.store
+    run: RunRecord = await store.get_run(run_id)
+    owner: RunRecord = run if run.parent_run_id is None else await store.get_run(run.parent_run_id)
+    choices: ChatChoices | None = await store.chat_choices(owner.thread_id)
+    plan: ScheduleRequest = _loop_schedule(
+        text,
+        every,
+        owner.mode if choices is None else resolved_mode(choices.mode, text),
+        # The loop's goal is the owner's message, its rhythm's words the daemon's (item 2611).
+        chat_options(owner, choices, None),
+    )
+    # The same loop asked for again (a page that sends it once more after a failure) is the one there is; two asks
+    # at once (two tabs) look and make in turn, so the second finds the first's (the review of 2026-11-01).
+    wanted: tuple[str, bool, str | None, str] = (owner.thread_id, True, plan.cron, plan.goal)
+    async with making_loops:
+        for kept in await store.list_schedules():
+            if (kept.thread_id, kept.enabled, kept.cron, kept.goal) == wanted:
+                return kept
+        return await create_schedule(
+            store, ctx.runtime.config.scheduler, ctx.runtime.schedule_zone, plan, time.time(), owner.thread_id
+        )
+
+
+async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: asyncio.Lock) -> RunRecord:
+    """Start a run; with ``loop`` it also makes a loop of its chat (items 400 and 2071)."""
+    store: Store = ctx.runtime.store
+    request: StartRunRequest = sent
+    if sent.thread_id is not None:
+        chosen: MessageChoices = await ctx.manager.chat_message_choices(
+            sent.thread_id, sent_choices(sent), sent.model_fields_set
+        )
+        request = sent.model_copy(update=chosen.model_dump())
+    if request.model is not None:
+        parse_model_ref(request.model)
+    files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
+    picks: RunPicks = picks_of(request.plugins, request.skills, request.accounts, request.plan_first)
+    # Auto (item 495): the message's words settle the run's mode, and the chat keeps Auto for its next ones.
+    mode, mode_audit = resolve_mode_with_reason(request.mode, request.goal)
+
+    # The owner's proof checks (item 1853), each command once.
+    proof: tuple[ProofCheck, ...] = added((), checks_of(request.proof, "owner"))
+
+    # The moment the message came in, for the cards it answers, and whether this sending started it: a message sent
+    # again with its key started nothing and answers nothing new (items 2683 and 2697). Taken before the send.
+    sent_at: float = time.time()
+    placed: bool = False
+
+    async def start() -> str:
+        nonlocal placed
+        if request.loop is not None:
+            # The loop's schedule is asked of the scheduler before the run starts: what it would refuse (a rhythm a
+            # loop cannot keep, a gap under min_interval_s, no room for one more) starts nothing.
+            loop: ScheduleRequest = _loop_schedule(request.goal, request.loop, mode, _opening_options(request))
+            await plan_schedule(store, ctx.runtime.config.scheduler, ctx.runtime.schedule_zone, loop, time.time())
+        run: RunRecord
+        if request.team_id is not None:
+            team: TeamRecord = await store.get_team(request.team_id)
+            run = await ctx.manager.start_for_team(
+                team,
+                request.goal,
+                mode,
+                request.model,
+                request.source,
+                request.effort,
+                request.speed,
+                request.once,
+                request.approvals,
+                request.goal_mode,
+                files,
+                picks,
+                mode_audit=mode_audit,
+            )
+        elif request.agent_id is not None:
+            agent: AgentRecord = await store.get_agent(request.agent_id)
+            run = await ctx.manager.start_for_agent(
+                agent,
+                request.goal,
+                mode,
+                request.model,
+                request.thread_id,
+                request.source,
+                request.effort,
+                request.speed,
+                request.once,
+                request.approvals,
+                request.goal_mode,
+                files,
+                picks,
+                mode_audit=mode_audit,
+            )
+        else:
+            run = await ctx.manager.start_picked(
+                request.goal,
+                mode,
+                request.model,
+                request.thread_id,
+                request.source,
+                None,
+                request.effort,
+                request.speed,
+                request.once,
+                request.approvals,
+                request.goal_mode,
+                files,
+                picks,
+                owner_words=message_words(request.goal, request.source),
+                proof=proof,
+                mode_audit=mode_audit,
+            )
+        placed = True
+        await _keep_auto(ctx, run, request.mode)
+        if request.retry_of is not None:
+            await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
+        return run.id
+
+    run_id: str = await send_once(store, "run", request.key, start)
+    # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
+    # retry start the message twice (item 2697). Only a source a person typed closes one: a code review's own run,
+    # whose goal is the diff, or a spoken request answers no card (item 2697).
+    if placed:
+        await close_answered_cards(ctx.manager, request.thread_id, request.goal, sent_at, request.source)
+    if request.loop is not None:
+        await _make_loop(ctx, making_loops, run_id, request.loop, request.goal)
+    return await store.get_run(run_id)
+
+
+async def _save_skill(ctx: ServerContext, run_id: str) -> SavedSkill:
+    """Save what the run did as a skill (item 318)."""
+    store: Store = ctx.runtime.store
+    name, updated = await save_playbook(ctx.runtime, await store.get_run(run_id))
+    return SavedSkill(name=name, updated=updated)
+
+
+async def _get_run(ctx: ServerContext, run_id: str) -> RunDetail:
+    """A run as its page shows it."""
+    return await run_detail(ctx, run_id)
+
+
+async def _run_stats(ctx: ServerContext, run_id: str) -> RunCosts:
+    """What the run cost and where it went (item 53)."""
+    store: Store = ctx.runtime.store
+    await store.get_run(run_id)
+    costs: RunCosts = await store.run_costs(run_id)
+    # Dollars beside the tokens (item 1856): the run's own.
+    book: PriceBook | None = ctx.runtime.prices.book
+    sizes: tuple[int, ...] = tier_sizes(book)
+    own: dict[str, list[TokenUse]] = await store.token_uses_of_runs([run_id], sizes)
+    return costs.model_copy(update={"cost": estimate(book, own.get(run_id, []), sizes)})
+
+
+def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the routes that list runs and read a run's coding work."""
+
+    @router.get("/runs")
+    async def list_runs(query: Annotated[RunsQuery, Query()]) -> list[RunRecord]:
+        """List the daemon's runs, newest first."""
+        return await _list_runs(ctx, query)
+
+    @router.get("/runs/{run_id}/coding-work")
+    async def coding_work(run_id: str) -> CodingWork | None:
+        """The coding work recorded on the run, or None."""
+        return await _coding_work(ctx, run_id)
+
+
+def _register_run_start(router: APIRouter, ctx: ServerContext, making_loops: asyncio.Lock) -> None:
+    """Register the routes that start a run and read its skill, detail, stats and usage."""
+
+    @router.post("/runs", status_code=201)
+    async def start_run(sent: StartRunRequest) -> RunRecord:
+        """Start a run; the same ``key`` gets the same run, and ``loop`` makes a loop of its chat."""
+        return await _start_run(ctx, sent, making_loops)
+
+    @router.post("/runs/{run_id}/skill", status_code=201)
+    async def save_skill(run_id: str) -> SavedSkill:
+        """Save what the run did as a skill (item 318, :func:`save_playbook`)."""
+        return await _save_skill(ctx, run_id)
+
+    @router.get("/runs/{run_id}")
+    async def get_run(run_id: str) -> RunDetail:
+        """A run as its page shows it (``GET /runs/{id}``)."""
+        return await _get_run(ctx, run_id)
+
+    @router.get("/runs/{run_id}/stats")
+    async def run_stats(run_id: str) -> RunCosts:
+        """What the run cost and where it went (item 53), as ``dotx stats --run`` reads it."""
+        return await _run_stats(ctx, run_id)
+
+
+def _register_run_routes(router: APIRouter, ctx: ServerContext) -> asyncio.Lock:
+    """Register the run list, start and read routes, and return the lock the loop routes share."""
+    _register_run_reads(router, ctx)
+    making_loops: asyncio.Lock = asyncio.Lock()
+    _register_run_start(router, ctx, making_loops)
+    return making_loops
+
+
 def runs_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     # One change of the caps at a time: a second one waits for the first and finds what it did.
     store: Store = ctx.runtime.store
+    making_loops: asyncio.Lock = _register_run_routes(router, ctx)
 
     async def detail(run_id: str) -> RunDetail:
         return await run_detail(ctx, run_id)
-
-    @router.get("/runs")
-    async def list_runs(query: Annotated[RunsQuery, Query()]) -> list[RunRecord]:
-        return [ctx.manager.as_shown(run) for run in await store.list_runs(query.limit, query.thread_id, query.before)]
-
-    @router.get("/runs/{run_id}/coding-work")
-    async def coding_work(run_id: str) -> CodingWork | None:
-        await store.get_run(run_id)
-        records = await store.events_of_kind(run_id, CODING_WORK_EVENT, 1)
-        return None if not records else CodingWork.model_validate(records[0].data)
-
-    @router.post("/runs", status_code=201)
-    async def start_run(sent: StartRunRequest) -> RunRecord:
-        """Start a run. The message sent again with its ``key`` gets the run its first sending started
-        (:func:`send_once`). With ``loop`` the goal is a loop of the run's chat too (item 400, :func:`make_loop`); what
-        the scheduler would refuse of the loop (:func:`plan_schedule`) starts nothing. The run's source is the
-        request's: the pages', or ``dotx run``'s for a run it hands to the daemon. A message to a chat (``thread_id``)
-        takes each choice it leaves out from the chat (item 2071)."""
-        request: StartRunRequest = sent
-        if sent.thread_id is not None:
-            chosen: MessageChoices = await ctx.manager.chat_message_choices(
-                sent.thread_id, sent_choices(sent), sent.model_fields_set
-            )
-            request = sent.model_copy(update=chosen.model_dump())
-        if request.model is not None:
-            parse_model_ref(request.model)
-        files: tuple[StoredAttachment, ...] = await load_attachments(ctx.runtime.workspace, request.attachments)
-        picks: RunPicks = picks_of(request.plugins, request.skills, request.accounts, request.plan_first)
-        # Auto (item 495): the message's words settle the run's mode, and the chat keeps Auto for its next ones.
-        mode, mode_audit = resolve_mode_with_reason(request.mode, request.goal)
-
-        # The owner's proof checks (item 1853), each command once.
-        proof: tuple[ProofCheck, ...] = added((), checks_of(request.proof, "owner"))
-
-        # The moment the message came in, for the cards it answers, and whether this sending started it: a message sent
-        # again with its key started nothing and answers nothing new (items 2683 and 2697). Taken before the send.
-        sent_at: float = time.time()
-        placed: bool = False
-
-        async def start() -> str:
-            nonlocal placed
-            if request.loop is not None:
-                # The loop's schedule is asked of the scheduler before the run starts: what it would refuse (a rhythm a
-                # loop cannot keep, a gap under min_interval_s, no room for one more) starts nothing.
-                loop: ScheduleRequest = _loop_schedule(request.goal, request.loop, mode, _opening_options(request))
-                await plan_schedule(store, ctx.runtime.config.scheduler, ctx.runtime.schedule_zone, loop, time.time())
-            run: RunRecord
-            if request.team_id is not None:
-                team: TeamRecord = await store.get_team(request.team_id)
-                run = await ctx.manager.start_for_team(
-                    team,
-                    request.goal,
-                    mode,
-                    request.model,
-                    request.source,
-                    request.effort,
-                    request.speed,
-                    request.once,
-                    request.approvals,
-                    request.goal_mode,
-                    files,
-                    picks,
-                    mode_audit=mode_audit,
-                )
-            elif request.agent_id is not None:
-                agent: AgentRecord = await store.get_agent(request.agent_id)
-                run = await ctx.manager.start_for_agent(
-                    agent,
-                    request.goal,
-                    mode,
-                    request.model,
-                    request.thread_id,
-                    request.source,
-                    request.effort,
-                    request.speed,
-                    request.once,
-                    request.approvals,
-                    request.goal_mode,
-                    files,
-                    picks,
-                    mode_audit=mode_audit,
-                )
-            else:
-                run = await ctx.manager.start_picked(
-                    request.goal,
-                    mode,
-                    request.model,
-                    request.thread_id,
-                    request.source,
-                    None,
-                    request.effort,
-                    request.speed,
-                    request.once,
-                    request.approvals,
-                    request.goal_mode,
-                    files,
-                    picks,
-                    owner_words=message_words(request.goal, request.source),
-                    proof=proof,
-                    mode_audit=mode_audit,
-                )
-            placed = True
-            if request.mode == "auto":
-                await keep_auto(run)
-            if request.retry_of is not None:
-                await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
-            return run.id
-
-        run_id: str = await send_once(store, "run", request.key, start)
-        # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
-        # retry start the message twice (item 2697). Only a source a person typed closes one: a code review's own run,
-        # whose goal is the diff, or a spoken request answers no card (item 2697).
-        if placed:
-            await close_answered_cards(ctx.manager, request.thread_id, request.goal, sent_at, request.source)
-        if request.loop is not None:
-            await make_loop(run_id, request.loop, request.goal)
-        return await store.get_run(run_id)
-
-    async def keep_auto(run: RunRecord) -> None:
-        """Keep Auto as the mode of the chat of ``run``, which a message sent with Auto started (item 495): a chat's
-        first run keeps the mode it ran in, and the chat's next message is to be settled by its own words again."""
-        kept: ChatChoices | None = await store.chat_choices(run.thread_id)
-        if kept is not None and kept.mode != "auto":
-            await store.set_chat_choices(run.thread_id, kept.model_copy(update={"mode": "auto"}))
-
-    @router.post("/runs/{run_id}/skill", status_code=201)
-    async def save_skill(run_id: str) -> SavedSkill:
-        """Save what the run did as a skill, at the owner's word (item 318, :func:`save_playbook`)."""
-        name, updated = await save_playbook(ctx.runtime, await store.get_run(run_id))
-        return SavedSkill(name=name, updated=updated)
-
-    @router.get("/runs/{run_id}")
-    async def get_run(run_id: str) -> RunDetail:
-        return await detail(run_id)
-
-    @router.get("/runs/{run_id}/stats")
-    async def run_stats(run_id: str) -> RunCosts:
-        """What the run cost and where it went (item 53), as ``dotx stats --run`` reads it; 404 for a run that is not
-        there (read first, as the stats file's own "no such run" is the store's error)."""
-        await store.get_run(run_id)
-        costs: RunCosts = await store.run_costs(run_id)
-        # Dollars beside the tokens (item 1856): the run's own.
-        book: PriceBook | None = ctx.runtime.prices.book
-        sizes: tuple[int, ...] = tier_sizes(book)
-        own: dict[str, list[TokenUse]] = await store.token_uses_of_runs([run_id], sizes)
-        return costs.model_copy(update={"cost": estimate(book, own.get(run_id, []), sizes)})
 
     @router.get("/usage")
     async def usage(query: Annotated[UsageQuery, Query()]) -> Usage:
@@ -612,38 +691,11 @@ def runs_router(ctx: ServerContext) -> APIRouter:
         """Write a recap of the run when one is due, or with ``force``; one being written is waited for."""
         return await write_recap(ctx.runtime, run_id, request.force)
 
-    making_loops: asyncio.Lock = asyncio.Lock()
-
-    async def make_loop(run_id: str, every: str, text: str) -> ScheduleRecord:
-        """Make the chat of the run ask ``text`` again on the rhythm ``every`` (item 281): one of the chat's schedules,
-        whose runs go on in it as its follow-ups do and start as they do (item 291). The same loop asked for again is
-        the one there is, so a page that sends it once more makes no second one."""
-        run: RunRecord = await store.get_run(run_id)
-        owner: RunRecord = run if run.parent_run_id is None else await store.get_run(run.parent_run_id)
-        choices: ChatChoices | None = await store.chat_choices(owner.thread_id)
-        plan: ScheduleRequest = _loop_schedule(
-            text,
-            every,
-            owner.mode if choices is None else resolved_mode(choices.mode, text),
-            # The loop's goal is the owner's message, its rhythm's words the daemon's (item 2611).
-            chat_options(owner, choices, None),
-        )
-        # The same loop asked for again (a page that sends it once more after a failure) is the one there is; two asks
-        # at once (two tabs) look and make in turn, so the second finds the first's (the review of 2026-11-01).
-        wanted: tuple[str, bool, str | None, str] = (owner.thread_id, True, plan.cron, plan.goal)
-        async with making_loops:
-            for kept in await store.list_schedules():
-                if (kept.thread_id, kept.enabled, kept.cron, kept.goal) == wanted:
-                    return kept
-            return await create_schedule(
-                store, ctx.runtime.config.scheduler, ctx.runtime.schedule_zone, plan, time.time(), owner.thread_id
-            )
-
     @router.post("/runs/{run_id}/loop", status_code=201)
     async def start_loop(run_id: str, request: LoopRequest) -> ScheduleRecord:
-        """A loop of the chat of the run (:func:`make_loop`), from ``/loop`` in the box of a run; the page sends the
+        """A loop of the chat of the run (:func:`_make_loop`), from ``/loop`` in the box of a run; the page sends the
         message itself as a follow-up at once."""
-        return await make_loop(run_id, request.every, request.text)
+        return await _make_loop(ctx, making_loops, run_id, request.every, request.text)
 
     @router.post("/runs/{run_id}/restart", status_code=201)
     async def restart_run(run_id: str, request: RestartRequest) -> RunRecord:

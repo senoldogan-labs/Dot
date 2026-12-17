@@ -152,7 +152,6 @@ from dotagent.tools.skill_save import build_skill_save_tool
 from dotagent.tools.team import build_team_tools
 from dotagent.tools.terminal import build_terminal_tools
 from dotagent.tools.todos import build_todo_tools
-from dotagent.tools.travel import build_flight_search_tool
 from dotagent.tools.video import build_video_tools
 from dotagent.tools.wait_ends import WaitEnds
 from dotagent.tools.waits import build_wait_tools
@@ -314,7 +313,6 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         # Site actions (item 2638): a site's browser work saved and replayed as the run's own browser calls.
         build_browser_action_tools(),
         build_web_tools(),
-        (build_flight_search_tool(),),
         build_notes_tools(),
         build_memory_tools(config.memory.max_chars),
         build_todo_tools(),
@@ -424,6 +422,7 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         chrome_data_dir(),
         meetings_profile_dir(),
         config_path(),
+        dot_home() / "prompt",
         database,
         database.with_name(f"{database.name}-wal"),
         database.with_name(f"{database.name}-shm"),

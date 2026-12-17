@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.manager import RunManager
@@ -78,6 +79,7 @@ _AFTER_A_FAILED_START_S: float = 600.0
 # The page whose card lists the things (item 715), which a tell of a thing no run tried opens.
 _LIST_ROUTE: str = "#/settings/schedules"
 _STATE_WORDS: dict[str, str] = {"open": "to do", "doing": "being done", "done": "done", "dropped": "let go"}
+type _TickMode = Literal["stop", "urgent", "idle"]
 
 
 def _is_urgent(todo: TodoRecord) -> bool:
@@ -155,6 +157,24 @@ def in_peak(now: float, hours: tuple[int, ...]) -> bool:
         return False
     moment: datetime = datetime.fromtimestamp(now, UTC)
     return moment.weekday() < _SATURDAY and hours[0] <= moment.hour < hours[1]
+
+
+def _in_cooldown(monotonic_now: float, ended_at: float, failed_at: float, gap_minutes: float) -> bool:
+    """Whether Dot's own initiative must wait after its last run ended or failed to start."""
+    return monotonic_now - ended_at < gap_minutes * 60.0 or monotonic_now - failed_at < _AFTER_A_FAILED_START_S
+
+
+def _idle_mode(idle: float | None, idle_minutes: float) -> _TickMode:
+    """What a tick may start given macOS's idle time: nothing when unreadable, urgent work while the Mac is in use, or
+    any work once the Mac has been idle for ``idle_minutes``."""
+    if idle is None:
+        return "stop"
+    return "urgent" if idle < idle_minutes * 60.0 else "idle"
+
+
+def _look_is_due(looked_at: float | None, now: float, look_every_hours: float) -> bool:
+    """Whether enough time has passed since the last look for work to start another."""
+    return looked_at is None or now - looked_at >= look_every_hours * 3600.0
 
 
 def _first_line(text: str) -> str:
@@ -278,40 +298,46 @@ class Initiative:
         if not self._recovered:
             await self._recover()
         state: InitiativeState = await read_initiative(store)
-        if not state.enabled or self.working() or await asyncio.to_thread(failsafe_path().exists):
+        if not await self._may_start(state):
             return
         config: InitiativeConfig = self._runtime.config.initiative
-        if time.monotonic() - self._ended_at < config.gap_minutes * 60.0:
-            return
-        if time.monotonic() - self._failed_at < _AFTER_A_FAILED_START_S:
-            return
-        if config.runs_per_day > 0 and await self._started_lately() >= config.runs_per_day:
-            return
+        mode: _TickMode = await self._tick_mode(now, config)
+        if mode == "idle":
+            await self._run_idle(state, now, config)
+        elif mode == "urgent":
+            todo: TodoRecord | None = await self._urgent_todo(config.attempts)
+            if todo is not None:
+                await self._do(todo)
+
+    async def _may_start(self, state: InitiativeState) -> bool:
+        """Whether Dot's own initiative is allowed to start a run on this tick."""
+        if not state.enabled or self.working() or await asyncio.to_thread(failsafe_path().exists):
+            return False
+        config: InitiativeConfig = self._runtime.config.initiative
+        if _in_cooldown(time.monotonic(), self._ended_at, self._failed_at, config.gap_minutes):
+            return False
+        return config.runs_per_day <= 0 or await self._started_lately() < config.runs_per_day
+
+    async def _tick_mode(self, now: float, config: InitiativeConfig) -> _TickMode:
+        """Whether this tick may run anything, only an urgent thing of the owner's, or nothing at all."""
         # In a provider's dearer hours (item 826), only an urgent thing of the owner's starts, as while the Mac is busy.
         held: bool = in_peak(now, config.peak_hours_utc)
-
         # Opportunistic initiative: an urgent thing the owner put on the list may start even while another run is
         # going; anything else waits for an idle Mac and no other run. The list is read only after that decision, so a
         # busy tick cannot drop or finish a thing as a side effect.
         busy: bool = bool(self._manager.active_run_ids() or self._manager.elsewhere_run_ids())
-        look_ready: bool = False
         if busy or held:
-            todo: TodoRecord | None = await self._urgent_todo(config.attempts)
-        else:
-            idle: float | None = await asyncio.to_thread(self._idle)
-            if idle is None:
-                # macOS cannot say how long the Mac has been idle: nothing starts, urgent or not (the card says so).
-                return
-            if idle < config.idle_minutes * 60.0:
-                todo = await self._urgent_todo(config.attempts)
-            else:
-                look_ready = True
-                await self._review_if_due(now)
-                todo = await self._next(config.attempts)
+            return "urgent"
+        # macOS cannot say how long the Mac has been idle: nothing starts, urgent or not (the card says so).
+        return _idle_mode(await asyncio.to_thread(self._idle), config.idle_minutes)
 
+    async def _run_idle(self, state: InitiativeState, now: float, config: InitiativeConfig) -> None:
+        """Start the next thing on the list while the Mac is idle, or look for work when none is due."""
+        await self._review_if_due(now)
+        todo: TodoRecord | None = await self._next(config.attempts)
         if todo is not None:
             await self._do(todo)
-        elif look_ready and (state.looked_at is None or now - state.looked_at >= config.look_every_hours * 3600.0):
+        elif _look_is_due(state.looked_at, now, config.look_every_hours):
             await self._look(state, now)
 
     async def _urgent_todo(self, attempts: int) -> TodoRecord | None:
