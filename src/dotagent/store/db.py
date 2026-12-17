@@ -471,6 +471,60 @@ _WRITES_DONE: str = (
     " AND json_extract(data, '$.tool') IN (?, ?) AND json_extract(data, '$.ok') = 1"
 )
 
+type _ChatFile = tuple[float, str, Literal["attachment", "made"], str, str, str | None]
+
+
+def _completed_writes(rows: Sequence[aiosqlite.Row]) -> dict[tuple[str, str], float]:
+    """The time each succeeded write in ``rows`` finished, keyed by ``(run_id, call_id)``."""
+    return {(str(row["run_id"]), str(row["call_id"])): float(row["ts"]) for row in rows}
+
+
+def _matching_chat_files(
+    attached: Sequence[aiosqlite.Row],
+    calls: Sequence[aiosqlite.Row],
+    done: dict[tuple[str, str], float],
+    terms: Sequence[str],
+) -> list[_ChatFile]:
+    """The attached and written files whose name is not empty and whose folded path holds every word of ``terms``,
+    newest first; a write is kept once ``done`` holds its result's time."""
+    files: list[_ChatFile] = [
+        (
+            float(row["ts"]),
+            str(row["run_id"]),
+            "attachment",
+            str(row["name"] or ""),
+            str(row["name"] or ""),
+            str(row["attachment_id"] or "") or None,
+        )
+        for row in attached
+    ]
+    for row in calls:
+        at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
+        if at is not None:
+            path: str = str(row["path"])
+            files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
+    files.sort(key=lambda file: file[0], reverse=True)
+    return [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
+
+
+def _chat_file_hits(matching: Sequence[_ChatFile], roots: dict[str, tuple[str, str]], limit: int) -> list[FileHit]:
+    """At most ``limit`` file hits from ``matching`` (already newest first), each under the chat of its run's root in
+    ``roots`` and once per ``(thread_id, kind, path)``; a file whose run has no root is left out."""
+    found: dict[tuple[str, str, str], FileHit] = {}
+    for at, run_id, kind, name, path, attachment_id in matching:
+        root: tuple[str, str] | None = roots.get(run_id)
+        if root is None:
+            continue
+        key: tuple[str, str, str] = (root[1], kind, path)
+        if key in found:
+            continue
+        found[key] = FileHit(
+            thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
+        )
+        if len(found) >= limit:
+            break
+    return list(found.values())
+
 
 def _prepare_dirs(database: Path, image_dir: Path) -> None:
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -3982,49 +4036,27 @@ class Store:
         that a search costs the same on a store of years (item 2039: 24 s before on 2.4 million events, 0.1 s since)."""
         if not terms:
             return []
+        attached: list[aiosqlite.Row] = await self._recent_attached_files()
+        calls, done = await self._recent_write_calls()
+        matching: list[_ChatFile] = _matching_chat_files(attached, calls, done, terms)
+        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
+        return _chat_file_hits(matching, roots, limit)
+
+    async def _recent_attached_files(self) -> list[aiosqlite.Row]:
+        """The newest ``attachments`` and ``steer`` file rows within :data:`_FILE_ATTACHMENTS_READ` of each kind."""
         attached: list[aiosqlite.Row] = []
         for kind in ("attachments", "steer"):
             attached.extend(await self._all(_ATTACHED_FILES, (kind, _FILE_ATTACHMENTS_READ)))
+        return attached
+
+    async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], float]]:
+        """The newest write calls within :data:`_FILE_CALLS_READ` and the time each succeeded call finished."""
         calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ, *_WRITING_TOOLS))
-        done: dict[tuple[str, str], float] = {}
-        if calls:
-            since: float = min(float(row["ts"]) for row in calls)
-            for row in await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS)):
-                done[(str(row["run_id"]), str(row["call_id"]))] = float(row["ts"])
-        # (time, run, kind, name, path, attachment id), newest first; a write once its result said it did its job.
-        files: list[tuple[float, str, Literal["attachment", "made"], str, str, str | None]] = [
-            (
-                float(row["ts"]),
-                str(row["run_id"]),
-                "attachment",
-                str(row["name"] or ""),
-                str(row["name"] or ""),
-                str(row["attachment_id"] or "") or None,
-            )
-            for row in attached
-        ]
-        for row in calls:
-            at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
-            if at is not None:
-                path: str = str(row["path"])
-                files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
-        files.sort(key=lambda file: file[0], reverse=True)
-        matching = [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
-        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
-        found: dict[tuple[str, str, str], FileHit] = {}
-        for at, run_id, kind, name, path, attachment_id in matching:
-            root: tuple[str, str] | None = roots.get(run_id)
-            if root is None:
-                continue
-            key: tuple[str, str, str] = (root[1], kind, path)
-            if key in found:
-                continue
-            found[key] = FileHit(
-                thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
-            )
-            if len(found) >= limit:
-                break
-        return list(found.values())
+        if not calls:
+            return [], {}
+        since: float = min(float(row["ts"]) for row in calls)
+        rows: list[aiosqlite.Row] = await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS))
+        return calls, _completed_writes(rows)
 
     async def _run_roots(self, run_ids: set[str]) -> dict[str, tuple[str, str]]:
         """The run at the root of each run's line of helpers and its chat, ``(root id, thread id)`` by run id, read up
