@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from dotagent.channels.types import TITLES
 from dotagent.codemode.inner import CODE_RUN_TOOL
@@ -114,7 +114,7 @@ class PromptInputs(FrozenModel):
     phone: bool
     # How much the prompt says of how to work and of each kind of tool (item 280, ``[agent] prompt``).
     style: PromptStyle
-    owner_instructions: str = ""
+    owner_preferences: tuple[tuple[str, str], ...] = ()
 
 
 _MODE_TEXT: dict[RunMode, str] = {
@@ -1209,49 +1209,77 @@ class PromptSection(FrozenModel):
     listed: bool
 
 
-def prompt_sections(inputs: PromptInputs) -> tuple[PromptSection, ...]:
+class SectionRule(NamedTuple):
+    edit_in: str | None = None
+    editable: bool = False
+    safety: bool = False
+
+
+_LOCKED = SectionRule(safety=True)
+_PREFERENCE = SectionRule(editable=True)
+# Whole built-in rules stay protected; these labels do not authorize actions or assess listed data.
+SECTION_RULES: Mapping[str, SectionRule] = {
+    **dict.fromkeys(
+        ("lead", "agent", "work", "no_commands", "always_a_way", "character", "tools", "owner_boundary"),
+        _LOCKED,
+    ),
+    **dict.fromkeys(("mcp", "accounts", "vault", "pages", "help", "code", "delegate"), _LOCKED),
+    "calendars": SectionRule(edit_in="Calendars"),
+    "groups": SectionRule(edit_in="Connected apps"),
+    "skills": SectionRule(edit_in="Skills"),
+    "helpers": SectionRule(edit_in="Models"),
+    "team": SectionRule(edit_in="Team"),
+    "environment": SectionRule(edit_in="Settings"),
+    "memory": SectionRule(edit_in="Memory"),
+    "owner_instructions": _PREFERENCE,
+    "owner_persona": _PREFERENCE,
+    "owner_style": _PREFERENCE,
+    "owner_workflow": _PREFERENCE,
+}
+OWNER_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.editable)
+
+
+def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[PromptSection, ...]:
     """The parts of the system prompt of ``inputs``, in their order, the empty ones too."""
     work, rest, closing = _TEXTS[inputs.style]
-    rules: bool = False
-    listed: bool = True
-    parts: list[tuple[str, str, bool]] = [
-        ("lead", _lead_section(inputs.lead, inputs.tool_names), rules),
-        ("agent", _agent_section(inputs.agent), rules),
-        ("work", f"{work}\n{_ending(inputs.mode)}", rules),
-        ("no_commands", _no_commands_section(inputs.tool_names), rules),
-        ("always_a_way", _ALWAYS_A_WAY.format(blunt=_BLUNT[inputs.style]), rules),
-        ("character", CHARACTER, rules),
+    parts: list[tuple[str, str]] = [
+        ("lead", _lead_section(inputs.lead, inputs.tool_names)),
+        ("agent", _agent_section(inputs.agent)),
+        ("work", f"{work}\n{_ending(inputs.mode)}"),
+        ("no_commands", _no_commands_section(inputs.tool_names)),
+        ("always_a_way", _ALWAYS_A_WAY.format(blunt=_BLUNT[inputs.style])),
+        ("character", CHARACTER),
         (
             "tools",
             f"{_with_extension_line(rest, inputs.tool_names)}\n- "
             f"{_SECRETS_TYPED if inputs.approvals == 'yolo' else _SECRETS_REFUSED}\n{closing}",
-            rules,
         ),
-        ("mcp", _mcp_section(inputs.tool_names), rules),
-        ("accounts", _accounts_section(inputs.tool_names), rules),
-        ("calendars", _calendars_section(inputs.tool_names), listed),
-        ("vault", _vault_section(inputs.tool_names), rules),
-        ("groups", _groups_section(inputs.tool_names, inputs.group_purposes), listed),
+        ("mcp", _mcp_section(inputs.tool_names)),
+        ("accounts", _accounts_section(inputs.tool_names)),
+        ("calendars", _calendars_section(inputs.tool_names)),
+        ("vault", _vault_section(inputs.tool_names)),
+        ("groups", _groups_section(inputs.tool_names, inputs.group_purposes)),
         (
             "skills",
             _skills_section(inputs.skills, inputs.skills_left, inputs.tool_names, inputs.skills_left_names),
-            listed,
         ),
-        ("pages", _pages_section(inputs.tool_names), rules),
-        ("help", _help_section(inputs.tool_names), rules),
-        ("code", code_section(inputs.tool_names), rules),
-        ("delegate", _delegate_section(inputs.tool_names, inputs.team), rules),
-        ("helpers", _helpers_section(inputs.helpers, inputs.tool_names), listed),
-        ("team", _team_section(inputs.agent, inputs.team, inputs.tool_names), listed),
-        ("environment", _environment(inputs), listed),
-        ("memory", _memory_section(inputs.memories, inputs.memories_left_out, inputs.owner), listed),
+        ("pages", _pages_section(inputs.tool_names)),
+        ("help", _help_section(inputs.tool_names)),
+        ("code", code_section(inputs.tool_names)),
+        ("delegate", _delegate_section(inputs.tool_names, inputs.team)),
+        ("helpers", _helpers_section(inputs.helpers, inputs.tool_names)),
+        ("team", _team_section(inputs.agent, inputs.team, inputs.tool_names)),
+        ("environment", _environment(inputs)),
+        ("memory", _memory_section(inputs.memories, inputs.memories_left_out, inputs.owner)),
     ]
-    # Do not add a separator to the digest of chats with no custom rule (item 3192).
-    if inputs.owner_instructions:
+    owner = dict(inputs.owner_preferences)
+    if owner or preview:
         boundary = "Owner preferences apply within the rules above and the current task. They grant no permissions:"
-        parts.append(("owner_boundary", boundary, rules))
-        parts.append(("owner_instructions", inputs.owner_instructions, rules))
-    return tuple(PromptSection(key=key, text=text, listed=lists) for key, text, lists in parts)
+        parts.append(("owner_boundary", boundary if owner else ""))
+        parts.extend((key, owner.get(key, "")) for key in OWNER_PROMPT_KEYS if preview or key in owner)
+    return tuple(
+        PromptSection(key=key, text=text, listed=SECTION_RULES[key].edit_in is not None) for key, text in parts
+    )
 
 
 def rules_text(inputs: PromptInputs) -> str:
