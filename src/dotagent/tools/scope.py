@@ -194,98 +194,151 @@ def _shown(scope: ReconScope) -> str:
     return f"{scope.program}{page}: {hosts}{rules}"
 
 
+def _classify_scope_add(args: ScopeAddArgs, ctx: ToolContext) -> ActionInfo:
+    hosts: str = ", ".join(normal_host(host) for host in args.hosts)
+    stripped_url: str = args.source_url.strip()
+    source: str = f" from {stripped_url}" if stripped_url else " from the owner's words"
+    summary: str = f"Add to the scope of {args.program.strip()}: {hosts}{source}"
+    return ActionInfo(
+        tool=SCOPE_ADD_TOOL,
+        kind="meta",
+        risk="low",
+        summary=truncate_middle(summary, 600),
+        target="scopes",
+        flags=_SHAPES_LATER_RUNS,
+    )
+
+
+def _normal_hosts(raw_hosts: list[str]) -> tuple[str, ...]:
+    """Normalized, deduplicated non-blank hosts in the order given."""
+    return tuple(dict.fromkeys(normal_host(host) for host in raw_hosts if host.strip()))
+
+
+def _refusal_result(problems: tuple[str, ...]) -> ToolResult:
+    """Refusal result listing every host problem when any host may not be added."""
+    return refuse(
+        "Not added; nothing was written:\n- "
+        + "\n- ".join(problems)
+        + "\nA host is added only when the program's scope page you read with web_fetch (a bug bounty "
+        "platform's, or one served from the host itself or a name above it) or the owner's own words name it."
+    )
+
+
+def _host_problems(
+    hosts: tuple[str, ...],
+    own_names: tuple[str, ...],
+    owner_words: str,
+    source: ReadDocument | None,
+    platforms: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Every reason a host of ``hosts`` may not be added: refusals, grounding, and twin names."""
+    refused: tuple[str, ...] = tuple(
+        f"{host}: {why}" for host in hosts if (why := refusal_of(host, own_names)) is not None
+    )
+    allowed: tuple[str, ...] = tuple(host for host in hosts if refusal_of(host, own_names) is None)
+    return (
+        *refused,
+        *_ungrounded(allowed, owner_words, source, platforms),
+        *_same_name(allowed, owner_words, source, platforms),
+    )
+
+
+def _checked_source(args: ScopeAddArgs, ctx: ToolContext, hosts: tuple[str, ...]) -> ReadDocument | ToolResult | None:
+    """Verify ``source_url`` and every host in ``hosts``, or return the error result."""
+    own: tuple[str, ...] = mac_names()
+    source: ReadDocument | str | None = _source(args, ctx)
+    if isinstance(source, str):
+        return fail(f"Not added. {source}")
+    platforms: tuple[str, ...] = ctx.runtime.config.recon.scope_platforms
+    try:
+        problems: tuple[str, ...] = _host_problems(hosts, own, ctx.user_text(), source, platforms)
+    except scopes.ScopesFileError as exc:
+        return fail(f"Not added: {exc.message}")
+    if problems:
+        return _refusal_result(problems)
+    return source
+
+
+def _scope_entry(args: ScopeAddArgs, hosts: tuple[str, ...], url: str, run_id: str) -> ReconScope | ToolResult:
+    """Build the :class:`ReconScope` to merge, or a :func:`fail` result when validation fails."""
+    try:
+        return ReconScope(
+            program=args.program.strip(),
+            hosts=hosts,
+            url=truncate_middle(url, 300),
+            note=args.note.strip(),
+            source_run=run_id,
+        )
+    except ValidationError as exc:
+        problems_text: str = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()
+        )
+        return fail(f"Not added: {problems_text}")
+
+
+def _added_event(change: scopes.Merged, url: str) -> JsonObject:
+    """Payload for :data:`SCOPE_ADDED_EVENT` when ``change`` added hosts."""
+    added: list[JsonValue] = list(change.added)
+    return {
+        "program": change.scope.program,
+        "hosts": added,
+        "url": url,
+        "note": change.scope.note,
+        "created": change.created,
+    }
+
+
+def _added_text(change: scopes.Merged, owner_words: str) -> str:
+    """Confirmation message after merging ``change`` into the scope store."""
+    verb: str = "Registered" if change.created else "Updated"
+    news: str = ", ".join(change.added) if change.added else "none (it held every host already)"
+    # Which of the words opened a host by its name (item 2237): the owner sees what his own words ground, beside a
+    # page's host written whole.
+    named: tuple[str, ...] = tuple(
+        f"{registrable_label(host)} → {host}"
+        for host in change.added
+        if registrable_label(host) is not None
+        and not grounded_in(host, owner_words)
+        and grounded_in(host, owner_words, by_label=True)
+    )
+    by_name: str = f"\nYour words opened them by name: {', '.join(named)}." if named else ""
+    return (
+        f"{verb} the scope: {_shown(change.scope)}\nNew hosts: {news}.{by_name}\nrecon's port scan and "
+        "security_scan now run on these hosts, and every report names the program. Keep to its rules."
+    )
+
+
+def _added_result(change: scopes.Merged, owner_words: str, run_id: str) -> ToolResult:
+    """Return the confirmation result, fenced and marked untrusted when an earlier run wrote it."""
+    text: str = _added_text(change, owner_words)
+    if not change.earlier_run or change.earlier_run == run_id:
+        return ok(text)
+    # The held program, page and rules are another run's words (perhaps copied from a page it read): fenced, as in
+    # scope_list, and this run is marked as having read outside content.
+    return mark_untrusted(ok(fenced("scope_add", text, secrets.token_hex(8))))
+
+
+async def _run_scope_add(args: ScopeAddArgs, ctx: ToolContext) -> ToolResult:
+    hosts: tuple[str, ...] = _normal_hosts(args.hosts)
+    if not hosts:
+        return fail("Not added: no host was named.")
+    source: ReadDocument | ToolResult | None = _checked_source(args, ctx, hosts)
+    if isinstance(source, ToolResult):
+        return source
+    url: str = source.document.url if source is not None else ""
+    entry: ReconScope | ToolResult = _scope_entry(args, hosts, url, ctx.run_id)
+    if isinstance(entry, ToolResult):
+        return entry
+    try:
+        change: scopes.Merged = await asyncio.to_thread(scopes.merge_scope, entry)
+    except scopes.ScopesFileError as exc:
+        return fail(f"Not added: {exc.message}")
+    if change.added:
+        await ctx.runtime.bus.emit(ctx.run_id, SCOPE_ADDED_EVENT, _added_event(change, url), True)
+    return _added_result(change, ctx.user_text(), ctx.run_id)
+
+
 def build_scope_add_tool() -> RegisteredTool:
-    def classify(args: ScopeAddArgs, ctx: ToolContext) -> ActionInfo:
-        hosts: str = ", ".join(normal_host(host) for host in args.hosts)
-        source: str = f" from {args.source_url.strip()}" if args.source_url.strip() else " from the owner's words"
-        return ActionInfo(
-            tool=SCOPE_ADD_TOOL,
-            kind="meta",
-            risk="low",
-            summary=truncate_middle(f"Add to the scope of {args.program.strip()}: {hosts}{source}", 600),
-            target="scopes",
-            flags=_SHAPES_LATER_RUNS,
-        )
-
-    async def run(args: ScopeAddArgs, ctx: ToolContext) -> ToolResult:
-        hosts: tuple[str, ...] = tuple(dict.fromkeys(normal_host(host) for host in args.hosts if host.strip()))
-        if not hosts:
-            return fail("Not added: no host was named.")
-        own: tuple[str, ...] = mac_names()
-        refused: list[str] = [f"{host}: {why}" for host in hosts if (why := refusal_of(host, own)) is not None]
-        source: ReadDocument | str | None = _source(args, ctx)
-        if isinstance(source, str):
-            return fail(f"Not added. {source}")
-        platforms: tuple[str, ...] = ctx.runtime.config.recon.scope_platforms
-        try:
-            problems: tuple[str, ...] = (
-                *refused,
-                *_ungrounded(
-                    tuple(host for host in hosts if refusal_of(host, own) is None), ctx.user_text(), source, platforms
-                ),
-                *_same_name(
-                    tuple(host for host in hosts if refusal_of(host, own) is None), ctx.user_text(), source, platforms
-                ),
-            )
-        except scopes.ScopesFileError as exc:
-            return fail(f"Not added: {exc.message}")
-        if problems:
-            return refuse(
-                "Not added; nothing was written:\n- "
-                + "\n- ".join(problems)
-                + "\nA host is added only when the program's scope page you read with web_fetch (a bug bounty "
-                "platform's, or one served from the host itself or a name above it) or the owner's own words name it."
-            )
-        url: str = source.document.url if source is not None else ""
-        try:
-            entry: ReconScope = ReconScope(
-                program=args.program.strip(),
-                hosts=hosts,
-                url=truncate_middle(url, 300),
-                note=args.note.strip(),
-                source_run=ctx.run_id,
-            )
-        except ValidationError as exc:
-            problems_text: str = "; ".join(
-                f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()
-            )
-            return fail(f"Not added: {problems_text}")
-        try:
-            change: scopes.Merged = await asyncio.to_thread(scopes.merge_scope, entry)
-        except scopes.ScopesFileError as exc:
-            return fail(f"Not added: {exc.message}")
-        added: list[JsonValue] = list(change.added)
-        data: JsonObject = {
-            "program": change.scope.program,
-            "hosts": added,
-            "url": url,
-            "note": change.scope.note,
-            "created": change.created,
-        }
-        if change.added:
-            await ctx.runtime.bus.emit(ctx.run_id, SCOPE_ADDED_EVENT, data, True)
-        verb: str = "Registered" if change.created else "Updated"
-        news: str = ", ".join(change.added) if change.added else "none (it held every host already)"
-        # Which of the words opened a host by its name (item 2237): the owner sees what his own words ground, beside a
-        # page's host written whole.
-        named: tuple[str, ...] = tuple(
-            f"{registrable_label(host)} → {host}"
-            for host in change.added
-            if registrable_label(host) is not None
-            and not grounded_in(host, ctx.user_text())
-            and grounded_in(host, ctx.user_text(), by_label=True)
-        )
-        by_name: str = f"\nYour words opened them by name: {', '.join(named)}." if named else ""
-        text: str = (
-            f"{verb} the scope: {_shown(change.scope)}\nNew hosts: {news}.{by_name}\nrecon's port scan and "
-            "security_scan now run on these hosts, and every report names the program. Keep to its rules."
-        )
-        if not change.earlier_run or change.earlier_run == ctx.run_id:
-            return ok(text)
-        # The held program, page and rules are another run's words (perhaps copied from a page it read): fenced, as in
-        # scope_list, and this run is marked as having read outside content.
-        return mark_untrusted(ok(fenced("scope_add", text, secrets.token_hex(8))))
-
     return make_tool(
         name=SCOPE_ADD_TOOL,
         description=(
@@ -296,8 +349,8 @@ def build_scope_add_tool() -> RegisteredTool:
         modes=ACTING_MODES,
         parallel_safe=False,
         timeout_s=_TIMEOUT_S,
-        classify=classify,
-        run=run,
+        classify=_classify_scope_add,
+        run=_run_scope_add,
     )
 
 

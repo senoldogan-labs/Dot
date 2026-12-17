@@ -176,3 +176,23 @@ def test_render_helpers_handle_blank_pieces_and_stray_closing_links() -> None:
         web_text._Token("text", "ok"),
     )
     assert web_text._render(tokens) == "ok"
+
+
+def test_close_helpers_handle_stray_and_nested_closing_tags() -> None:
+    assert web_text._close_break("h3") == 2
+    assert web_text._close_break("p") == 2
+    assert web_text._close_break("div") == 1
+    assert web_text._close_break("tr") == 1
+    assert web_text._close_break("li") == 1
+    assert web_text._close_break("ul") == 1
+    assert web_text._close_break("ol") == 1
+    assert web_text._close_break("span") == 0
+    assert web_text._close_code("pre", 0) == (0, None, 0)
+    assert web_text._close_code("pre", 2) == (1, web_text._Token("raw", "\n```"), 2)
+    assert web_text._close_code("code", 1) == (1, None, 0)
+    assert web_text._close_code("code", 0) == (0, web_text._Token("text", "`"), 0)
+    first = html_to_text("<title>First</title><title>Second</title></ul></pre></a></title>", _BASE)
+    assert first.title == "First"
+    assert first.text == "Second"
+    second = html_to_text("<pre><code>inside</code></pre><p><code>inline</code> <a href='#skip'>plain</a></p>", _BASE)
+    assert second.text == "```\ninside\n```\n\n`inline` plain"
