@@ -37,6 +37,7 @@ from dotagent.agent.lanes import ChatTask
 from dotagent.agent.manager import RunManager
 from dotagent.agent.pages import PAGE_EVENT
 from dotagent.core.errors import DotError, InvalidValueError, NotFoundError
+from dotagent.core.first_word import FIRST_DELTA_SENT, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
@@ -671,12 +672,19 @@ async def _legacy_join(store: Store, thread_id: str, family: set[str], event: Ev
     return True
 
 
+def _delta_sent(event: EventRecord | None) -> None:
+    """Mark the first delta of ``event``'s run as sent on the stream (item 3257)."""
+    if event is not None and event.kind == DELTA_EVENT:
+        mark_run(event.run_id, FIRST_DELTA_SENT)
+
+
 async def _stored_frames(store: Store, runs: set[str], sent: SentEvents) -> bytes:
     fresh: list[EventRecord] = [
         event for event in await stored_events(store, runs, 0, sent.newest) if event.id not in sent
     ]
     for event in fresh:
         sent.add(event)
+        _delta_sent(event)
     return b"".join(encode_event(event) for event in fresh)
 
 
@@ -700,8 +708,12 @@ class _HeldDelta:
 
 
 def _held_prefix(held: _HeldDelta | None) -> bytes:
-    """The frame of ``held`` when another frame flushes it, or empty bytes when nothing is held."""
-    return b"" if held is None else encode_event(held.event)
+    """The frame of ``held`` when another frame flushes it, or empty bytes when nothing is held. A flushed delta is
+    the first one of its run sent on the stream when none went before (item 3257)."""
+    if held is None:
+        return b""
+    _delta_sent(held.event)
+    return encode_event(held.event)
 
 
 def _next_wait(
@@ -723,7 +735,7 @@ def _idle_frame(held: _HeldDelta | None) -> tuple[bytes, bool]:
     """The frame sent when a wait expires (the held delta, else a keepalive) and whether a flush keepalive is owed."""
     if held is None:
         return KEEPALIVE, False
-    return encode_event(held.event), True
+    return _held_prefix(held), True
 
 
 def _thread_changed_frame(held: _HeldDelta | None, incoming: EventRecord) -> tuple[bytes, bool]:
@@ -739,7 +751,7 @@ def _live_frame(held: _HeldDelta | None, incoming: EventRecord, now: float) -> t
         if joined is not None:
             return None, _HeldDelta(joined, held.since)
     if incoming.id <= 0 and incoming.kind == DELTA_EVENT:
-        frame: bytes | None = None if held is None else encode_event(held.event)
+        frame: bytes | None = None if held is None else _held_prefix(held)
         return frame, _HeldDelta(incoming, now)
     return _held_prefix(held) + encode_event(incoming), None
 

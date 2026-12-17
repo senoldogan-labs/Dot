@@ -4,8 +4,9 @@ pinned, merged notes taken apart and the notes proposed to be forgotten, decided
 import contextlib
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
+from functools import partial
 
 from dotagent.cli_commands import (
     Command,
@@ -254,32 +255,62 @@ async def cmd_memory_reindex(command: MemoryReindexCommand) -> int:
     return 0
 
 
-async def dispatch(command: Command) -> int:
-    """Carry out one of this module's commands."""
+type _CommandRunner = Callable[[], Awaitable[int]]
+
+
+def _note_runner(command: Command) -> _CommandRunner | None:
+    """The runner for listing, saving, searching or re-embedding notes, or ``None`` for another command."""
     match command:
         case MemoryListCommand():
-            return await cmd_memory_list(command)
+            return partial(cmd_memory_list, command)
         case MemoryAddCommand():
-            return await cmd_memory_add(command)
+            return partial(cmd_memory_add, command)
         case MemorySearchCommand():
-            return await cmd_memory_search(command)
-        case MemoryForgetCommand():
-            return await cmd_memory_forget(command)
-        case MemoryProposalsCommand():
-            return await cmd_memory_proposals(command)
-        case MemoryKeepCommand():
-            return await cmd_memory_keep(command)
-        case MemoryTrashCommand():
-            return await cmd_memory_trash(command)
-        case MemoryRestoreCommand():
-            return await cmd_memory_restore(command)
-        case MemoryPurgeCommand():
-            return await cmd_memory_purge(command)
-        case MemoryPinCommand():
-            return await cmd_memory_pin(command)
-        case MemoryUnmergeCommand():
-            return await cmd_memory_unmerge(command)
+            return partial(cmd_memory_search, command)
         case MemoryReindexCommand():
-            return await cmd_memory_reindex(command)
+            return partial(cmd_memory_reindex, command)
         case _:
-            raise InvalidValueError("not a command of this module", {"name": command.name})
+            return None
+
+
+def _lifecycle_runner(command: Command) -> _CommandRunner | None:
+    """The runner for forgetting, listing resting proposals, keeping or pinning notes, or ``None``."""
+    match command:
+        case MemoryForgetCommand():
+            return partial(cmd_memory_forget, command)
+        case MemoryProposalsCommand():
+            return partial(cmd_memory_proposals, command)
+        case MemoryKeepCommand():
+            return partial(cmd_memory_keep, command)
+        case MemoryPinCommand():
+            return partial(cmd_memory_pin, command)
+        case _:
+            return None
+
+
+def _trash_runner(command: Command) -> _CommandRunner | None:
+    """The runner for listing the trash, restoring, purging or taking back a merge, or ``None``."""
+    match command:
+        case MemoryTrashCommand():
+            return partial(cmd_memory_trash, command)
+        case MemoryRestoreCommand():
+            return partial(cmd_memory_restore, command)
+        case MemoryPurgeCommand():
+            return partial(cmd_memory_purge, command)
+        case MemoryUnmergeCommand():
+            return partial(cmd_memory_unmerge, command)
+        case _:
+            return None
+
+
+def _command_runner(command: Command) -> _CommandRunner:
+    """Select the bound command handler for ``command``, or refuse a command of another module."""
+    runner: _CommandRunner | None = _note_runner(command) or _lifecycle_runner(command) or _trash_runner(command)
+    if runner is None:
+        raise InvalidValueError("not a command of this module", {"name": command.name})
+    return runner
+
+
+async def dispatch(command: Command) -> int:
+    """Carry out one of this module's commands."""
+    return await _command_runner(command)()

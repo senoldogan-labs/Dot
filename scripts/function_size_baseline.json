@@ -27,13 +27,13 @@
     {
       "file": "src/dotagent/server/routes_system.py",
       "name": "system_router",
-      "lines": 573,
+      "lines": 423,
       "statements": 6
     },
     {
       "file": "src/dotagent/server/routes_mcp.py",
       "name": "mcp_router",
-      "lines": 555,
+      "lines": 459,
       "statements": 7
     },
     {
@@ -69,7 +69,7 @@
     {
       "file": "src/dotagent/server/routes_phone.py",
       "name": "phone_router",
-      "lines": 253,
+      "lines": 179,
       "statements": 5
     },
     {

@@ -21,6 +21,8 @@ from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import AddedServer
 from dotagent.importers import ImportInto, apply_import, inspect_import, render_import
 from dotagent.importers.json5 import Json5Error, loads
+from dotagent.importers.read import _already_planned, _build_server, _endpoint, _prepare_server, _server_entry
+from dotagent.importers.types import ImportProblem, PlannedServer
 from dotagent.mcp.connected import read_connected
 from dotagent.secrets import parse_env_file
 from dotagent.store.db import Store
@@ -510,3 +512,37 @@ def test_a_secret_beside_a_variable_leaves_the_server_out_and_each_variable_is_n
     assert outcome.plan.server_named("mixed").refusal is not None
     assert SECRET not in outcome.model_dump_json()
     assert {secret.env_name for secret in outcome.plan.secrets} == {"MCP_TWO_FIRST", "MCP_TWO_SECOND"}
+
+
+def test_server_helpers_cover_entries_endpoints_oauth_warnings_and_config_refusals() -> None:
+    assert _server_entry("notes", "bad") == ImportProblem(path="notes", reason="cannot be read as it is written")
+    checked = _server_entry("Notes_App", {"command": "npx", 1: "ignored"})
+    assert checked == ("notes-app", {"command": "npx"})
+    bad_cmd = _endpoint("notes", {"command": "FOO=1"})
+    assert isinstance(bad_cmd, PlannedServer) and bad_cmd.runs_command is True
+    assert bad_cmd.refusal == "its command is not a program Dot can name"
+    bad_url = _endpoint("docs", {"url": "https:///mcp"})
+    assert isinstance(bad_url, PlannedServer) and bad_url.runs_command is False
+    assert bad_url.refusal == "its URL names no host"
+    cmd_end = _endpoint("notes", {"command": "npx"})
+    url_end = _endpoint("docs", {"url": "https://example.com/a b"})
+    assert not isinstance(cmd_end, PlannedServer) and not isinstance(url_end, PlannedServer)
+    assert _already_planned("notes", cmd_end).enabled is False
+    assert _already_planned("docs", url_end).enabled is True
+    used_before = frozenset({"MCP_DOCS_CLIENT_ID"})
+    entry: dict[str, object] = {
+        "url": "https://example.com/a b",
+        "transport": "sse",
+        "enabled": False,
+        "oauth": {"client_id": SECRET, "client_secret": "prefix-${OTHER}"},
+    }
+    prepared, used_after = _prepare_server("docs", url_end, entry, {}, used_before)
+    assert used_before == frozenset({"MCP_DOCS_CLIENT_ID"})
+    assert "MCP_DOCS_CLIENT_ID_2" in used_after
+    assert not isinstance(prepared, PlannedServer)
+    assert prepared.held == ()
+    assert prepared.transport == "sse" and prepared.enabled is False
+    assert prepared.warnings == ("its sign-in client was not copied; enter it on the Mac",)
+    refused_plan, write = _build_server("docs", url_end, prepared)
+    assert write is None
+    assert refused_plan.refusal == "Dot cannot keep it as it is written"
