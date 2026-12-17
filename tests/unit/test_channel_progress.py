@@ -4,6 +4,7 @@ to a message: item 918 made them plain for a phone) with the time given by the t
 
 import pytest
 
+from dotagent.channels import progress as channel_progress
 from dotagent.channels.progress import (
     APART_S,
     DETAIL_CHARS,
@@ -260,3 +261,29 @@ def test_the_limits_can_be_given_other_values() -> None:
     assert progress.message(2.9) is None and progress.message(3.0) == "Working for 3 s:\n$ b"
     progress.step("$ c")
     assert progress.due_at() is None
+
+
+def test_step_words_pure_helpers_cover_bare_details_unknown_actions_and_safari() -> None:
+    assert channel_progress._page_key("web_fetch", {"mode": "crawl"}) == "crawled_site"
+    assert channel_progress._page_key("web_fetch", {"mode": "text"}) == "read_page"
+    assert channel_progress._page_key("browser_new_tab", {}) == "opened_page"
+    assert channel_progress._page_key("shell", {}) is None
+    assert channel_progress._detail_step("web_search", {}, channel_progress.ENGLISH) == "searched the web"
+    assert channel_progress._detail_step("web_search", {"query": "   "}, channel_progress.ENGLISH) == "searched the web"
+    assert (
+        channel_progress._detail_step("delegate", {"goal": 42}, channel_progress.ENGLISH) == "handed work to a helper"
+    )
+    assert channel_progress._detail_step("skill", {}, channel_progress.ENGLISH) == "used a skill"
+    assert channel_progress._detail_step("shell", {}, channel_progress.ENGLISH) is None
+    assert channel_progress._memory_step({"action": "other"}, channel_progress.ENGLISH) == "used memory"
+    assert channel_progress._memory_step({"action": 1}, channel_progress.ENGLISH) == "used memory"
+    assert channel_progress._plain_key("terminal_send") == "ran_command"
+    assert channel_progress._plain_key("browser_snapshot") == "browser_snapshot"
+    assert channel_progress._plain_key("safari_act") == "used_browser"
+    assert channel_progress._plain_key("desktop_click") == "used_desktop"
+    assert channel_progress._plain_key("custom_tool") is None
+    assert step_words("safari_act", {}) == "used the browser"
+    assert step_words("browser_new_tab", {"url": "https://example.com/a"}) == "opened a page: example.com"
+    assert step_words("web_search", {}) == "searched the web"
+    assert step_words("delegate", {}) == "handed work to a helper"
+    assert step_words("skill", {}) == "used a skill"
