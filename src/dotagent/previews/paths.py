@@ -18,6 +18,7 @@ Only documents open in their application (``OPENED_SUFFIXES``): a script, a page
 
 import os
 from collections import deque
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -135,6 +136,75 @@ def _named(raw: str, home: Path, workspace: Path) -> Path:
     return path if path.is_absolute() else _in_workspace(raw, workspace)
 
 
+def _workspace_parts(raw: str) -> tuple[str, ...]:
+    """The case-folded parts of the relative workspace path ``raw``; ``InvalidValueError`` when ``raw`` climbs out
+    (``..``) or names nothing."""
+    parts: tuple[str, ...] = Path(raw).parts
+    if not parts or ".." in parts:
+        raise InvalidValueError("a path in the workspace names a file in it", {"path": raw})
+    return tuple(part.casefold() for part in parts)
+
+
+def _searched_folder(name: str) -> bool:
+    """Whether the workspace search walks into a folder named ``name``: neither hidden nor in ``_SKIPPED_FOLDERS``."""
+    return not name.startswith(".") and name not in _SKIPPED_FOLDERS
+
+
+def _ends_with_parts(path: Path, wanted: tuple[str, ...]) -> bool:
+    """Whether ``path`` ends with the case-folded ``wanted`` parts, its case aside."""
+    return tuple(part.casefold() for part in path.parts[-len(wanted) :]) == wanted
+
+
+def _matched_file(name: str, path: str, wanted: tuple[str, ...]) -> Path | None:
+    """``Path(path)`` when ``name`` and ``path`` end with the case-folded ``wanted`` parts, else ``None``."""
+    if name.casefold() != wanted[-1]:
+        return None
+    candidate: Path = Path(path)
+    return candidate if _ends_with_parts(candidate, wanted) else None
+
+
+def _folder_entries(folder: Path) -> list[os.DirEntry[str]]:
+    """The entries of ``folder``, or none when the disk will not read it."""
+    try:
+        return list(os.scandir(folder))
+    except OSError as error:
+        log.warning("workspace_folder_unread", folder=str(folder), error=error.strerror)
+        return []
+
+
+def _matching_entries(entries: Sequence[os.DirEntry[str]], wanted: tuple[str, ...]) -> tuple[list[Path], list[Path]]:
+    """The subfolders to walk next and the non-link files ending with ``wanted`` among ``entries``."""
+    folders: list[Path] = []
+    matches: list[Path] = []
+    for entry in entries:
+        # A link is left out: one that leads nowhere, or to a file the panel refuses, would hide a file it shows.
+        if entry.is_symlink():
+            continue
+        if entry.is_dir():
+            if _searched_folder(entry.name):
+                folders.append(Path(entry.path))
+        elif (candidate := _matched_file(entry.name, entry.path, wanted)) is not None:
+            matches.append(candidate)
+    return folders, matches
+
+
+def _search_workspace(raw: str, workspace: Path, wanted: tuple[str, ...]) -> list[Path]:
+    """Every non-link file under ``workspace`` whose path ends with ``wanted``, walked folder by folder from the top up
+    to ``_SEARCHED_ENTRIES`` entries."""
+    found: list[Path] = []
+    seen: int = 0
+    waiting: deque[Path] = deque([workspace])
+    while waiting and seen <= _SEARCHED_ENTRIES:
+        entries: list[os.DirEntry[str]] = _folder_entries(waiting.popleft())
+        seen += len(entries)
+        folders, matches = _matching_entries(entries, wanted)
+        waiting.extend(folders)
+        found.extend(matches)
+    if waiting:
+        log.warning("workspace_search_cut", path=raw, searched=seen, found=len(found))
+    return found
+
+
 def _in_workspace(raw: str, workspace: Path) -> Path:
     """The file of the workspace the relative path ``raw`` names (module docstring): ``workspace / raw`` when it is a
     file, else the newest file (no link) whose path ends with ``raw``'s parts, its case aside. The search goes folder
@@ -142,37 +212,11 @@ def _in_workspace(raw: str, workspace: Path) -> Path:
     ``_SEARCHED_ENTRIES`` there and found none of the agents' own files), past hidden folders and the packages
     and builds of ``_SKIPPED_FOLDERS``. ``NotFoundError`` when there is none; ``InvalidValueError`` for a path that
     climbs out (``..``) or names nothing."""
-    parts: tuple[str, ...] = Path(raw).parts
-    if not parts or ".." in parts:
-        raise InvalidValueError("a path in the workspace names a file in it", {"path": raw})
+    wanted: tuple[str, ...] = _workspace_parts(raw)
     direct: Path = workspace / raw
     if direct.is_file():
         return direct
-    wanted: tuple[str, ...] = tuple(part.casefold() for part in parts)
-    found: list[Path] = []
-    seen: int = 0
-    waiting: deque[Path] = deque([workspace])
-    while waiting and seen <= _SEARCHED_ENTRIES:
-        folder: Path = waiting.popleft()
-        try:
-            entries: list[os.DirEntry[str]] = list(os.scandir(folder))
-        except OSError as error:
-            log.warning("workspace_folder_unread", folder=str(folder), error=error.strerror)
-            continue
-        seen += len(entries)
-        for entry in entries:
-            # A link is left out: one that leads nowhere, or to a file the panel refuses, would hide a file it shows.
-            if entry.is_symlink():
-                continue
-            if entry.is_dir():
-                if not entry.name.startswith(".") and entry.name not in _SKIPPED_FOLDERS:
-                    waiting.append(Path(entry.path))
-            elif entry.name.casefold() == wanted[-1]:
-                candidate: Path = Path(entry.path)
-                if tuple(part.casefold() for part in candidate.parts[-len(wanted) :]) == wanted:
-                    found.append(candidate)
-    if waiting:
-        log.warning("workspace_search_cut", path=raw, searched=seen, found=len(found))
+    found: list[Path] = _search_workspace(raw, workspace, wanted)
     if not found:
         raise NotFoundError("there is no such file in the workspace", {"path": raw, "workspace": str(workspace)})
     return max(found, key=lambda candidate: candidate.stat().st_mtime_ns)
