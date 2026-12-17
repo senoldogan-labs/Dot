@@ -6,7 +6,6 @@ No network and no model service is used: the scripted model plays the run and an
 """
 
 import asyncio
-import dataclasses
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -26,6 +25,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
+from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL, NOTIFY_TOOL
@@ -105,24 +105,35 @@ async def _play(
     script: Callable[[Path], Sequence[ScriptedTurn]],
 ) -> Played:
     """``goal`` as an unattended run, in a throw-away home, of a model that plays the turns ``script`` makes for the
-    run's workspace. A notification the run shows is kept, not shown on the Mac."""
+    run's workspace. A notification the run shows is the owner's tell (item 3132), kept from the bus: no push or
+    channel is sent from a throw-away home."""
     notified: list[tuple[str, str]] = []
-
-    async def notify(title: str, message: str) -> None:
-        notified.append((title, message))
 
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
         try:
             model: RecordingProvider = RecordingProvider(ScriptedProvider(_PROVIDER, script(runtime.workspace)))
             await runtime.router.register(_PROVIDER, model)
-            manager: RunManager = RunManager(dataclasses.replace(runtime, notify=notify))
+            manager: RunManager = RunManager(runtime)
             try:
-                run: RunRecord = await manager.start(
-                    goal, "task", SCRIPTED_MODEL, None, EVAL_SOURCE, None, None, "standard", None, "ask", goal_mode, ()
-                )
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    record: RunRecord = await manager.wait(run.id)
+                async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as tells:
+                    run: RunRecord = await manager.start(
+                        goal,
+                        "task",
+                        SCRIPTED_MODEL,
+                        None,
+                        EVAL_SOURCE,
+                        None,
+                        None,
+                        "standard",
+                        None,
+                        "ask",
+                        goal_mode,
+                        (),
+                    )
+                    async with asyncio.timeout(_TIME_LIMIT_S):
+                        record: RunRecord = await manager.wait(run.id)
+                    notified.extend((str(tell.data["title"]), str(tell.data["text"])) for tell in tells.waiting())
             finally:
                 await manager.shutdown()
             events: list[EventRecord] = await runtime.store.list_events(run.id, 0, _MAX_EVENTS)
