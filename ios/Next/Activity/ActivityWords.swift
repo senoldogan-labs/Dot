@@ -86,15 +86,17 @@ func daysAtWords(days: String, time: String) -> String {
 /// is said so, not given the card's time.
 func briefLine(_ view: BriefView) -> String {
     guard view.enabled else { return String(localized: "Off", comment: "VoiceOver value of a switch that is off") }
-    if view.custom { return String(localized: "On, at times set on your Mac", comment: "Morning brief: its schedule runs at times the phone cannot show") }
+    if view.custom { return String(localized: "On, at times set on your Mac", comment: "Morning brief and evening check-in: the schedule runs at times the phone cannot show") }
     return daysAtWords(days: view.days, time: view.time)
 }
 
-/// The evening check-in's line.
+/// The evening check-in's line: when it is written, or that it is off; a schedule changed to times the card cannot
+/// show is said so, not given the card's time, as the brief's line does.
 func checkinLine(_ view: CheckinView) -> String {
     guard view.enabled else {
         return String(localized: "Off: what got done, what waits for you and the next step", comment: "Evening check-in: what it writes, while it is off")
     }
+    if view.custom { return String(localized: "On, at times set on your Mac", comment: "Morning brief and evening check-in: the schedule runs at times the phone cannot show") }
     return daysAtWords(days: view.days, time: view.time)
 }
 

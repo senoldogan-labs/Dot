@@ -420,6 +420,7 @@ export const EN_APP = {
   "choicecard.closedBecause": "No longer needed: {reason}",
   "choicecard.expired": "No longer open",
   // checkincard.js
+  "checkincard.onAtTimesThisCard": "On, at times this card cannot show: its schedule in the list above says when",
   "checkincard.offAtTheEndOf": "Off: at the end of the day, what got done, what waits for you and the next step",
   "checkincard.weekdays": "Weekdays",
   "checkincard.everyDay": "Every day",
