@@ -357,3 +357,24 @@ def test_the_pure_checks() -> None:
     assert not grounded_in("nettiauto.com", "Out of scope: nettiauto — do not test.")
     assert not grounded_in("nettiauto.com", "notnettiauto ve nettiauto.evil.net", by_label=True)
     assert not grounded_in("8.8.8.8", "8 numaralı sunucu", by_label=True)
+
+
+def test_the_scope_add_helpers() -> None:
+    assert scope_tool._normal_hosts(["  ", "*.ACME.com.", "acme.com", "api.acme.com"]) == ("acme.com", "api.acme.com")
+    assert scope_tool._normal_hosts(["", "   "]) == ()
+    bad_args = scope_tool.ScopeAddArgs(program="   ", hosts=["acme.com"])
+    bad_entry = scope_tool._scope_entry(bad_args, ("acme.com",), _PAGE, "run_scope")
+    assert isinstance(bad_entry, ToolResult) and bad_entry.is_error
+    assert "Not added: program:" in bad_entry.text
+    long_url: str = "https://hackerone.com/acme/" + "a" * 320
+    good_args = scope_tool.ScopeAddArgs(program="  Acme  ", hosts=["acme.com"], note="  5 req/s  ")
+    entry = scope_tool._scope_entry(good_args, ("acme.com",), long_url, "run_scope")
+    assert isinstance(entry, ReconScope)
+    assert entry.program == "Acme" and entry.note == "5 req/s" and len(entry.url) <= 300
+    unchanged = scopes.Merged(scope=entry, added=(), created=False, earlier_run="run_scope")
+    assert scope_tool._added_event(unchanged, _PAGE)["hosts"] == []
+    same_run = scope_tool._added_result(unchanged, "acme", "run_scope")
+    assert not same_run.untrusted
+    assert "Updated the scope: Acme" in same_run.text
+    assert "New hosts: none (it held every host already)." in same_run.text
+    assert "Your words opened them by name" not in same_run.text
