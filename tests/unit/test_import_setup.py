@@ -572,15 +572,16 @@ def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_err
     identity.write_text("identity note\n", encoding="utf-8")
     broken_soul = workspace / "SOUL.md"
     broken_soul.symlink_to(tmp_path / "missing.md")
-    expected_memory = primary if case_insensitive else legacy
+    # The listing names the spelling the disk holds (item 3390), on either kind of disk.
     assert _workspace_note_files(workspace) == (
-        (expected_memory, "memory"),
+        (legacy, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
     primary.write_text("primary note\n", encoding="utf-8")
+    # A case-insensitive disk writes MEMORY.md into the legacy file, which keeps its spelling.
     assert _workspace_note_files(workspace) == (
-        (primary, "memory"),
+        (legacy if case_insensitive else primary, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
@@ -637,7 +638,9 @@ def test_the_memory_note_keeps_the_spelling_the_disk_holds(tmp_path: Path, monke
         return real_iterdir(self)
 
     monkeypatch.setattr(Path, "iterdir", fail_workspace)
-    assert _workspace_note_files(workspace) == ((legacy, "memory"),)
+    # Without the listing only the probes answer: a case-insensitive disk answers the MEMORY.md probe.
+    probed = workspace / "MEMORY.md" if (workspace / "MEMORY.md").exists() else legacy
+    assert _workspace_note_files(workspace) == ((probed, "memory"),)
     monkeypatch.undo()
     assert _workspace_note_files(workspace) == ((legacy, "memory"),)
     legacy.rename(workspace / "Memory.md")
