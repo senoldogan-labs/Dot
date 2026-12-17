@@ -1228,6 +1228,52 @@ async def test_firings_missed_within_the_grace_collapse_into_the_newest_unsaid(r
     assert told == []
 
 
+def _missed_logs(logs: list[dict[str, object]]) -> list[tuple[object, object, object]]:
+    """The ``schedule_missed`` log lines: how many firings, the oldest one's time, and why they did not run."""
+    return [
+        (entry["missed"], entry["due_at"], entry["reason"]) for entry in logs if entry["event"] == "schedule_missed"
+    ]
+
+
+async def test_firings_that_collapse_within_the_grace_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: firings that collapse into the newest within the grace are told to nobody (item 1204), but the
+    log names them as missed, with their count and the oldest one's time, never silently."""
+    frequent: ScheduleRecord = await _schedule(runtime, _cron("Frequent", "*/10 * * * *"))
+    due: float = _planned(frequent)
+    manager: _Starts = _Starts(runtime)
+    with capture_logs() as logs:
+        await Scheduler(runtime, manager).tick(due + 25 * 60)
+    assert manager.started == [GOAL]
+    assert _missed_logs(logs) == [(2, due, "collapsed_into_newest")]
+
+
+async def test_slots_an_emergency_stop_skips_after_an_absence_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: one skip after a long absence drops every slot that came due in it; the log names them all as
+    missed, where the status and the skipped-in-a-row count name one skip."""
+    daily: ScheduleRecord = await _schedule(runtime, _cron("Daily", "0 9 * * *"))
+    due: float = _planned(daily)
+    stop: Path = failsafe_path()
+    await asyncio.to_thread(stop.touch)
+    try:
+        with capture_logs() as logs:
+            await Scheduler(runtime, _Starts(runtime)).tick(due + 3 * 86_400 + 60)
+    finally:
+        await asyncio.to_thread(stop.unlink)
+    skipped: ScheduleRecord = await runtime.store.get_schedule(daily.id)
+    assert skipped.last_status == "skipped: the emergency stop is engaged"
+    assert _missed_logs(logs) == [(4, due, "emergency_stop")]
+
+
+async def test_slots_too_late_to_run_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: the firings a long absence leaves too late to run are logged as missed by count, beside the
+    notice and the status that already name them."""
+    daily: ScheduleRecord = await _schedule(runtime, _cron("Daily", "0 9 * * *"))
+    due: float = _planned(daily)
+    with capture_logs() as logs:
+        await Scheduler(runtime, _Starts(runtime)).tick(due + 2 * 86_400 + 13 * 3600)
+    assert _missed_logs(logs) == [(3, due, "overdue")]
+
+
 async def test_late_firings_start_apart_and_one_left_waiting_survives_a_restart(runtime: Runtime) -> None:
     """Item 1204: several firings found late at one wake start ``CATCH_UP_GAP_S`` apart; one still waiting stays due,
     so a scheduler made anew (a restart) starts it, and each runs once."""

@@ -18,6 +18,7 @@ from dotagent.core.errors import (
     ProviderRateLimitError,
     ProviderWindowError,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm import reach
@@ -431,6 +432,8 @@ class ModelRouter:
         async def timed(delta: StreamDelta) -> None:
             if not first and delta.kind != "reset":
                 first.append(time.monotonic() - started)
+                if origin.purpose == "step":
+                    mark_run(origin.run_id, PROVIDER_FIRST_TOKEN, model=ref.label)
             if delta.kind != "call":
                 await sink(delta)
 
