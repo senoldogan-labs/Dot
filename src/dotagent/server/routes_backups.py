@@ -20,8 +20,8 @@ SHOWN_MOST: int = 10
 
 RECOVERY: str = (
     "Restoring is done on the Mac, not from the phone: on the Mac, stop the daemon (dotx service uninstall), "
-    "unpack the copy in place of dot.sqlite3, and start the daemon again (dotx service install); "
-    "dotx backup list names the copies there."
+    "move dot.sqlite3 and its dot.sqlite3-wal and dot.sqlite3-shm aside, unpack the copy in its place, "
+    "and start the daemon again (dotx service install); dotx backup list names the copies there."
 )
 
 

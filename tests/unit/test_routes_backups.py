@@ -60,6 +60,7 @@ def test_no_backup_yet_is_answered_typed_not_as_an_error(tmp_path: Path) -> None
     assert body["problem"] is None
     assert "dotx service uninstall" in body["recovery"]
     assert "dotx service install" in body["recovery"]
+    assert "dot.sqlite3-wal" in body["recovery"] and "dot.sqlite3-shm" in body["recovery"]
     assert str(tmp_path) not in answered.text
 
 
