@@ -88,7 +88,10 @@ jobs:
   smoke:
     needs: [select]
     if: ${{ github.event_name != 'pull_request' || needs.select.outputs.run == 'true' }}
-    runs-on: macos-26
+    # Dot's own Mac (item 3214): a cloud Mac mini that runs one job at a time on a fresh, single-use runner as a user that
+    # holds no credentials, so the account's five GitHub macOS runners are left to ios.yml. A fork's pull request runs
+    # no job here (`select` skips it), and the repository asks the owner to approve outside contributors' runs.
+    runs-on: [self-hosted, macOS, ARM64, dot-mac]
     timeout-minutes: 60
     env:
       # The files a pull request runs, separated by spaces; empty for every smoke test.
