@@ -13,7 +13,10 @@ the shards' records into one map, kept in the Actions cache. A pull request's ``
 - for a file the map does not know (added since the map was made): every test file that listed its folder, and the
   static importers' tests of a new module;
 - every test file that started a Python process or ``dotx`` when the change is under ``src/`` (the child's code is
-  not seen), and every test file that ran ``git`` in the repository, for any change.
+  not seen), and every test file that ran ``git`` in the repository, for any change;
+- a test file no test of which ran in the map's run (it needs macOS, or Linux left its tests out), or one the lists
+  of macOS-only tests name, when what it imports can reach a changed file: its record traces no test body, or only
+  the bodies Linux ran, so it cannot prove the change cannot reach it (item 3076).
 
 Everything runs, with the reason printed, when there is no map, when it is older than :data:`MAX_AGE`, when a changed
 file is global (:data:`GLOBAL` and the files the map saw read outside every test: what each test sees, as the conftests,
@@ -35,7 +38,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-MAP_VERSION: int = 1
+# Version 2 records whether any test of a file ran (item 3076); a map of another version runs everything.
+MAP_VERSION: int = 2
 # A map older than this runs everything: the code it saw has moved too far.
 MAX_AGE: timedelta = timedelta(days=3)
 # A change to one of these changes what every test sees, or how the gate selects and runs them.
@@ -74,6 +78,8 @@ class TestRecord:
     python_child: bool
     git_child: bool
     seconds: float
+    # Whether any test of the file reached its body in the run: a collection-only record traces nothing a test does.
+    ran: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,6 +133,7 @@ def record_from_json(raw: dict[str, object]) -> TestRecord:
         python_child=raw.get("python_child") is True,
         git_child=raw.get("git_child") is True,
         seconds=float(seconds),
+        ran=raw.get("ran") is True,
     )
 
 
@@ -138,6 +145,7 @@ def record_to_json(record: TestRecord) -> dict[str, object]:
         "python_child": record.python_child,
         "git_child": record.git_child,
         "seconds": round(record.seconds, 3),
+        "ran": record.ran,
     }
 
 
@@ -149,6 +157,7 @@ def merge_records(a: TestRecord, b: TestRecord) -> TestRecord:
         python_child=a.python_child or b.python_child,
         git_child=a.git_child or b.git_child,
         seconds=a.seconds + b.seconds,
+        ran=a.ran or b.ran,
     )
 
 
@@ -174,6 +183,7 @@ def merge_parts(parts: list[dict[str, object]], tree: frozenset[str]) -> tuple[f
                 python_child=whole.python_child,
                 git_child=whole.git_child,
                 seconds=whole.seconds,
+                ran=whole.ran,
             )
             tests[str(name)] = merge_records(tests[str(name)], record) if name in tests else record
     return frozenset(global_reads), tests
@@ -190,9 +200,13 @@ def map_to_json(impact: ImpactMap) -> dict[str, object]:
     }
 
 
+class MapVersionError(ValueError):
+    """A map written by another version of this module: read as no map, so everything runs (item 3076)."""
+
+
 def map_from_json(raw: dict[str, object]) -> ImpactMap:
     if raw.get("version") != MAP_VERSION:
-        raise ValueError(f"the map is version {raw.get('version')!r}, not {MAP_VERSION}")
+        raise MapVersionError(f"the map is version {raw.get('version')!r}, not {MAP_VERSION}")
     commit: object = raw.get("commit")
     made_at: object = raw.get("made_at")
     tree: object = raw.get("tree")
@@ -303,6 +317,8 @@ def import_index(sources: dict[str, str]) -> ImportIndex:
     """Who imports each module, and what of it, over every file of ``sources``."""
     index: dict[str, dict[str, frozenset[str]]] = {}
     for path, source in sources.items():
+        if not path.endswith(".py"):
+            continue
         for module, names in imports_of(path, source).items():
             index.setdefault(module, {})[path] = names
     return index
@@ -368,6 +384,89 @@ def referrers_of(changed: str, test_side: dict[str, str]) -> frozenset[str]:
     return frozenset(path for path, source in test_side.items() if path != changed and name in source)
 
 
+class MacOnlyListError(ValueError):
+    """A macOS-only list the selection reads is no longer where or what it was: the plan fails rather than take
+    every file it named as fully traced (item 3076)."""
+
+
+def _listed_names(path: str, source: str, variable: str) -> set[str]:
+    """The string literals of the ``variable`` assignment in ``source`` (a tuple of names, or a dict keyed by
+    them), read without running it. Raises :class:`MacOnlyListError` when it does not parse or is not there."""
+    try:
+        tree: ast.Module = ast.parse(source)
+    except SyntaxError as error:
+        raise MacOnlyListError(f"{path} does not parse, so its {variable} list cannot be read: {error}") from error
+    for node in tree.body:
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        if value is None or not any(isinstance(t, ast.Name) and t.id == variable for t in targets):
+            continue
+        if isinstance(value, ast.Dict):
+            return {k.value for k in value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+        return {
+            item.value for item in ast.walk(value) if isinstance(item, ast.Constant) and isinstance(item.value, str)
+        }
+    raise MacOnlyListError(f"{path} has no {variable} assignment; update MAC_ONLY_LISTS in scripts/test_impact.py")
+
+
+# The macOS-only lists: the file that holds each, the variable in it, and the folder its names are in.
+MAC_ONLY_LISTS: tuple[tuple[str, str, str], ...] = (
+    ("tests/unit/conftest.py", "MACOS_ONLY", "tests/unit/"),
+    ("tests/smoke/linux_smoke.py", "MACOS_IMPORTS", "tests/smoke/"),
+)
+MAC_ONLY_CASES: str = "tests/smoke/linux_macos_only.tsv"
+
+
+def mac_only_files(sources: dict[str, str]) -> frozenset[str]:
+    """The test files some or all of whose tests Linux leaves out, by the lists that leave them out: the unit
+    conftest's, the smoke stand-ins' and the smoke list of cases. Their records trace at most the tests Linux
+    ran, so a change only their macOS tests reach is selected by imports instead (item 3076). A list file not in
+    ``sources`` names nothing; tests/unit/test_test_impact.py checks that every one is at the repository's head."""
+    found: set[str] = set()
+    for path, variable, folder in MAC_ONLY_LISTS:
+        if path in sources:
+            found |= {f"{folder}{name}" for name in _listed_names(path, sources[path], variable)}
+    for line in sources.get(MAC_ONLY_CASES, "").splitlines():
+        name: str = line.split("\t", 1)[0].split("::", 1)[0]
+        if name.startswith("test_") and name.endswith(".py"):
+            found.add(f"tests/smoke/{name}")
+    return frozenset(found)
+
+
+def _import_closure(start: str, sources: dict[str, str], by_module: dict[str, str]) -> frozenset[str]:
+    """Every file ``start`` can reach by imports alone, through each module between and their packages: what a
+    test file whose bodies were not traced may run, as far as its imports say."""
+    seen: set[str] = {start}
+    pending: list[str] = [start]
+    while pending:
+        path: str = pending.pop()
+        if path not in sources or not path.endswith(".py"):
+            continue
+        for module in imports_of(path, sources[path]):
+            parts: list[str] = module.split(".")
+            for end in range(1, len(parts) + 1):
+                reached: str | None = by_module.get(".".join(parts[:end]))
+                if reached is not None and reached not in seen:
+                    seen.add(reached)
+                    pending.append(reached)
+    return frozenset(seen)
+
+
+def _untraced_files(impact: ImpactMap, head_tree: frozenset[str], sources: dict[str, str]) -> frozenset[str]:
+    """The test files at the head whose record cannot prove a change cannot reach them: no test of theirs ran in
+    the map's run (or they have no record), or the macOS-only lists name them."""
+    mac_only: frozenset[str] = mac_only_files(sources)
+    return frozenset(
+        path
+        for path in head_tree
+        if suite_of(path) is not None and (path in mac_only or path not in impact.tests or not impact.tests[path].ran)
+    )
+
+
 # The selection.
 
 
@@ -399,10 +498,42 @@ def select_tests(
             files=frozenset(),
         )
     global_files: frozenset[str] = GLOBAL | frozenset(path for path in impact.global_reads if suite_of(path) is None)
-    test_side: dict[str, str] = {path: text for path, text in sources.items() if path.startswith("tests/")}
+    test_side: dict[str, str] = {
+        path: text for path, text in sources.items() if path.startswith("tests/") and path.endswith(".py")
+    }
     python_children: frozenset[str] = frozenset(name for name, r in impact.tests.items() if r.python_child)
     git_children: frozenset[str] = frozenset(name for name, r in impact.tests.items() if r.git_child)
     index: ImportIndex = import_index(sources)
+    untraced: frozenset[str] = _untraced_files(impact, head_tree, sources)
+    by_module: dict[str, str] = {}
+    for path in sorted(sources, reverse=True):
+        module: str | None = module_of(path)
+        if module is not None:
+            by_module[module] = path
+    closures: dict[str, frozenset[str]] = {}
+
+    def conservative(path: str) -> set[str]:
+        """The untraced test files a change to ``path`` may reach: by their imports, by naming it, by listing its
+        folder, or, for a file under ``src/`` that is no module, by importing the code that may read it."""
+        folder: str = path.rsplit("/", 1)[0] if "/" in path else "."
+        name: str = path.rsplit("/", 1)[-1]
+        picked: set[str] = set()
+        for test in untraced:
+            if test == path:
+                continue
+            if test not in closures:
+                closures[test] = _import_closure(test, sources, by_module)
+            closure: frozenset[str] = closures[test]
+            record: TestRecord | None = impact.tests.get(test)
+            if (
+                path in closure
+                or (path.startswith("src/") and not path.endswith(".py") and any(c.startswith("src/") for c in closure))
+                or (not path.startswith("src/") and name in sources.get(test, ""))
+                or (record is not None and folder in record.lists)
+            ):
+                picked.add(test)
+        return picked
+
     chosen: set[str] = set()
     for path in sorted(set(changed)):
         name: str = path.rsplit("/", 1)[-1]
@@ -435,6 +566,7 @@ def select_tests(
         if path.startswith("src/"):
             found |= python_children
         found |= git_children
+        found |= conservative(path)
         chosen |= found
     # A test file added since the map was made (on main, or by this change) has no record to be selected by: it runs.
     chosen |= {path for path in head_tree if suite_of(path) is not None and path not in impact.tree}
@@ -510,14 +642,24 @@ def _sources(tree: frozenset[str]) -> dict[str, str]:
     return {
         path: Path(path).read_text(encoding="utf-8", errors="replace")
         for path in sorted(tree)
-        if path.endswith(".py") and path.startswith(("src/", "tests/", "scripts/")) and Path(path).is_file()
+        if Path(path).is_file()
+        and (
+            (path.endswith(".py") and path.startswith(("src/", "tests/", "scripts/")))
+            or path == "tests/smoke/linux_macos_only.tsv"
+        )
     }
 
 
 def _read_map(path: str) -> ImpactMap | None:
     if not path or not Path(path).is_file():
         return None
-    return map_from_json(json.loads(Path(path).read_text(encoding="utf-8")))
+    try:
+        return map_from_json(json.loads(Path(path).read_text(encoding="utf-8")))
+    except MapVersionError as error:
+        # A map of another version is no map, so everything runs (item 3076). Any other fault of a map (half
+        # written, a field missing) raises: running everything would hide a broken map behind "no map was found".
+        print(f"test_impact: {error}: running every test", file=sys.stderr)
+        return None
 
 
 def _merge(arguments: argparse.Namespace) -> None:
