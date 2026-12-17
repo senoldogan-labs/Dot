@@ -164,6 +164,27 @@ async def _answers(url: str) -> bool:
     return health is not None
 
 
+def _runs_told(told: tuple[str, ...]) -> tuple[str, ...]:
+    """The run ids in ``told``, without the one-time notice marks."""
+    return tuple(run for run in told if run not in _MARKS)
+
+
+def _marked_told(runs: tuple[str, ...], mark: str) -> tuple[str, ...]:
+    """The newest ``runs`` kept alongside one notice ``mark``, within :data:`_TOLD_KEPT`."""
+    return (*runs[-_TOLD_KEPT + 1 :], mark)
+
+
+def _unreported_stuck(stuck: list[StuckRun], told: tuple[str, ...]) -> list[StuckRun]:
+    """The stuck runs in ``stuck`` not yet in ``told``, in order and without duplicates."""
+    seen: set[str] = set(told)
+    fresh: list[StuckRun] = []
+    for run in stuck:
+        if run.run_id not in seen:
+            seen.add(run.run_id)
+            fresh.append(run)
+    return fresh
+
+
 async def _unloaded(uid: int, state: WatchdogState, config: AppConfig, path: Path) -> WatchdogState:
     """The look when launchd has no job of the daemon (item 1310). With no property list either, the service is not
     installed (or was uninstalled) and there is nothing to do. With the file there and no job, a restart that failed
@@ -173,7 +194,7 @@ async def _unloaded(uid: int, state: WatchdogState, config: AppConfig, path: Pat
     daemon's address (a daemon started by hand is not touched). A load that fails is tried again three looks on, and
     the owner is told of it once, until a look finds the job loaded or a load goes through."""
     plist: Path = launch_agent_path(Path.home())
-    runs: tuple[str, ...] = tuple(run for run in state.told if run not in _MARKS)
+    runs: tuple[str, ...] = _runs_told(state.told)
     if not await asyncio.to_thread(plist.exists) or await inspect_restart_job(uid) is not None:
         return WatchdogState(misses=0, told=runs)
     url: str = health_url(config.server.host, config.server.port)
@@ -188,7 +209,7 @@ async def _unloaded(uid: int, state: WatchdogState, config: AppConfig, path: Pat
     except DotError:
         # The looks count again from none, so the next try is three looks on; the banner is shown the first time only.
         told_before: bool = _LOAD_MARK in state.told
-        await asyncio.to_thread(write_state, path, WatchdogState(misses=0, told=(*runs[-_TOLD_KEPT + 1 :], _LOAD_MARK)))
+        await asyncio.to_thread(write_state, path, WatchdogState(misses=0, told=_marked_told(runs, _LOAD_MARK)))
         if not told_before:
             await show_notification(
                 "Dot is not running",
@@ -202,58 +223,46 @@ async def _unloaded(uid: int, state: WatchdogState, config: AppConfig, path: Pat
     return WatchdogState(misses=0, told=runs)
 
 
-async def look(uid: int, now: float) -> WatchdogState:
-    """One look (the module's docstring); the state it leaves."""
-    path: Path = dot_home() / _STATE_FILE
-    state: WatchdogState = await asyncio.to_thread(read_state, path)
-    load_told: bool = _LOAD_MARK in state.told
-    runs_told: tuple[str, ...] = tuple(run for run in state.told if run not in _MARKS)
+async def _config_unread(state: WatchdogState, runs_told: tuple[str, ...], error: DotError) -> WatchdogState:
+    """The look when the settings cannot be read: tell the owner once, and mark it until the settings read again."""
+    # The settings the daemon reads too: it cannot start with them, and the look ended unseen as ``watchdog_failed``
+    # (four times in two days, 2026-11-18 to 11-20). The owner is told once, and again after the settings read.
+    log.warning("watchdog_config_unread", error=error.message)
+    if _CONFIG_MARK not in state.told:
+        await show_notification("Dot's settings cannot be read", f"Dot cannot start with them: {error.message}"[:200])
+    return WatchdogState(misses=0, told=_marked_told(runs_told, _CONFIG_MARK))
+
+
+async def _unanswered(uid: int, pid: int, url: str, state: WatchdogState, path: Path) -> WatchdogState:
+    """The look when the daemon's job has a process whose health check does not answer: count the miss, and after
+    :data:`MISSES_BEFORE_RESTART` looks in a row restart the daemon and tell the owner."""
+    misses: int = state.misses + 1
+    log.warning("watchdog_unanswered", url=url, misses=misses, pid=pid)
+    if misses < MISSES_BEFORE_RESTART:
+        return WatchdogState(misses=misses, told=state.told)
     try:
-        config: AppConfig = load_user_config()
-    except DotError as error:
-        # The settings the daemon reads too: it cannot start with them, and the look ended unseen as ``watchdog_failed``
-        # (four times in two days, 2026-11-18 to 11-20). The owner is told once, and again after the settings read.
-        log.warning("watchdog_config_unread", error=error.message)
-        if _CONFIG_MARK not in state.told:
-            await show_notification(
-                "Dot's settings cannot be read", f"Dot cannot start with them: {error.message}"[:200]
-            )
-        return WatchdogState(misses=0, told=(*runs_told[-_TOLD_KEPT + 1 :], _CONFIG_MARK))
-    state = WatchdogState(misses=state.misses, told=runs_told)
-    job: JobState | None = await inspect_job(uid)
-    if job is None:
-        marked: tuple[str, ...] = (*runs_told, _LOAD_MARK) if load_told else runs_told
-        return await _unloaded(uid, WatchdogState(misses=state.misses, told=marked), config, path)
-    if job.pid is None or await inspect_restart_job(uid) is not None:
-        # A service launchd is starting, or a restart that waits for the runs: nothing to do here.
-        return WatchdogState(misses=0, told=state.told)
-    url: str = health_url(config.server.host, config.server.port)
-    if not await _answers(url):
-        misses: int = state.misses + 1
-        log.warning("watchdog_unanswered", url=url, misses=misses, pid=job.pid)
-        if misses < MISSES_BEFORE_RESTART:
-            return WatchdogState(misses=misses, told=state.told)
-        try:
-            health: HealthView = await restart_service(launch_agent_path(Path.home()), uid, url)
-        except DotError:
-            # The owner is told, and the looks count again from none (the pre-push review of item 925): the next try
-            # is three looks on, not every minute; the error goes on to the log.
-            await asyncio.to_thread(write_state, path, WatchdogState(misses=0, told=state.told))
-            await show_notification(
-                "Dot does not answer",
-                f"Dot did not answer for {misses} minutes, and the watchdog could not restart it.",
-            )
-            raise
-        log.warning("watchdog_restarted", misses=misses, version=health.version)
+        health: HealthView = await restart_service(launch_agent_path(Path.home()), uid, url)
+    except DotError:
+        # The owner is told, and the looks count again from none (the pre-push review of item 925): the next try
+        # is three looks on, not every minute; the error goes on to the log.
+        await asyncio.to_thread(write_state, path, WatchdogState(misses=0, told=state.told))
         await show_notification(
-            "Dot was restarted", f"Dot did not answer for {misses} minutes, so the watchdog restarted it."
+            "Dot does not answer",
+            f"Dot did not answer for {misses} minutes, and the watchdog could not restart it.",
         )
-        return WatchdogState(misses=0, told=state.told)
+        raise
+    log.warning("watchdog_restarted", misses=misses, version=health.version)
+    await show_notification(
+        "Dot was restarted", f"Dot did not answer for {misses} minutes, so the watchdog restarted it."
+    )
+    return WatchdogState(misses=0, told=state.told)
+
+
+async def _tell_stuck_runs(config: AppConfig, now: float, state: WatchdogState, path: Path) -> WatchdogState:
+    """Tell the daemon of every stuck run not yet in ``state.told``, keeping those told before an error."""
     told: list[str] = list(state.told)
     stuck: list[StuckRun] = await asyncio.to_thread(stuck_runs, db_path(), now, stuck_after_s(config))
-    for run in stuck:
-        if run.run_id in told:
-            continue
+    for run in _unreported_stuck(stuck, state.told):
         log.warning("watchdog_run_stuck", run_id=run.run_id, quiet_s=run.quiet_s)
         try:
             await tell_stuck(base_url(config.server.host, config.server.port), read_token(token_path()), run)
@@ -264,6 +273,30 @@ async def look(uid: int, now: float) -> WatchdogState:
             raise
         told.append(run.run_id)
     return WatchdogState(misses=0, told=tuple(told[-_TOLD_KEPT:]))
+
+
+async def look(uid: int, now: float) -> WatchdogState:
+    """One look (the module's docstring); the state it leaves."""
+    path: Path = dot_home() / _STATE_FILE
+    state: WatchdogState = await asyncio.to_thread(read_state, path)
+    load_told: bool = _LOAD_MARK in state.told
+    runs_told: tuple[str, ...] = _runs_told(state.told)
+    try:
+        config: AppConfig = load_user_config()
+    except DotError as error:
+        return await _config_unread(state, runs_told, error)
+    state = WatchdogState(misses=state.misses, told=runs_told)
+    job: JobState | None = await inspect_job(uid)
+    if job is None:
+        marked: tuple[str, ...] = (*runs_told, _LOAD_MARK) if load_told else runs_told
+        return await _unloaded(uid, WatchdogState(misses=state.misses, told=marked), config, path)
+    if job.pid is None or await inspect_restart_job(uid) is not None:
+        # A service launchd is starting, or a restart that waits for the runs: nothing to do here.
+        return WatchdogState(misses=0, told=state.told)
+    url: str = health_url(config.server.host, config.server.port)
+    if not await _answers(url):
+        return await _unanswered(uid, job.pid, url, state, path)
+    return await _tell_stuck_runs(config, now, state, path)
 
 
 async def run(uid: int) -> int:
