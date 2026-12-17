@@ -94,6 +94,10 @@ not limit), `output_chars` (8,000: what of its output reaches the model), `max_c
 `code_run`) and `result_chars` (5,000,000: the longest result handed to the code). A value outside its bounds is an error, as
 any other.
 
+**Making pictures** (items 1969 and 3259, [Making pictures](image-generation.md)). `[image_generation] enabled`
+(`false`) says whether runs are offered the `generate_image` tool; off, no prompt names it either. Pictures already
+made still show either way.
+
 Deleting a chat deletes the screenshot files that only it named and the outputs saved from it (item 2858, [Runs](runs.md)), and the daemon thins its copies of the database
 (below). Its runs go with their words, but each leaves one row of numbers in the run ledger (item 1323): where it came
 from, its model and effort, how it ended, its steps, tokens and times, its schedule and agent, its tool calls and how many failed or did not parse, its stalls and compactions, and when it was

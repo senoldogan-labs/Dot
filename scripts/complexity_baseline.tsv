@@ -53,7 +53,6 @@ src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_voice.py::voice_router	12
 src/dotagent/server/stream.py::follow_screencast	11
-src/dotagent/store/db.py::Store.search_chat_files	11
 src/dotagent/store/endings.py::_failed_ending	11
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
@@ -62,7 +61,6 @@ src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
 src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_tls	11
-src/dotagent/tools/recon.py::technology	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
 src/dotagent/undo/restore.py::_verdict	11
