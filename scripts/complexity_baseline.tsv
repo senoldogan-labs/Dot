@@ -121,7 +121,6 @@ src/dotagent/tools/files.py::_walk	12
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/mcp.py::_register	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
-src/dotagent/tools/page_files.py::_rewritten	12
 src/dotagent/tools/page_files.py::_srcset_urls	11
 src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_run	15
