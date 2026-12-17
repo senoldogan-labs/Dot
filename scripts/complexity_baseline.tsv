@@ -11,9 +11,7 @@ src/dotagent/agent/manager.py::RunManager.watch_commands	18
 src/dotagent/agent/page_script.py::_call_acts	17
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
-src/dotagent/agent/team_review.py::team_findings	11
 src/dotagent/browser/driver.py::fill_login_field	13
-src/dotagent/browser/human_check.py::pass_human_check	11
 src/dotagent/browser/session.py::BrowserSession._observe_sent	12
 src/dotagent/browser/session.py::BrowserSession._read_page	14
 src/dotagent/browser/session.py::BrowserSession._run_one	12
@@ -26,7 +24,6 @@ src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/cli_ui.py::TerminalUi.handle	32
 src/dotagent/codemode/tool.py::_headline	11
-src/dotagent/config_edit.py::_array_end	11
 src/dotagent/desktop/actions.py::_on_the_mac	17
 src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/ax.py::wait_until_quiet	11
@@ -76,11 +73,8 @@ src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_vaultitems.py::vault_items_router	14
 src/dotagent/server/routes_voice.py::voice_router	12
 src/dotagent/server/stream.py::follow_screencast	11
-src/dotagent/store/db.py::Store.rewind_chat	12
-src/dotagent/store/db.py::Store.rewind_chat.statements	11
 src/dotagent/store/db.py::Store.search_chat_files	11
 src/dotagent/store/endings.py::_failed_ending	11
-src/dotagent/store/stored_schemas.py::_compare	36
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/browser_actions.py::_replay	11
@@ -100,7 +94,6 @@ src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
 src/dotagent/vault/items.py::VaultItems.import_logins	15
-src/dotagent/watchdog.py::look	11
 src/dotagent/web/search.py::engine_attempts	15
 src/dotagent/web/search.py::parse_anthropic	11
 src/dotagent/web/text.py::_Reader._close	12
