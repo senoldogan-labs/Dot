@@ -78,6 +78,9 @@ def _record(code: list[str], reads: list[str], lists: list[str] | None = None) -
         python_child=False,
         git_child=False,
         seconds=5.0,
+        # The map this fixture stands for traced these files' tests; without this their records read as
+        # collection-only (item 3076) and the untraced rule picks them by their imports instead.
+        ran=True,
     )
 
 
