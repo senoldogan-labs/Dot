@@ -699,6 +699,116 @@ async def _palette(ctx: ServerContext, config: AppConfig) -> PaletteView:
     return view.model_copy(update={"prompts": prompts, "chat_starters": starters})
 
 
+async def _switch_free_locked(
+    ctx: ServerContext, phones: PairedPhones, request: FreeModeRequest, http: Request, switching_free: asyncio.Lock
+) -> FreeModeView:
+    async with switching_free:
+        return await _switch_free_now(ctx, phones, request, http)
+
+
+def _push_key(ctx: ServerContext) -> PushKeyView:
+    return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
+
+
+async def _push_unsubscribe(ctx: ServerContext, endpoint: str) -> None:
+    await ctx.runtime.store.delete_push_subscription(endpoint)
+
+
+def _ollama_pulls(pulls: OllamaPulls) -> list[PullState]:
+    return list(pulls.all())
+
+
+def _free_mode(ctx: ServerContext) -> FreeModeView:
+    return FreeModeView(free=ctx.runtime.approvals.free)
+
+
+def _runs_add_scopes_now(ctx: ServerContext) -> RunsAddScopesView:
+    return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+
+
+def _sandbox_now(ctx: ServerContext) -> SandboxView:
+    return SandboxView(sandbox=ctx.runtime.sandbox.on)
+
+
+async def _drop_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(drop_playbook, playbooks_dir(), name)
+    return await _learned_list(config)
+
+
+async def _share_learned(config: AppConfig, name: str, request: SkillShareRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(share_playbook, playbooks_dir(), name, request.shared)
+    return await _learned_list(config)
+
+
+async def _learned_versions(name: str) -> SkillVersionsView:
+    return SkillVersionsView(name=name, items=await asyncio.to_thread(versions_of, playbooks_dir(), name))
+
+
+async def _restore_learned(config: AppConfig, name: str, request: SkillRestoreRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(restore_playbook, playbooks_dir(), name, request.version, time.time())
+    return await _learned_list(config)
+
+
+async def _pin_learned(config: AppConfig, name: str, request: PinRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(pin_playbook, playbooks_dir(), name, request.pinned, time.time())
+    return await _learned_list(config)
+
+
+async def _rest_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(rest_playbook, playbooks_dir(), name, time.time())
+    return await _learned_list(config)
+
+
+async def _wake_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(wake_playbook, playbooks_dir(), name, time.time())
+    return await _learned_list(config)
+
+
+async def _skills_left_out(ctx: ServerContext, config: AppConfig) -> SkillsLeftOutView:
+    roots: tuple[SkillRoot, ...] = await asyncio.to_thread(
+        skill_roots, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
+    )
+    catalog: SkillCatalog = await asyncio.to_thread(load_catalog, roots)
+    return left_out_view(catalog.problems, roots)
+
+
+async def _doctor(ctx: ServerContext, config: AppConfig) -> list[CheckResult]:
+    # The models and the judge as they stand now, not as the config file said at start.
+    judge_config: JudgeConfig = config.judge.model_copy(update={"provider": ctx.runtime.judge.provider})
+    checks: list[CheckResult] = await run_quick_checks(
+        config.model_copy(update={"models": _models_now(ctx, config), "judge": judge_config})
+    )
+    # Tools the hub already left out (mcp_tool_left_out): the same warn rows dotx doctor prints.
+    return [*checks, *left_out_checks(ctx.runtime.mcp.omitted)]
+
+
+async def _desktop_permissions() -> PermissionsView:
+    return await _permissions_view(await asyncio.to_thread(check_permissions))
+
+
+async def _ask_desktop_permissions() -> PermissionsView:
+    return await _permissions_view(await asyncio.to_thread(request_permissions))
+
+
+async def _open_permission_pane(request: PaneRequest) -> PermissionsView:
+    await asyncio.to_thread(open_settings, request.pane)
+    return await _permissions_view(await asyncio.to_thread(check_permissions))
+
+
+async def _failsafe_state() -> FailsafeView:
+    return FailsafeView(engaged=await _engaged(), cancelled_runs=[])
+
+
+async def _engage_failsafe(ctx: ServerContext) -> FailsafeView:
+    await asyncio.to_thread(failsafe_path().touch)
+    return FailsafeView(engaged=True, cancelled_runs=await ctx.manager.emergency_stop())
+
+
+async def _release_failsafe() -> FailsafeView:
+    await asyncio.to_thread(failsafe_path().unlink, True)
+    return FailsafeView(engaged=False, cancelled_runs=[])
+
+
 def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
     """The daemon's own routes; ``pages`` is what the pages it serves are
     (``dotagent.server.kept_pages.pages_build``)."""
@@ -711,7 +821,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     @router.get("/push/key")
     async def push_key() -> PushKeyView:
         """The key a page gives ``PushManager.subscribe``; the daemon signs its pushes with the private half."""
-        return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
+        return _push_key(ctx)
 
     @router.post("/push/subscriptions", status_code=201)
     async def push_subscribe(request: PushSubscribeRequest, http: Request) -> PushSubscription:
@@ -723,7 +833,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     @router.delete("/push/subscriptions", status_code=204)
     async def push_unsubscribe(endpoint: str) -> None:
         """Drop the subscription at ``endpoint`` (a query parameter: a DELETE carries no body)."""
-        await ctx.runtime.store.delete_push_subscription(endpoint)
+        await _push_unsubscribe(ctx, endpoint)
 
     @router.get("/status")
     async def status() -> StatusView:
@@ -738,7 +848,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     @router.get("/models/ollama/pulls")
     async def ollama_pulls() -> list[PullState]:
         """The pulls into the Ollama on this Mac the owner started (item 2203), the latest first, with progress."""
-        return list(pulls.all())
+        return _ollama_pulls(pulls)
 
     @router.post("/models/ollama/pull", status_code=202)
     async def ollama_pull(request: OllamaPullRequest) -> PullState:
@@ -791,7 +901,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
 
     @router.get("/policy/free")
     async def free_mode() -> FreeModeView:
-        return FreeModeView(free=ctx.runtime.approvals.free)
+        return _free_mode(ctx)
 
     @router.put("/policy/free")
     async def switch_free_mode(request: FreeModeRequest, http: Request) -> FreeModeView:
@@ -803,12 +913,11 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         one request from anywhere. Switches are taken one at a time, in the order they came, and every switch is logged
         with who made it and stored as a ``free_mode_switched`` event of Dot itself with where it came from (item
         2627)."""
-        async with switching_free:
-            return await _switch_free_now(ctx, phones, request, http)
+        return await _switch_free_locked(ctx, phones, request, http, switching_free)
 
     @router.get("/recon/runs-add-scopes")
     async def runs_add_scopes() -> RunsAddScopesView:
-        return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+        return _runs_add_scopes_now(ctx)
 
     @router.put("/recon/runs-add-scopes")
     async def switch_runs_add_scopes(request: RunsAddScopesRequest) -> RunsAddScopesView:
@@ -828,7 +937,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
 
     @router.get("/shell/sandbox")
     async def sandbox() -> SandboxView:
-        return SandboxView(sandbox=ctx.runtime.sandbox.on)
+        return _sandbox_now(ctx)
 
     @router.put("/shell/sandbox")
     async def switch_sandbox(request: SandboxRequest, http: Request) -> SandboxView:
@@ -847,48 +956,42 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     async def drop_learned_skill(name: str) -> LearnedSkillsView:
         """Remove a learned skill, active or retired; the list after it. Only the owner deletes a skill: nothing Dot
         does on its own does (item 585)."""
-        await asyncio.to_thread(drop_playbook, playbooks_dir(), name)
-        return await _learned_list(config)
+        return await _drop_learned(config, name)
 
     @router.put("/skills/learned/{name}")
     async def share_learned_skill(name: str, request: SkillShareRequest) -> LearnedSkillsView:
         """Offer an agent's learned skill to every run, or to its agent's alone again; the list after it."""
-        await asyncio.to_thread(share_playbook, playbooks_dir(), name, request.shared)
-        return await _learned_list(config)
+        return await _share_learned(config, name, request)
 
     @router.get("/skills/learned/{name}/versions")
     async def learned_skill_versions(name: str) -> SkillVersionsView:
         """The versions of a learned skill, the oldest first and its own now last, with the run that made each and what
         its file says (item 585)."""
-        return SkillVersionsView(name=name, items=await asyncio.to_thread(versions_of, playbooks_dir(), name))
+        return await _learned_versions(name)
 
     @router.post("/skills/learned/{name}/restore")
     async def restore_learned_skill(name: str, request: SkillRestoreRequest) -> LearnedSkillsView:
         """Put a version of a learned skill back as its steps, as a new version of its own, so that it too can be taken
         back; the list after it (item 585)."""
-        await asyncio.to_thread(restore_playbook, playbooks_dir(), name, request.version, time.time())
-        return await _learned_list(config)
+        return await _restore_learned(config, name, request)
 
     @router.put("/skills/learned/{name}/pin")
     async def pin_learned_skill(name: str, request: PinRequest) -> LearnedSkillsView:
         """Pin a learned skill so that it never rests (a skill that rests wakes), or take the pin off; the list after it
         (item 585)."""
-        await asyncio.to_thread(pin_playbook, playbooks_dir(), name, request.pinned, time.time())
-        return await _learned_list(config)
+        return await _pin_learned(config, name, request)
 
     @router.post("/skills/learned/{name}/rest")
     async def rest_learned_skill(name: str) -> LearnedSkillsView:
         """Put a learned skill to rest by hand: no run is offered it until the owner wakes it; the list after it (item
         585)."""
-        await asyncio.to_thread(rest_playbook, playbooks_dir(), name, time.time())
-        return await _learned_list(config)
+        return await _rest_learned(config, name)
 
     @router.post("/skills/learned/{name}/wake")
     async def wake_learned_skill(name: str) -> LearnedSkillsView:
         """Wake a learned skill that rests, whether for disuse, by hand or for a merge made earlier; the list after it
         (item 585)."""
-        await asyncio.to_thread(wake_playbook, playbooks_dir(), name, time.time())
-        return await _learned_list(config)
+        return await _wake_learned(config, name)
 
     @router.get("/skills/left-out")
     async def skills_left_out() -> SkillsLeftOutView:
@@ -896,11 +999,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         folder with the catalog's reason and where Dot looked for it, those whose file is wrong first and then those
         only not offered because another skill has the name. The same list ``dotx skills list`` and Doctor's skills
         row say; the learned skills and the others are on the routes above."""
-        roots: tuple[SkillRoot, ...] = await asyncio.to_thread(
-            skill_roots, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
-        )
-        catalog: SkillCatalog = await asyncio.to_thread(load_catalog, roots)
-        return left_out_view(catalog.problems, roots)
+        return await _skills_left_out(ctx, config)
 
     @router.get("/skills/elsewhere")
     async def skills_elsewhere() -> FoundElsewhere:
@@ -932,31 +1031,24 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
 
     @router.get("/doctor")
     async def doctor() -> list[CheckResult]:
-        # The models and the judge as they stand now, not as the config file said at start.
-        judge_config: JudgeConfig = config.judge.model_copy(update={"provider": ctx.runtime.judge.provider})
-        checks: list[CheckResult] = await run_quick_checks(
-            config.model_copy(update={"models": _models_now(ctx, config), "judge": judge_config})
-        )
-        # Tools the hub already left out (mcp_tool_left_out): the same warn rows dotx doctor prints.
-        return [*checks, *left_out_checks(ctx.runtime.mcp.omitted)]
+        return await _doctor(ctx, config)
 
     @router.get("/desktop/permissions")
     async def desktop_permissions() -> PermissionsView:
         """What macOS has granted the program it holds responsible for this daemon, asked without a prompt (item
         409)."""
-        return await _permissions_view(await asyncio.to_thread(check_permissions))
+        return await _desktop_permissions()
 
     @router.post("/desktop/permissions")
     async def ask_for_desktop_permissions() -> PermissionsView:
         """Make macOS ask, in the name of the program it holds responsible for this daemon, for what the desktop is
         missing; the asking puts the program in the panes' lists."""
-        return await _permissions_view(await asyncio.to_thread(request_permissions))
+        return await _ask_desktop_permissions()
 
     @router.post("/desktop/permissions/open")
     async def open_permission_pane(request: PaneRequest) -> PermissionsView:
         """Show the pane of System Settings where ``pane`` is switched on (item 409)."""
-        await asyncio.to_thread(open_settings, request.pane)
-        return await _permissions_view(await asyncio.to_thread(check_permissions))
+        return await _open_permission_pane(request)
 
     @router.post("/system/restart")
     async def restart_daemon() -> RestartView:
@@ -967,19 +1059,17 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
 
     @router.get("/failsafe")
     async def failsafe_state() -> FailsafeView:
-        return FailsafeView(engaged=await _engaged(), cancelled_runs=[])
+        return await _failsafe_state()
 
     @router.post("/failsafe")
     async def engage_failsafe() -> FailsafeView:
         """Block desktop control, stop every run that is going on as an emergency stop and hold the scheduler until the
         stop is released."""
-        await asyncio.to_thread(failsafe_path().touch)
-        return FailsafeView(engaged=True, cancelled_runs=await ctx.manager.emergency_stop())
+        return await _engage_failsafe(ctx)
 
     @router.delete("/failsafe")
     async def release_failsafe() -> FailsafeView:
-        await asyncio.to_thread(failsafe_path().unlink, True)
-        return FailsafeView(engaged=False, cancelled_runs=[])
+        return await _release_failsafe()
 
     @router.get("/images/{name}")
     async def image(name: str) -> FileResponse:
