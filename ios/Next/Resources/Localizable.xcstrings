@@ -1457,6 +1457,17 @@
         }
       }
     },
+    "%lld tasks (%lld done, %lld failed) · %lld/%lld failed tool calls · %lld log errors": {
+      "comment": "Diagnostics: rolling 24-hour task, tool and log counts",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld görev (%lld bitti, %lld başarısız) · %lld/%lld hatalı araç çağrısı · logda %lld hata"
+          }
+        }
+      }
+    },
     "%lld tasks: %@": {
       "comment": "Away card: how many tasks Dot did on its own, then how they went",
       "localizations": {
@@ -8088,6 +8099,17 @@
         }
       }
     },
+    "Errors, unusually high usage or worsening health — open Logs below or Settings › Usage.": {
+      "comment": "Diagnostics: worst finding and next step after elevated errors or model usage",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
+          }
+        }
+      }
+    },
     "Evening check-in": {
       "comment": "Activity: what Dot writes at the end of the day",
       "localizations": {
@@ -8403,6 +8425,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld. adımda başarısız oldu"
+          }
+        }
+      }
+    },
+    "Failed runs or skipped routines — open Settings › Scheduled tasks to check history.": {
+      "comment": "Diagnostics: worst finding and next step after schedule failures or skips",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
           }
         }
       }
@@ -10792,6 +10825,17 @@
         }
       }
     },
+    "Last 24 hours · read at %@": {
+      "comment": "Diagnostics: rolling window and time the summary was read",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son 24 saat · okunma zamanı %@"
+          }
+        }
+      }
+    },
     "Last 7 days": {
       "comment": "Usage: the days shown",
       "localizations": {
@@ -13057,6 +13101,17 @@
         }
       }
     },
+    "No issues found — nothing to do right now.": {
+      "comment": "Diagnostics: next step when the last 24 hours are healthy",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorun bulunmadı — şu anda yapılacak bir şey yok."
+          }
+        }
+      }
+    },
     "No key yet": {
       "comment": "AI services: a provider without a key",
       "localizations": {
@@ -14880,6 +14935,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Açık kaynak lisansları"
+          }
+        }
+      }
+    },
+    "Open the affected chat on Home to check why work stopped.": {
+      "comment": "Diagnostics: next step for stalled or failed work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti açın."
           }
         }
       }
@@ -17352,6 +17418,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Şimdi yeniden başlatılsın mı?"
+          }
+        }
+      }
+    },
+    "Restart warnings — open Logs below to inspect dotx.log, or check Health and version.": {
+      "comment": "Diagnostics: worst finding and next step after unexpected restarts",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i açın ya da Sağlık ve sürüm'ü kontrol edin."
           }
         }
       }
