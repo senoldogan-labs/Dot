@@ -57,7 +57,7 @@
     {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
-      "lines": 153,
+      "lines": 152,
       "statements": 17
     }
   ],
