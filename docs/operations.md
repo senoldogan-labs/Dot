@@ -239,7 +239,7 @@ What happens to each path in Dot's home:
 | `plugins/`, `plugins-data/`, `claude_code/`, `opencode/`, `looks/`, `voice/`, `updates/`, `bin/`, `runtime/`, `Dot.app`, `.dot-app-build`, `prompt/` | kept | installed plugins, Dot's own programs and caches of them, and the owner's prompt words |
 | `prices.json`, `watchdog.json`, `backups/`, `backups-*/` | kept | the price list, the watchdog's record and every earlier copy of the database |
 | `skills/` except `skills/learned-*` | kept | the owner's own skills; the learned ones are reset |
-| `hooks.json`, `hooks.json.lock`, `themes/` | kept | the owner's hooks (with their secrets) and themes |
+| `hooks.json`, `hooks.json.lock`, `themes/` | kept | the file the removed webhook routines left (item 3260; nothing reads it, and only the owner deletes it, since it holds their secrets) and the themes |
 | `daemon.pid` | kept | the daemon's pid file; the command holds its lock and the next daemon rewrites it |
 | `dot.sqlite3` (with `dot.sqlite3-wal`/`-shm`/`-journal`) | reset | a new, empty store at the current schema, made by Dot's own migration, carrying only the rows below; the sidecars go with the old store |
 | `workspace/`, `screenshots/`, `downloads/`, `uploads/`, `undo/`, `playbooks/`, `skills/learned-*`, `web-research/`, `held-secrets/`, `checks/`, `process-groups/`, `run-owners/`, `evals/`, `problem-reports/` | emptied | work, pictures, journals, learned skills, held secrets and run state |

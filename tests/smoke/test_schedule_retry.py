@@ -207,6 +207,37 @@ async def test_a_task_a_passing_model_error_ended_is_tried_once(login_env: dict[
         assert len(await _schedule_runs(runtime, schedule)) == 2
 
 
+async def test_a_firing_that_opened_with_outside_words_is_not_retried(login_env: dict[str, str]) -> None:
+    """A schedule a run made after it read outside content fires tainted (tools/schedule.py create_request), and such a
+    firing's opening cannot be replayed as a new firing. The hook test held this refusal until item 3260 removed the
+    hooks; the pre-push review of the item 3260 rebuild (2026-12-18) found the refusal left untested."""
+    broke = ProviderTransportError("the connection was reset", {"model": SCRIPTED_MODEL})
+    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], broke)) as (runtime, manager, sched):
+        schedule: ScheduleRecord = await create_schedule(
+            runtime.store,
+            runtime.config.scheduler,
+            runtime.schedule_zone,
+            ScheduleRequest(
+                name="Digest",
+                goal=GOAL,
+                cron="0 9 1 1 *",
+                at=None,
+                mode="task",
+                options=UNSET_OPTIONS.model_copy(update={"from_outside": True}),
+            ),
+            time.time(),
+            None,
+        )
+        assert schedule.options.from_outside
+        run: RunRecord = await sched.fire_by_hand(schedule.id, time.time())
+        assert (await _wait_ended(runtime, manager, sched, run.id)).status == "failed"
+        assert (await retries_stored(runtime.store)).pending == {}
+        status: str = (await runtime.store.get_schedule(schedule.id)).last_status
+        assert status.startswith("not tried again:") and "came from outside" in status
+        await sched.tick(time.time() + RETRY_AFTER_S + 1)
+        assert [record.id for record in await _schedule_runs(runtime, schedule)] == [run.id]
+
+
 async def test_a_task_that_sent_a_message_is_never_tried_and_the_owner_is_told(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [])) as (runtime, _, sched):
         sent: EventRecord = EventRecord(
