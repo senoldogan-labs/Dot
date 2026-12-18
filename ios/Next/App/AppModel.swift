@@ -83,6 +83,17 @@ final class AppModel {
     /// The files of the messages this phone sent, by outbox key, drawn in the message's bubble at once while it goes (item
     /// 2109); let go once the key is neither in the outbox nor waiting for the stream to show it.
     private(set) var sentFiles: [String: SentFiles] = [:]
+
+    /// The `/loop` command of a chat whose loop was made while its first message could not be kept (item 3075). The
+    /// composer still holds the command, and the retry must send the message and not make a second loop. It lives here,
+    /// not in the screen, so that it survives the owner leaving the chat and coming back; it does not survive the app
+    /// being closed: a retry after that makes the loop again, and the message is then sent once.
+    struct MadeLoop: Equatable {
+        let run: String
+        let typed: String
+    }
+
+    @ObservationIgnored private var madeLoops: [String: MadeLoop] = [:]
     private(set) var transport: Transport = .connecting
     private(set) var visibleLink: LinkLine?
     /// When the Mac last answered (the engine's last contact), kept while the link is up too: `visibleLink` is `nil`
@@ -874,10 +885,33 @@ final class AppModel {
         Task { await engine.outbox.sendAsMessage(key) }
     }
 
-    /// Takes a refused message back for the composer: its words.
-    func takeBack(_ key: String) async -> String? {
-        guard let engine else { return nil }
-        return await engine.outbox.discard(key)?.item.text
+    /// Takes a refused message for the composer (Edit): its words and every file it holds, the typed attachments and the
+    /// photos of an older build alike. The outbox claims it in one step, so a second tap on Edit gets nothing, and
+    /// nothing leaves the outbox here: the message stays, whole, until the composer holds what this gave it and
+    /// ``release(_:)`` says so (item 3075).
+    ///
+    /// All or nothing, so that the owner never has half a message in the composer and the whole of it under "Not sent"
+    /// (which sends both): when a file cannot be read, or cannot be copied for the composer, the composer gets nothing,
+    /// the message stays as it was, and the answer is `.kept`, for the screen to say so.
+    func takeBack(_ key: String) async -> TakenBack {
+        guard let engine, let back: RecoveredMessage = await engine.outbox.claim(key) else { return .nothing }
+        guard back.isComplete else {
+            logger.warning("Edit left a message in the outbox: files could not be read id=\(key, privacy: .public) skipped=\(back.skipped.count)")
+            return .kept
+        }
+        let files: [ComposerAttachment] = back.attachments.compactMap(ComposerAttachment.restored)
+        guard files.count == back.attachments.count else {
+            await engine.outbox.unclaim(key)
+            logger.warning("Edit left a message in the outbox: files could not be copied id=\(key, privacy: .public) failed=\(back.attachments.count - files.count)")
+            return .kept
+        }
+        return .ready(words: back.item.text ?? "", files: files)
+    }
+
+    /// Lets a refused message go from the outbox, once the composer holds its words and files.
+    func release(_ key: String) async {
+        guard let engine else { return }
+        await engine.outbox.release(key)
     }
 }
 
@@ -1053,6 +1087,18 @@ extension AppModel {
     }
 
     /// A loop of the chat (`/loop`); `nil` when it was made, else why not.
+    func madeLoop(in thread: String) -> MadeLoop? { madeLoops[thread] }
+
+    func rememberLoop(_ loop: MadeLoop, in thread: String) { madeLoops[thread] = loop }
+
+    func forgetLoop(in thread: String) { madeLoops[thread] = nil }
+
+    /// The composer changed: a made loop is forgotten once the composer no longer holds its command, so that the same
+    /// command typed later makes its loop.
+    func forgetLoop(in thread: String, unlessComposerHolds typed: String) {
+        if madeLoops[thread]?.typed != typed { madeLoops[thread] = nil }
+    }
+
     func loop(run: String, every: String, text: String) async -> String? {
         guard let engine else { return String(localized: "Not paired with a Mac", comment: "A call that needs the Mac when this phone is not paired") }
         do {
@@ -1226,6 +1272,16 @@ extension AppModel {
         guard fixtureMac == nil else { return }
         if draft.isEmpty { UserDefaults.standard.removeObject(forKey: "draft.\(thread)") } else { UserDefaults.standard.set(draft, forKey: "draft.\(thread)") }
     }
+}
+
+/// What Edit made of a refused message (``AppModel/takeBack(_:)``).
+enum TakenBack {
+    /// There was nothing to take: the message is gone, or another tap on Edit has it.
+    case nothing
+    /// The composer may hold all of it; then ``AppModel/release(_:)`` lets the outbox's copy go.
+    case ready(words: String, files: [ComposerAttachment])
+    /// A file could not be brought back, so nothing was moved: the message is still in the outbox, whole, with Try again.
+    case kept
 }
 
 /// Why pairing did not work.
