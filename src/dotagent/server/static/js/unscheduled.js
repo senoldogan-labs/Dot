@@ -1,7 +1,7 @@
 // Unscheduled (item 2850), under the standing orders of Settings › Scheduled tasks: what Dot keeps for you that no time or
-// event starts, its own list and your objectives, each with a badge that says who wrote it, you or Dot. It is read from
+// event starts, its own list, each thing with a badge that says who wrote it, you or Dot. It is read from
 // `GET /api/standing-orders/unscheduled` and changes nothing: no trigger can be added here (Dot's list is changed on its
-// card below, and an objective is read-only).
+// card below).
 
 import { api } from "./api.js";
 import { clip, el } from "./dom.js";
@@ -13,7 +13,6 @@ const WHY_CHARS = 200;
 const STATUS = {
   doing: () => t("initiativecard.doingNow"),
   open: () => t("initiativecard.toDo"),
-  active: () => t("unscheduled.active"),
 };
 
 function itemRow(item) {
@@ -22,7 +21,7 @@ function itemRow(item) {
       "span",
       { class: "sched-title" },
       el("span", { class: "row-title" }, item.title),
-      el("span", { class: "badge b-muted" }, item.kind === "objective" ? t("unscheduled.kindObjective") : t("unscheduled.kindTodo")),
+      el("span", { class: "badge b-muted" }, t("unscheduled.kindTodo")),
       el("span", { class: "badge b-info", title: item.written_by === "owner" ? t("unscheduled.ownerTitle") : t("unscheduled.dotTitle") }, item.written_by === "owner" ? t("unscheduled.writtenOwner") : t("unscheduled.writtenDot")),
     ),
     lead: el("div", { class: "row-meta" }, el("span", null, STATUS[item.status]?.() ?? item.status), item.why === "" ? null : el("span", null, clip(item.why, WHY_CHARS))),

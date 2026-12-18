@@ -21,13 +21,13 @@
     {
       "file": "src/dotagent/server/routes_system.py",
       "name": "system_router",
-      "lines": 423,
+      "lines": 288,
       "statements": 6
     },
     {
       "file": "src/dotagent/server/routes_mcp.py",
       "name": "mcp_router",
-      "lines": 459,
+      "lines": 175,
       "statements": 7
     },
     {
@@ -49,22 +49,10 @@
       "statements": 74
     },
     {
-      "file": "src/dotagent/server/daemon.py",
-      "name": "run_daemon",
-      "lines": 273,
-      "statements": 127
-    },
-    {
       "file": "src/dotagent/agent/manager.py",
       "name": "RunManager._drive",
       "lines": 189,
       "statements": 90
-    },
-    {
-      "file": "src/dotagent/desktop/session.py",
-      "name": "DesktopSession._run_steps",
-      "lines": 184,
-      "statements": 89
     },
     {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
