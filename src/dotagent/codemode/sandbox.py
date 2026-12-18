@@ -46,7 +46,7 @@ _MIN_PREFIX_PARTS: int = 5
 # How long a probe that failed stands before it is made again: a Mac that could not start it a minute ago may now.
 _FAILED_STANDS_S: float = 300.0
 _RUN_ID: re.Pattern[str] = re.compile(r"[A-Za-z0-9_-]{1,80}")
-_PROBE_TIMEOUT_S: float = 20.0
+PROBE_TIMEOUT_S: float = 20.0
 # The system's own folders Python's loader reads, and the libraries it maps, whatever the interpreter.
 _SYSTEM_READS: tuple[str, ...] = ("/usr/lib", "/System/Library", "/usr/share/locale")
 # The names of a path's parents a process looks at while it resolves one, and the zone files that make a local time.
@@ -297,7 +297,7 @@ def probe_blocking(interpreter: Interpreter, keep_out: tuple[Path, ...] = ()) ->
                 words,
                 capture_output=True,
                 text=True,
-                timeout=_PROBE_TIMEOUT_S,
+                timeout=PROBE_TIMEOUT_S,
                 cwd=layout.scratch,
                 env=environment,
                 stdin=subprocess.DEVNULL,
