@@ -149,11 +149,10 @@ jobs:
   build:
     needs: [select]
     if: ${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}
-    # Dot's Mac for a pull request of this repository (item 3455): on GitHub's runner every part waited for its build
-    # behind 146 queued macOS jobs while Dot's Macs sat idle. A fork's, and every other event's, keeps GitHub's runner.
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-      fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
+    # GitHub's runner (item 3448), as the test parts: with the builds on Dot's two Macs as well, 102 jobs queued there
+    # at 10:00 against 21 on GitHub's five. Dot's Macs keep the gate's `engine` job, the desktop checks and the smoke
+    # tests.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
