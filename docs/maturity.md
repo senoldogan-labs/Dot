@@ -25,7 +25,7 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
 every row below that says unproven: proof checks, custom providers, the ten added connectors
 (Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid, Railway, Otter.ai, Ahrefs), `mcp_resource`,
-loading a browser extension, Safari read and act, the Cua background driver,
+Safari read and act, the Cua background driver,
 command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
 and pages shown in chat.
@@ -78,7 +78,7 @@ content of a run is copied here, only counts and dates.
 | A watcher's check (item 1855) | 2026-12-03 | On the owner's Mac with a throwaway Dot: a check watcher told of a real file change twice, the second by its own look | Not yet used in the owner's own Dot |
 | Schedule pre-check scripts (item 1855) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental.** On 2026-12-03 a throwaway Dot kept one firing quiet and started the next after the file changed |
 | Dollar estimates (item 1856) | 2026-12-03 | The owner's Dot priced 7 days of its runs from the price list it fetched on 2026-12-02 (`GET /api/usage`: about $40 on 2026-11-30), the plan's models named as on a plan | Not compared with a provider's bill |
-| Proof checks (`add_proof`, item 1853) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
+| Proof checks (`--proof`, item 1853) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Custom providers (`[providers.*]`, item 1949) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Ads connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Analytics 4 connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
@@ -91,7 +91,6 @@ content of a run is copied here, only counts and dates.
 | Otter.ai connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Ahrefs connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | MCP resource reads (`mcp_resource`, item 2029) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Loading a browser extension (`browser_extension_load`, item 2322) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Safari read and act (item 1959) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Cua background driver (items 2007 and 2489) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Command schedules (item 2323) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |

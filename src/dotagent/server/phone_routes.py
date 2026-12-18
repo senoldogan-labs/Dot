@@ -124,6 +124,7 @@ GET /api/browser/chrome-import
 GET /api/capabilities
 GET /api/channels
 GET /api/checkin
+GET /api/completion
 GET /api/connections
 GET /api/desktop-app
 GET /api/desktop/permissions
