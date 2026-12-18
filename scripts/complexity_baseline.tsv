@@ -17,7 +17,6 @@ src/dotagent/browser/session.py::BrowserSession._start_own	11
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/codemode/tool.py::_headline	11
-src/dotagent/desktop/actions.py::_on_the_mac	17
 src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
@@ -43,7 +42,7 @@ src/dotagent/server/daemon.py::run_daemon	14
 src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_mcp.py::mcp_router	72
-src/dotagent/server/routes_system.py::system_router	54
+src/dotagent/server/routes_system.py::system_router	43
 src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_voice.py::voice_router	12
@@ -54,7 +53,6 @@ src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/files.py::_search_files_tool	11
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
-src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_tls	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
