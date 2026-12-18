@@ -135,6 +135,7 @@ from dotagent.store.models import (
     ScheduleFiring,
     ScheduleOptions,
     ScheduleRecord,
+    SentClaim,
     SentMessage,
     ShownPage,
     StepRow,
@@ -4226,6 +4227,8 @@ class Store:
         follows_reaction: ReactionName | None = None,
         hops: int = 0,
         owner_words: tuple[OwnerWord, ...] = (),
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """A new queued run; ``owner`` is the process that drives it (:mod:`dotagent.agent.owners`),
         ``follows_reaction`` the reaction it follows up (item 844), ``hops`` how many hand-offs between agents it is
@@ -4260,10 +4263,7 @@ class Store:
         )
         # ``ending`` occupies the chat too: a run whose end is not stored yet is not a free chat.
         working: tuple[RunStatus, ...] = tuple(sorted(OCCUPIED_STATUSES))
-        # Where the run's first message goes in the chat's history (item 282): the history's version and the place after
-        # its last message. Nothing comes in between, as a chat has one run at work at a time and a run stores all it
-        # says before it stops working. A delegated run has none: a helper works in a chat of its own, and an agent's
-        # chat, which its work goes on in (item 952), is not rewound past that work (:meth:`rewind_chat`).
+        # The next place in the chat's history; delegated runs have none (items 282, 952).
         place: str = (
             "NULL, NULL"
             if parent_run_id is not None
@@ -4351,7 +4351,7 @@ class Store:
                 f" p.team_id = substr(excluded.key, {len(TEAM_MAIN_CHAT_KEY) + 1}))",
                 (TEAM_MAIN_CHAT_KEY, thread_id, record.id),
             )
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id if inserted is not None else None)
         if inserted is None:
             rows = await self._all(
                 f"SELECT id FROM runs WHERE thread_id = ?{'' if shared else ' AND parent_run_id IS NULL'}"
@@ -4807,10 +4807,12 @@ class Store:
 
     async def settled_sent_target(self, key: str, kept_after: float) -> str | None:
         """Read a settled receipt without claiming, refreshing or re-sending a message."""
-        row: aiosqlite.Row | None = await self._one(
-            "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
-        )
-        return None if row is None or row["target"] is None else str(row["target"])
+        # A receipt is an acknowledgement: never expose an uncommitted target on this shared connection.
+        async with self._write_lock:
+            row: aiosqlite.Row | None = await self._one(
+                "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
+            )
+            return None if row is None or row["target"] is None else str(row["target"])
 
     async def claim_sent(self, key: str, now: float, stale_before: float, forget_before: float) -> SentMessage | None:
         """Take the key of a message the pages send for this sending, in one write: ``None`` when it is taken, else
@@ -4879,17 +4881,37 @@ class Store:
         )
         return [str(row["data"]) for row in rows]
 
-    @_writing
-    async def settle_sent(self, key: str, target: str) -> None:
-        """Keep what the message of ``key`` came to: the run it started or steered, or the queued message it became."""
-        await self._db.execute("UPDATE sent_messages SET target = ? WHERE key = ?", (target, key))
+    async def _admit_sent(self, claim: SentClaim | None, target: str | None) -> None:
+        """Inside the admission transaction: never commit a run or message under someone else's claim."""
+        if claim is None or target is None:
+            return
+        cursor = await self._db.execute(
+            "UPDATE sent_messages SET target = ? WHERE key = ? AND sent_at = ? AND (target IS NULL OR target = ?)",
+            (target, claim.key, claim.sent_at, target),
+        )
+        if cursor.rowcount != 1:
+            raise RunConflict("the message is no longer claimed by this sender", {})
+
+    async def _commit_admission(self, claim: SentClaim | None, target: str | None) -> None:
+        await self._admit_sent(claim, target)
         await self._db.commit()
 
     @_writing
-    async def release_sent(self, key: str) -> None:
-        """Let the key of a message whose sending failed go, so that sending it again is tried anew."""
-        await self._db.execute("DELETE FROM sent_messages WHERE key = ? AND target IS NULL", (key,))
+    async def settle_sent(self, claim: SentClaim, target: str) -> None:
+        """Keep a result that was not already recorded by the run or queue insertion."""
+        await self._commit_admission(claim, target)
+
+    @_writing
+    async def release_sent(self, claim: SentClaim) -> str | None:
+        """Release only this attempt if unadmitted. An accepted target survives and identifies a later failure."""
+        await self._db.execute(
+            "DELETE FROM sent_messages WHERE key = ? AND sent_at = ? AND target IS NULL", (claim.key, claim.sent_at)
+        )
+        row = await self._one(
+            "SELECT target FROM sent_messages WHERE key = ? AND sent_at = ?", (claim.key, claim.sent_at)
+        )
         await self._db.commit()
+        return None if row is None else str(row["target"])
 
     @_writing
     async def mark_interrupted_runs(self, gone: Sequence[str]) -> int:
@@ -6953,6 +6975,7 @@ class Store:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue; ``follow_up`` is what it follows up when a reaction made it (item
         586)."""
@@ -6980,7 +7003,7 @@ class Store:
             mode_audit=mode_audit,
         )
         await self._insert_queued(record)
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id)
         return record
 
     @_writing

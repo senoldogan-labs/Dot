@@ -117,7 +117,7 @@ async def _phone_qr(ctx: ServerContext, code: Literal["tailscale", "dot"]) -> Re
 
 
 async def _pair_qr(ctx: ServerContext, current: PairingCode | None, http: Request) -> Response:
-    refuse_from_a_phone(http.scope, "show the picture of a sign-in code")
+    refuse_from_a_phone(http.scope, "show the picture of a sign-in code", "Settings › Devices")
     running: tuple[str, ...] = tuple(ctx.runtime.config.server.reach)
     if not running:
         raise PhoneSetupError("Dot answers to no name on a tailnet yet: set it up in Settings › Devices first", {})
