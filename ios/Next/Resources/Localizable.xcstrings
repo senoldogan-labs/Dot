@@ -1807,17 +1807,6 @@
         }
       }
     },
-    "A chat schedule is edited on your Mac.": {
-      "comment": "Schedule edit: a chat-mode schedule cannot be edited here",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir sohbet zamanlaması Mac'inde düzenlenir."
-          }
-        }
-      }
-    },
     "A chat task, from your message to its end": {
       "comment": "Speed › Day by day: how long a chat's task took, median",
       "localizations": {
@@ -8847,6 +8836,17 @@
         }
       }
     },
+    "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in %@. Very frequent schedules are refused.": {
+      "comment": "Schedule edit: the cron form, with the schedule's time zone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boşlukla ayrılmış beş parça: dakika, saat, ayın günü, ay, haftanın günü; %@ saat diliminde. Çok sık zamanlamalar reddedilir."
+          }
+        }
+      }
+    },
     "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in your Mac's time zone. Very frequent schedules are refused.": {
       "comment": "New schedule footer: the cron form",
       "localizations": {
@@ -10056,6 +10056,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boşta"
+          }
+        }
+      }
+    },
+    "If you leave the date unchanged, the saved time (%@) uses this zone unless it already includes an offset.": {
+      "comment": "Schedule edit: a zone-only change keeps the saved clock time when it has no offset",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarihi değiştirmezseniz kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır."
           }
         }
       }
@@ -21563,6 +21574,17 @@
         }
       }
     },
+    "The date and clock time you pick will use this time zone.": {
+      "comment": "Schedule edit: a new one-time date is read in the newly selected zone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır."
+          }
+        }
+      }
+    },
     "The disk is full.": {
       "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
@@ -22575,6 +22597,17 @@
         }
       }
     },
+    "This older kind of chat schedule can’t be edited here.": {
+      "comment": "Schedule edit: older chat-mode schedules are read-only here",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu eski tür sohbet zamanlaması burada düzenlenemez."
+          }
+        }
+      }
+    },
     "This page changed since you opened it, so nothing was restored. It is shown as it is now; pick the revision again.": {
       "comment": "Saved: a restore was refused because the page changed meanwhile (409)",
       "localizations": {
@@ -22753,6 +22786,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saat"
+          }
+        }
+      }
+    },
+    "Time zone": {
+      "comment": "Schedule edit: time zone for this schedule",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat dilimi"
           }
         }
       }
@@ -23589,6 +23633,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beceri kullan"
+          }
+        }
+      }
+    },
+    "Use the Mac’s time zone": {
+      "comment": "Schedule edit: no time zone override",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’in saat dilimini kullan"
           }
         }
       }
