@@ -16,12 +16,13 @@ import pytest
 from pydantic import ValidationError
 
 from dotagent.config import StoreConfig, load_default_config
-from dotagent.core.errors import StoreError
+from dotagent.core.errors import DiskSpaceError, StoreError
 from dotagent.store.backup import (
     Backup,
     backup_state,
     changed_since,
     copied_before,
+    ensure_backup_space,
     keep_backups,
     list_backups,
     make_backup,
@@ -290,3 +291,38 @@ async def test_the_daemon_s_loop_copies_at_once_when_no_copy_is_there(tmp_path: 
         keeping.cancel()
         await asyncio.gather(keeping, return_exceptions=True)
     assert len(list_backups(folder)) == 1
+
+
+def test_the_space_reserved_for_a_copy_counts_the_write_ahead_log(tmp_path: Path) -> None:
+    """Committed pages can sit in the ``-wal`` file while the main file stays small (item 3440): the room reserved
+    before a copy is sized from both, so it is never smaller than the copy that is then made."""
+    database: Path = tmp_path / "dot.sqlite3"
+    connection: sqlite3.Connection = sqlite3.connect(database)
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body BLOB)")
+        connection.executemany("INSERT INTO notes (body) VALUES (randomblob(1000))", [() for _ in range(2000)])
+        connection.commit()
+        # The connection stays open and nothing checkpoints: the committed pages are still in the log.
+        wal: Path = database.with_name("dot.sqlite3-wal")
+        assert wal.stat().st_size > database.stat().st_size
+        with pytest.raises(DiskSpaceError) as raised:
+            ensure_backup_space(database, tmp_path / "copies", partial_folder(), 10**18)
+        reserved: int = raised.value.context["needed_bytes"]
+        assert reserved >= database.stat().st_size + wal.stat().st_size
+        made: Backup = make_backup(database, tmp_path / "copies", partial_folder(), NOW)
+    finally:
+        connection.close()
+    with gzip.open(Path(made.path), "rb") as packed:
+        raw_size: int = len(packed.read())
+    assert reserved >= raw_size and reserved >= made.size
+
+
+def test_a_backups_path_that_is_a_file_is_not_no_copies(tmp_path: Path) -> None:
+    """A regular file where the copies' folder should be is a broken setup (item 3440), not an empty folder: the
+    read says so, as it does for a folder it cannot read, while a folder not made yet still holds no copies."""
+    folder: Path = tmp_path / "backups"
+    folder.write_text("not a folder", encoding="utf-8")
+    with pytest.raises(NotADirectoryError):
+        list_backups(folder)
+    assert list_backups(tmp_path / "not-made-yet") == []
