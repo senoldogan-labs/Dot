@@ -6002,6 +6002,17 @@
         }
       }
     },
+    "Delivery is uncertain. Check your chat before sending again.": {
+      "comment": "Under an older message whose first send may have reached the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et."
+          }
+        }
+      }
+    },
     "Denied": {
       "comment": "Transcript anchor: an approval denied",
       "localizations": {
@@ -6278,7 +6289,7 @@
       }
     },
     "Discard": {
-      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away",
+      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away\nOutbox: discards only this local copy",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6388,7 +6399,7 @@
       }
     },
     "Dismiss": {
-      "comment": "Ask dock: lets an ask that ended go\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
+      "comment": "Ask dock: lets an ask that ended go\nOutbox: opens the option to discard an uncertain local message\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13739,17 +13750,6 @@
         }
       }
     },
-    "Not sent: it waited more than a day": {
-      "comment": "Under an owner's message too old to send again safely",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gönderilmedi: bir günden uzun bekledi"
-          }
-        }
-      }
-    },
     "Not sent: the Mac refused it": {
       "comment": "Under an owner's message the Mac refused without a reason",
       "localizations": {
@@ -14813,6 +14813,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kontrol için Dot Next'i açın"
+          }
+        }
+      }
+    },
+    "Open Dot Next to see your shared message.": {
+      "comment": "Share sheet: the app handles the saved message instead of this sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paylaştığın mesajı görmek için Dot Next’i aç."
           }
         }
       }
@@ -25444,17 +25455,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in bu telefonun anahtarının denetimine yanıt vermedi."
-          }
-        }
-      }
-    },
-    "Your Mac did not answer. Dot Next sends this when it reaches your Mac.": {
-      "comment": "Share sheet: the message is kept and goes later",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'in yanıt vermedi. Dot Next bunu Mac'ine ulaştığında gönderecek."
           }
         }
       }

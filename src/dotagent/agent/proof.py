@@ -1,7 +1,7 @@
 """Proof checks (item 1853): commands that have to exit 0 before a task run counts as done.
 
-A check is a command line with a time limit, set by the owner (``proof`` of ``POST /api/runs``, ``dotx run --proof``)
-or by a run (``add_proof``). A run's checks are its ``proof`` events, only added to, never changed or removed, so a run
+A check is a command line with a time limit, set by the owner (``proof`` of ``POST /api/runs``, ``dotx run --proof``).
+A run's checks are its ``proof`` events, only added to, never changed or removed, so a run
 cannot soften what it is held to. Dot runs them as ``shell`` calls of the run itself, through the same gate, sandbox
 and events as a call of the model's, at a finish with success. Everything here is pure except :func:`run_checks`, which
 reads the store.
@@ -45,7 +45,7 @@ type ProofEnd = Literal["passed", "failed", "not_run"]
 
 
 class ProofSpec(FrozenModel):
-    """A check as the owner or a run gives it: a command line and its time limit in seconds."""
+    """A check as the owner gives it: a command line and its time limit in seconds."""
 
     command: ProofCommand
     timeout_s: int = Field(default=DEFAULT_PROOF_TIMEOUT_S, ge=1, le=MAX_PROOF_TIMEOUT_S)
