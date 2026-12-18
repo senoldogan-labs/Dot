@@ -2,9 +2,11 @@
 ``dotx doctor`` runs, one at a time, and reads the last result afterwards without running it again. The checks
 themselves are stand-ins here: no browser is launched in a unit test."""
 
+import ast
 import asyncio
 import threading
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from dotagent import doctor
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import RunConflict
 from dotagent.doctor import CheckResult, full_check_timeout_s
@@ -193,3 +196,127 @@ def test_a_checks_own_timeout_is_not_reported_as_the_limit(monkeypatch: pytest.M
     with pytest.raises(TimeoutError):
         client.post("/api/doctor/full")
     assert client.get("/api/doctor/full").json()["state"] == "never"
+
+
+# Every step run_checks and its two halves call, classified (item 3413): a step that waits on something
+# outside this process must be counted in doctor._waiting_limits, and a new step fails this test until it
+# is classified here and, when it waits, counted there.
+_WAITING_STEPS: frozenset[str] = frozenset(
+    {
+        "_check_anthropic_api",
+        "_check_browser_launch",
+        "_check_browser_profile",
+        "_check_desktop",
+        "_check_memory",
+        "_check_ollama_server",
+        "_check_opencode_go_api",
+        "_check_openrouter_api",
+        "_claude_code_row",
+        "_code_mode_row",
+        "_has_secret",
+        "_main_row",
+        "_models_row",
+        "_served",
+        "keyed_engines",
+        "mcp_checks",
+    }
+)
+_LOCAL_STEPS: frozenset[str] = frozenset(
+    {
+        "ModelRouter",
+        "_antigravity_login_row",
+        "_backup_row",
+        "_check_browser_mode",
+        "_check_key",
+        "_codes_row",
+        "_custom_row",
+        "_judge_row",
+        "_local_checks",
+        "_machine_checks",
+        "_office_checks",
+        "_openai_api_row",
+        "_plugins_row",
+        "_retired_rows",
+        "_search_row",
+        "_service_checks",
+        "_skills_row",
+        "aclose",
+        "append",
+        "builtin_servers",
+        "extend",
+        "frozenset",
+        "get",
+        "items",
+        "load_plugins",
+        "load_skills",
+        "partition",
+        "playbooks_dir",
+        "servers",
+        "to_thread",
+        "update_checks",
+        "web_research_installed",
+    }
+)
+
+
+def test_every_step_of_the_full_check_is_classified_and_every_waiting_row_counted() -> None:
+    source: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "doctor.py"
+    tree: ast.Module = ast.parse(source.read_text(encoding="utf-8"))
+    called: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.AsyncFunctionDef) and node.name in ("run_checks", "_machine_checks", "_service_checks"):
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Call):
+                    func: ast.expr = inner.func
+                    if isinstance(func, ast.Name):
+                        called.add(func.id)
+                    elif isinstance(func, ast.Attribute):
+                        called.add(func.attr)
+                    if isinstance(func, ast.Attribute) and func.attr == "to_thread" and inner.args:
+                        first: ast.expr = inner.args[0]
+                        if isinstance(first, ast.Name):
+                            called.add(first.id)
+    assert called == _WAITING_STEPS | _LOCAL_STEPS
+    config: AppConfig = load_default_config()
+    waiting: tuple[tuple[str, float], ...] = doctor._waiting_limits(config)
+    assert {name for name, _limit in waiting} == {
+        "anthropic api",
+        "browser launch",
+        "browser profile",
+        "claude code version",
+        "code mode probe",
+        "desktop driver check",
+        "keychain key reads",
+        "mcp login shell",
+        "mcp secrets",
+        "memory",
+        "model row",
+        "ollama server",
+        "opencode go api",
+        "openrouter api",
+        "served list",
+    }
+    assert full_check_timeout_s(config) == sum(limit for _name, limit in waiting)
+    # Each key read the service checks await in turn counts on its own: six providers and the judge, and no
+    # custom provider in the default configuration.
+    key_reads: int = sum(
+        1
+        for node in ast.walk(
+            next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_service_checks")
+        )
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "to_thread"
+        and node.args
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "_has_secret"
+    )
+    assert key_reads == 8  # the six providers, the judge and the one inside the custom-provider loop
+    assert config.providers.custom == {}
+    assert [name for name, _limit in waiting].count("keychain key reads") == key_reads - 1
+    # The rows that grow with the configuration grow the bound: a custom provider's served list and a
+    # helper model row each add one probe's time.
+    grown: AppConfig = config.model_copy(
+        update={"models": config.models.model_copy(update={"helpers": [*config.models.helpers, "ollama:x"]})}
+    )
+    assert full_check_timeout_s(grown) > full_check_timeout_s(config)
