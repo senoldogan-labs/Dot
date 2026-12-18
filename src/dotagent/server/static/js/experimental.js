@@ -30,5 +30,5 @@ const EXPERIMENTAL_TOOLS = new Set([
 
 /** Whether the tool belongs to a feature still unproven in docs/maturity.md. @param {string} tool */
 export function isExperimentalTool(tool) {
-  return EXPERIMENTAL_TOOLS.has(tool) || /^(safari|theme)_/.test(tool);
+  return EXPERIMENTAL_TOOLS.has(tool) || /^theme_/.test(tool);
 }

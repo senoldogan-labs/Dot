@@ -104,7 +104,6 @@ from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
 from dotagent.policy.sandbox import Sandbox, Seal, SwitchedSandbox, build_sandbox, check_sandbox, hard_linked
-from dotagent.safari.desk import SafariDesk
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.scopes import RunsAddScopes
 from dotagent.secrets import env_lock_path, optional_secret
@@ -225,8 +224,6 @@ class Runtime:
     browser: BrowserSession
     browsers: BrowserPool
     desktop: "DesktopSession"
-    # The owner's own Safari, driven in its pages through AppleScript (item 1959): each chat's tab and its last read.
-    safari: SafariDesk
     # The daemon's hold on the Mac's sleep while it charges (item 271); off until the daemon starts it.
     awake: KeepAwake
     # The daemon's hold on the Mac's idle sleep while Dot works (item 1671, ``[daemon] keep_awake``).
@@ -736,7 +733,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                 mac_presence(config.desktop.away_after_s),
                 starter_of(config.desktop),
             ),
-            safari=SafariDesk(),
             terminals=Terminals(config.shell.terminal_sessions, config.shell.terminal_idle_s, shell_env),
             web=WebClient(
                 config.web,
