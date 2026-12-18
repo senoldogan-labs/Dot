@@ -819,7 +819,6 @@ async def test_a_key_is_saved_shown_by_its_end_only_used_at_once_and_removed(
         "openrouter",
         "google",
         "ollama",
-        "typesafe",
     ]
     assert listing.json()["env_file"] == str(home / ".env")
     assert _key_view(listing, KEY_VARIABLE) == {

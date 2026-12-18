@@ -395,3 +395,21 @@ def test_a_pdf_gives_its_text_for_the_copy_up_to_the_room_it_has(tmp_path: Path)
     assert pdf_text(said, 13) == ("Hello garden", False)
     preview = shown.shown_file(said).preview
     assert preview.kind == "pdf" and preview.text == "Hello garden" and preview.cut is False
+
+
+def test_workspace_path_helpers_refuse_empty_and_climbing_paths_and_match_searched_suffixes() -> None:
+    for bad in ("", ".", "./.", "..", "../notes.txt", "a/../notes.txt", "a/.."):
+        with pytest.raises(InvalidValueError) as refused:
+            paths._workspace_parts(bad)
+        assert refused.value.message == "a path in the workspace names a file in it"
+        assert refused.value.context == {"path": bad}
+    assert paths._workspace_parts("./Site/Index.HTML") == ("site", "index.html")
+    assert paths._workspace_parts("..drafts/Note.MD") == ("..drafts", "note.md")
+    folders: tuple[str, ...] = ("site", "Pods2", ".git", ".cache", *paths._SKIPPED_FOLDERS)
+    assert [name for name in folders if paths._searched_folder(name)] == ["site", "Pods2"]
+    wanted: tuple[str, ...] = ("site", "readme.md")
+    assert paths._matched_file("README.md", "/work/site/README.md", wanted) == Path("/work/site/README.md")
+    assert paths._matched_file("other.md", "/work/site/other.md", wanted) is None
+    assert paths._matched_file("README.md", "/work/other/README.md", wanted) is None
+    assert paths._matched_file("README.md", "README.md", wanted) is None
+    assert not paths._ends_with_parts(Path("README.md"), wanted)

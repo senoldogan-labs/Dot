@@ -15,10 +15,10 @@ from typing import get_args
 import pytest
 from structlog.testing import capture_logs
 
-from dotagent import cli_daemon, launchd, restart_when_idle
+from dotagent import launchd, restart_request, restart_when_idle
 from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import Command, ServiceInstallCommand, ServiceRestartCommand, ServiceUninstallCommand
-from dotagent.cli_daemon import _duration, _restart_line, dispatch
+from dotagent.cli_daemon import _restart_line, dispatch
 from dotagent.config import load_user_config
 from dotagent.core.errors import ServiceError
 from dotagent.core.paths import db_path, dot_home, ensure_layout, screenshots_dir, token_path
@@ -40,6 +40,7 @@ from dotagent.launchd import (
     restart_job,
     restart_job_path,
 )
+from dotagent.restart_request import duration_words as _duration
 from dotagent.restart_when_idle import (
     Busy,
     NightLook,
@@ -182,9 +183,11 @@ class _Night:
         self.work: tuple[str, ...] = work
         self.over: bool = False
         self.asked: int = 0
+        self.was_asked: asyncio.Event = asyncio.Event()
 
     async def __call__(self) -> tuple[str, ...]:
         self.asked += 1
+        self.was_asked.set()
         return () if self.over else self.work
 
 
@@ -200,7 +203,9 @@ async def test_the_wait_goes_on_while_background_work_is_active_and_asks_only_on
             await asyncio.sleep(0.05)
             assert night.asked == 0
             await store.set_run_status(run.id, "done")
-            await asyncio.sleep(0.1)
+            # The first look at background work comes after the next poll of the runs; a loaded runner can be late,
+            # so wait for it rather than for a fixed time.
+            await asyncio.wait_for(night.was_asked.wait(), 10.0)
             assert not waiting.done()
             assert night.asked > 0
             night.over = True
@@ -505,10 +510,13 @@ async def test_the_program_waits_for_the_plugin_scout_before_it_restarts_the_dae
     scout is finished, and asked with the API token."""
     night: list[bytes] = [b'{"night_work": ["plugin_scout"]}']
     heard: list[bytes] = []
+    status_asked: asyncio.Event = asyncio.Event()
 
     async def daemon(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         head: bytes = await reader.readuntil(b"\r\n\r\n")
         heard.append(head)
+        if head.startswith(b"GET /api/status "):
+            status_asked.set()
         body: bytes = night[0] if head.startswith(b"GET /api/status ") else b'{"ok": true, "version": "test"}'
         writer.write(
             f"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {len(body)}\r\n"
@@ -526,7 +534,9 @@ async def test_the_program_waits_for_the_plugin_scout_before_it_restarts_the_dae
         await install_restart_job(plist, b"<plist/>\n", UID)
         with capture_logs() as logs:
             program: asyncio.Task[int] = asyncio.create_task(restart_when_idle.run(UID))
-            await asyncio.sleep(0.2)
+            # The first status request comes after the program's own checks; a loaded runner can be late, so wait
+            # for it rather than for a fixed time (as item 3329 did for the run poll).
+            await asyncio.wait_for(status_asked.wait(), 10.0)
             assert not program.done()
             assert not any(call.startswith(f"bootout gui/{UID}/{LABEL}") for call in _calls(launchctl))
             asked: list[bytes] = [head for head in heard if head.startswith(b"GET /api/status ")]
@@ -676,6 +686,6 @@ async def test_a_restart_left_loaded_without_a_process_is_replaced(
     async def ended(uid: int) -> JobState:
         return JobState(state="not running", pid=None, runs=1, last_exit="2")
 
-    monkeypatch.setattr(cli_daemon, "inspect_restart_job", ended)
+    monkeypatch.setattr(restart_request, "inspect_restart_job", ended)
     assert await dispatch(ServiceRestartCommand(name="service-restart", when_idle=True)) == 0
     assert _loaded(launchctl, RESTART_LABEL) not in (None, b"<plist>dead</plist>\n")

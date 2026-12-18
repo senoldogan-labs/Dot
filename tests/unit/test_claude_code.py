@@ -18,6 +18,7 @@ from dotagent.agent.limits import LimitReached, RunLimits
 from dotagent.agent.loop import owners_words
 from dotagent.agent.picks import owner_server_groups
 from dotagent.agent.prompt import AgentBrief, team_sections
+from dotagent.claude_code import stream
 from dotagent.claude_code.ask import Answer, Question, reply_of
 from dotagent.claude_code.models import (
     PlanModel,
@@ -762,6 +763,19 @@ def test_the_thinking_summary_is_asked_for_on_a_version_that_knows_the_flag() ->
     assert "--thinking-display" not in claude_argv(
         "claude", "opus", "high", "standard", (), PROMPT_FILE, CONFIG, DOOR, None
     )
+
+
+def test_stream_event_helpers_cover_text_redacted_server_and_missing_fields() -> None:
+    assert stream._step_began(None) == StepBegan(input_tokens=0, cached_tokens=0)
+    assert stream._step_began({"usage": "bad"}) == StepBegan(input_tokens=0, cached_tokens=0)
+    assert stream._block_began(2, {"type": "text"}) == BlockBegan(index=2, kind="text", tool="")
+    assert stream._block_began(3, {"type": "redacted_thinking"}) == BlockBegan(index=3, kind="thinking", tool="")
+    server: dict[str, object] = {"type": "server_tool_use", "name": "web"}
+    assert stream._block_began(4, server) == BlockBegan(index=4, kind="tool", tool="web")
+    assert stream._block_began(0, "bad") is None and stream._block_began(0, {"type": "other"}) is None
+    assert stream._block_delta(2, {"type": "text_delta", "text": "hi"}) == Delta(index=2, kind="text", text="hi")
+    assert stream._block_delta(2, "bad") is None
+    assert stream._step_finished(None, None) == StepFinished(stop_reason="", output_tokens=0)
 
 
 def test_session_helpers_keep_taint_first_message_session_record_and_unread_order() -> None:

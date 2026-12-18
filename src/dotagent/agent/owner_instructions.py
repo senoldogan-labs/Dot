@@ -1,23 +1,29 @@
-"""One optional, owner-written rule. A key from the network never names a file."""
+"""Owner preferences on disk. Only server-known preference keys can name files."""
 
 import os
 import stat
 from pathlib import Path
+from threading import Lock
 
+from dotagent.agent.prompt import OWNER_PROMPT_KEYS
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.files import write_whole
 from dotagent.core.learned_text import finds_secret
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import dot_home
+from dotagent.core.secret_forms import PHONE_KEY_PATTERN
 from dotagent.secrets import known_secrets, mask_filled
-from dotagent.server.phones import _KEY_PATTERN
 
-OWNER_INSTRUCTIONS = "owner_instructions"
 MAX_CHARS = 20_000
+MAX_TOTAL_CHARS = 40_000
+# Share the same snapshot boundary across daemon workers, not across direct filesystem edits.
+_LOCK = Lock()
 
 
-def _file() -> Path:
-    path = dot_home() / "prompt" / f"{OWNER_INSTRUCTIONS}.md"
+def _file(key: str) -> Path:
+    if key not in OWNER_PROMPT_KEYS:
+        raise InvalidValueError("Not an editable preference.", {})
+    path = dot_home() / "prompt" / f"{key}.md"
     if path.parent.is_symlink() or path.is_symlink():
         raise InvalidValueError("Owner instructions cannot be a link.", {})
     return path
@@ -26,13 +32,13 @@ def _file() -> Path:
 def _checked(text: str) -> str:
     if not text.strip() or "\0" in text or len(text) > MAX_CHARS:
         raise InvalidValueError("Use 1 to 20,000 characters, or reset Owner instructions.", {})
-    if _KEY_PATTERN.search(text) or finds_secret(text, known_secrets(filled=False)):
+    if PHONE_KEY_PATTERN.search(text) or finds_secret(text, known_secrets(filled=False)):
         raise InvalidValueError("Do not include secrets in Owner instructions.", {})
     return mask_filled(text)
 
 
-def read_instructions() -> str:
-    path = _file()
+def _read(key: str) -> str:
+    path = _file(key)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -48,16 +54,51 @@ def read_instructions() -> str:
     return _checked(text)
 
 
-def run_instructions() -> str:
+def _read_for_snapshot(key: str, *, strict: bool) -> str:
     try:
-        return read_instructions()
+        return _read(key)
     except (OSError, InvalidValueError):
-        get_logger(__name__).warning("owner_instructions_ignored", fix="Replace or reset Owner instructions.")
+        if strict:
+            raise InvalidValueError("Replace or reset the unreadable owner preference.", {"key": key}) from None
+        get_logger(__name__).warning("owner_instructions_ignored", key=key, fix="Replace or reset the preference.")
         return ""
 
 
-def change_instructions(text: str | None) -> bool:
-    path = _file()
+def _snapshot(*, strict: bool) -> tuple[tuple[str, str], ...]:
+    with _LOCK:
+        result: list[tuple[str, str]] = []
+        total = 0
+        for key in OWNER_PROMPT_KEYS:
+            text = _read_for_snapshot(key, strict=strict)
+            if total + len(text) > MAX_TOTAL_CHARS:
+                if strict:
+                    raise InvalidValueError(
+                        "Owner preferences may contain at most 40,000 characters together.", {"key": key}
+                    )
+                get_logger(__name__).warning(
+                    "owner_instructions_ignored", key=key, fix="Shorten the saved preferences."
+                )
+            elif text:
+                result.append((key, text))
+                total += len(text)
+        return tuple(result)
+
+
+def read_instructions() -> tuple[tuple[str, str], ...]:
+    return _snapshot(strict=True)
+
+
+def run_instructions() -> tuple[tuple[str, str], ...]:
+    return _snapshot(strict=False)
+
+
+def change_instructions(key: str, text: str | None) -> bool:
+    with _LOCK:
+        return _change(key, text)
+
+
+def _change(key: str, text: str | None) -> bool:
+    path = _file(key)
     if text is None:
         try:
             path.unlink()
@@ -65,7 +106,11 @@ def change_instructions(text: str | None) -> bool:
             return False
     else:
         checked = _checked(text)
-        if run_instructions() == checked:
+        saved = {name: _read_for_snapshot(name, strict=False) for name in OWNER_PROMPT_KEYS}
+        before = saved.pop(key)
+        if sum(map(len, saved.values())) + len(checked) > MAX_TOTAL_CHARS:
+            raise InvalidValueError("Owner preferences may contain at most 40,000 characters together.", {})
+        if before == checked:
             return False
         path.parent.mkdir(mode=0o700, exist_ok=True)
         write_whole(path, checked)

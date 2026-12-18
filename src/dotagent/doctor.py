@@ -73,7 +73,6 @@ from dotagent.llm.opencode_go import GoUsage, OpenCodeGoProvider
 from dotagent.llm.openrouter import KeyStatus, OpenRouterProvider, listed_id
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatProvider, ModelInfo
-from dotagent.llm.typesafe import NoulQuestion, TypeSafeClient
 from dotagent.mcp.builtin import builtin_servers, switch_of, web_research_installed
 from dotagent.mcp.launch import referenced_secrets
 from dotagent.mcp.types import LeftOutTool
@@ -83,7 +82,7 @@ from dotagent.phone.ports import phone_ports
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
 from dotagent.scheduler.timing import resolve_zone
-from dotagent.secrets import require_secret, resolve_secret
+from dotagent.secrets import resolve_secret
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.office import (
     CLOUD_STORAGE,
@@ -105,6 +104,8 @@ from dotagent.web.search import AnthropicRung, SearchChoice, search_ladder, sear
 from dotagent.web.types import SearchHit
 
 _PROBE_TIMEOUT_S: float = 5.0
+# Playwright's own default for a browser launch, named here so the full check's bound can hold it (item 3402).
+_BROWSER_LAUNCH_TIMEOUT_S: float = 30.0
 _XCODE_SELECT: str = "/usr/bin/xcode-select"
 _ERROR_CHARS: int = 300
 _PROBLEMS_SHOWN: int = 3
@@ -459,20 +460,6 @@ async def _check_ollama_search(config: AppConfig) -> CheckResult:
     return _result("ollama web search", True, True, f"a test search with this key worked; results: {len(hits)}")
 
 
-async def _check_typesafe_key(config: JudgeConfig) -> CheckResult:
-    """TypeSafe's key, with one small judgment: its API reference documents no other call to check a key with."""
-    try:
-        key: str = await asyncio.to_thread(require_secret, config.api_key_env, "the typed judge")
-        client: TypeSafeClient = TypeSafeClient(config, key)
-        try:
-            await client.nouls("A key check.", (NoulQuestion(id="check", instructions="Is this a key check?"),))
-        finally:
-            await client.aclose()
-    except (ConfigError, ProviderError) as exc:
-        return _result("typesafe api", False, True, exc.message)
-    return _result("typesafe api", True, True, f"{config.model} answers with this key")
-
-
 def _judge_row(config: JudgeConfig, present: bool) -> CheckResult:
     """The typed judge: off, or the service it asks and whether its key is set (nothing is asked here); and whether
     the judge_items tool is offered, which only needs the key."""
@@ -499,13 +486,12 @@ async def check_provider_key(
 ) -> CheckResult:
     """Ask ``provider`` whether it takes the key in use now, through connectors made for this check alone. The calls
     for OpenAI, OpenCode Go, Anthropic, OpenRouter and Google cost nothing; Ollama's key is for its hosted web search,
-    so it is checked with one search, and TypeSafe's, the typed judge's, with one small judgment. A provider of
+    so it is checked with one search. The typed judge asks with the google key (item 3191), so the google check is
+    its check too. A provider of
     ``custom`` (the ones in use, item 1949) is asked for its list of models when it lists them, else one word of
     its first model, a call of a few tokens."""
     if provider == "ollama":
         return await _check_ollama_search(config)
-    if provider == "typesafe":
-        return await _check_typesafe_key(config.judge)
     own: CustomProviderConfig | None = custom.get(provider)
     if own is not None:
         return await _check_custom_key(provider, own)
@@ -634,7 +620,9 @@ async def _check_browser_launch(config: AppConfig) -> CheckResult:
                     "not checked, so that no process of your Chrome starts; install Playwright's Chromium to check "
                     "it: uv run playwright install chromium",
                 )
-            browser = await playwright.chromium.launch(channel=channel, headless=True)
+            browser = await playwright.chromium.launch(
+                channel=channel, headless=True, timeout=_BROWSER_LAUNCH_TIMEOUT_S * 1000
+            )
             version: str = browser.version
             await browser.close()
     except PlaywrightError as exc:
@@ -1139,6 +1127,26 @@ async def run_checks(config: AppConfig) -> list[CheckResult]:
     machine: list[CheckResult] = await _machine_checks(config)
     launch: CheckResult = await _check_browser_launch(config)
     return [*machine, launch, *await _service_checks(config)]
+
+
+def full_check_timeout_s(config: AppConfig) -> float:
+    """How long one full check may take when the phone asks for it (item 3402): the checks' own limits added
+    up, not a new number. The login shell's limit, the desktop driver's check, the browser launch, and one
+    probe's time for each row that asks something and waits in turn: the Ollama server, the list of models
+    each provider serves (the four with a key, and each custom provider), the Xcode tools, the code-mode
+    probe, and the Anthropic, OpenCode Go, OpenRouter, memory and Claude Code rows. Rows that only read this
+    Mac ride inside those allowances."""
+    # Loaded by the check that reads it, as the desktop's other modules are (item 1270).
+    from dotagent.desktop import cua
+
+    served_lists: int = 4 + len(config.providers.custom)
+    probe_rows: int = served_lists + 8
+    return (
+        config.shell.login_env_timeout_s
+        + cua.CHECK_TIMEOUT_S
+        + _BROWSER_LAUNCH_TIMEOUT_S
+        + _PROBE_TIMEOUT_S * probe_rows
+    )
 
 
 async def run_quick_checks(config: AppConfig) -> list[CheckResult]:
