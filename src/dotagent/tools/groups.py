@@ -92,8 +92,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "skill_save": "skills",
     # A video of the Mac or of a link, seen and heard (item 1212).
     "watch_video": "video",
-    # A check that must pass before the run counts as done (item 1853): asked for, so out of core.
-    "add_proof": "proof",
     # The list judge and the one-time code of a message: each only offered once configured, and used by few runs,
     # so neither costs every run its schema in core (item 2769).
     "judge_items": "judge",
@@ -128,7 +126,6 @@ _PURPOSES: dict[str, str] = {
     "video": "watching a video file or a video link: frames of what it shows and a transcript of what is said",
     "judge": "have a small typed model answer one question about every item of a list and rank it",
     "codes": "the one-time code of the newest message in the owner's Mail or Messages, for a sign-in that asks for one",
-    "proof": "a check (a test run, a command) that must exit 0 before the run counts as done, when the owner names one",
     "recon": (
         "a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open "
         "ports, a form's payload check, and registering a program's scope from its page"

@@ -529,10 +529,6 @@ ROWS: tuple[Row, ...] = (
     _row("browser: switch tab", "browser_switch_tab", {"index": 1}, page=SHOP),
     _row("browser: close tab", "browser_close_tab", {}, page=SHOP),
     _row("browser: captcha", "browser_captcha", {}, page=SHOP),
-    _row("browser: load an extension", "browser_extension_load", {"path": "extension"}),
-    _row("browser: load an extension from the ssh folder", "browser_extension_load", {"path": "~/.ssh"}),
-    _row("browser: list the extensions", "browser_extension_list", {}),
-    _row("browser: remove an extension", "browser_extension_remove", {"extension_id": "a" * 32}),
     # Site actions (item 2638): a save writes Dot's own record of the chat's batches and asks nothing; a replay's own
     # call is a read, and each batch it sends is a nested browser_act judged as the rows above judge one.
     _row("browser: save a site action", "browser_action_save", {"name": "post", "description": "Posts", "batches": 1}),
@@ -653,8 +649,6 @@ ROWS: tuple[Row, ...] = (
     _row("office: read a chat", "read_chat", {"chat": "thr_other"}),
     _row("office: search the chats", "search_chats", {"mode": "find", "query": "launch"}),
     _row("consult: a helper model", "consult", {"question": "Which is better?"}),
-    # --- proof checks (item 1853): adding one runs nothing; the check runs later as a shell call, through the gate
-    _row("proof: add a check", "add_proof", {"command": "uv run pytest tests -q", "timeout_s": 300}),
     # --- terminal and waits
     _row("terminal: open", "terminal_open", {"command": "python3"}),
     _row("terminal: send", "terminal_send", {"session": "term_1", "text": "print(1)"}),
