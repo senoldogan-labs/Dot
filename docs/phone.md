@@ -698,6 +698,9 @@ read keeps it from starting, and says so: a fault is never taken for no phones, 
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
+the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
+narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
 This does not change what an already-paired phone can do. A phone's key cannot make a
 sign-in code, nor see or remove the paired phones, nor switch the iMessage channel or pair or remove a number of it, so a phone that is
 taken cannot open another way in, nor close yours. Nor can it widen for good what runs do
