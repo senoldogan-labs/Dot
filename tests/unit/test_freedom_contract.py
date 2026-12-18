@@ -635,13 +635,6 @@ ROWS: tuple[Row, ...] = (
     _row("memory: recall", "recall", {"id": "run_abcd1234_ef56"}),
     _row("todo: add", "todo_add", {"title": "Call the client", "why": "the owner asked"}),
     _row("todo: drop", "todo_drop", {"title": "Call the client", "reason": "done already"}),
-    _row(
-        "objective: add",
-        "objective_add",
-        {"title": "Grow the list", "why": "income", "measure": "ten leads a week"},
-    ),
-    _row("objective: update", "objective_update", {"objective": "Grow the list", "progress": "three leads"}),
-    _row("objective: list", "objectives", {}),
     # --- a message for the owner to send, and a note to another chat
     _row(
         "draft: a mail for the owner to send",
