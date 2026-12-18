@@ -406,7 +406,10 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
    Verify interrupted sends and web-only drafts before removing a route or storage reader.
 5. **Move shared resources before deleting the SPA.** Phone theme generation now owns its inputs in
    `ios/Next/scripts/themes/` (item 3404); its generator needs no web files and the share extension uses the same palette
-   (`ios/project.yml:199–203`); app icon/logo sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py:15,30–38`).
-   Account callbacks inline their own stylesheet; keep the fonts and logo files they still use (item 3392).
+   (`ios/project.yml:199–203`). Account callbacks inline their own stylesheet (item 3392). The default favicon,
+   service SVGs and the callback's two font files now live in `src/dotagent/server/assets/` (item 3400).
+   Both the callback and iPhone logo sync use those packaged assets. Their existing URLs, including
+   `/icons/plugins/<name>` and the two `/fonts/*.woff2` addresses, stay available without the web index.
+   Preserve the accompanying font and logo notices before later deleting their current copies under `static/`.
    Shown pages have an independent route (`src/dotagent/server/routes_pages.py:316–323`). Preserve `#/runs` decoding for old links and payloads
    (`ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+Push.swift:102`, `N/Activity/ActivityWords.swift:220`), even if the SPA shell disappears.

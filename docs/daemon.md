@@ -1343,7 +1343,7 @@ than by shadow in dark; borders are white at 8% in dark and black at 9% in light
 measured against every surface by a unit test (4.5:1 for all four tiers, the muted and the faint ones too, item
 1205; the sidebar's group labels are set in the muted one); the amber of Dot's
 face stays on the face (`--brand`), and the owner's messages sit on a raised grey surface, not a yellow bubble. Type: the system's face for the interface and the answers (item 1057; Inter, served from Dot's own
-origin with Geist Mono, a choice), Geist Mono for code and identifiers (`static/fonts`, SIL Open Font License); on a
+origin with Geist Mono, a choice), Geist Mono for code and identifiers (`server/assets/fonts`, SIL Open Font License); on a
 phone an answer's text is 16 on 22 px (item 1057, 17 on 26 before); a dense scale (item 1324): two sizes for
 metadata (10/14 and 11/14, `--text-3xs` and `--text-2xs`: an age, a count, a shortcut) and seven sizes each with its
 line-height (12/16 badges and chips, 13/18 meta and hints, 14/20 the interface, 14/22 prose and the composer, 16/24
