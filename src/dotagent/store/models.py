@@ -356,6 +356,11 @@ class RunRecord(FrozenModel):
     # Why the run ended, stored beside the result text (which stays the words a person reads). ``None`` for a run that
     # has not ended, and for one stored before the reason was a column of its own.
     end_reason: str | None = None
+    # Why the run failed, in one stable line for a phone row (item 3250), derived from the status, the result and
+    # ``end_reason`` as the record is read (:func:`dotagent.store.endings.failure_reason`); ``None`` for a run not
+    # shown failed. Never stored and never taken from a sender: the validator below works it out again, so a run an
+    # older daemon sent without it gains it, and no sent line stands over the stored end.
+    failure_reason: str | None = None
     # How many hand-offs between agents lie between this run and the message of a person, a schedule or a watcher that
     # began the chain of work it belongs to (item 1741): a run another run delegated or messaged, a work order's
     # attempt, the lead's run woken by its answer and a thing on Dot's list a run put there, each one more than the run
@@ -367,6 +372,16 @@ class RunRecord(FrozenModel):
     # the run is stored and read back by every later start of its chat, never worked out again from the goal. Empty
     # for a run of Dot's words, and for a run stored by any other path.
     owner_words: tuple[OwnerWord, ...] = ()
+
+    @model_validator(mode="after")
+    def _failure_reason_derived(self) -> Self:
+        # Read here, not at the top: ``store.endings`` reads this module's ``RunRecord``.
+        from dotagent.store.endings import failure_reason
+
+        line: str | None = failure_reason(self.status, self.result, self.end_reason)
+        if line != self.failure_reason:
+            object.__setattr__(self, "failure_reason", line)
+        return self
 
 
 class DeletedRunRecord(FrozenModel):
