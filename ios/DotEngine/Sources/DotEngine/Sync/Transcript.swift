@@ -711,10 +711,10 @@ func routineTitle(goal: String, schedules: [ChatSchedule]) -> String {
     return shortTitle(goal)
 }
 
-private func runItems(
-    _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, heard: HeardLine? = nil,
-    schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext
-) -> [Built] {
+/// The opening row of `run`: a helper report's note (item 1351), a routine's compact row, or the owner's goal (or
+/// live spoken line); empty when `run` follows a reaction (item 844) or welcomes a new agent (items 993 and 1881).
+/// Pure.
+private func openingItems(of run: RunRecord, heard: HeardLine?, schedules: [ChatSchedule]) -> [Built] {
     // A run a helper's report started (item 1351) begins with Dot's note, not the owner's words; one a routine started
     // with the routine's row.
     let opening: TranscriptItem =
@@ -726,24 +726,37 @@ private func runItems(
     // A run that follows the owner's reaction (item 844) draws no message of the owner's: the reaction stands on its message.
     // Nor does an agent's first meeting (item 993, source `welcome`): its goal is Dot's words to the agent, and the agent
     // speaks first (item 1881).
-    var items: [Built] =
-        run.followsReaction != nil || run.source == "welcome"
+    return run.followsReaction != nil || run.source == "welcome"
         ? [] : [
             Built(
                 item: opening, category: run.source == "helper_report" ? .note : .owner, start: run.createdAt,
                 end: run.createdAt)
         ]
-    var calls: [String: Int] = [:]
-    var asks: [String: Int] = [:]
-    var planAt: Int?
-    // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
-    var stepOf: [String: Int] = [:]
+}
+
+/// The events `runItems` walks: the timeline's own events, plus any sparse `shown_events` (`page_shown`, `cards_shown`)
+/// not already in `timeline`, sorted by event id without treating their sparse ids as the run's cursor. Pure.
+private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [EventRecord] {
     let held: [EventRecord] = timeline?.events ?? []
     // The view fills in old pages and charts without treating their sparse ids as the run's event cursor.
     let extra: [EventRecord] = shownEvents.filter {
         shownKinds.contains($0.kind) && timeline?.ids.contains($0.id) != true
     }
-    let events: [EventRecord] = extra.isEmpty ? held : (held + extra).sorted { $0.id < $1.id }
+    return extra.isEmpty ? held : (held + extra).sorted { $0.id < $1.id }
+}
+
+/// The rows of one run before mode filtering and folding, built from its record, events and live stream state. Pure.
+private func runItems(
+    _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, heard: HeardLine? = nil,
+    schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext
+) -> [Built] {
+    var items: [Built] = openingItems(of: run, heard: heard, schedules: schedules)
+    var calls: [String: Int] = [:]
+    var asks: [String: Int] = [:]
+    var planAt: Int?
+    // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
+    var stepOf: [String: Int] = [:]
+    let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: shownEvents)
     for event in events {
         switch event.kind {
         case "first_words":
@@ -802,43 +815,7 @@ private func runItems(
             guard let page: ShownPage = ShownPage(event: event) else { continue }
             items.append(Built(item: .page(id: "page:\(event.id)", page: page), category: .page, start: event.ts, end: event.ts))
         case "cards_shown":
-            // Each card the phone draws, in the event's order: a chart, a products row, an action card or a row of the posts
-            // next to each other (the other kinds are the web's), each numbered among the cards of its kind.
-            var charts: Int = 0
-            var actions: Int = 0
-            var rows: Int = 0
-            var postRows: Int = 0
-            var row: [ShownPosts.Post] = []
-            func endRow() {
-                guard !row.isEmpty else { return }
-                items.append(
-                    Built(item: .posts(id: "posts:\(event.id):\(postRows)", posts: ShownPosts(posts: row)), category: .page, start: event.ts, end: event.ts))
-                postRows += 1
-                row = []
-            }
-            for (index, card) in (event.data["cards"]?.array ?? []).enumerated() {
-                if ShownPosts.isPost(card) {
-                    if let post: ShownPosts.Post = ShownPosts.post(card, at: index) { row.append(post) }
-                    continue
-                }
-                endRow()
-                if let chart: ShownChart = ShownChart(card: card) {
-                    items.append(
-                        Built(item: .chart(id: "chart:\(event.id):\(charts)", chart: chart), category: .page, start: event.ts, end: event.ts))
-                    charts += 1
-                } else if let products: ShownProducts = ShownProducts(card: card) {
-                    items.append(
-                        Built(
-                            item: .products(id: "products:\(event.id):\(rows)", products: products), category: .page, start: event.ts,
-                            end: event.ts))
-                    rows += 1
-                } else if let action: ShownAction = ShownAction(card: card) {
-                    items.append(
-                        Built(item: .action(id: "action:\(event.id):\(actions)", action: action), category: .page, start: event.ts, end: event.ts))
-                    actions += 1
-                }
-            }
-            endRow()
+            items.append(contentsOf: shownCardRows(event))
         case "model_switched":
             guard let from: String = event.data["from"]?.string, let to: String = event.data["to"]?.string else { continue }
             items.append(
@@ -873,142 +850,213 @@ private func runItems(
                 items.append(Built(item: .plan(id: "plan:\(run.id)", steps: steps), category: .plan, start: event.ts, end: event.ts))
             }
         case "approval_requested", "question_left", "approval_auto":
-            guard let approval: String = event.data["approval_id"]?.string else { continue }
-            let auto: Bool = event.kind == "approval_auto"
-            // What the policy allowed with nobody asked (yolo, free, a rule, the auto review) is the run's record, not the
-            // chat's: the inspector keeps it. A refusal changed what the run did, and stays.
-            if auto, (event.data["status"]?.string ?? "approved") == "approved" { continue }
-            let status: String = auto ? (event.data["status"]?.string ?? "approved") : (event.kind == "question_left" ? "left" : "pending")
-            let decider: AskDecider? = auto ? .automatic(event.data["decided_by"]?.string ?? "") : nil
-            let anchor: AskAnchor = AskAnchor(
-                id: "ask:\(approval)", approvalId: approval, severity: event.data["severity"]?.string ?? "",
-                summary: askLine(event.data), status: status, decider: decider, note: event.data["note"]?.string ?? "",
-                choices: choiceOptions(
-                    severity: event.data["severity"]?.string ?? "", args: event.data["args"]?.object ?? [:],
-                    kept: event.data["kept_until"]?.double != nil),
-                decidedBy: event.data["decided_by"]?.string)
-            if let at: Int = asks[approval] {
+            guard let anchor: AskAnchor = askedAnchor(event) else { continue }
+            if let at: Int = asks[anchor.approvalId] {
                 items[at].item = .decision(anchor)
             } else {
-                asks[approval] = items.count
+                asks[anchor.approvalId] = items.count
                 items.append(Built(item: .decision(anchor), category: .decision, start: event.ts, end: event.ts))
             }
         case "approval_decided":
             guard let approval: String = event.data["approval_id"]?.string, let at: Int = asks[approval],
                 case .decision(let anchor) = items[at].item
             else { continue }
-            let status: String = event.data["status"]?.string ?? "approved"
-            let decider: AskDecider =
-                status == "expired" ? .nobody : context.answeredHere.contains(approval) ? .thisPhone : .elsewhere
-            items[at].item = .decision(
-                AskAnchor(
-                    id: anchor.id, approvalId: approval, severity: anchor.severity, summary: anchor.summary, status: status, decider: decider,
-                    note: event.data["note"]?.string ?? "", choices: anchor.choices, decidedBy: event.data["decided_by"]?.string))
+            items[at].item = .decision(decidedAnchor(event, anchor: anchor, context: context))
         case "attachments":
             // What the run's first message carried (item 1992): the owner's row shows it above the words.
             if let first: Int = items.firstIndex(where: { $0.category == .owner }), case .owner(let id, let text, let delivery, _) = items[first].item, id.hasPrefix("u:") {
                 items[first].item = .owner(id: id, text: text, delivery: delivery, files: attachedFiles(event.data["files"]))
             }
         case "steer":
-            guard let text: String = event.data["text"]?.string, !text.isEmpty else { continue }
-            // An answer to a question the run left (item 2332): the question's own line shows it, once.
-            if event.data["question_id"]?.string != nil { continue }
-            // A helper's report read by the run at work (item 2329) folds as the one that starts a run does.
-            if event.data["source"]?.string == "helper_report" {
-                // From the event's fields, or, for one written before them, from the note's words (item 2899).
-                let report: HelperReport = HelperReport(steer: event.data) ?? HelperReport(note: text)
-                items.append(Built(item: .helperReport(id: "n:\(event.id)", report: report), category: .note, start: event.ts, end: event.ts))
-            } else if event.data["source"]?.string == taskResultSource {
-                // A task's result handed to this chat (item 2759) is Dot's line, from the daemon's `shown`.
-                items.append(Built(item: .taskResult(id: "n:\(event.id)", shown: event.data["shown"]?.string ?? text), category: .note, start: event.ts, end: event.ts))
-            } else if let report: WorkReport = WorkReport(steer: event.data) {
-                // A work order's note to its lead (item 2451) is drawn from its fields; an older one, with none, as a note.
-                items.append(Built(item: .workReport(id: "n:\(event.id)", report: report), category: .note, start: event.ts, end: event.ts))
-            } else if event.data["of_dot"]?.bool == true || event.data["vouches"]?.bool == false {
-                items.append(Built(item: .note(id: "n:\(event.id)", text: text), category: .note, start: event.ts, end: event.ts))
-            } else if let timeline {
-                let delivery: Delivery? =
-                    seenByRun(steer: event, in: timeline) ? .seen : readsAfterStep(steer: event, in: timeline) ? .readsAfterStep : nil
-                items.append(
-                    Built(
-                        item: .owner(id: "s:\(event.id)", text: text, delivery: delivery, files: attachedFiles(event.data["files"])), category: .owner,
-                        start: event.ts, end: event.ts))
-            }
+            if let row: Built = steerRow(event, timeline: timeline) { items.append(row) }
         case "run_finished":
-            // The goal check's note under the answer is the run inspector's, never the answer's (item 2130).
-            let raw: String = (event.data["result"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let result: String = answerWords(raw)
-            let ending: String = event.data["end_reason"]?.string ?? ""
-            // A run the goal check's own trouble ended is a plain finished answer here, with no end line (item 2981).
-            let stored: String = event.data["status"]?.string ?? "done"
-            let status: String = shownStatus(stored, endReason: ending)
-            // The replies that said the answer's words are the answer: it is shown once, at the end (as the web does). The
-            // daemon names them by their steps (`restated`, item 620): the phone read them as words, so a reply that said
-            // the answer in slightly other words stood above it whole (the owner's shot of 2026-11-27, item 1996).
-            let restated: Set<Int> = Set((event.data["restated"]?.array ?? []).compactMap(\.int))
-            items = items.filter { built in
-                guard case .answer(let id, let text, _, _) = built.item else { return true }
-                return !sameWords(text, result) && !(stepOf[id].map(restated.contains) ?? false)
-            }
-            let error: [String: JSONValue]? = event.data["error"]?.object
-            if status != "done", error?["kind"]?.string == "plan_limit" {
-                let resets: Double? = error?["context"]?["resets_at"]?.double ?? error?["resets_at"]?.double
-                items.append(Built(item: .limit(id: "e:\(run.id)", resetsAt: resets), category: .runEnd, start: event.ts, end: event.ts))
-            } else {
-                let message: String = error?["message"]?.string ?? ""
-                let needs: String = (event.data["needs"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                // A run that waits on the owner (item 2070: done as far as it can go, `waiting`; item 1061: failed, having
-                // said what it needs) ends "Waiting for you" with what it needs, its answer standing above, not failed.
-                // A helper's needs go to the run that asked it, not to the owner (as the web's `timeline.js` keeps them).
-                let waits: Bool =
-                    run.parentRunId == nil && (event.data["waiting"]?.bool == true || (stored == "failed" && !needs.isEmpty))
-                // A failed run's result is the harness's words when the harness wrote them, or its error's when the error
-                // said them: they stand once, in the line that says the run failed. Any other result is the run's own
-                // report and stands whole, as the web draws it (the owner's report of 2026-11-30: a report of 4,000
-                // characters was never shown, only its first heading, in the line that should have said why it failed).
-                let resultIsTheError: Bool =
-                    !waits && status != "done" && (!message.isEmpty || harnessWords(result))
-                if !result.isEmpty, !resultIsTheError {
-                    items.append(Built(item: .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil), category: .answer(final: true), start: event.ts, end: event.ts))
-                }
-                if waits {
-                    items.append(Built(item: .ended(id: "e:\(run.id)", status: waitingEnd, detail: askWords(needs)), category: .runEnd, start: event.ts, end: event.ts))
-                } else if status != "done" {
-                    let cause: String = endCause(status: status, ending: ending, error: message, result: raw)
-                    items.append(Built(item: .ended(id: "e:\(run.id)", status: status, detail: cause), category: .runEnd, start: event.ts, end: event.ts))
-                }
-            }
+            items = finishedRunItems(items, event: event, run: run, stepOf: stepOf)
         default:
             continue
         }
     }
-    if held.isEmpty, !run.isActive {
-        let result: String = answerWords(run.result.trimmingCharacters(in: .whitespacesAndNewlines))
-        // The harness's own words are no answer: they stand once, in the line that says how the run ended.
-        let shown: String = shownStatus(run.status, endReason: run.endReason)
-        if !result.isEmpty, shown == "done" || !harnessWords(result) {
-            items.append(Built(item: .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil), category: .answer(final: true), start: run.createdAt, end: run.createdAt))
+    if (timeline?.events ?? []).isEmpty, !run.isActive {
+        items.append(contentsOf: storedEndRows(of: run))
+    }
+    return settledRunItems(items, run: run, timeline: timeline, events: events, thinking: thinking, writing: writing)
+}
+
+/// The card rows a `cards_shown` event builds, in the event's order: consecutive valid posts grouped into one row, and
+/// each chart, products row or action card numbered among the cards of its kind (other card kinds are the web's). Pure.
+private func shownCardRows(_ event: EventRecord) -> [Built] {
+    var built: [Built] = []
+    var charts: Int = 0, actions: Int = 0, rows: Int = 0, postRows: Int = 0
+    var row: [ShownPosts.Post] = []
+    func page(_ item: TranscriptItem) -> Built { Built(item: item, category: .page, start: event.ts, end: event.ts) }
+    func endRow() {
+        guard !row.isEmpty else { return }
+        built.append(page(.posts(id: "posts:\(event.id):\(postRows)", posts: ShownPosts(posts: row))))
+        postRows += 1
+        row = []
+    }
+    for (index, card) in (event.data["cards"]?.array ?? []).enumerated() {
+        if ShownPosts.isPost(card) {
+            if let post: ShownPosts.Post = ShownPosts.post(card, at: index) { row.append(post) }
+            continue
         }
-        if run.endReason == ownerWait {
-            items.append(Built(item: .ended(id: "e:\(run.id)", status: waitingEnd, detail: ""), category: .runEnd, start: run.createdAt, end: run.createdAt))
-        } else if shown != "done" {
-            let cause: String = endCause(status: shown, ending: run.endReason ?? "", error: "", result: run.result)
-            items.append(Built(item: .ended(id: "e:\(run.id)", status: shown, detail: cause), category: .runEnd, start: run.createdAt, end: run.createdAt))
+        endRow()
+        if let chart: ShownChart = ShownChart(card: card) {
+            built.append(page(.chart(id: "chart:\(event.id):\(charts)", chart: chart)))
+            charts += 1
+        } else if let products: ShownProducts = ShownProducts(card: card) {
+            built.append(page(.products(id: "products:\(event.id):\(rows)", products: products)))
+            rows += 1
+        } else if let action: ShownAction = ShownAction(card: card) {
+            built.append(page(.action(id: "action:\(event.id):\(actions)", action: action)))
+            actions += 1
         }
     }
+    endRow()
+    return built
+}
+
+/// The ask anchor an `approval_requested`, `question_left` or refused `approval_auto` event places in the transcript;
+/// `nil` when the event names no approval or the policy approved automatically with nobody asked (kept only in the run
+/// inspector). Pure.
+private func askedAnchor(_ event: EventRecord) -> AskAnchor? {
+    guard let approval: String = event.data["approval_id"]?.string else { return nil }
+    let auto: Bool = event.kind == "approval_auto"
+    if auto, (event.data["status"]?.string ?? "approved") == "approved" { return nil }
+    let status: String =
+        auto ? (event.data["status"]?.string ?? "approved") : (event.kind == "question_left" ? "left" : "pending")
+    let decider: AskDecider? = auto ? .automatic(event.data["decided_by"]?.string ?? "") : nil
+    let severity: String = event.data["severity"]?.string ?? ""
+    let choices: [AskOption] = choiceOptions(
+        severity: severity, args: event.data["args"]?.object ?? [:], kept: event.data["kept_until"]?.double != nil)
+    return AskAnchor(
+        id: "ask:\(approval)", approvalId: approval, severity: severity, summary: askLine(event.data), status: status,
+        decider: decider, note: event.data["note"]?.string ?? "", choices: choices,
+        decidedBy: event.data["decided_by"]?.string)
+}
+
+/// `anchor` settled by an `approval_decided` event, naming whether this phone, another screen or nobody answered. Pure.
+private func decidedAnchor(_ event: EventRecord, anchor: AskAnchor, context: TranscriptContext) -> AskAnchor {
+    let status: String = event.data["status"]?.string ?? "approved"
+    let decider: AskDecider =
+        status == "expired" ? .nobody : context.answeredHere.contains(anchor.approvalId) ? .thisPhone : .elsewhere
+    return AskAnchor(
+        id: anchor.id, approvalId: anchor.approvalId, severity: anchor.severity, summary: anchor.summary,
+        status: status, decider: decider, note: event.data["note"]?.string ?? "", choices: anchor.choices,
+        decidedBy: event.data["decided_by"]?.string)
+}
+
+/// The transcript row a `steer` event builds: a helper's report (items 2329 and 2899), a task's result (item 2759), a
+/// work order's report (item 2451), Dot's note or the owner's steered message; `nil` for an empty steer, an answer to
+/// a question (item 2332) or an owner steer with no timeline. Pure.
+private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
+    guard let text: String = event.data["text"]?.string, !text.isEmpty, event.data["question_id"]?.string == nil else {
+        return nil
+    }
+    func note(_ item: TranscriptItem) -> Built { Built(item: item, category: .note, start: event.ts, end: event.ts) }
+    if event.data["source"]?.string == "helper_report" {
+        let report: HelperReport = HelperReport(steer: event.data) ?? HelperReport(note: text)
+        return note(.helperReport(id: "n:\(event.id)", report: report))
+    }
+    if event.data["source"]?.string == taskResultSource {
+        return note(.taskResult(id: "n:\(event.id)", shown: event.data["shown"]?.string ?? text))
+    }
+    if let report: WorkReport = WorkReport(steer: event.data) {
+        return note(.workReport(id: "n:\(event.id)", report: report))
+    }
+    if event.data["of_dot"]?.bool == true || event.data["vouches"]?.bool == false {
+        return note(.note(id: "n:\(event.id)", text: text))
+    }
+    guard let timeline else { return nil }
+    let delivery: Delivery? =
+        seenByRun(steer: event, in: timeline)
+        ? .seen : readsAfterStep(steer: event, in: timeline) ? .readsAfterStep : nil
+    let owner: TranscriptItem = .owner(
+        id: "s:\(event.id)", text: text, delivery: delivery, files: attachedFiles(event.data["files"]))
+    return Built(item: owner, category: .owner, start: event.ts, end: event.ts)
+}
+
+/// `items` updated for a `run_finished` event: interim answers that restate the final answer are removed (items 620
+/// and 1996), and the run's usage limit card or final answer and waiting/error end row are appended (items 1061, 2070,
+/// 2130 and 2981). Pure.
+private func finishedRunItems(
+    _ items: [Built], event: EventRecord, run: RunRecord, stepOf: [String: Int]
+) -> [Built] {
+    let raw: String = (event.data["result"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let result: String = answerWords(raw)
+    let ending: String = event.data["end_reason"]?.string ?? ""
+    let stored: String = event.data["status"]?.string ?? "done"
+    let status: String = shownStatus(stored, endReason: ending)
+    let restated: Set<Int> = Set((event.data["restated"]?.array ?? []).compactMap(\.int))
+    var kept: [Built] = items.filter { built in
+        guard case .answer(let id, let text, _, _) = built.item else { return true }
+        return !sameWords(text, result) && !(stepOf[id].map(restated.contains) ?? false)
+    }
+    func end(_ item: TranscriptItem) -> Built { Built(item: item, category: .runEnd, start: event.ts, end: event.ts) }
+    let error: [String: JSONValue]? = event.data["error"]?.object
+    if status != "done", error?["kind"]?.string == "plan_limit" {
+        let resets: Double? = error?["context"]?["resets_at"]?.double ?? error?["resets_at"]?.double
+        return kept + [end(.limit(id: "e:\(run.id)", resetsAt: resets))]
+    }
+    let message: String = error?["message"]?.string ?? ""
+    let needs: String = (event.data["needs"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let waits: Bool =
+        run.parentRunId == nil && (event.data["waiting"]?.bool == true || (stored == "failed" && !needs.isEmpty))
+    let resultIsTheError: Bool = !waits && status != "done" && (!message.isEmpty || harnessWords(result))
+    if !result.isEmpty, !resultIsTheError {
+        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil)
+        kept.append(Built(item: answer, category: .answer(final: true), start: event.ts, end: event.ts))
+    }
+    if waits {
+        kept.append(end(.ended(id: "e:\(run.id)", status: waitingEnd, detail: askWords(needs))))
+    } else if status != "done" {
+        let cause: String = endCause(status: status, ending: ending, error: message, result: raw)
+        kept.append(end(.ended(id: "e:\(run.id)", status: status, detail: cause)))
+    }
+    return kept
+}
+
+/// The answer and end rows of an inactive `run` whose events the phone has not read (`timeline` holds none), built
+/// from the stored `RunRecord` alone, leaving harness error words to the end row. Pure.
+private func storedEndRows(of run: RunRecord) -> [Built] {
+    var items: [Built] = []
+    let result: String = answerWords(run.result.trimmingCharacters(in: .whitespacesAndNewlines))
+    let shown: String = shownStatus(run.status, endReason: run.endReason)
+    if !result.isEmpty, shown == "done" || !harnessWords(result) {
+        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil)
+        items.append(Built(item: answer, category: .answer(final: true), start: run.createdAt, end: run.createdAt))
+    }
+    if run.endReason == ownerWait {
+        let waiting: TranscriptItem = .ended(id: "e:\(run.id)", status: waitingEnd, detail: "")
+        items.append(Built(item: waiting, category: .runEnd, start: run.createdAt, end: run.createdAt))
+    } else if shown != "done" {
+        let cause: String = endCause(status: shown, ending: run.endReason ?? "", error: "", result: run.result)
+        let failed: TranscriptItem = .ended(id: "e:\(run.id)", status: shown, detail: cause)
+        items.append(Built(item: failed, category: .runEnd, start: run.createdAt, end: run.createdAt))
+    }
+    return items
+}
+
+/// `given` without accepted `finish` calls (item 1996), with any live thought or writing appended while `run` works,
+/// and with the final answer marked and `endedAt` stamped once `run` ended. Pure.
+private func settledRunItems(
+    _ given: [Built], run: RunRecord, timeline: RunTimeline?, events: [EventRecord], thinking: LiveThought?,
+    writing: String?
+) -> [Built] {
     // The finish is the answer, which stands on its own: its row shows only when it was refused, as on the web (item
     // 1996: "Finish" stood between the step's words and the answer).
-    items = items.filter { built in
+    var items: [Built] = given.filter { built in
         guard case .tool(let entry) = built.item, entry.tool == finishTool else { return true }
         return entry.state == .failed
     }
     if let thinking, !thinking.text.isEmpty, run.isActive, !hasEnded(timeline) {
         let at: Double = events.last?.ts ?? run.createdAt
-        items.append(Built(item: .thought(id: "th:\(run.id):\(thinking.step)", text: thinking.text, live: true), category: .thought, start: at, end: at))
+        let thought: TranscriptItem = .thought(id: "th:\(run.id):\(thinking.step)", text: thinking.text, live: true)
+        items.append(Built(item: thought, category: .thought, start: at, end: at))
     }
     if let writing, !writing.isEmpty, run.isActive {
         let at: Double = events.last?.ts ?? run.createdAt
-        items.append(Built(item: .answer(id: "w:\(run.id)", text: writing, writing: true, endedAt: nil), category: .writing, start: at, end: at))
+        let live: TranscriptItem = .answer(id: "w:\(run.id)", text: writing, writing: true, endedAt: nil)
+        items.append(Built(item: live, category: .writing, start: at, end: at))
     }
     // While the run works, its newest reply is not yet known to be its last; once it ended, the last reply is the answer.
     if hasEnded(timeline) || !run.isActive, !items.contains(where: { $0.category == .answer(final: true) }),
