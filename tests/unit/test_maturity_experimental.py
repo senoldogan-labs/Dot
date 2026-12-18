@@ -81,7 +81,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "MCP resource reads (`mcp_resource`, item 2029)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/tools.js"
     ),
-    "Objectives (`objective_*`, item 2068)": Place("docs/proactive.md", "src/dotagent/server/static/js/tools.js"),
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
     "Proof checks (`add_proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
@@ -205,7 +204,9 @@ REQUIRED_ROWS: tuple[str, ...] = (
     "Plugins",
     "Pages shown in chat (`show_page`)",
 )
-CONDITIONAL_TOOLS: frozenset[str] = frozenset({"claude_code", "code_fetch", "mcp_resource"})
+# generate_image joins them with item 3259: it is built only while [image_generation] is on, so the default surface
+# the fixture renders does not carry it.
+CONDITIONAL_TOOLS: frozenset[str] = frozenset({"claude_code", "code_fetch", "generate_image", "mcp_resource"})
 
 
 def test_the_audited_features_have_rows_naming_real_tools() -> None:

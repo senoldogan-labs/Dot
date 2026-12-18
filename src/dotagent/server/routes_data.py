@@ -214,95 +214,180 @@ def _schedule_view(
     )
 
 
-def rules_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    store: Store = ctx.runtime.store
+async def _tell_rules_changed(ctx: ServerContext) -> None:
+    """Tell the pages that a rule was added, switched or deleted, so they read the rules again."""
+    await ctx.runtime.bus.emit(SYSTEM_RUN_ID, RULES_CHANGED_EVENT, {}, False)
 
-    async def tell_rules_changed() -> None:
-        await ctx.runtime.bus.emit(SYSTEM_RUN_ID, RULES_CHANGED_EVENT, {}, False)
+
+async def _list_rules(store: Store) -> list[RuleView]:
+    """Every rule, as the Rules page shows them."""
+    return rule_views(await store.list_rules())
+
+
+async def _add_rule(ctx: ServerContext, request: RuleRequest, http: Request) -> RuleRecord:
+    """Add a rule; one that lets steps through unasked is added on the Mac, not from a phone."""
+    store: Store = ctx.runtime.store
+    if request.behavior in _WIDENING:
+        refuse_from_a_phone(http.scope, "add a rule that lets steps through unasked")
+    rule: RuleRecord = await store.add_rule(
+        request.behavior, request.tool_glob, _checked_pattern(request.match_regex), request.description
+    )
+    await _tell_rules_changed(ctx)
+    return rule
+
+
+async def _rules_usage(store: Store, query: RulesUsageQuery) -> RulesUsage:
+    """How each enabled rule was used on the steps of the last days, with today's rules (item 473)."""
+    return await rules_usage(store, await store.list_rules(), query.days, time.time())
+
+
+async def _preview_rule(store: Store, request: RulePreviewRequest) -> RulePreview:
+    """What a rule would have done on the steps of the last days (item 469), before it is added."""
+    existing: list[RuleRecord] = await store.list_rules()
+    candidate: RuleRecord = candidate_rule(
+        request.behavior, request.tool_glob, _checked_pattern(request.match_regex), existing
+    )
+    return await preview_rule(store, candidate, existing, request.days, time.time())
+
+
+async def _draft_rule(ctx: ServerContext, request: RuleDraftRequest) -> DraftedRule:
+    """A rule drafted by the main model from the owner's words, checked against the tools Dot has."""
+    drafter: RuleDrafter = rule_drafter_for(
+        ctx.runtime.router,
+        ctx.runtime.main_model.current(),
+        ctx.runtime.config.agent.model_call_timeout_s,
+        f"rules:{int(time.time())}",
+    )
+    tools: tuple[ToolBrief, ...] = tuple(
+        ToolBrief(name=name, description=entry.spec.description)
+        for name, entry in sorted(ctx.runtime.registry.tools.items())
+    )
+    drafted: DraftedRule = await drafter(RuleWordsRequest(sentence=request.sentence, tools=tools))
+    _checked_pattern(drafted.match_regex)
+    return drafted
+
+
+async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
+    """Switch a rule on or off; a switch that widens what runs do unasked is made on the Mac."""
+    store: Store = ctx.runtime.store
+    rule: RuleRecord = await _rule(store, rule_id)
+    # Switching on a rule that lets steps through, or off one that asks, widens what runs do unasked; so does
+    # switching off an allow rule above a preapproved one (item 981).
+    if request.enabled == (rule.behavior in _WIDENING) or (
+        not request.enabled and uncovers_preapproved(rule, await store.list_rules())
+    ):
+        refuse_from_a_phone(http.scope, "switch a rule so that steps go through unasked")
+    await store.set_rule_enabled(rule_id, request.enabled)
+    await _tell_rules_changed(ctx)
+    return await _rule(store, rule_id)
+
+
+async def _move_rule(ctx: ServerContext, rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
+    """Move a rule one place up or down the order the policy reads the rules in (item 449)."""
+    store: Store = ctx.runtime.store
+    # Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do.
+    refuse_from_a_phone(http.scope, "change the order of the rules")
+    await store.move_rule(rule_id, -1 if request.direction == "up" else 1)
+    await _tell_rules_changed(ctx)
+    return rule_views(await store.list_rules())
+
+
+async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleRecord:
+    """Delete a rule; deleting one that asks, or one shielding a preapproved rule, is done on the Mac."""
+    store: Store = ctx.runtime.store
+    rule: RuleRecord = await _rule(store, rule_id)
+    if rule.behavior not in _WIDENING:
+        refuse_from_a_phone(http.scope, "delete a rule that asks")
+    if uncovers_preapproved(rule, await store.list_rules()):
+        refuse_from_a_phone(http.scope, "delete an allow rule that a preapproved rule after it would stand in for")
+    await store.delete_rule(rule_id)
+    await _tell_rules_changed(ctx)
+    return rule
+
+
+def _add_list_rules(router: APIRouter, ctx: ServerContext) -> None:
+    """Register listing the rules."""
 
     @router.get("/rules")
     async def list_rules() -> list[RuleView]:
-        return rule_views(await store.list_rules())
+        return await _list_rules(ctx.runtime.store)
+
+
+def _add_add_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register adding a rule."""
 
     @router.post("/rules", status_code=201)
     async def add_rule(request: RuleRequest, http: Request) -> RuleRecord:
-        if request.behavior in _WIDENING:
-            refuse_from_a_phone(http.scope, "add a rule that lets steps through unasked")
-        rule: RuleRecord = await store.add_rule(
-            request.behavior, request.tool_glob, _checked_pattern(request.match_regex), request.description
-        )
-        await tell_rules_changed()
-        return rule
+        return await _add_rule(ctx, request, http)
+
+
+def _add_rules_usage(router: APIRouter, ctx: ServerContext) -> None:
+    """Register reading how the rules were used."""
 
     @router.get("/rules/usage")
     async def usage(query: Annotated[RulesUsageQuery, Query()]) -> RulesUsage:
         """How each enabled rule was used on the steps of the last days, with today's rules (item 473): nothing is
         written."""
-        return await rules_usage(store, await store.list_rules(), query.days, time.time())
+        return await _rules_usage(ctx.runtime.store, query)
+
+
+def _add_preview_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register previewing a rule before it is added."""
 
     @router.post("/rules/preview")
     async def preview(request: RulePreviewRequest) -> RulePreview:
         """What a rule would have done on the steps of the last days (item 469), before it is added: nothing is written
         and nothing decided."""
-        existing: list[RuleRecord] = await store.list_rules()
-        candidate: RuleRecord = candidate_rule(
-            request.behavior, request.tool_glob, _checked_pattern(request.match_regex), existing
-        )
-        return await preview_rule(store, candidate, existing, request.days, time.time())
+        return await _preview_rule(ctx.runtime.store, request)
+
+
+def _add_draft_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register drafting a rule from the owner's words."""
 
     @router.post("/rules/draft")
     async def draft_rule(request: RuleDraftRequest) -> DraftedRule:
         """A rule drafted by the main model from the owner's words, checked against the tools Dot has, with the
         sentence it reads back as for its description; nothing is kept until the owner adds it. Words that make no
         rule are answered 422 with the model's reason."""
-        drafter: RuleDrafter = rule_drafter_for(
-            ctx.runtime.router,
-            ctx.runtime.main_model.current(),
-            ctx.runtime.config.agent.model_call_timeout_s,
-            f"rules:{int(time.time())}",
-        )
-        tools: tuple[ToolBrief, ...] = tuple(
-            ToolBrief(name=name, description=entry.spec.description)
-            for name, entry in sorted(ctx.runtime.registry.tools.items())
-        )
-        drafted: DraftedRule = await drafter(RuleWordsRequest(sentence=request.sentence, tools=tools))
-        _checked_pattern(drafted.match_regex)
-        return drafted
+        return await _draft_rule(ctx, request)
+
+
+def _add_set_rule_enabled(router: APIRouter, ctx: ServerContext) -> None:
+    """Register switching a rule on or off."""
 
     @router.patch("/rules/{rule_id}")
     async def set_rule_enabled(rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
-        rule: RuleRecord = await _rule(store, rule_id)
-        # Switching on a rule that lets steps through, or off one that asks, widens what runs do unasked; so does
-        # switching off an allow rule above a preapproved one (item 981).
-        if request.enabled == (rule.behavior in _WIDENING) or (
-            not request.enabled and uncovers_preapproved(rule, await store.list_rules())
-        ):
-            refuse_from_a_phone(http.scope, "switch a rule so that steps go through unasked")
-        await store.set_rule_enabled(rule_id, request.enabled)
-        await tell_rules_changed()
-        return await _rule(store, rule_id)
+        return await _set_rule_enabled(ctx, rule_id, request, http)
+
+
+def _add_move_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register moving a rule in the order."""
 
     @router.post("/rules/{rule_id}/move")
     async def move_rule(rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
         """Move a rule one place up or down the order the policy reads the rules in (item 449); 422 past either end.
         Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do."""
-        refuse_from_a_phone(http.scope, "change the order of the rules")
-        await store.move_rule(rule_id, -1 if request.direction == "up" else 1)
-        await tell_rules_changed()
-        return rule_views(await store.list_rules())
+        return await _move_rule(ctx, rule_id, request, http)
+
+
+def _add_delete_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register deleting a rule."""
 
     @router.delete("/rules/{rule_id}")
     async def delete_rule(rule_id: str, http: Request) -> RuleRecord:
-        rule: RuleRecord = await _rule(store, rule_id)
-        if rule.behavior not in _WIDENING:
-            refuse_from_a_phone(http.scope, "delete a rule that asks")
-        if uncovers_preapproved(rule, await store.list_rules()):
-            refuse_from_a_phone(http.scope, "delete an allow rule that a preapproved rule after it would stand in for")
-        await store.delete_rule(rule_id)
-        await tell_rules_changed()
-        return rule
+        return await _delete_rule(ctx, rule_id, http)
 
+
+def rules_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    _add_list_rules(router, ctx)
+    _add_add_rule(router, ctx)
+    _add_rules_usage(router, ctx)
+    _add_preview_rule(router, ctx)
+    _add_draft_rule(router, ctx)
+    _add_set_rule_enabled(router, ctx)
+    _add_move_rule(router, ctx)
+    _add_delete_rule(router, ctx)
     return router
 
 
@@ -685,6 +770,9 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
     # Its command likewise (item 2323): left out it stays, as a client from before it sends none, null removes it;
     # a command schedule's goal is what its command runs, whatever goal a client sends.
     command: ScheduleCommand | None = request.command if "command" in request.model_fields_set else kept.command
+    # Its run choices likewise (item 3407): the phone's edit sheet sends none of these five, and saving a name there
+    # must not reset them to the configured ones; a field sent as null clears it, as the web form sends.
+    sent: set[str] = request.model_fields_set
     goal: str = request.goal if command is None else command_goal(command)
     return ScheduleRequest(
         name=request.name,
@@ -695,14 +783,16 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
         options=ScheduleOptions(
             model=request.model,
             effort=request.effort,
-            speed=request.speed,
+            speed=request.speed if "speed" in sent else kept.speed,
             approvals=request.approvals,
             goal_mode=request.goal_mode,
             timezone=request.timezone,
-            history_runs=request.history_runs,
-            same_chat=request.same_chat,
-            stop_after_failures=request.stop_after_failures,
-            notify=request.notify,
+            history_runs=request.history_runs if "history_runs" in sent else kept.history_runs,
+            same_chat=request.same_chat if "same_chat" in sent else kept.same_chat,
+            stop_after_failures=request.stop_after_failures
+            if "stop_after_failures" in sent
+            else kept.stop_after_failures,
+            notify=request.notify if "notify" in sent else kept.notify,
             agent_id=agent_id,
             # The form has no field for them: a taught task's skill stays with its schedule (item 666).
             skills=kept.skills,

@@ -166,10 +166,10 @@ or free run deny something it allowed is a regression too.
   reads too; the guard narrows less: a read on such a page runs).
 - The phone tools stay away from password managers, Wallet, authenticators, Shortcuts, Settings and Dot's own app and
   web UI in every mode (item 2334, [Dot and your iPhone](phone-control.md); the owner's yes of 2026-12-01).
-- While the phone tools are on (`[phone] enabled`), Dot's browser loads no extension in every mode, and the
-  recorded ones are passed over at each start of Chrome (item 2363, M1 of the deep review of 2026-12-01, whose highs and
-  mediums the owner said to fix): an extension's service worker could reach WebDriverAgent's ports past the browser's
-  guards and drive the phone without its handover.
+- While the phone tools are on (none is offered while `[phone]` is ignored, item 3331), Dot's browser loads no
+  extension in every mode, and the recorded ones are passed over at each start of Chrome (item 2363, M1 of the deep
+  review of 2026-12-01, whose highs and mediums the owner said to fix): an extension's service worker could reach
+  WebDriverAgent's ports past the browser's guards and drive the phone without its handover.
 - **A run nobody started keeps the sandbox in yolo and free mode** (item 2016, the owner's word of 2026-11-27,
   `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, a hook, Dot's own
   initiative and what goes on from them (`SwitchedSandbox.for_run`, `policy/sandbox.py`; which run it is,
@@ -205,7 +205,7 @@ free mode do not waive them. Each is named by file and function in `KNOWN_ASKS` 
 
 | Tool | When it asks | Where |
 | --- | --- | --- |
-| `phone_snapshot`, `phone_screenshot`, `phone_act` | The first phone call of a task asks the owner to hand the iPhone over ("Dot asks to use your iPhone", Allow after Face ID in Dot Next), in every mode, free mode included, under `[phone] take = "idle_then_ask"` (the default) when the phone is not idle on its charger, and always under `ask`; `idle_only` never asks. A denial or no answer within `take_wait_s` ends that call in Dot's words and the run goes on; nothing else waits. The phone may be in the owner's hand, as the Mac's pointer may (item 1890), but unlike that wait this is a question, so it is a new ask by the owner's own setting (item 2334, in [Dot and your iPhone](phone-control.md)): the owner's yes of 2026-12-01, with `idle_then_ask` as the default (item 2340). It goes through no approval broker: the handover's own question. | `PhoneHandover.ask`, `phone/handover.py` (called by `PhoneDesk.take`) |
+| `phone_snapshot`, `phone_screenshot`, `phone_act` | Off (item 3331): `[phone]` is ignored and a run is offered none of these tools. | `PhoneHandover.ask`, `phone/handover.py` (called by `PhoneDesk.take`) |
 | `ask_user`, `ask_secret` | The agent's own question. A yolo run leaves it on the chat and goes on, and so does **every** run while free mode is on, whatever its own mode (item 1563: `can_ask_user`, `agent/progress.py`, reads free mode; the stall ladder's `ask` rung comes from the same flag); only a message sent with Plan first, the owner's own word for that run, still asks. The rule of when to ask what the owner means (item 2456, `WHEN_TO_ASK`) is never said to a run that cannot ask: a watched yolo or free run is told to take an open request's most sensible reading and go on (`test_a_yolo_or_free_run_is_never_told_to_ask_what_the_owner_means`). The questions a `finish` names (item 2130, a run that waits on the owner's decisions; a helper's finish is refused them, as it has no `ask_user`, item 857) are left so in every mode, yolo and free too: cards nothing waits on, the decisions the run would otherwise have listed in its answer, so nothing new is asked. A question a run left open, a finish's or one it asked without waiting, makes its end read Waiting for you rather than done (item 2720), in these modes as in the others: a label on the end of a card that is there already, not a new question. `ask_secret` follows the same flag: its card is **left** on the chat (parked) and the run goes on, as in yolo; the card keeps waiting for the owner's value, and what a saved value does for the run that parked it is the ask-a-secret work. Pinned by `test_in_free_mode_the_agents_own_question_is_left_whatever_the_runs_own_mode`, `test_in_free_mode_the_agents_secret_card_is_left_and_the_run_goes_on` and, for the modes that can ask with free mode off, `test_outside_free_mode_a_run_in_an_asking_mode_still_waits_for_its_question`. | `tools/meta.py`, `agent/loop.py` |
 
 ## What they record
