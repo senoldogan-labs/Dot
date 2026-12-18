@@ -823,7 +823,20 @@ struct ChatScreen: View {
                 } else {
                     Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) {
                         // The newer draft is kept: the refused words go after it, never over it (plan §13 B3).
-                        Task { if let words = await model.takeBack(key) { toComposer(words) } }
+                        // The message leaves the outbox only once the composer holds its words and files, and a message
+                        // that cannot be brought back whole stays whole in the outbox, with nothing of it in the composer:
+                        // half in each would be sent twice (item 3075).
+                        Task {
+                            switch await model.takeBack(key) {
+                            case .nothing:
+                                break
+                            case .kept:
+                                toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                            case .ready(let words, let files):
+                                restoreToComposer(words: words, files: files)
+                                await model.release(key)
+                            }
+                        }
                     }
                     .textRole(.label)
                     Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { model.retry(key) }.textRole(.label)
@@ -953,16 +966,37 @@ struct ChatScreen: View {
                 return
             case .loop(let every, let text):
                 guard let run = ownRuns.last else { break }
-                composer.text = ""
+                // The draft and its files stay in the composer until the first send is kept (item 3075): a loop that is
+                // not made, or a first send the outbox could not keep, leaves them where they are, whatever came in
+                // meanwhile. A loop that was made is remembered by the model, which outlives this screen, so that the retry
+                // sends and does not make a second one; it is forgotten once the composer no longer holds the command.
+                let made: AppModel.MadeLoop = AppModel.MadeLoop(run: run.id, typed: typed)
+                let sentFiles: [ComposerAttachment] = attachments
+                keepingMessage = true
                 Task {
-                    if let problem = await model.loop(run: run.id, every: every, text: text) {
-                        toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
-                        composer.text = typed
+                    defer { keepingMessage = false }
+                    if model.madeLoop(in: thread) != made {
+                        if let problem = await model.loop(run: run.id, every: every, text: text) {
+                            toast = ToastMessage(id: UUID(), text: String(localized: "The loop was not made: \(problem)", comment: "Composer: /loop failed; the argument is why"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                            return
+                        }
+                        // Only remember the loop if the composer still holds this command.
+                        if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed { model.rememberLoop(made, in: thread) }
+                    }
+                    guard let key = await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none) else {
+                        toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                         return
                     }
-                    await model.send(text, thread: thread, steerInto: nil, files: files, picks: .none)
+                    model.forgetLoop(in: thread)
+                    model.keepSentFiles(key, sentFiles)
+                    // Only what was sent goes: words typed since, and files attached since, are the owner's still.
+                    if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
+                        composer.text = ""
+                        model.keep(draft: "", of: thread)
+                    }
+                    let gone: Set<UUID> = Set(sentFiles.map(\.id))
+                    attachments.removeAll { gone.contains($0.id) }
                 }
-                attachments = []
                 return
             case .message:
                 break
@@ -1072,6 +1106,13 @@ struct ChatScreen: View {
         composer.text = composer.text.isEmpty ? words : composer.text + "\n" + words
         // Kept at once also while an ask stands in the composer's place, where the composer that keeps its words is not drawn.
         if composer.edit == nil { model.keep(draft: composer.text, of: thread) }
+    }
+
+    /// A refused message's words and files (Edit): the words as ``toComposer(_:)`` puts them, the files joining those already
+    /// attached.
+    private func restoreToComposer(words: String, files: [ComposerAttachment]) {
+        if !words.isEmpty { toComposer(words) }
+        attachments += files
     }
 
     // MARK: The queue's edit (§20)
@@ -1511,6 +1552,10 @@ private struct ChatComposerBar: View {
             suggestions: suggestions
         )
         .disabled(disabled)
-        .onChange(of: composer.text) { _, typed in if composer.edit == nil { model.keep(draft: typed, of: thread) } }
+        .onChange(of: composer.text) { _, typed in
+            if composer.edit == nil { model.keep(draft: typed, of: thread) }
+            // A loop made for a command the composer no longer holds is not the next identical command's (item 3075).
+            model.forgetLoop(in: thread, unlessComposerHolds: typed.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 }

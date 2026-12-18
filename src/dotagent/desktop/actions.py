@@ -42,6 +42,7 @@ from dotagent.desktop.types import (
     Point,
     Rect,
     Step,
+    StepAction,
     WindowInfo,
     parse_ref,
     presses_return,
@@ -1368,12 +1369,14 @@ def execute_refused(env: StepEnv, step: Step, inspection: Inspection, refused: D
     )
 
 
-def _on_the_mac(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
-    """Perform a step with the Mac's own pointer and keyboard, or through accessibility, as with no background
-    driver."""
-    if takes_input(step):
-        _claim_input(env, step)
-    match step.action:
+type _PointerAction = Literal["click", "double_click", "right_click", "hover", "scroll", "drag"]
+type _AccessibilityAction = Literal["press", "focus", "set_value", "menu"]
+type _KeyboardAction = Literal["type", "paste", "key"]
+
+
+def _mac_pointer(env: StepEnv, step: Step, inspection: Inspection, action: _PointerAction) -> Effect:
+    """Perform a pointer, scroll or drag step on the Mac."""
+    match action:
         case "click":
             return _click(env, step, inspection, 1)
         case "double_click":
@@ -1382,24 +1385,49 @@ def _on_the_mac(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
             return _right_click(env, step, inspection)
         case "hover":
             return _hover(env, step, inspection)
+        case "scroll":
+            return _scroll(env, step, inspection)
+        case "drag":
+            return _drag(env, step, inspection)
+
+
+def _mac_accessibility(env: StepEnv, step: Step, inspection: Inspection, action: _AccessibilityAction) -> Effect:
+    """Perform a step that goes through accessibility."""
+    match action:
         case "press":
             return _press(env, step)
         case "focus":
             return _focus_step(env, step, inspection)
         case "set_value":
             return _set_value(env, step, inspection)
+        case "menu":
+            return _menu(env, step)
+
+
+def _mac_keyboard(env: StepEnv, step: Step, inspection: Inspection, action: _KeyboardAction) -> Effect:
+    """Perform a typing, paste or key step on the Mac's keyboard."""
+    match action:
         case "type":
             return _type(env, step, inspection)
         case "paste":
             return _paste(env, step, inspection)
         case "key":
             return _key(env, step, inspection)
-        case "scroll":
-            return _scroll(env, step, inspection)
-        case "drag":
-            return _drag(env, step, inspection)
-        case "menu":
-            return _menu(env, step)
+
+
+def _on_the_mac(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
+    """Perform a step with the Mac's own pointer and keyboard, or through accessibility, as with no background
+    driver."""
+    if takes_input(step):
+        _claim_input(env, step)
+    action: StepAction = step.action
+    match action:
+        case "click" | "double_click" | "right_click" | "hover" | "scroll" | "drag":
+            return _mac_pointer(env, step, inspection, action)
+        case "press" | "focus" | "set_value" | "menu":
+            return _mac_accessibility(env, step, inspection, action)
+        case "type" | "paste" | "key":
+            return _mac_keyboard(env, step, inspection, action)
         case "activate":
             return _activate(env, step, inspection)
         case "wait":
