@@ -1,5 +1,5 @@
 """scripts/ui_ci.py (item 3039): which of the long UI suites a pull request runs on GitHub: the iPhone parts and the
-smoke tests on macOS (the browser tests are the owner's Mac's, item 3040). The selection is held to the night's own
+smoke tests on macOS (the browser suite still runs at night). The selection is held to the night's own
 parts (so a class keeps its part), to the Swift sources the iPhone tests open pages from, to the files that exist, and
 to the coarse question the merge asks; the workflows that use it are held to read-only jobs without a secret."""
 
@@ -355,8 +355,8 @@ def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_st
 
 
 def test_no_browser_test_runs_on_github_for_a_pull_request() -> None:
-    """The browser suite of a pull request is the owner's Mac's (item 3040): browser.yml runs at night, as the deploy
-    check's record, and by hand, with no pull request trigger, no select job and no secret."""
+    """A pull request runs no browser test (item 3190): browser.yml runs at night, as the deploy check's record, and by
+    hand, with no pull request trigger, no select job and no secret."""
     text = (_WORKFLOWS / "browser.yml").read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
     assert set(workflow[True]) == {"schedule", "workflow_dispatch"}

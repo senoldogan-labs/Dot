@@ -170,6 +170,7 @@ from dotagent.core.errors import (
     NotFoundError,
     OpenCodeMissing,
     PolicyDenied,
+    RestartingError,
     RunAlreadyEnded,
     RunCancelled,
     RunConflict,
@@ -993,7 +994,9 @@ class RunManager:
             # the tasks it waited on were cut, and `chat_tasks` may have changed since.
             if await store.release_hold(thread_id, "tasks"):
                 reason = "owner"
-            if reason is not None:
+            # A queue the restart fence refused is not held (item 3439): it is drained once what resumes has
+            # resumed (:meth:`hold_queues_left_without_a_run`).
+            if reason is not None and not await store.restart_drain_marked(thread_id):
                 await store.hold_queue(thread_id, reason)
         await asyncio.to_thread(clear_gone_owners, directory)
         return interrupted
@@ -4516,13 +4519,20 @@ class RunManager:
         start has resumed what it resumes (item 2716): a run the daemon's stop cut that was not resumed (a messaging
         app's, a schedule's or a ``dotx`` command's, a helper's, one with a call held back, or any with
         ``[agent] resume = "off"``) ends nothing done, so nothing would drain its queue. The page shows Resume, as
-        for a run that failed. Returns the number of queues held."""
+        for a run that failed. A queue the restart fence refused, or that was queued under it, is drained instead
+        (item 3439): no run of its chat was cut, so nothing waits for the owner. Returns the number of queues
+        held."""
         store: Store = self._runtime.store
         held: int = 0
         for thread_id in await store.queued_threads():
+            newest: list[RunRecord] = await store.list_runs(1, thread_id)
+            if await store.take_restart_drain(thread_id):
+                # Drained after the fence's lift; a queue held for the owner, or behind a resumed run, stays as it
+                # is and moves on as that hold or run ends.
+                await self._drain(thread_id, newest[0].id if newest else None)
+                continue
             if await store.queue_held(thread_id):
                 continue
-            newest: list[RunRecord] = await store.list_runs(1, thread_id)
             if newest and newest[0].status in WORKING_STATUSES:
                 continue
             await store.hold_queue(thread_id, "owner")
@@ -6786,6 +6796,11 @@ class RunManager:
             return None
         try:
             run: RunRecord = await self._start_queued(message)
+        except RestartingError:
+            # Not a failure of the message (item 3439): it stays first, unheld and marked, for the daemon that
+            # comes up to drain.
+            await self._end_claim(thread_id, store.release_claimed)
+            return None
         except DotError as exc:
             log.warning(
                 "queued_message_not_started",
