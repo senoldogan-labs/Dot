@@ -154,13 +154,13 @@ final class SettingsUITests: XCTestCase {
 
     func testFullCheckOnlyRunsAfterConfirmation() {
         let app = launch("settings-system")
-        let checks = app.buttons["system.checks"]
+        let checks = app.buttons["system.checks"].firstMatch
         XCTAssertTrue(checks.waitForExistence(timeout: 10))
         for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
         XCTAssertTrue(checks.isHittable)
         checks.tap()
-        let run = app.buttons["system.fullCheck"], confirm = app.buttons["system.fullCheck.confirm"]
-        let result = app.staticTexts["system.fullCheck.result"]
+        let run = app.buttons["system.fullCheck"].firstMatch, confirm = app.buttons["system.fullCheck.confirm"].firstMatch
+        let result = app.staticTexts["system.fullCheck.result"].firstMatch
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         for _ in 0..<4 where !run.isHittable { app.swipeUp() }
         XCTAssertTrue(run.isHittable)
