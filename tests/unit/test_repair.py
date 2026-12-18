@@ -12,9 +12,7 @@ from typing import cast
 import pytest
 from pydantic import JsonValue
 
-from dotagent.events import EventBus
-from dotagent.notify.owner import OWNER_TOLD_EVENT
-from dotagent.repair.claude import (
+from dotagent.claude_code.session import (
     SCRATCH_NAMES,
     ClaudeAccount,
     LimitWindow,
@@ -23,6 +21,8 @@ from dotagent.repair.claude import (
     outcome_of,
     worker_env,
 )
+from dotagent.events import EventBus
+from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.repair.look import LOG_NAME, TITLE, look, newly_reported, words_of
 from dotagent.repair.problems import (
     BOOK_KEY,
