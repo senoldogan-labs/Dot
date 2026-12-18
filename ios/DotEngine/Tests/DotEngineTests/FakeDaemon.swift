@@ -601,6 +601,15 @@ final class FakeDaemon: @unchecked Sendable {
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "pause"]) { return ok(Self.agentJSON(found[0], pausedAt: "1795750115.4")) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "resume"]) { return ok(Self.agentJSON(found[0], pausedAt: "null")) }
         switch (method, parts) {
+        case ("GET", ["api", "team"]):
+            return ok(
+                #"""
+                {"messages":[
+                  {"run_id":"run_a","parent_run_id":"lead_a","from_id":"dot","from_name":"Dot","to_id":"scout","to_name":"Scout",
+                   "message":"Find the note","reply":"Found it","status":"done","ts":100.5,"finished_at":110},
+                  {"run_id":"run_b","parent_run_id":"lead_b","from_id":"scout","from_name":"Scout","to_id":"writer","to_name":"Writer",
+                   "message":"Summarise the note","reply":null,"status":"blocked","ts":120,"finished_at":null}]}
+                """#)
         case ("POST", ["api", "agents", "instructions"]):
             let name: String = fields["name"]?.string ?? ""
             return ok(

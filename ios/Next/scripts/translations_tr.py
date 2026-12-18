@@ -2939,3 +2939,7 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+TR["Today's handoffs"] = "Bugünkü görev devirleri"
+TR["No handoffs today"] = "Bugün görev devri yok"
+TR["%@ to %@"] = "Gönderen: %1$@, alan: %2$@"
