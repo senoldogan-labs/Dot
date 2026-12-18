@@ -1010,11 +1010,12 @@ class ScheduleCreateRequest(FrozenModel):
 
 
 class ScheduleUpdateRequest(FrozenModel):
-    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``history_runs``,
-    ``same_chat`` and ``speed`` left out take the configured ones, as a client from before item 257 sends none of them
-    (the standard speed for ``speed``, item 291). ``agent_id`` left out keeps the schedule's agent (item 462), so a
-    client that does not know of it never turns an agent's schedule into Dot's, whose runs have every tool; ``null``
-    makes it Dot's. ``enabled`` left out keeps it switched on or off as it is (item 723)."""
+    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``speed``,
+    ``history_runs``, ``same_chat``, ``stop_after_failures`` and ``notify`` left out keep the schedule's own (item
+    3407), as the phone's edit sheet sends none of them; sent as ``null`` they take the configured ones, as the web
+    form sends. ``agent_id`` left out keeps the schedule's agent (item 462), so a client that does not know of it
+    never turns an agent's schedule into Dot's, whose runs have every tool; ``null`` makes it Dot's. ``enabled``
+    left out keeps it switched on or off as it is (item 723)."""
 
     name: str = Field(min_length=1, max_length=_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
@@ -1328,12 +1329,11 @@ class WorkOrderAnswer(FrozenModel):
 
 
 class WorkOrderView(FrozenModel):
-    """A work order as the Agents page lists it (item 907): the record, the name of the agent that has it ("" when that
-    agent is gone) and the title of the objective it serves (``None`` for none)."""
+    """A work order as the Agents page lists it (item 907): the record and the name of the agent that has it ("" when
+    that agent is gone)."""
 
     order: WorkOrderRecord
     agent_name: str
-    objective_title: str | None
 
 
 class TeamMessage(FrozenModel):

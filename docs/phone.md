@@ -1181,8 +1181,8 @@ each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and sh
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
 and Face ID approves it there (`POST /api/payments/phone-keys/{id}/approve`, a signature over
-`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question and a change of `[phone] take` carry the
-same key's signature (`dot-handover:<ask id>`, `dot-take:<rule>:<second>`). See [Safety](safety.md).
+`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question carries the same key's signature
+(`dot-handover:<ask id>`); no handover is offered while `[phone]` is ignored (item 3331). See [Safety](safety.md).
 
 ### Dot's asks to the phone (item 2051)
 

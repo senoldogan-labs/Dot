@@ -80,7 +80,6 @@ from dotagent.store.models import (
     AgentRecord,
     AgentToolUse,
     BotLoadRow,
-    ObjectiveRecord,
     RunRecord,
     TeamRecord,
     ThreadRecord,
@@ -100,7 +99,7 @@ log = get_logger(__name__)
 _HOME_SOURCES: tuple[str, ...] = MAIN_CHAT_RUNS
 # How many of its newest runs an agent's page shows.
 _PAGE_RUNS: int = 50
-# How many work orders and objectives the Agents page lists (items 907, 908).
+# How many work orders the Agents page lists (item 907).
 _WORK_ORDERS_LISTED: int = 60
 # How many of the newest messages an agent sent or received its page shows.
 _PAGE_MESSAGES: int = 50
@@ -410,22 +409,11 @@ def _add_team_review_routes(router: APIRouter, ctx: ServerContext) -> None:
 
 async def _work_order_views(store: Store) -> list[WorkOrderView]:
     """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
-    cancelled, each with its agent's name and the objective it serves."""
+    cancelled, each with its agent's name."""
     orders: list[WorkOrderRecord] = await store.list_work_orders(None, _WORK_ORDERS_LISTED)
     names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
-    titles: dict[str, str] = {
-        objective.id: objective.title
-        for objective in await store.list_objectives(("active", "done", "dropped"), _WORK_ORDERS_LISTED)
-    }
     ranked: list[WorkOrderRecord] = sorted(orders, key=lambda order: order.status not in OPEN_WORK_ORDERS)
-    return [
-        WorkOrderView(
-            order=order,
-            agent_name=names.get(order.agent_id, ""),
-            objective_title=None if order.objective_id is None else titles.get(order.objective_id),
-        )
-        for order in ranked
-    ]
+    return [WorkOrderView(order=order, agent_name=names.get(order.agent_id, "")) for order in ranked]
 
 
 def _add_work_order_routes(router: APIRouter, ctx: ServerContext) -> None:
@@ -435,30 +423,10 @@ def _add_work_order_routes(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/work-orders")
     async def list_work_orders() -> list[WorkOrderView]:
         """The work orders the lead handed out (item 907): the open ones first, then the newest that were accepted or
-        cancelled, each with its agent's name and the objective it serves."""
+        cancelled, each with its agent's name."""
         return await _work_order_views(store)
 
     _add_work_order_answer(router, ctx)
-
-
-async def _objective_records(store: Store) -> list[ObjectiveRecord]:
-    """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
-    dated lines of progress."""
-    return [
-        *await store.list_objectives(("active",), _WORK_ORDERS_LISTED),
-        *reversed(await store.list_objectives(("done", "dropped"), _WORK_ORDERS_LISTED)),
-    ]
-
-
-def _add_objectives_route(router: APIRouter, ctx: ServerContext) -> None:
-    """``GET /api/objectives`` (item 3380, slice 1)."""
-    store: Store = ctx.runtime.store
-
-    @router.get("/objectives")
-    async def list_objectives() -> list[ObjectiveRecord]:
-        """The owner's objectives Dot keeps (item 908): the active ones, then those done or let go, each with its
-        dated lines of progress."""
-        return await _objective_records(store)
 
 
 def _add_grouped_routes(router: APIRouter, ctx: ServerContext) -> None:
@@ -466,7 +434,6 @@ def _add_grouped_routes(router: APIRouter, ctx: ServerContext) -> None:
     _add_team_routes(router, ctx)
     _add_team_review_routes(router, ctx)
     _add_work_order_routes(router, ctx)
-    _add_objectives_route(router, ctx)
     _add_creation_routes(router, ctx)
 
 
