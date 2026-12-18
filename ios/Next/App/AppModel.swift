@@ -434,7 +434,11 @@ final class AppModel {
 
     /// Whether `thread` shows its steps: its own choice, else its parent chat's, else Settings › Chat's (item 1915).
     func showsSteps(of thread: String, everywhere: Bool) -> Bool {
-        DotEngine.showsSteps(of: thread, overrides: stepsOverrides, parents: helperParents, everywhere: everywhere)
+        // A parent is relevant only when there is a choice to inherit. Do not subscribe the screen to the
+        // helper map in the usual case: its first open registers its own helpers after the first drawing.
+        guard !stepsOverrides.isEmpty else { return everywhere }
+        if let own = stepsOverrides[thread] { return own }
+        return DotEngine.showsSteps(of: thread, overrides: stepsOverrides, parents: helperParents, everywhere: everywhere)
     }
     /// The asks this phone answered, kept so the transcript can say "by you on this phone".
     var answeredHere: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "answeredHere") ?? []) {

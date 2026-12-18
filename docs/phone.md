@@ -356,7 +356,8 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
-   table's long cells wrap inside their rows and its columns fit the screen. The chat shows what Dot needs from you
+   table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
+   makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
    above the composer; a run that ended waiting on you, partly done or not verified says so once, after its answer, in the
    attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at 4.5:1 in every
    theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
