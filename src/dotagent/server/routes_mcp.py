@@ -754,6 +754,197 @@ async def _set_read_only(
     return view(kept, "connected")
 
 
+def _view(
+    config: McpServerConfig,
+    origin: McpOrigin,
+    *,
+    hub: McpHub,
+    tries: dict[str, _Try],
+    plugin_of: Callable[[str], str | None],
+) -> McpServerView:
+    attempt: _Try | None = tries.get(config.name)
+    left: McpFailure | None = next((one for one in hub.failures if one.server == config.name), None)
+    failure: str | None = None if left is None else left.error
+    state: McpServerState
+    error: str | None = None
+    if attempt is not None and attempt.running():
+        state = "trying" if attempt.link is None else "signing_in"
+    elif config.name in hub.connected():
+        state = "ready"
+    elif not config.enabled:
+        state = "disabled"
+    else:
+        state = "left_out"
+        fallback: str = _TAKEN_NAME if origin == "connected" else "Dot did not start it"
+        error = attempt.error if attempt is not None and attempt.error is not None else failure or fallback
+    service: str | None = service_of(config)
+    catalogue: McpCatalogue = hub.catalogue(config.name) if state == "ready" else McpCatalogue()
+    return McpServerView(
+        name=config.name,
+        origin=origin,
+        plugin=plugin_of(config.name) if origin == "plugin" else None,
+        address=_address(config, origin),
+        service=service if origin == "connected" else None,
+        mark=None if service is None else mark_of_service(service),
+        state=state,
+        tools=tuple(tool.remote_name for tool in hub.tools if tool.server == config.name) if state == "ready" else (),
+        error=error,
+        resources=catalogue.resources,
+        prompts=catalogue.prompts,
+        link=attempt.link if attempt is not None and attempt.running() else None,
+        signs_in=config.oauth,
+        # A server added on the page that runs may have its tools cut down, and one left out with an allow list may
+        # have the list chosen again (it names a tool the server no longer offers, or one whose schema Dot cannot
+        # use). The others keep their tools where they were set up.
+        picks_tools=origin == "connected" and (state == "ready" or (state == "left_out" and bool(config.allow))),
+        left_out=tuple(
+            McpLeftOut(name=item.tool, reason=item.reason) for item in hub.omitted if item.server == config.name
+        ),
+        owner_client=config.owner_client is not None,
+        read_only=read_only_of(config) if origin == "connected" else None,
+    )
+
+
+async def _listing(
+    everything: _Everything, view: Callable[[McpServerConfig, McpOrigin], McpServerView]
+) -> McpServersView:
+    servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
+    return McpServersView(
+        servers=tuple(view(config, origin) for config, origin in servers.values()),
+        services=tuple(
+            McpServiceView(
+                id=service.id,
+                name=service.name,
+                does=service.does,
+                kind=service.kind,
+                url=service.url,
+                command=None if service.command is None else shlex.join([service.command, *service.args]),
+                secrets=tuple(
+                    ServiceSecretView(name=secret.name, label=secret.label, help=secret.help)
+                    for secret in service.secrets
+                ),
+                signs_in=service.signs_in,
+                logo=logo_of_service(service.id),
+                added=service.id in servers,
+                setup=service.setup,
+                phone=phone_may_add(service),
+            )
+            for service in MCP_SERVICES
+        ),
+    )
+
+
+async def _choose_tools(
+    name: str,
+    body: McpAllow,
+    *,
+    chosen_server: Callable[[str], Awaitable[McpServerConfig]],
+    tries: dict[str, _Try],
+    hub: McpHub,
+    ctx: ServerContext,
+    view: Callable[[McpServerConfig, McpOrigin], McpServerView],
+) -> McpServerView:
+    config: McpServerConfig = await chosen_server(name)
+    current: _Try | None = tries.get(name)
+    if current is not None and current.running():
+        # A try under way (a sign-in again) keeps the config it began with, and would write it over this choice
+        # when it ends; the page hides Choose tools meanwhile, a stale page or a second tab does not (item 558).
+        raise RunConflict("Dot is trying this server already", {"server": name})
+    offered: tuple[str, ...] = tuple(tool.remote_name for tool in await hub.offered(config))
+    kept: McpServerConfig = config.model_copy(update={"allow": chosen_tools(body.tools, offered)})
+    # Connected first, kept after: a server that does not answer now leaves the choice unwritten, so the owner may
+    # choose again, where a kept allow list would take the choice away from the page.
+    await hub.connect(kept)
+    await asyncio.to_thread(keep_connected, connected_servers_path(), kept)
+    refresh_mcp_tools(ctx.runtime.registry, hub)
+    # A try of the server that failed or is under way is over: the server is kept now, with its choice.
+    tries.pop(name, None)
+    log.info("mcp_tools_chosen", server=name, tools=len(kept.allow))
+    return view(kept, "connected")
+
+
+async def _switch_server(
+    name: str,
+    body: McpSwitch,
+    *,
+    switching: asyncio.Lock,
+    everything: _Everything,
+    builtin_now: Callable[[str], McpServerConfig | None],
+    tries: dict[str, _Try],
+    hub: McpHub,
+    ctx: ServerContext,
+    listing: _Listing,
+) -> McpServersView:
+    async with switching:
+        found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(name)
+        if found is None:
+            raise NotFoundError("Dot has no connected app of this name", {"server": name})
+        config, origin = found
+        switch = switch_of(name)
+        if origin != "builtin" or switch is None:
+            raise RunConflict(
+                "this connected app does not come with Dot, so it has no switch", {"server": name, "set_up": origin}
+            )
+        current: _Try | None = tries.get(name)
+        if current is not None and current.running():
+            raise RunConflict("Dot is trying this server already", {"server": name})
+        if body.on:
+            was_on: bool = name in hub.configs()
+            # Connected first and kept after: a server that cannot start leaves the file as it was, and a file that
+            # cannot be changed leaves the server as it was.
+            await hub.connect(builtin_now(name) or config.model_copy(update={"enabled": True}))
+            try:
+                await asyncio.to_thread(set_builtin_server, config_path(), switch, True)
+            except (ConfigError, OSError):
+                if not was_on:
+                    await hub.disconnect(name)
+                    refresh_mcp_tools(ctx.runtime.registry, hub)
+                raise
+        else:
+            await asyncio.to_thread(set_builtin_server, config_path(), switch, False)
+            await hub.disconnect(name)
+        refresh_mcp_tools(ctx.runtime.registry, hub)
+        tries.pop(name, None)
+        log.info("mcp_server_switched", server=name, on=body.on)
+        return await listing()
+
+
+async def _remove_plugin(name: str, *, ctx: ServerContext, hub: McpHub, listing: _Listing) -> McpServersView:
+    plugin: Plugin | None = next((one for one in ctx.runtime.plugins.plugins if one.name == name), None)
+    running: dict[str, McpServerConfig] = hub.configs()
+    # The servers the hub runs as the plugin set them up: one of the same name added since is the owner's.
+    still: list[McpServerConfig] = (
+        [] if plugin is None else [one for one in plugin.servers if running.get(one.name) == one]
+    )
+    if plugin is None or (not plugin.root.is_dir() and not still):
+        raise NotFoundError("Dot has no plugin of this name", {"plugin": name})
+    if not plugin.root.is_dir():
+        # Its folder went without Dot: only its servers are left to stop.
+        for server in still:
+            await hub.disconnect(server.name)
+        refresh_mcp_tools(ctx.runtime.registry, hub)
+        ctx.runtime.plugins.forget(name)
+        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+        log.info("plugin_servers_stopped", plugin=name)
+        return await listing()
+    if not is_dots_own(plugin, plugins_dir()):
+        raise RunConflict(
+            f"the plugin {name} is read from {plugin.root.parent}, a folder of [plugins] dirs: take that folder "
+            "out of the config to remove it",
+            {"plugin": name, "folder": str(plugin.root.parent)},
+        )
+    for server in still:
+        await hub.disconnect(server.name)
+    refresh_mcp_tools(ctx.runtime.registry, hub)
+    moved = await asyncio.to_thread(move_to_trash, plugin.root, trash_folder())
+    # The plugins are read again, so that its skills leave the runs that start after and Customize lists it no more;
+    # a plugin of its name installed later starts none of the servers stopped here.
+    ctx.runtime.plugins.forget(name)
+    await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
+    log.info("plugin_removed", plugin=name, trash=str(moved))
+    return await listing()
+
+
 def mcp_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter()
     hub: McpHub = ctx.runtime.mcp
@@ -796,75 +987,10 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         return _known(ctx, hub, tries, builtin_now, await asyncio.to_thread(read_connected, connected_servers_path()))
 
     def view(config: McpServerConfig, origin: McpOrigin) -> McpServerView:
-        attempt: _Try | None = tries.get(config.name)
-        left: McpFailure | None = next((one for one in hub.failures if one.server == config.name), None)
-        failure: str | None = None if left is None else left.error
-        state: McpServerState
-        error: str | None = None
-        if attempt is not None and attempt.running():
-            state = "trying" if attempt.link is None else "signing_in"
-        elif config.name in hub.connected():
-            state = "ready"
-        elif not config.enabled:
-            state = "disabled"
-        else:
-            state = "left_out"
-            fallback: str = _TAKEN_NAME if origin == "connected" else "Dot did not start it"
-            error = attempt.error if attempt is not None and attempt.error is not None else failure or fallback
-        service: str | None = service_of(config)
-        catalogue: McpCatalogue = hub.catalogue(config.name) if state == "ready" else McpCatalogue()
-        return McpServerView(
-            name=config.name,
-            origin=origin,
-            plugin=plugin_of(config.name) if origin == "plugin" else None,
-            address=_address(config, origin),
-            service=service if origin == "connected" else None,
-            mark=None if service is None else mark_of_service(service),
-            state=state,
-            tools=tuple(tool.remote_name for tool in hub.tools if tool.server == config.name)
-            if state == "ready"
-            else (),
-            error=error,
-            resources=catalogue.resources,
-            prompts=catalogue.prompts,
-            link=attempt.link if attempt is not None and attempt.running() else None,
-            signs_in=config.oauth,
-            # A server added on the page that runs may have its tools cut down, and one left out with an allow list may
-            # have the list chosen again (it names a tool the server no longer offers, or one whose schema Dot cannot
-            # use). The others keep their tools where they were set up.
-            picks_tools=origin == "connected" and (state == "ready" or (state == "left_out" and bool(config.allow))),
-            left_out=tuple(
-                McpLeftOut(name=item.tool, reason=item.reason) for item in hub.omitted if item.server == config.name
-            ),
-            owner_client=config.owner_client is not None,
-            read_only=read_only_of(config) if origin == "connected" else None,
-        )
+        return _view(config, origin, hub=hub, tries=tries, plugin_of=plugin_of)
 
     async def listing() -> McpServersView:
-        servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
-        return McpServersView(
-            servers=tuple(view(config, origin) for config, origin in servers.values()),
-            services=tuple(
-                McpServiceView(
-                    id=service.id,
-                    name=service.name,
-                    does=service.does,
-                    kind=service.kind,
-                    url=service.url,
-                    command=None if service.command is None else shlex.join([service.command, *service.args]),
-                    secrets=tuple(
-                        ServiceSecretView(name=secret.name, label=secret.label, help=secret.help)
-                        for secret in service.secrets
-                    ),
-                    signs_in=service.signs_in,
-                    logo=logo_of_service(service.id),
-                    added=service.id in servers,
-                    setup=service.setup,
-                    phone=phone_may_add(service),
-                )
-                for service in MCP_SERVICES
-            ),
-        )
+        return await _listing(everything, view)
 
     async def start(config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack) -> McpServerView:
         return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back)
@@ -923,23 +1049,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     async def choose_tools(name: str, body: McpAllow) -> McpServerView:
         """Keep the tools chosen as the server's allow list and connect it again with them: they are offered to the
         runs that start after."""
-        config: McpServerConfig = await chosen_server(name)
-        current: _Try | None = tries.get(name)
-        if current is not None and current.running():
-            # A try under way (a sign-in again) keeps the config it began with, and would write it over this choice
-            # when it ends; the page hides Choose tools meanwhile, a stale page or a second tab does not (item 558).
-            raise RunConflict("Dot is trying this server already", {"server": name})
-        offered: tuple[str, ...] = tuple(tool.remote_name for tool in await hub.offered(config))
-        kept: McpServerConfig = config.model_copy(update={"allow": chosen_tools(body.tools, offered)})
-        # Connected first, kept after: a server that does not answer now leaves the choice unwritten, so the owner may
-        # choose again, where a kept allow list would take the choice away from the page.
-        await hub.connect(kept)
-        await asyncio.to_thread(keep_connected, connected_servers_path(), kept)
-        refresh_mcp_tools(ctx.runtime.registry, hub)
-        # A try of the server that failed or is under way is over: the server is kept now, with its choice.
-        tries.pop(name, None)
-        log.info("mcp_tools_chosen", server=name, tools=len(kept.allow))
-        return view(kept, "connected")
+        return await _choose_tools(name, body, chosen_server=chosen_server, tries=tries, hub=hub, ctx=ctx, view=view)
 
     @router.put("/api/mcp/servers/{name}/read-only")
     async def set_read_only(name: str, body: McpReadOnly, request: Request) -> McpServerView:
@@ -956,38 +1066,17 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         start after; on starts it, and its tools go to the runs that start after. The config file keeps it as
         ``[builtin_mcp]``. One that cannot start, or a config file that cannot be changed, leaves the switch as it
         was."""
-        async with switching:
-            found: tuple[McpServerConfig, McpOrigin] | None = (await everything()).get(name)
-            if found is None:
-                raise NotFoundError("Dot has no connected app of this name", {"server": name})
-            config, origin = found
-            switch = switch_of(name)
-            if origin != "builtin" or switch is None:
-                raise RunConflict(
-                    "this connected app does not come with Dot, so it has no switch", {"server": name, "set_up": origin}
-                )
-            current: _Try | None = tries.get(name)
-            if current is not None and current.running():
-                raise RunConflict("Dot is trying this server already", {"server": name})
-            if body.on:
-                was_on: bool = name in hub.configs()
-                # Connected first and kept after: a server that cannot start leaves the file as it was, and a file that
-                # cannot be changed leaves the server as it was.
-                await hub.connect(builtin_now(name) or config.model_copy(update={"enabled": True}))
-                try:
-                    await asyncio.to_thread(set_builtin_server, config_path(), switch, True)
-                except (ConfigError, OSError):
-                    if not was_on:
-                        await hub.disconnect(name)
-                        refresh_mcp_tools(ctx.runtime.registry, hub)
-                    raise
-            else:
-                await asyncio.to_thread(set_builtin_server, config_path(), switch, False)
-                await hub.disconnect(name)
-            refresh_mcp_tools(ctx.runtime.registry, hub)
-            tries.pop(name, None)
-            log.info("mcp_server_switched", server=name, on=body.on)
-            return await listing()
+        return await _switch_server(
+            name,
+            body,
+            switching=switching,
+            everything=everything,
+            builtin_now=builtin_now,
+            tries=tries,
+            hub=hub,
+            ctx=ctx,
+            listing=listing,
+        )
 
     @router.delete("/api/mcp/servers/{name}")
     async def remove_server(name: str) -> McpServersView:
@@ -1013,39 +1102,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         start after, and its folder goes to the Trash, from which it can be put back. A plugin read from a folder of
         ``[plugins] dirs`` is refused: the owner takes that folder out of the config. A plugin whose folder went
         without Dot, of either place, has only its servers left to stop: those the hub runs as it set them up."""
-        plugin: Plugin | None = next((one for one in ctx.runtime.plugins.plugins if one.name == name), None)
-        running: dict[str, McpServerConfig] = hub.configs()
-        # The servers the hub runs as the plugin set them up: one of the same name added since is the owner's.
-        still: list[McpServerConfig] = (
-            [] if plugin is None else [one for one in plugin.servers if running.get(one.name) == one]
-        )
-        if plugin is None or (not plugin.root.is_dir() and not still):
-            raise NotFoundError("Dot has no plugin of this name", {"plugin": name})
-        if not plugin.root.is_dir():
-            # Its folder went without Dot: only its servers are left to stop.
-            for server in still:
-                await hub.disconnect(server.name)
-            refresh_mcp_tools(ctx.runtime.registry, hub)
-            ctx.runtime.plugins.forget(name)
-            await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
-            log.info("plugin_servers_stopped", plugin=name)
-            return await listing()
-        if not is_dots_own(plugin, plugins_dir()):
-            raise RunConflict(
-                f"the plugin {name} is read from {plugin.root.parent}, a folder of [plugins] dirs: take that folder "
-                "out of the config to remove it",
-                {"plugin": name, "folder": str(plugin.root.parent)},
-            )
-        for server in still:
-            await hub.disconnect(server.name)
-        refresh_mcp_tools(ctx.runtime.registry, hub)
-        moved = await asyncio.to_thread(move_to_trash, plugin.root, trash_folder())
-        # The plugins are read again, so that its skills leave the runs that start after and Customize lists it no more;
-        # a plugin of its name installed later starts none of the servers stopped here.
-        ctx.runtime.plugins.forget(name)
-        await read_again(ctx.runtime.plugins, ctx.runtime.config.plugins, ctx.runtime.config.mcp)
-        log.info("plugin_removed", plugin=name, trash=str(moved))
-        return await listing()
+        return await _remove_plugin(name, ctx=ctx, hub=hub, listing=listing)
 
     @router.get(CALLBACK_PATH, response_model=None)
     async def come_back(

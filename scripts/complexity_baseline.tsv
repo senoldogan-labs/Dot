@@ -36,7 +36,7 @@ src/dotagent/scheduler/runner.py::Scheduler.stop	12
 src/dotagent/server/bodylimit.py::BodyLimit.__call__	11
 src/dotagent/server/daemon.py::run_daemon	14
 src/dotagent/server/routes_agents.py::agents_router	29
-src/dotagent/server/routes_mcp.py::mcp_router	37
+src/dotagent/server/routes_mcp.py::mcp_router	22
 src/dotagent/server/routes_system.py::system_router	43
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/tools/browser.py::_create_login_tool	15
