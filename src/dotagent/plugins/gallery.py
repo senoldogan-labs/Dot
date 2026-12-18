@@ -163,54 +163,78 @@ def _kept_place(entry: GalleryEntry, inside: PurePosixPath) -> PurePosixPath | N
     return None
 
 
-def unpack(entry: GalleryEntry, archive: Path, plugin: Path, limit: CopyLimit = SKILL_COPY_LIMIT) -> None:
-    """Write the plugin of ``entry`` into the new folder ``plugin`` from ``archive``: its skills, its manifest and the
-    marker of where it came from. Raises GalleryError when the archive cannot be read, holds a link or something that
-    is neither a file nor a folder where Dot keeps it, a path that leads out of the plugin, lacks a skill, or is over
-    ``limit``."""
-    context: dict[str, str] = {"plugin": entry.id, "repository": entry.repository}
+def _member_place(entry: GalleryEntry, name: str, context: dict[str, str]) -> PurePosixPath | None:
+    """Where the archive member ``name`` goes in the plugin, or None when Dot skips it. Raises GalleryError when
+    ``name`` is absolute or steps out with ``..``."""
+    path: PurePosixPath = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts:
+        raise GalleryError("the plugin's archive holds a path that leads out of its folder", context)
+    # GitHub's archive holds one top folder, <repository>-<commit>, and what is beside it is no folder
+    # of the repository.
+    if len(path.parts) < 2:
+        return None
+    return _kept_place(entry, PurePosixPath(*path.parts[1:]))
+
+
+def _count_kept_file(
+    member: tarfile.TarInfo, files: int, size: int, limit: CopyLimit, context: dict[str, str]
+) -> tuple[int, int]:
+    """Check that the kept non-folder ``member`` is a regular file within ``limit``; the updated ``(files, size)``."""
+    if member.issym() or member.islnk():
+        raise GalleryError("the plugin holds a link, which Dot does not install", context)
+    if not member.isreg():
+        raise GalleryError("the plugin holds something that is neither a file nor a folder", context)
+    files += 1
+    size += member.size
+    if files > limit.files or size > limit.bytes:
+        raise GalleryError(
+            f"the plugin is too big to install (at most {limit.files} files and {limit.bytes // 2**20} MB)",
+            context,
+        )
+    return files, size
+
+
+def _extract_file(tar: tarfile.TarFile, member: tarfile.TarInfo, target: Path, context: dict[str, str]) -> None:
+    """Write the regular archive ``member`` from ``tar`` to ``target``."""
+    target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    source: IO[bytes] | None = tar.extractfile(member)
+    if source is None:
+        raise GalleryError("a file of the plugin's archive cannot be read", context)
+    with source:
+        _write_member(source, target, bool(member.mode & stat.S_IXUSR))
+
+
+def _unpack_archive(
+    entry: GalleryEntry, archive: Path, plugin: Path, limit: CopyLimit, context: dict[str, str]
+) -> None:
+    """Unpack the kept skill folders of ``archive`` into ``plugin``, checking paths, links, kinds and ``limit``."""
     files: int = 0
     size: int = 0
-    plugin.mkdir(mode=0o755)
     try:
         with tarfile.open(archive, mode="r:gz") as tar:
             for member in tar:
-                path: PurePosixPath = PurePosixPath(member.name)
-                if path.is_absolute() or ".." in path.parts:
-                    raise GalleryError("the plugin's archive holds a path that leads out of its folder", context)
-                # GitHub's archive holds one top folder, <repository>-<commit>, and what is beside it is no folder
-                # of the repository.
-                if len(path.parts) < 2:
-                    continue
-                place: PurePosixPath | None = _kept_place(entry, PurePosixPath(*path.parts[1:]))
+                place: PurePosixPath | None = _member_place(entry, member.name, context)
                 if place is None:
                     continue
                 target: Path = plugin / place
                 if member.isdir():
                     target.mkdir(mode=0o755, parents=True, exist_ok=True)
                     continue
-                if member.issym() or member.islnk():
-                    raise GalleryError("the plugin holds a link, which Dot does not install", context)
-                if not member.isreg():
-                    raise GalleryError("the plugin holds something that is neither a file nor a folder", context)
-                files += 1
-                size += member.size
-                if files > limit.files or size > limit.bytes:
-                    raise GalleryError(
-                        f"the plugin is too big to install (at most {limit.files} files and {limit.bytes // 2**20} MB)",
-                        context,
-                    )
-                target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-                source: IO[bytes] | None = tar.extractfile(member)
-                if source is None:
-                    raise GalleryError("a file of the plugin's archive cannot be read", context)
-                with source:
-                    _write_member(source, target, bool(member.mode & stat.S_IXUSR))
+                files, size = _count_kept_file(member, files, size, limit, context)
+                _extract_file(tar, member, target, context)
     except (tarfile.TarError, EOFError, OSError) as error:
         raise GalleryError(f"the plugin's archive cannot be read ({type(error).__name__})", context) from error
+
+
+def _require_skills(entry: GalleryEntry, plugin: Path, context: dict[str, str]) -> None:
+    """Check that every skill folder ``entry`` names holds a ``SKILL.md`` in ``plugin``."""
     for skill in entry.skills:
         if not (plugin / SKILLS_DIR / skill_folder_name(skill) / "SKILL.md").is_file():
             raise GalleryError(f"the plugin's archive has no skill at {skill}", {**context, "skill": skill})
+
+
+def _write_manifest(entry: GalleryEntry, plugin: Path) -> None:
+    """Write the plugin manifest and gallery marker of ``entry`` into ``plugin``."""
     manifest: Path = plugin / MANIFEST_DIR
     manifest.mkdir(mode=0o755)
     (manifest / MANIFEST_FILE).write_text(
@@ -221,6 +245,18 @@ def unpack(entry: GalleryEntry, archive: Path, plugin: Path, limit: CopyLimit = 
         id=entry.id, repository=entry.repository, commit=entry.commit, files=entry.files
     )
     (manifest / GALLERY_MARKER).write_text(marker.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+
+def unpack(entry: GalleryEntry, archive: Path, plugin: Path, limit: CopyLimit = SKILL_COPY_LIMIT) -> None:
+    """Write the plugin of ``entry`` into the new folder ``plugin`` from ``archive``: its skills, its manifest and the
+    marker of where it came from. Raises GalleryError when the archive cannot be read, holds a link or something that
+    is neither a file nor a folder where Dot keeps it, a path that leads out of the plugin, lacks a skill, or is over
+    ``limit``."""
+    context: dict[str, str] = {"plugin": entry.id, "repository": entry.repository}
+    plugin.mkdir(mode=0o755)
+    _unpack_archive(entry, archive, plugin, limit, context)
+    _require_skills(entry, plugin, context)
+    _write_manifest(entry, plugin)
 
 
 def files_hash(skills: Path) -> str:

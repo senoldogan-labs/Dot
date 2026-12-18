@@ -71,7 +71,7 @@ from dotagent.agent.helpers import (
     roster_for,
     unavailable_text,
 )
-from dotagent.agent.judge import ClaimJudgment, TypeSafeService, claim_refused, claim_state, describe_claim
+from dotagent.agent.judge import ClaimJudgment, JudgeService, claim_refused, claim_state, describe_claim
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.limits import (
     LIMIT_EVENT,
@@ -291,6 +291,7 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
+from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.http import is_retryable_provider_error
 from dotagent.llm.ollama import is_cloud_model, num_ctx_for
 from dotagent.llm.provider_errors import WireError, parse_wire_error, wire_error_from_object
@@ -317,7 +318,6 @@ from dotagent.llm.types import (
     tool_message,
     user_message,
 )
-from dotagent.llm.typesafe import ChoiceAnswer
 from dotagent.mcp.types import McpPurpose
 from dotagent.memory.lifecycle import Gone, notes_gone
 from dotagent.memory.render import render_note
@@ -415,7 +415,6 @@ from dotagent.tools.meta import (
     FinishArgs,
     UseToolsArgs,
 )
-from dotagent.tools.objectives import OBJECTIVE_TOOLS
 from dotagent.tools.office import (
     SEND_TO_CHAT_TOOL,
 )
@@ -454,9 +453,8 @@ NOT_FOR_DELEGATED_RUNS: frozenset[str] = frozenset(
         SEND_TO_CHAT_TOOL,
         CREATE_AGENT_TOOL,
         CREATE_TEAM_TOOL,
-        # The lead hands work out and keeps the objectives (items 907, 908); a run it handed a part to does neither.
+        # The lead hands work out (item 907); a run it handed a part to does not.
         *WORK_ORDER_TOOLS,
-        *OBJECTIVE_TOOLS,
     }
 )
 
@@ -2401,7 +2399,12 @@ async def run_prompt_inputs(agent: AgentRun, facts: PromptFacts, tools: Sequence
 
 
 async def _prompt_inputs(
-    runtime: Runtime, run: _PromptRun, facts: PromptFacts, tools: Sequence[ToolSpec], address: str | None, owner: str
+    runtime: Runtime,
+    run: _PromptRun,
+    facts: PromptFacts,
+    tools: Sequence[ToolSpec],
+    address: str | None,
+    owner: tuple[tuple[str, str], ...],
 ) -> PromptInputs:
     record: AgentRecord | None = facts.agent_record
     names: AssistantView = runtime.assistant.view()
@@ -2456,7 +2459,7 @@ async def _prompt_inputs(
         skills_left_names=facts.listing.left_names,
         group_purposes=facts.purposes,
     )
-    collected = collected.model_copy(update={"owner_instructions": owner})
+    collected = collected.model_copy(update={"owner_preferences": owner})
     mark_run(run.id, PROMPT_BUILT)
     # A run whose owner chose not to be asked (yolo, free mode) is never told to ask what they mean (item 2456).
     return _with_phone_state(runtime, tool_names, unasked(collected) if facts.declined else collected)
@@ -3423,10 +3426,10 @@ def still_routable(candidates: tuple[_Candidate, ...], worked_on: frozenset[str]
 
 async def _routing(agent: AgentRun, ref: ModelRef, offers_tools: bool) -> tuple[_Candidate, ...]:
     """The model a step of this run may be routed to (``[agent] step_router``): the first available helper, when it is
-    not the run's own model and can take the run over; empty when the router is off, TypeSafe is not set up or no
+    not the run's own model and can take the run over; empty when the router is off, the service is not set up or no
     other model fits."""
     runtime: Runtime = agent.runtime
-    if not runtime.config.agent.step_router or runtime.typesafe is None:
+    if not runtime.config.agent.step_router or runtime.judge_service is None:
         return ()
     helpers: Roster = await current_roster(runtime.router, runtime.config.providers, runtime.config.models.helpers)
     named: list[tuple[StepModel, str]] = [("helper", m) for m in helpers.available[:1]]
@@ -3457,13 +3460,13 @@ async def _route_step(
     failures_in_a_row: int,
 ) -> _Candidate | None:
     """The candidate that takes ``step``, by the typed judgment over the step's state and the policy's threshold;
-    ``None`` when the run's own model takes it, when TypeSafe is paused or rejects the request, or when the chosen
+    ``None`` when the run's own model takes it, when the service is paused or rejects the request, or when the chosen
     candidate cannot see the images the history carries."""
     runtime: Runtime = agent.runtime
-    service: TypeSafeService | None = runtime.typesafe
+    service: JudgeService | None = runtime.judge_service
     if service is None:
         return None
-    # TypeSafe is a service outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
+    # The judge service is outside the Mac: what it is sent has the secrets Dot holds masked (item 551).
     known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
     state: JsonObject = route_state(step_state(agent.run.goal, step, history, failures, failures_in_a_row, known))
     try:
@@ -3533,7 +3536,7 @@ async def withheld_tools(
     app's calendars and location (item 2051) while no phone holds Dot Next open (item 2127); the logins
     of 1Password (item 493) while it is not connected, and those of Dot's own vault (item 621) while it holds none;
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate
-    made mid-run can be messaged at once); the objectives in an agent's run (item 908: they are Dot's own); the skill
+    made mid-run can be messaged at once); the skill
     tool with no skill offered (``has_skills``); consulting a helper where the config allows none or none of the
     ``helpers`` can answer; and ``scope_add`` while the owner keeps runs from registering scopes (item 2219)."""
     names: set[str] = set(
@@ -3554,8 +3557,6 @@ async def withheld_tools(
         names |= PHONE_APP_TOOLS - (WAKEABLE_TOOLS if runtime.phone_link.can_wake() else frozenset())
     if not team and CREATE_AGENT_TOOL not in offered:
         names |= {MESSAGE_AGENT_TOOL, *WORK_ORDER_TOOLS}
-    if run.agent_id is not None:
-        names.update(OBJECTIVE_TOOLS)
     if runtime.config.agent.consult_max_per_run == 0:
         names.add(CONSULT_TOOL)
     # The owner's switch (item 2219): off, a run registers no scope itself and hands them a full-path Python command.

@@ -59,7 +59,6 @@ def test_a_provider_with_a_model_is_taken_and_its_models_may_be_named_anywhere()
     ("name", "fields", "words"),
     [
         ("openai", {}, "cannot name a custom provider"),
-        ("typesafe", {}, "cannot name a custom provider"),
         ("Groq", {}, "cannot name a custom provider"),
         ("groq", {"base_url": "http://api.example-cloud.dev/v1"}, "https://"),
         ("groq", {"base_url": "https://user:pw@api.example-cloud.dev/v1"}, "user name"),
