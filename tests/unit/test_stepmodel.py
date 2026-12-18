@@ -13,9 +13,9 @@ from dotagent.agent.stepmodel import (
     routed_event,
     step_state,
 )
+from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import Message, ModelInfo
-from dotagent.llm.typesafe import ChoiceAnswer
 
 
 def _message(role: str, content: str) -> Message:
@@ -55,7 +55,7 @@ def test_the_last_result_is_what_came_after_the_models_last_reply() -> None:
 
 
 def test_what_the_judge_is_sent_has_its_secrets_masked_before_it_is_clipped() -> None:
-    """Item 551: TypeSafe is a service outside the Mac, and the goal and the last results can quote a key."""
+    """Item 551: the judge service is a service outside the Mac, and the goal and the last results can quote a key."""
     held: str = "correct-horse-battery-staple"
     key: str = "sk-test-0123456789abcdefghij"
     history: list[Message] = [

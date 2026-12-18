@@ -1,7 +1,10 @@
-"""The typed judge's pure parts: which clicks it is asked about, what its probabilities add to a click, and how two
-answers to the same question are read together."""
+"""The typed judge's pure parts: which clicks it is asked about, what its probabilities add to a click, how two
+answers to the same question are read together, and that it asks with the google key (item 3191)."""
 
+import asyncio
+from pathlib import Path
 from typing import cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -11,9 +14,9 @@ from dotagent.agent.judge import (
     ClaimJudgment,
     ClickFacts,
     ClickJudgment,
+    JudgeService,
     NoulQuestion,
     SwitchedJudge,
-    TypeSafeService,
     agreed_click_judgment,
     claim_refused,
     click_judgment,
@@ -21,7 +24,7 @@ from dotagent.agent.judge import (
 )
 from dotagent.browser.safety import unexplained_clicks
 from dotagent.browser.types import Step
-from dotagent.config import JudgeConfig, load_default_config
+from dotagent.config import AppConfig, JudgeConfig, load_default_config, providers_by_key
 from dotagent.core.errors import ConfigError
 from dotagent.policy.elements import Element
 
@@ -78,7 +81,7 @@ def test_a_claim_is_refused_only_when_every_answer_is_below_the_threshold() -> N
 
 
 class _Service:
-    """A stand-in for the TypeSafe service: it counts the questions and answers each with a probability of 1."""
+    """A stand-in for the judge service: it counts the questions and answers each with a probability of 1."""
 
     def __init__(self) -> None:
         self.asked: int = 0
@@ -97,11 +100,11 @@ class _Service:
 async def test_the_switched_judge_answers_through_the_service_only_while_it_is_on() -> None:
     config: JudgeConfig = load_default_config().judge
     service: _Service = _Service()
-    judge: SwitchedJudge = SwitchedJudge(cast(TypeSafeService, service), config, "none")
+    judge: SwitchedJudge = SwitchedJudge(cast(JudgeService, service), config, "none")
     facts: ClickFacts = ClickFacts(label="Boost", role="button", url="https://example.org/home")
     assert await judge.judge_click(facts, "run") == ClickJudgment(reasons=(), note="")
     assert service.asked == 0
-    judge.set_provider("typesafe")
+    judge.set_provider("gemini")
     assert await judge.judge_click(facts, "run") != ClickJudgment(reasons=(), note="")
     assert service.asked == 1
     judge.set_provider("none")
@@ -112,7 +115,58 @@ async def test_the_switched_judge_answers_through_the_service_only_while_it_is_o
 def test_the_switched_judge_refuses_to_turn_on_without_the_service() -> None:
     judge: SwitchedJudge = SwitchedJudge(None, load_default_config().judge, "none")
     with pytest.raises(ConfigError):
-        judge.set_provider("typesafe")
+        judge.set_provider("gemini")
     assert judge.provider == "none"
     with pytest.raises(ConfigError):
-        SwitchedJudge(None, load_default_config().judge, "typesafe")
+        SwitchedJudge(None, load_default_config().judge, "gemini")
+
+
+def test_the_judge_asks_with_the_google_key_and_has_no_row_of_its_own() -> None:
+    config: AppConfig = load_default_config()
+    assert config.judge.api_key_env == "GOOGLE_API_KEY"
+    by_key: dict[str, str] = providers_by_key(config, config.providers.custom)
+    assert by_key["GOOGLE_API_KEY"] == "google"
+    assert "typesafe" not in by_key.values()
+
+
+def test_a_config_that_still_names_the_replaced_provider_says_what_to_write() -> None:
+    judge: JudgeConfig = load_default_config().judge
+    with pytest.raises(ValueError, match="typesafe was replaced by gemini"):
+        JudgeConfig.model_validate({**judge.model_dump(), "provider": "typesafe"})
+
+
+def test_changing_the_google_key_retires_the_connector_and_the_judge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3191: one key, one row; saving it retires both the google connector and the judge client."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from dotagent.server.context import ServerContext
+    from dotagent.server.phones import PairedPhones
+    from dotagent.server.routes_keys import keys_router
+
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    runtime = MagicMock()
+    runtime.config = load_default_config()
+    runtime.router.custom = {}
+    runtime.router.retire = AsyncMock()
+    runtime.judge.retire = AsyncMock()
+    ctx = ServerContext(
+        runtime=runtime,
+        manager=MagicMock(),
+        scheduler=None,
+        token="test-token",
+        host="127.0.0.1",
+        port=18767,
+        started_at=0,
+        stopping=asyncio.Event(),
+    )
+    app = FastAPI()
+    app.include_router(keys_router(ctx, PairedPhones.load(tmp_path / "phones.json")))
+    with TestClient(app) as client:
+        saved = client.post("/api/keys/GOOGLE_API_KEY", json={"value": "not-a-real-google-key"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["provider"] == "google"
+    runtime.router.retire.assert_awaited_once_with("google")
+    runtime.judge.retire.assert_awaited_once_with()

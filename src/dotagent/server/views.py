@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
+from pydantic import Field, JsonValue, StrictBool, StringConstraints, field_validator, model_validator
 
 from dotagent.agent.account import RunAccount
 from dotagent.agent.attachments import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, AttachedFile, AttachmentKind
@@ -1010,11 +1010,12 @@ class ScheduleCreateRequest(FrozenModel):
 
 
 class ScheduleUpdateRequest(FrozenModel):
-    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``history_runs``,
-    ``same_chat`` and ``speed`` left out take the configured ones, as a client from before item 257 sends none of them
-    (the standard speed for ``speed``, item 291). ``agent_id`` left out keeps the schedule's agent (item 462), so a
-    client that does not know of it never turns an agent's schedule into Dot's, whose runs have every tool; ``null``
-    makes it Dot's. ``enabled`` left out keeps it switched on or off as it is (item 723)."""
+    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``speed``,
+    ``history_runs``, ``same_chat``, ``stop_after_failures`` and ``notify`` left out keep the schedule's own (item
+    3407), as the phone's edit sheet sends none of them; sent as ``null`` they take the configured ones, as the web
+    form sends. ``agent_id`` left out keeps the schedule's agent (item 462), so a client that does not know of it
+    never turns an agent's schedule into Dot's, whose runs have every tool; ``null`` makes it Dot's. ``enabled``
+    left out keeps it switched on or off as it is (item 723)."""
 
     name: str = Field(min_length=1, max_length=_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
@@ -1084,10 +1085,21 @@ class ResumeView(FrozenModel):
     resume_within_s: int
 
 
+# What the Dot Next builds made before item 3191 send to switch the extra checker on (``DaemonAPI+Safety.swift``).
+_OLD_JUDGE_ON: str = "typesafe"
+
+
 class JudgeRequest(FrozenModel):
-    """Whether the typed judge answers through TypeSafe or answers nothing (item 255): ``[judge] provider``."""
+    """Whether the typed judge answers through the judge service or answers nothing (item 255): ``[judge] provider``.
+    An installed phone app built before item 3191 still sends ``typesafe`` to switch it on; that is read as
+    ``gemini``, so its switch keeps working until the app sends ``gemini`` itself."""
 
     provider: JudgeProvider
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _old_app_on(cls, value: object) -> object:
+        return "gemini" if value == _OLD_JUDGE_ON else value
 
 
 class JudgeView(FrozenModel):
@@ -2013,6 +2025,15 @@ class RestartView(FrozenModel):
     """The daemon stops so that its service starts it again (item 409)."""
 
     restarting: bool
+
+
+class RestartWhenIdleView(FrozenModel):
+    """A restart that waits until Dot is idle (item 3367): whether one waits, whether one was on its way already
+    when the phone asked (so nothing changed), and what the CLI tells of it."""
+
+    waiting: bool
+    already: bool
+    message: str
 
 
 class FailsafeView(FrozenModel):

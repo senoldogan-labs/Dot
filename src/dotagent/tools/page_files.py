@@ -146,36 +146,53 @@ def _data_start(path: Path) -> str:
     return f"data:{mimetypes.guess_type(path.name)[0] or 'application/octet-stream'};base64,"
 
 
+def _srcset_start(value: str, at: int) -> int:
+    """Where the next candidate in ``value`` starts from ``at``, or ``len(value)``."""
+    size: int = len(value)
+    while at < size and (value[at].isspace() or value[at] == ","):
+        at += 1
+    return at
+
+
+def _srcset_address(value: str, start: int) -> tuple[int, int]:
+    """The ``(end, after)`` of the address at ``start``, before and after trailing commas."""
+    size: int = len(value)
+    after: int = start
+    while after < size and not value[after].isspace():
+        after += 1
+    end: int = after
+    while end > start and value[end - 1] == ",":
+        end -= 1
+    return end, after
+
+
+def _srcset_after_descriptors(value: str, at: int) -> int:
+    """Where ``value`` resumes after descriptors at ``at``, past the next top-level comma."""
+    size: int = len(value)
+    depth: int = 0
+    while at < size:
+        char: str = value[at]
+        at += 1
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            break
+    return at
+
+
 def _srcset_urls(value: str) -> Iterator[tuple[int, int]]:
     """Where the addresses of a ``srcset`` stand in it, as the HTML standard reads it: a candidate is an address, which
     is what comes up to a space (the commas that end it end the candidate; one inside it, as in a ``data:`` address,
     does not), and descriptors after it, up to the next comma outside parentheses."""
     size: int = len(value)
     at: int = 0
-    while at < size:
-        while at < size and (value[at].isspace() or value[at] == ","):
-            at += 1
-        if at >= size:
-            return
-        start: int = at
-        while at < size and not value[at].isspace():
-            at += 1
-        end: int = at
-        while end > start and value[end - 1] == ",":
-            end -= 1
+    while (start := _srcset_start(value, at)) < size:
+        end, at = _srcset_address(value, start)
         yield start, end
-        if end != at:
-            continue
-        depth: int = 0
-        while at < size:
-            char: str = value[at]
-            at += 1
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth = max(0, depth - 1)
-            elif char == "," and depth == 0:
-                break
+        if end == at:
+            at = _srcset_after_descriptors(value, at)
 
 
 def _is_icon(rel: str | None) -> bool:
