@@ -63,14 +63,20 @@ def backups_router(ctx: ServerContext) -> APIRouter:
         try:
             copies: list[Backup] = await asyncio.to_thread(list_backups, folder)
         except OSError as error:
-            # The reason is typed and names no path: the error's own words hold the folder.
+            # The reason is typed and names no path: the error's own words hold the folder. A path that is a regular
+            # file (item 3440) is named for what it is, not as no copies yet.
+            problem: str = (
+                "the backup folder is not a folder"
+                if isinstance(error, NotADirectoryError)
+                else f"the backup folder cannot be read ({type(error).__name__})"
+            )
             return BackupsView(
                 state="unreadable",
                 last_made_at=None,
                 kept=None,
                 copies=[],
                 recovery=RECOVERY,
-                problem=f"the backup folder cannot be read ({type(error).__name__})",
+                problem=problem,
             )
         return backups_view(copies, time.time())
 
