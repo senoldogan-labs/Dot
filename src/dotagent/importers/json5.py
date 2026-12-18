@@ -10,6 +10,39 @@ class Json5Error(ValueError):
     """The text is neither JSON nor the JSON5 subset this reader accepts."""
 
 
+def _scan_digits(text: str, pos: int) -> int:
+    """Advance ``pos`` across one or more digits in ``text``, or refuse it."""
+    end: int = pos
+    n: int = len(text)
+    while end < n and text[end].isdigit():
+        end += 1
+    if end == pos:
+        raise Json5Error("the file is not JSON")
+    return end
+
+
+def _scan_fraction(text: str, pos: int) -> int:
+    """Advance ``pos`` across an optional fractional part (``.digits``) in ``text``."""
+    if pos < len(text) and text[pos] == ".":
+        return _scan_digits(text, pos + 1)
+    return pos
+
+
+def _scan_exponent(text: str, pos: int) -> int:
+    """Advance ``pos`` across an optional exponent (``e[+-]?digits``) in ``text``."""
+    if pos >= len(text) or text[pos] not in "eE":
+        return pos
+    pos += 1
+    if pos < len(text) and text[pos] in "+-":
+        pos += 1
+    return _scan_digits(text, pos)
+
+
+def _parse_number(token: str) -> int | float:
+    """Convert a scanned numeric ``token`` to ``int`` when whole, else ``float``."""
+    return int(token) if token.removeprefix("-").isdigit() else float(token)
+
+
 class _Reader:
     def __init__(self, text: str) -> None:
         self._text: str = text
@@ -168,29 +201,12 @@ class _Reader:
 
     def _number(self) -> int | float:
         start: int = self._i
-        if self._peek() == "-":
-            self._i += 1
-        if self.done() or not self._peek().isdigit():
-            raise Json5Error("the file is not JSON")
-        while not self.done() and self._peek().isdigit():
-            self._i += 1
-        if not self.done() and self._peek() == ".":
-            self._i += 1
-            if self.done() or not self._peek().isdigit():
-                raise Json5Error("the file is not JSON")
-            while not self.done() and self._peek().isdigit():
-                self._i += 1
-        if not self.done() and self._peek() in "eE":
-            self._i += 1
-            if not self.done() and self._peek() in "+-":
-                self._i += 1
-            if self.done() or not self._peek().isdigit():
-                raise Json5Error("the file is not JSON")
-            while not self.done() and self._peek().isdigit():
-                self._i += 1
-        token: str = self._text[start : self._i]
-        whole: str = token[1:] if token.startswith("-") else token
-        return int(token) if whole.isdigit() else float(token)
+        pos: int = start + 1 if self._peek() == "-" else start
+        pos = _scan_digits(self._text, pos)
+        pos = _scan_fraction(self._text, pos)
+        pos = _scan_exponent(self._text, pos)
+        self._i = pos
+        return _parse_number(self._text[start:pos])
 
 
 def loads(text: str) -> object:
