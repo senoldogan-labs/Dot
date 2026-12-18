@@ -30,6 +30,7 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from dotagent.claude_code.env import claude_env
+from dotagent.claude_code.session import LimitWindow, limit_of, window_refused
 from dotagent.claude_code.stream import MEASURED_BUILT_INS, limit_message, limit_resets, limit_said, refusal_said
 from dotagent.core.errors import (
     ClaudeCodeError,
@@ -42,7 +43,6 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import claude_code_dir
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ChatRequest, Effort, FinishReason, ModelReply, ToolCall, ToolSpec, Usage
-from dotagent.repair.claude import LimitWindow, limit_of, window_refused
 
 # The one tool the program gives the model when it is to answer in the shape of a JSON schema.
 STRUCTURED_TOOL: str = "StructuredOutput"

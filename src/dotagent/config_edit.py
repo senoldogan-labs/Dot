@@ -281,11 +281,6 @@ def with_browser_setting(text: str, key: BrowserSetting, value: SettingValue) ->
     return with_setting(text, "browser", key, value)
 
 
-def with_browser_mode(text: str, mode: BrowserMode) -> str:
-    """``text`` with ``[browser] mode`` set to ``mode``; nothing else changes."""
-    return with_setting(text, "browser", "mode", mode)
-
-
 def _without(settings: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     """``settings`` with the one value at ``keys`` (its tables, then its key) left out, and each of its tables that this
     leaves empty too (a file without the table and a file with an empty one are the same settings), to compare a file

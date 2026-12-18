@@ -163,7 +163,7 @@ def find_record(records: tuple[LoadedExtension, ...], extension_id: str) -> Load
         if record.id == extension_id:
             return record
     raise BrowserError(
-        f"no extension {extension_id} was loaded into Dot's browser; browser_extension_list lists those that are",
+        f"no extension {extension_id} was loaded into Dot's browser",
         {"extension_id": extension_id, "loaded": [record.id for record in records]},
     )
 
@@ -190,10 +190,7 @@ def refusal_of(facts: TreeFacts, source: Path) -> BrowserError | None:
 def missed_note(missed: dict[str, str]) -> str:
     """What a chat's first tab says of the recorded extensions this start of Dot's Chrome did not load (item 2322)."""
     ids: str = ", ".join(sorted(missed))
-    return (
-        f"extensions a run loaded were not loaded again as Dot's browser started ({ids}): browser_extension_list says "
-        "why; load one again with browser_extension_load, or remove it"
-    )
+    return f"extensions a run loaded were not loaded again as Dot's browser started ({ids})"
 
 
 def not_reloaded_note(records: tuple[LoadedExtension, ...], missed: dict[str, str]) -> str:
