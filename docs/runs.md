@@ -27,7 +27,10 @@ run does is still what you asked.
 and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
 The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
 `/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
-they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+they grant no permissions. The same routes accept `owner_persona`, `owner_style` and `owner_workflow` as additional
+preferences, not replacements for built-in guidance. The limit is 20,000 Unicode characters per key and 40,000 total.
+Use `editable` for edit access; `safety` labels protected rule sections. Invalid saved text returns 422 naming the
+section; runs omit that text while keeping valid siblings. Replace or reset the invalid preference.
 
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
@@ -631,7 +634,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
   the scheduler starts it once more as a new run of the schedule, unless it sent something out (item 1206, see
   [Schedules](memory-and-schedules.md)); that run's page shows a line saying it is a try, with the way to the run it
-  tries again. A queue held because the daemon crashed stays held while that
+  tries again. A run of yours that a passing error of the model service ended (a provider error, a timeout) is
+  tried once more on its own at once, as a resumed run, when it had made no tool call with a side effect (nothing
+  written, sent, paid, posted or deleted, no work handed to a helper, no question asked) and left no call without
+  a result, so nothing it already did is done twice; the try is not tried again, a run that did any of those waits
+  for you, and so does every other end (a lasting error, the plan's limit, a stall, a limit, the goal check's no).
+  `[agent] resume = "off"` leaves that run to you too (item 3251). A queue held because the daemon crashed stays held while that
   resumed run works, and opens when the resumed run ends done; a queue held because a run failed stays held until you
   resume it. So does the queue of a chat whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
@@ -1092,7 +1100,7 @@ message that reaches the run too late to be read get none.
 | Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), `browser_extension_load`, `browser_extension_list` and `browser_extension_remove` (item 2322), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
 | Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Vault and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
 | Video           | `watch_video` (item 1212, tool group `video`): a video file or a link, as frames with their moments and a transcript by the minute ([Watching videos](video.md)) |
-| Pictures        | `generate_image` (item 1969, tool group `images`): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
+| Pictures        | `generate_image` (item 1969, tool group `images`; a plugin, off by default until `[image_generation] enabled = true`, item 3259): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
 | Proof           | `add_proof` (item 1853, tool group `proof`): a command that must exit 0 before the run counts as done ([Autonomy](autonomy.md)) |
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |

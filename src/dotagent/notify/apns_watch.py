@@ -195,6 +195,56 @@ def apns_message(event: EventRecord, message: PushMessage) -> PushMessage:
     return message.model_copy(update={"title": TOLD_TITLE}) if event.kind == OWNER_TOLD_EVENT else message
 
 
+class ApprovalAlert(FrozenModel):
+    """A lock-screen approval alert's APNs payload and push-settings group."""
+
+    payload: JsonObject
+    group: PushGroup | None
+
+
+class RowChange(FrozenModel):
+    """How an event changes the Live Activity row of a watched run."""
+
+    status: LiveStatus
+    doing: LiveNow
+    ended_at: float | None
+
+
+def system_alert(event: EventRecord) -> PushMessage | None:
+    """The alert a system event (:data:`SYSTEM_RUN_ID`) sends over APNs, or ``None`` when it sends none."""
+    notice: PushMessage | None = notice_message(event)
+    return apns_message(event, notice) if notice is not None else None
+
+
+def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert | PushMessage | None:
+    """What alert ``event`` sends for ``run`` on ``topic``, or ``None`` when ``event`` sends no alert."""
+    message: PushMessage | None = push_message(event, run) if event.kind in PUSH_KINDS else None
+    if message is None:
+        return None
+    answerable: str | None = approval_answerable(event)
+    if answerable is not None and topic != DOT_NEXT_TOPIC:
+        payload: JsonObject = approval_payload(message.title, message.route, answerable)
+        return ApprovalAlert(payload=payload, group=message_group(event.kind, message))
+    return message
+
+
+def row_change(event: EventRecord, run: RunRecord, now: float) -> RowChange | None:
+    """The change ``event`` makes to ``run``'s Live Activity row, or ``None`` when the row stays as it is."""
+    if event.kind == "run_started":
+        return RowChange(status="working", doing=THINKING, ended_at=None)
+    if event.kind in (*_WAITS, "approval_decided"):
+        if run.status not in WORKING_STATUSES:
+            # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
+            return None
+        if event.kind in _WAITS:
+            return RowChange(status="waiting", doing=WAITING, ended_at=None)
+        return RowChange(status="working", doing=WORKING, ended_at=None)
+    if event.kind == "run_finished":
+        ended, last = _ENDED.get(str(event.data.get("status", run.status)), _ENDED_ELSE)
+        return RowChange(status=ended, doing=last, ended_at=now)
+    return None
+
+
 _PREVIEW_OUTCOMES: dict[str, Outcome] = {
     "A task is blocked": "blocked",
     "A task is partly done": "partial",
@@ -498,63 +548,62 @@ class ApnsWatch:
             else:
                 log.warning("apns_live_start_refused", phone=device.phone_id, status=reply.status, reason=reply.reason)
 
+    async def _on_live_registered(self, now: float) -> None:
+        # The app opens the activity as the run it starts is made, and its token may come before the run's start:
+        # an activity of no row yet waits for it (:data:`OPEN_WAIT_S`). Initialize any new working row before
+        # DotNext considers ending a newly registered card that still has rows from earlier runs.
+        if self._sender.topic == DOT_NEXT_TOPIC:
+            await self.settle(now)
+        else:
+            await self._tell(_AT_ONCE, now)
+
+    async def _on_system_event(self, event: EventRecord) -> None:
+        notice: PushMessage | None = system_alert(event)
+        if notice is not None:
+            await self.alert(notice, event.kind)
+
+    async def _alert_for_run(self, event: EventRecord, run: RunRecord) -> None:
+        alert: ApprovalAlert | PushMessage | None = run_alert(event, run, self._sender.topic)
+        if isinstance(alert, ApprovalAlert):
+            await self._alert(alert.payload, alert.group, None)
+        elif alert is not None:
+            await self.alert(alert, event.kind, run=run)
+
+    def _track_unwatched(self, event: EventRecord, run_id: str) -> None:
+        # Known as no row's while it works, so that its steps are passed over without a read.
+        if event.kind == "run_finished":
+            self._others.discard(run_id)
+        else:
+            self._others.add(run_id)
+
+    async def _update_run_row(self, event: EventRecord, run: RunRecord, now: float) -> None:
+        if not follows_live(run):
+            self._track_unwatched(event, run.id)
+            return
+        change: RowChange | None = row_change(event, run, now)
+        if change is None:
+            return
+        if event.kind == "run_finished":
+            self._others.discard(run.id)
+        await self._row(run, change.status, change.doing, change.ended_at)
+        await self._tell(_AT_ONCE, now)
+        if event.kind == "run_started":
+            await self._start_where_none_shows(now)
+
     async def on_event(self, event: EventRecord, now: float) -> None:
         """Send what ``event`` says: an alert as Web Push would, and the change of the run's row."""
         if event.kind == LIVE_REGISTERED_EVENT:
-            # The app opens the activity as the run it starts is made, and its token may come before the run's start:
-            # an activity of no row yet waits for it (:data:`OPEN_WAIT_S`). Initialize any new working row before
-            # DotNext considers ending a newly registered card that still has rows from earlier runs.
-            if self._sender.topic == DOT_NEXT_TOPIC:
-                await self.settle(now)
-            else:
-                await self._tell(_AT_ONCE, now)
+            await self._on_live_registered(now)
             return
         if event.run_id == SYSTEM_RUN_ID:
-            notice: PushMessage | None = notice_message(event)
-            if notice is not None:
-                await self.alert(apns_message(event, notice), event.kind)
+            await self._on_system_event(event)
             return
         if event.kind in PROGRESS_KINDS:
             await self.progress(event, now)
             return
         run: RunRecord = await self._store.get_run(event.run_id)
-        message: PushMessage | None = push_message(event, run) if event.kind in PUSH_KINDS else None
-        answerable: str | None = approval_answerable(event)
-        if message is not None and answerable is not None and self._sender.topic != DOT_NEXT_TOPIC:
-            await self._alert(
-                approval_payload(message.title, message.route, answerable),
-                message_group(event.kind, message),
-                None,
-            )
-        elif message is not None:
-            await self.alert(message, event.kind, run=run)
-        if not follows_live(run):
-            # Known as no row's while it works, so that its steps are passed over without a read.
-            if event.kind == "run_finished":
-                self._others.discard(run.id)
-            else:
-                self._others.add(run.id)
-            return
-        if event.kind == "run_started":
-            await self._row(run, "working", THINKING, None)
-        elif event.kind in (*_WAITS, "approval_decided") and run.status not in WORKING_STATUSES:
-            # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
-            return
-        elif event.kind in _WAITS:
-            await self._row(run, "waiting", WAITING, None)
-        elif event.kind == "approval_decided":
-            await self._row(run, "working", WORKING, None)
-        elif event.kind == "run_finished":
-            self._others.discard(run.id)
-            ended: LiveStatus
-            last: LiveNow
-            ended, last = _ENDED.get(str(event.data.get("status", run.status)), _ENDED_ELSE)
-            await self._row(run, ended, last, now)
-        else:
-            return
-        await self._tell(_AT_ONCE, now)
-        if event.kind == "run_started":
-            await self._start_where_none_shows(now)
+        await self._alert_for_run(event, run)
+        await self._update_run_row(event, run, now)
 
     async def progress(self, event: EventRecord, now: float) -> None:
         """A step of a run: what it does now (:func:`live_now`) goes to the activity at once when its last push is
