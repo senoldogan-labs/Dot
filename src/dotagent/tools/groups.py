@@ -81,10 +81,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "pass_reply": REPLIES_GROUP,
     "todo_add": TODOS_GROUP,
     "todo_drop": TODOS_GROUP,
-    # What the owner wants moved forward over time, which Dot's own runs keep beside the list (item 908).
-    "objective_add": "todos",
-    "objective_update": "todos",
-    "objectives": "todos",
     # The public face of a site, the ports of the owner's own (item 776), and the forms of that host (item 781).
     "recon": "recon",
     "security_scan": "recon",
@@ -129,7 +125,7 @@ _PURPOSES: dict[str, str] = {
     "images": "making a picture as a PNG: drawn from an SVG or HTML you write, or a photo from Google's picture model",
     "accounts": "the owner's mail and calendars in the Google and Microsoft accounts they signed in",
     "vault": "the owner's saved contact details (name, address, phone, email) to type into forms",
-    "todos": "your own list of work to do for the owner later, on your own while the Mac is idle, and their objectives",
+    "todos": "your own list of work to do for the owner later, on your own while the Mac is idle",
     "skills": "saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way",
     "video": "watching a video file or a video link: frames of what it shows and a transcript of what is said",
     "judge": "have a small typed model answer one question about every item of a list and rank it",
