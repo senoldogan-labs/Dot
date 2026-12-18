@@ -162,6 +162,23 @@
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
 
+        private static let grantLock = NSLock()
+        nonisolated(unsafe) private static var checkedGrants = false
+
+        /// The first read finds one missing grant; a later GET sees the owner's change on the Mac.
+        private static func permissions() -> String {
+            let checked = grantLock.withLock {
+                defer { checkedGrants = true }
+                return checkedGrants
+            }
+            let panes = checked ? "[]" : #"["accessibility"]"#
+            return #"""
+            {"program":"/Applications/Dot.app","accessibility":true,"input_events":\#(checked),"screen_recording":true,
+             "panes":\#(panes),"titles":{"accessibility":"Accessibility","screen_recording":"Screen & System Audio Recording",
+             "input_monitoring":"Input Monitoring","automation":"Automation","full_disk_access":"Full Disk Access"},"service":true,"service_problem":null}
+            """#
+        }
+
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         /// The `silent` behaviour's keep-alive: a space every two seconds, so the request never times out and never ends.
@@ -388,7 +405,7 @@
                 return (200, #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":true}"#)
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
-            case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
+            case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)

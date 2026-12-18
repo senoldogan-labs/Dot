@@ -38,6 +38,18 @@ TR: dict[str, str] = {
     # Item 3020: developer mode in Settings › General.
     "Developer mode": "Geliştirici modu",
     "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac, for the web and this iPhone alike.": "Teknik denetimleri de gösterir: sağlık ve sürüm ayrıntıları, Sorunlar, Tanılama, Hız, bir görevin maliyeti ve modeli, bir sohbetin modu, hedef modu, önce planı, akıl yürütmesi ve hızlı modu. Mac'inizde saklanır; web'de ve bu iPhone'da aynı geçerlidir.",
+    # Item 3430: read-only Mac grants in Health checks.
+    "Mac permissions": "Mac izinleri",
+    "Mac program": "Mac’teki program",
+    "Posting input events": "Giriş olayları gönderme",
+    "Accessibility": "Erişilebilirlik",
+    "Screen Recording": "Ekran Kaydı",
+    "Granted": "Verildi",
+    "Missing": "Eksik",
+    "Turn on missing permissions in System Settings on your Mac.": "Eksik izinleri Mac’inizde Sistem Ayarları’ndan açın.",
+    "Recheck": "Yeniden denetle",
+    "Not reported": "Bildirilmedi",
+    "Read on this iPhone": "Bu iPhone’da okunma zamanı",
     # Item 2970: Settings › Appearance › App icon.
     "App icon": "Uygulama simgesi",
     "appIcon.minimal": "Sade",
