@@ -2026,6 +2026,15 @@ class RestartView(FrozenModel):
     restarting: bool
 
 
+class RestartWhenIdleView(FrozenModel):
+    """A restart that waits until Dot is idle (item 3367): whether one waits, whether one was on its way already
+    when the phone asked (so nothing changed), and what the CLI tells of it."""
+
+    waiting: bool
+    already: bool
+    message: str
+
+
 class FailsafeView(FrozenModel):
     engaged: bool
     cancelled_runs: list[str]
