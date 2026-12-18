@@ -25,12 +25,6 @@
       "statements": 6
     },
     {
-      "file": "src/dotagent/server/routes_mcp.py",
-      "name": "mcp_router",
-      "lines": 175,
-      "statements": 7
-    },
-    {
       "file": "src/dotagent/server/routes_agents.py",
       "name": "agents_router",
       "lines": 194,
