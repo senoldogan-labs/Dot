@@ -439,6 +439,96 @@ def _writes_function(script: Script, at: int) -> bool:
     return first is not None and first.kind == "id" and _is(_at(script, start + 1), "=>")
 
 
+_NO_NAMES: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class _Declared:
+    """What a declaration or one of its entries binds."""
+
+    variables: frozenset[str]
+    functions: frozenset[str]
+    made: frozenset[str]
+
+
+def _makes_own(script: Script, at: int) -> bool:
+    """Whether a ``const`` given what starts at ``at`` makes a thing of the script's own."""
+    value: Token | None = _at(script, at)
+    return _is(value, "[", "{") or (_named(value, "new") and _named(_at(script, at + 1), *_OWN_MADE))
+
+
+def _past_initializer(script: Script, at: int) -> int:
+    """Where the value given in a declaration that starts at ``at`` ends."""
+    while (
+        at < len(script.tokens)
+        and not _is(script.tokens[at], ",", ";", ")", "]", "}")
+        and not _named(script.tokens[at], *_STATEMENTS)
+    ):
+        at = _past(script, at)
+    return at
+
+
+def _declared_entry(script: Script, kind: str, at: int) -> tuple[_Declared, int] | None:
+    """One entry of a ``const``, ``let`` or ``var`` list at ``at``, and where its target ends."""
+    name: Token | None = _at(script, at)
+    if _is(name, "[", "{"):
+        return _Declared(frozenset(_names_in(script, at)), _NO_NAMES, _NO_NAMES), script.match[at] + 1
+    if name is None or name.kind != "id" or name.text in _STATEMENTS:
+        return None
+    after: int = at + 1
+    own: frozenset[str] = frozenset({name.text})
+    if not _is(_at(script, after), "="):
+        return _Declared(own, _NO_NAMES, _NO_NAMES), after
+    made: frozenset[str] = own if kind == "const" and _makes_own(script, after + 1) else _NO_NAMES
+    functions: frozenset[str] = own if _writes_function(script, after + 1) else _NO_NAMES
+    return _Declared(own, functions, made), after
+
+
+def _declared_names(script: Script, index: int) -> _Declared:
+    """What the ``const``, ``let`` or ``var`` declaration at ``index`` binds."""
+    kind: str = script.tokens[index].text
+    variables: set[str] = set()
+    functions: set[str] = set()
+    made: set[str] = set()
+    at: int = index + 1
+    # Each name of the declaration: const a = 1, b = [], {c, d} = e
+    while True:
+        entry: tuple[_Declared, int] | None = _declared_entry(script, kind, at)
+        if entry is None:
+            break
+        bound, after = entry
+        variables |= bound.variables
+        functions |= bound.functions
+        made |= bound.made
+        at = _past_initializer(script, after + 1) if _is(_at(script, after), "=") else after
+        if not _is(_at(script, at), ","):
+            break
+        at += 1
+    return _Declared(frozenset(variables), frozenset(functions), frozenset(made))
+
+
+def _function_names(script: Script, index: int) -> tuple[frozenset[str], frozenset[str]]:
+    """The function name and the parameters a ``function`` at ``index`` binds."""
+    at: int = index + (2 if _is(_at(script, index + 1), "*") else 1)
+    named: Token | None = _at(script, at)
+    functions: frozenset[str] = _NO_NAMES
+    if named is not None and named.kind == "id":
+        functions = frozenset({named.text})
+        at += 1
+    parameters: frozenset[str] = frozenset(_names_in(script, at)) if _is(_at(script, at), "(") else _NO_NAMES
+    return functions, parameters
+
+
+def _arrow_parameters(script: Script, index: int) -> frozenset[str]:
+    """The parameters the ``=>`` arrow at ``index`` binds."""
+    before: Token | None = _at(script, index - 1)
+    if _is(before, ")"):
+        return frozenset(_names_in(script, script.match[index - 1]))
+    if before is not None and before.kind == "id":
+        return frozenset({before.text})
+    return _NO_NAMES
+
+
 def own_names(script: Script) -> Names:
     """What ``script`` names of its own."""
     variables: set[str] = set()
@@ -447,57 +537,18 @@ def own_names(script: Script) -> Names:
     made: set[str] = set()
     for index, token in enumerate(script.tokens):
         if token.kind == "id" and token.text in _DECLARES and not _is_member(script, index):
-            at: int = index + 1
-            # Each name of the declaration: const a = 1, b = [], {c, d} = e
-            while True:
-                name: Token | None = _at(script, at)
-                if _is(name, "[", "{"):
-                    variables |= _names_in(script, at)
-                    at = script.match[at] + 1
-                elif name is not None and name.kind == "id" and name.text not in _STATEMENTS:
-                    variables.add(name.text)
-                    at += 1
-                    if _is(_at(script, at), "="):
-                        value: Token | None = _at(script, at + 1)
-                        if token.text == "const" and (
-                            _is(value, "[", "{") or (_named(value, "new") and _named(_at(script, at + 2), *_OWN_MADE))
-                        ):
-                            made.add(name.text)
-                        if _writes_function(script, at + 1):
-                            functions.add(name.text)
-                else:
-                    break
-                if not _is(_at(script, at), "="):
-                    if _is(_at(script, at), ","):
-                        at += 1
-                        continue
-                    break
-                at += 1
-                while (
-                    at < len(script.tokens)
-                    and not _is(script.tokens[at], ",", ";", ")", "]", "}")
-                    and not _named(script.tokens[at], *_STATEMENTS)
-                ):
-                    at = _past(script, at)
-                if not _is(_at(script, at), ","):
-                    break
-                at += 1
+            declared: _Declared = _declared_names(script, index)
+            variables |= declared.variables
+            functions |= declared.functions
+            made |= declared.made
         elif _named(token, "function") and not _is_member(script, index):
-            at = index + (2 if _is(_at(script, index + 1), "*") else 1)
-            named: Token | None = _at(script, at)
-            if named is not None and named.kind == "id":
-                functions.add(named.text)
-                at += 1
-            if _is(_at(script, at), "("):
-                parameters |= _names_in(script, at)
+            fn_names, fn_params = _function_names(script, index)
+            functions |= fn_names
+            parameters |= fn_params
         elif _named(token, "catch") and _is(_at(script, index + 1), "("):
             variables |= _names_in(script, index + 1)
         elif _is(token, "=>"):
-            before: Token | None = _at(script, index - 1)
-            if _is(before, ")"):
-                parameters |= _names_in(script, script.match[index - 1])
-            elif before is not None and before.kind == "id":
-                parameters.add(before.text)
+            parameters |= _arrow_parameters(script, index)
     return Names(
         variables=frozenset(variables),
         parameters=frozenset(parameters),

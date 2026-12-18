@@ -592,7 +592,13 @@ class TerminalUi:
             said: str = "left for you" if question.kept_until is None else "kept for you"
             self._line(self._paint(f"  ? {said}: {question.summary}", "35"))
         if questions:
-            self._line(self._paint("    answer on the run's page in the web UI; the answer carries the work on", "2"))
+            self._line(
+                self._paint(
+                    "    answer in Dot Next, in the run's chat (or on the run's page in the web UI); "
+                    "the answer carries the work on",
+                    "2",
+                )
+            )
 
     def streamed(self, text: str) -> bool:
         """True when ``text`` is what was just streamed to the terminal (so the caller need not print it again)."""

@@ -25,9 +25,17 @@ _DECLARATIONS: dict[PhoneAccess, str] = {
     PhoneAccess.PUBLIC: """
 GET /api/health
 GET /api/proof
+GET /fonts/GeistMono-Variable.woff2
+GET /fonts/InterVariable.woff2
+GET /icons/favicon-64.png
+GET /icons/plugins/{name}.svg
 GET /looks/{drawing}/{name}
 GET /oauth/callback
 GET /pages/{page_id}
+HEAD /fonts/GeistMono-Variable.woff2
+HEAD /fonts/InterVariable.woff2
+HEAD /icons/favicon-64.png
+HEAD /icons/plugins/{name}.svg
 MOUNT / ui
 MOUNT /voice/static voice
 POST /api/phone/pair
@@ -134,6 +142,7 @@ GET /api/browser/chrome-import
 GET /api/capabilities
 GET /api/channels
 GET /api/checkin
+GET /api/completion
 GET /api/connections
 GET /api/desktop-app
 GET /api/desktop/permissions
@@ -178,7 +187,6 @@ GET /api/memories/waiting
 GET /api/memories/{memory_id}
 GET /api/models
 GET /api/models/ollama/pulls
-GET /api/objectives
 GET /api/outbox/receipt
 GET /api/palette
 GET /api/payments/keys
@@ -237,6 +245,7 @@ GET /api/status
 GET /api/stream
 GET /api/system/backups
 GET /api/system/restart/when-idle
+GET /api/system/service
 GET /api/system/stats
 GET /api/teach/{thread_id}
 GET /api/teach/{thread_id}/screencast
@@ -263,6 +272,7 @@ GET /api/threads/{thread_id}/tasks
 GET /api/threads/{thread_id}/terminals
 GET /api/threads/{thread_id}/view
 GET /api/tools
+GET /api/updates
 GET /api/usage
 GET /api/vault
 GET /api/vault/items
@@ -420,6 +430,7 @@ POST /api/threads/{thread_id}/queue
 POST /api/threads/{thread_id}/queue/resume
 POST /api/threads/{thread_id}/send-result
 POST /api/threads/{thread_id}/stop
+POST /api/updates/check
 POST /api/vault/card-photo
 POST /api/vault/items
 POST /api/vault/items/import

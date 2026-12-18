@@ -500,6 +500,14 @@ class StatsFailuresCommand(FrozenModel):
     days: int = Field(ge=1)
 
 
+class StatsCompletionCommand(FrozenModel):
+    """`dotx stats completion` (item 3253): the weekly completion rate of the last ``weeks`` weeks, done over
+    started, by provider and by schedule."""
+
+    name: Literal["stats-completion"]
+    weeks: int = Field(ge=1, le=52)
+
+
 class StatsPromptCommand(FrozenModel):
     """`dotx stats prompt` (item 3006): the baseline of the prompt and tool diet over the runs created from ``since`` to
     before ``until`` (UTC dates; the last ``days`` days up to now when neither is given), written as JSON to
@@ -573,6 +581,12 @@ class BackupNowCommand(FrozenModel):
 
 class BackupListCommand(FrozenModel):
     name: Literal["backup-list"]
+
+
+class FreshStartCommand(FrozenModel):
+    name: Literal["fresh-start"]
+    yes: bool = False
+    undo: str | None = None
 
 
 class ScopeListCommand(FrozenModel):
@@ -654,6 +668,7 @@ type Command = Annotated[
     | PruneCommand
     | BackupNowCommand
     | BackupListCommand
+    | FreshStartCommand
     | ScopeListCommand
     | ScopeAddCommand
     | ScopeRemoveCommand
@@ -675,6 +690,7 @@ type Command = Annotated[
     | EvalCostsCommand
     | StatsCommand
     | StatsFailuresCommand
+    | StatsCompletionCommand
     | StatsPromptCommand
     | AutonomyReportCommand
     | ReplayCheckCommand

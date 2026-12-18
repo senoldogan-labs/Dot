@@ -1156,8 +1156,7 @@
     display: contents;
   }
 
-  .dock-seg:not([hidden]) ~ .dock-seg:not([hidden])::before,
-  .dockbar-capsule:not([data-fit="wrapped"]) > .dock-status:not([hidden]) ~ .dockbar-chips > .dock-seg:not([hidden])::before {
+  .dock-seg:not([hidden]) ~ .dock-seg:not([hidden])::before {
     content: "";
     position: absolute;
     left: 0;
@@ -1222,11 +1221,11 @@
 
   /* The row says less before it scrolls or cuts (dockbar.js `fit`): first the counts of the secondary segments alone, then
      the same closer together, and last a second line. The status keeps its words: they are its whole message. */
-  .dockbar-capsule:is([data-fit="counts"], [data-fit="tight"], [data-fit="wrapped"]) .dock-seg:not(.dock-status) .dock-long {
+  .dockbar-capsule:is([data-fit="counts"], [data-fit="tight"], [data-fit="wrapped"]) .dock-seg .dock-long {
     display: none;
   }
 
-  .dockbar-capsule:is([data-fit="counts"], [data-fit="tight"], [data-fit="wrapped"]) .dock-seg:not(.dock-status) .dock-short {
+  .dockbar-capsule:is([data-fit="counts"], [data-fit="tight"], [data-fit="wrapped"]) .dock-seg .dock-short {
     display: inline;
   }
 
@@ -1242,17 +1241,9 @@
     border-radius: var(--radius-lg);
   }
 
-  .dockbar-capsule[data-fit="wrapped"] > .dock-status {
-    justify-content: flex-start;
-  }
-
   .dockbar-capsule[data-fit="wrapped"] > .dockbar-chips {
     display: flex;
     grid-column: 1 / -1;
-  }
-
-  .dockbar-capsule[data-fit="wrapped"] > .dock-status:not([hidden]) ~ .dockbar-chips {
-    border-top: 1px solid var(--border-strong);
   }
 
   .dockbar-capsule[data-fit="wrapped"] > .dockbar-chips > .dock-seg {
@@ -1268,7 +1259,7 @@
 
   /* The narrowest phones: the secondary segments keep a finger's width less their padding. */
   @media (max-width: 360px) {
-    .dockbar-capsule[data-fit="tight"] .dock-seg:not(.dock-status) {
+    .dockbar-capsule[data-fit="tight"] .dock-seg {
       min-width: 40px;
       padding-inline: var(--space-1);
     }
