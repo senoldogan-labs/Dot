@@ -199,8 +199,10 @@ final class ShareModel {
             return
         }
         do {
-            try await deliver(kept, inbox: inbox, api: reached)
-            inbox.remove(kept)
+            guard try await deliver(kept, inbox: inbox, api: reached, clock: SystemClock()) else {
+                stage = .kept
+                return
+            }
             logger.info("shared to Dot: pictures=\(kept.files.count) addresses=\(self.shared.urls.count)")
             onDone()
         } catch let error where keptForTheApp(error) != nil {
@@ -257,7 +259,7 @@ enum KeptReason: Equatable {
     var words: String {
         switch self {
         case .noAnswer:
-            String(localized: "Your Mac did not answer. Dot Next sends this when it reaches your Mac.", comment: "Share sheet: the message is kept and goes later")
+            String(localized: "Open Dot Next to see your shared message.", comment: "Share sheet: the app handles the saved message instead of this sheet")
         case .unproven:
             String(
                 localized: "This address did not prove it holds this iPhone's key. Dot Next sends this once it does.",
@@ -274,6 +276,7 @@ enum KeptReason: Equatable {
 /// proof stopped it (item 2957), so a moved address or an old Dot keeps the copy, as no answer does.
 func keptForTheApp(_ error: DaemonRequestError) -> KeptReason? {
     switch error {
+    case .undecodable(let path, _) where path == "/api/runs" || path.hasSuffix("/queue"): .noAnswer
     case .unproven: .unproven
     case .daemonTooOld: .daemonTooOld
     case .status(_, 409, _) where error.detail.range(of: "being sent already", options: .caseInsensitive) != nil: .noAnswer
