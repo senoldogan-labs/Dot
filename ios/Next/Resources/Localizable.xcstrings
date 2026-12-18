@@ -2038,6 +2038,40 @@
         }
       }
     },
+    "A restart is waiting for Dot to be idle.": {
+      "comment": "System: the Mac says a deferred restart is waiting",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart is waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, işleri bitince yeniden başlatılmak üzere sırada."
+          }
+        }
+      }
+    },
+    "A restart was already waiting for Dot to be idle.": {
+      "comment": "System: another request was already waiting; this one scheduled nothing new",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart was already waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var."
+          }
+        }
+      }
+    },
     "A row with no glyph": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -6796,6 +6830,23 @@
         }
       }
     },
+    "Dot could not verify it can restart automatically. It was not stopped.": {
+      "comment": "System: the Mac could not check that Dot can start again",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot could not verify it can restart automatically. It was not stopped."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı."
+          }
+        }
+      }
+    },
     "Dot decides: it only looks when you ask it to look, and otherwise does the job": {
       "comment": "Chat mode Auto, its hint",
       "localizations": {
@@ -6814,6 +6865,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kayıtlı anahtarı Mac'inden siler. Anahtarın kendisi, sen orada iptal edene kadar %@ adresinde geçerli kalır."
+          }
+        }
+      }
+    },
+    "Dot did not confirm the restart request.": {
+      "comment": "System: the restart request lost its connection before any answer",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot did not confirm the restart request."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, yeniden başlatma isteğini doğrulamadı."
           }
         }
       }
@@ -7335,6 +7403,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kendi yüzünü taşır; diğer ajanlar yalın bir daire."
+          }
+        }
+      }
+    },
+    "Dot will restart when its tasks and background work finish.": {
+      "comment": "System: what a deferred restart waits for",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot will restart when its tasks and background work finish."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak."
           }
         }
       }
@@ -17356,6 +17441,40 @@
         }
       }
     },
+    "Restart when idle": {
+      "comment": "System: ask Dot to restart after its work",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlat"
+          }
+        }
+      }
+    },
+    "Restart when idle?": {
+      "comment": "System: confirm a deferred restart",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlatılsın mı?"
+          }
+        }
+      }
+    },
     "Resting": {
       "comment": "Memory: notes not normally recalled",
       "localizations": {
@@ -18738,6 +18857,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hizmet"
+          }
+        }
+      }
+    },
+    "Set up Dot to start automatically on your Mac first.": {
+      "comment": "System: the Mac refused a deferred restart without a managed Dot service",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up Dot to start automatically on your Mac first."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın."
           }
         }
       }

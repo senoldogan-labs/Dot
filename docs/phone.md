@@ -116,7 +116,10 @@ Speed** and **Open source licences** (item 2214) show the Mac's Speed table for 
 what Dot uses, read only; Speed's **Day by day** (item 2305) shows each day's numbers of the last 14 days as the web's
 does (`GET /api/diagnostics/daily`): a section a group, a row a number with today's value, its change since yesterday
 and a bar a day.
-**Health and version** shows the Mac's **Health checks** and offers **Restart Dot** when Dot runs as a Mac service. The app asks you to confirm and shows its connection status while Dot starts again.
+**Health and version** (Developer mode) shows the Mac’s **Health checks**. When Dot runs as a Mac service,
+**Restart Dot** confirms and shows its connection status as it starts again. **Restart when idle** asks first, then waits
+for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
+A waiting request is not confirmation of a restart.
 The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
 **Maintenance › Diagnostics** shows Dot's processes, disk use,

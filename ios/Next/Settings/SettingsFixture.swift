@@ -1,6 +1,7 @@
 #if DEBUG
     import DotEngine
     import Foundation
+    import os
 
     /// Settings' fixtures (debug builds only): a daemon served from memory through a `URLProtocol`, so the pages read
     /// it with the real `DaemonAPI` and the real decoding (the contract's JSON), for the screenshot harness and the UI
@@ -154,6 +155,7 @@
     /// Serves the fixture daemon. Every answer is the JSON the daemon's routes give (`server/views.py`).
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
+        private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
@@ -391,6 +393,12 @@
             case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
+            case ("GET", "/api/system/restart/when-idle"), ("POST", "/api/system/restart/when-idle"):
+                return Self.deferredRestart.withLock { waiting in
+                    let already = method == "POST" && waiting
+                    if method == "POST" { waiting = true }
+                    return (200, #"{"waiting":\#(waiting),"already":\#(already),"message":"Fixture restart status"}"#)
+                }
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
             case ("GET", "/api/diagnostics/logs"):
                 return (200, #"{"folder":"/tmp/logs","files":[{"name":"dotx.log","bytes":48,"modified_at":1}]}"#)

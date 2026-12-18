@@ -55,11 +55,13 @@ private enum RestartProgress: Equatable {
 }
 
 struct SystemRestartRow: View {
+    let refresh: Int
     let reconnected: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var availability: Loadable<RestartAvailability> = .loading
     @State private var confirming: Bool = false
     @State private var progress: RestartProgress = .idle
+    @State private var sendingDeferred = false
 
     private var title: String {
         String(localized: "Restart Dot", comment: "System: restart Dot on the Mac")
@@ -77,7 +79,8 @@ struct SystemRestartRow: View {
                         ListRow(systemImage: "arrow.clockwise", title: title, description: nil, accessory: .none)
                     }
                     .buttonStyle(RowPressStyle())
-                    .disabled(progress.busy)
+                    .disabled(progress.busy || sendingDeferred)
+                    SystemDeferredRestart(immediateBusy: progress.busy, refresh: refresh, sending: $sendingDeferred)
                 } else if let problem = permissions.serviceProblem {
                     FailureBanner(failure: .other(problem), macPlace: systemPlace, retry: { Task { await load() } })
                 }
@@ -124,7 +127,7 @@ struct SystemRestartRow: View {
     }
 
     private func restart() async {
-        guard !progress.busy else { return }
+        guard !progress.busy, !sendingDeferred else { return }
         progress = .sending
         switch await model.read({ api throws(DaemonRequestError) in try await api.fullStatus() }) {
         case .loaded(let status): before = (status.uptimeS, .now)

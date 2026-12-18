@@ -179,6 +179,28 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(restarted.waitForExistence(timeout: 5), "a confirmed restart says it reconnects, then that Dot is back")
     }
 
+    func testRestartWhenIdleConfirmsAndShowsWaitingWithoutRestartingNow() {
+        let app = launch("settings-system")
+        let request = app.buttons["system.restartWhenIdle"]
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !request.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: request)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "a read must confirm no restart waits")
+        request.tap()
+        let confirm = app.buttons["system.confirmRestartWhenIdle"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        dismissConfirmation(app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        let waiting = app.staticTexts["A restart is waiting for Dot to be idle."]
+        XCTAssertFalse(waiting.exists, "cancelling does not schedule a restart")
+        request.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(waiting.waitForExistence(timeout: 5))
+        XCTAssertFalse(request.isEnabled, "an already waiting restart cannot be requested again")
+        XCTAssertFalse(app.staticTexts["Reconnecting…"].exists, "waiting is not restarting")
+    }
+
     /// Developer mode (item 3020) is off at first: Settings lists no Health and version, and Maintenance keeps the updates
     /// and the licences but not Diagnostics or Speed. Switched on in General, through the Mac, they are listed.
     func testDeveloperModeListsTheTechnicalPagesOnlyWhileOn() {
