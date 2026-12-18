@@ -7,7 +7,7 @@ other, so every mix works. Each has a default in the configuration, and a single
 | --------- | ----------------------------------- | ------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
 | Approvals | `supervised`, `ask`, `auto`, `yolo` | `ask`   | `[policy] approvals`                 | `--approvals`, `--auto-approve`, `--yolo`; `approvals` of `POST /api/runs`; the composer |
 | Goal mode | on, off                             | on for a task or research run, off for a chat | `[agent] goal_mode`, `goal_patience` (4) | `--goal-mode`, `--no-goal-mode`; `goal_mode` of `POST /api/runs`; the composer |
-| Proof checks | commands with a time limit       | none    | none                                 | `--proof`, `--proof-timeout`; `proof` of `POST /api/runs`; the run's own `add_proof` |
+| Proof checks | commands with a time limit       | none    | none                                 | `--proof`, `--proof-timeout`; `proof` of `POST /api/runs` |
 
 `GET /api/status` reports the configured defaults. A run keeps the values it was started with; the run page and the
 facts under More on its side panel show them. The composer of the web UI sends nothing for a picker you did
@@ -212,8 +212,7 @@ does not show (items 1098 and 1112): the answer says what came of the work.
 `curl -fsS` of a page, `test -s report.pdf`), each with a time limit (300 s unless given, at most `[shell] max_timeout_s`, 1800 by default), that must
 exit 0 before the run is done. You set them as the run starts: `dotx run --proof "uv run pytest tests -q"` (repeat it
 for more; `--proof-timeout S` for their limit) or `proof: [{"command": ..., "timeout_s": ...}]` of `POST /api/runs`.
-The run sets them itself with `add_proof` (the `proof` tool group), and is told to when you name a check that must
-pass or the goal has a command that proves it. A check is only ever added: no tool changes or removes one, so a run
+A check is only ever added: nothing changes or removes one, so a run
 cannot soften what it is held to. A chat or a research run (no `shell`, no `finish` to hold), a run on the Claude plan
 or OpenCode (whose turns end in their own program) is refused checks, and the start of a run of an agent, a team or
 a loop takes none from you; a run that goes on from another (resumed, or handed a failed or blocked run's note) keeps that run's checks.

@@ -64,9 +64,22 @@ extension DaemonAPI {
 
     public func watchers() async throws(DaemonRequestError) -> [WatcherView] { try await get("/api/watchers", query: []) }
 
-    /// Changes a watcher: the whole of its choices (the phone switches one on or off and sends the rest as they are).
+    /// What the form of a watcher offers: the accounts signed in, the minutes each kind starts with and the limits.
+    public func watcherOptions() async throws(DaemonRequestError) -> WatcherOptions { try await get("/api/watchers/options", query: []) }
+
+    /// Makes a watcher from the whole of its choices (422 for what its kind lacks, and past 20 watchers).
+    public func createWatcher(_ request: WatcherRequest) async throws(DaemonRequestError) -> WatcherView {
+        try await send("POST", "/api/watchers", body: Self.json(request))
+    }
+
+    /// Changes a watcher: the whole of its choices.
     public func changeWatcher(_ id: String, _ request: WatcherRequest) async throws(DaemonRequestError) -> WatcherView {
         try await send("PATCH", "/api/watchers/\(id)", body: Self.json(request))
+    }
+
+    /// Deletes a watcher; answers what was deleted. The chats of the runs it started stay.
+    public func deleteWatcher(_ id: String) async throws(DaemonRequestError) -> WatcherView {
+        try await send("DELETE", "/api/watchers/\(id)", body: nil)
     }
 
     /// The drafts that wait for the owner, newest first (item 1825).
