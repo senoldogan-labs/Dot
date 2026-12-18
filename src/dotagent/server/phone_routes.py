@@ -263,6 +263,7 @@ GET /api/threads/{thread_id}/tasks
 GET /api/threads/{thread_id}/terminals
 GET /api/threads/{thread_id}/view
 GET /api/tools
+GET /api/updates
 GET /api/usage
 GET /api/vault
 GET /api/vault/items
@@ -421,6 +422,7 @@ POST /api/threads/{thread_id}/queue
 POST /api/threads/{thread_id}/queue/resume
 POST /api/threads/{thread_id}/send-result
 POST /api/threads/{thread_id}/stop
+POST /api/updates/check
 POST /api/vault/card-photo
 POST /api/vault/items
 POST /api/vault/items/import
