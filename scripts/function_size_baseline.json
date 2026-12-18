@@ -49,12 +49,6 @@
       "statements": 74
     },
     {
-      "file": "src/dotagent/server/daemon.py",
-      "name": "run_daemon",
-      "lines": 273,
-      "statements": 127
-    },
-    {
       "file": "src/dotagent/agent/manager.py",
       "name": "RunManager._drive",
       "lines": 189,
