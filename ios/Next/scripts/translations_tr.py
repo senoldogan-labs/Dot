@@ -2939,3 +2939,19 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

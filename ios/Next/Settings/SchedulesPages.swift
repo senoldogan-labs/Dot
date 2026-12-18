@@ -420,20 +420,22 @@ func approvalWords(_ mode: String?) -> String {
     return ApprovalChoice(rawValue: mode)?.title ?? mode
 }
 
-/// Edits a schedule's name, goal, approval mode and goal mode; its rhythm and its agent stay as they are (changed on
-/// the Mac), and the daemon gets the whole schedule back as it takes it.
+/// Edits a schedule's goal, approvals and run choices. Its rhythm and agent stay as they are.
 struct ScheduleEditSheet: View {
     let schedule: ScheduleView
     /// What its runs of the last seven days came to (item 2139); `nil` before they are read.
     let results: RunResults?
     let save: (ScheduleEdit) async -> SettingsFailure?
     @Environment(\.dismiss) private var dismiss: DismissAction
+    @Environment(AppModel.self) private var model: AppModel
     @State private var name: String = ""
     @State private var goal: String = ""
     @State private var approvals: String?
     @State private var goalMode: Bool = false
     /// Its watched sources (item 2138), one a line.
     @State private var watch: String = ""
+    @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    @State private var scheduleDefaults: ScheduleRunChoices = ScheduleRunChoices()
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
@@ -478,6 +480,7 @@ struct ScheduleEditSheet: View {
                             .accessibilityIdentifier("schedule.watch")
                     }
                 }
+                if editable { runChoicesSection }
                 if let results {
                     GroupedSection(
                         header: String(localized: "Last 7 days", comment: "Usage: the days shown"),
@@ -512,7 +515,75 @@ struct ScheduleEditSheet: View {
             approvals = schedule.record.options.approvals
             goalMode = schedule.record.options.goalMode ?? false
             watch = (schedule.record.options.watch ?? []).joined(separator: "\n")
+            runChoices = schedule.record.options.runChoices
         }
+        .task {
+            guard editable else { return }
+            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
+            scheduleDefaults = status?.scheduleDefaults ?? ScheduleRunChoices()
+        }
+    }
+
+    private var runChoicesSection: some View {
+        let options: ScheduleOptions = schedule.record.options
+        return GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
+            runChoice(
+                String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "schedule.historyRuns",
+                selection: $runChoices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: options.historyRuns), fallback: scheduleDefaults.historyRuns
+            ) { count in
+                switch count {
+                case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
+                case 1: String(localized: "The last task", comment: "Schedule edit: carries the most recent task into a firing")
+                default: String(localized: "The last \(count) tasks", comment: "Schedule edit: number of earlier tasks a firing knows")
+                }
+            }
+            runChoice(
+                String(localized: "Chat", comment: "Settings row: chat preferences"), id: "schedule.sameChat",
+                selection: $runChoices.sameChat, values: [false, true], fallback: scheduleDefaults.sameChat
+            ) { same in
+                same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
+                    : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
+            }
+            runChoice(
+                String(localized: "Notifications", comment: "Settings row"), id: "schedule.notify",
+                selection: $runChoices.notify, values: ["always", "problems", "never"], fallback: scheduleDefaults.notify
+            ) { level in
+                switch level {
+                case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
+                case "problems": String(localized: "Only when it fails or needs me", comment: "Schedule edit: notifies only for problems")
+                case "never": String(localized: "Never notify", comment: "Schedule edit: does not notify about a firing")
+                default: level
+                }
+            }
+            runChoice(
+                String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "schedule.stopAfterFailures",
+                selection: $runChoices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: options.stopAfterFailures), fallback: scheduleDefaults.stopAfterFailures
+            ) { count in
+                count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
+                    : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
+            }
+        }
+    }
+
+    /// The web's presets include any custom count already saved on this schedule.
+    private func runCounts(_ presets: [Int], saved: Int?) -> [Int] {
+        Set(presets + (saved.map { [$0] } ?? [])).sorted()
+    }
+
+    private func runChoice<Value: Hashable>(
+        _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
+    ) -> some View {
+        let defaultLabel: String = if let fallback {
+            String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
+        } else {
+            String(localized: "Default", comment: "Schedule edit: use the configured choice when its value is not available")
+        }
+        return Picker(title, selection: selection) {
+            Text(defaultLabel).tag(nil as Value?)
+            ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
+        }
+        .pickerRow()
+        .accessibilityIdentifier(id)
     }
 
     /// When it runs, in words, under what it does.
@@ -546,7 +617,7 @@ struct ScheduleEditSheet: View {
 
     private var dirty: Bool {
         name != schedule.record.name || goal != schedule.record.goal || approvals != schedule.record.options.approvals || goalMode != (schedule.record.options.goalMode ?? false)
-            || watchedSources(watch) != (schedule.record.options.watch ?? [])
+            || watchedSources(watch) != (schedule.record.options.watch ?? []) || runChoices != schedule.record.options.runChoices
     }
 
     private func commit() async {
@@ -556,7 +627,8 @@ struct ScheduleEditSheet: View {
             at: record.cron == nil ? schedule.runAtInput : nil, mode: record.mode, model: record.options.model, effort: record.options.effort, approvals: approvals,
             goalMode: record.options.goalMode == nil && !goalMode ? nil : goalMode, timezone: record.options.timezone,
             // Sent only when changed, so a Mac before item 2138 is not handed a key it refuses.
-            watch: watchedSources(watch) == (record.options.watch ?? []) ? nil : watchedSources(watch))
+            watch: watchedSources(watch) == (record.options.watch ?? []) ? nil : watchedSources(watch),
+            runChoices: runChoices, originalRunChoices: record.options.runChoices)
         saving = true
         problem = await save(edit)
         saving = false
