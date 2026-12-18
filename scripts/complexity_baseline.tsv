@@ -38,7 +38,6 @@ src/dotagent/server/daemon.py::run_daemon	14
 src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_mcp.py::mcp_router	22
 src/dotagent/server/routes_system.py::system_router	43
-src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
