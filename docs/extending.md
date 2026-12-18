@@ -211,9 +211,10 @@ Each tile's mark is the service's logo, drawn in one colour, the theme's ink, on
 Dot.app whenever the page repainted, a key typed in the composer among it), so that a logo reads the same in every look
 and scheme and no brand's colours show. Each file is read once a page and every mark of it drawn from that (`inked.js`,
 which draws a model provider's mark so too, as the composer's model pill wears it), keeping only the elements that draw
-a shape. The logos are files of `static/icons/plugins`: Simple Icons' symbol (version 16.36.0, CC0) for
-every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0) for the rest (Slack, Microsoft,
-OpenAI, AWS and twenty more); the folder's LICENSE names the files, the source and the commit they came from, and the
+a shape. The logos are files of `src/dotagent/assets/plugin_logos`, served at `/icons/plugins/` (item 3432):
+Simple Icons' symbol (version 16.36.0, CC0) for every brand it draws, and
+[gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0) for the rest (Slack, Microsoft, OpenAI, AWS and
+twenty more); the folder's LICENSE names the files, the source and the commit they came from, and the
 brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
 Mac, DeepWiki, Context7, Jina, Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them;
 Cal.com's symbol is its wordmark, too small to read) wears the icon of the interface it was given, else the plug, in the

@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from dotagent.assets import PLUGIN_LOGOS_DIR
 from dotagent.config import McpServerConfig, PluginsConfig
 from dotagent.core.errors import GalleryError
 from dotagent.help.elsewhere import CopyLimit
@@ -30,7 +31,7 @@ from dotagent.plugins.gallery_list import GALLERY
 from dotagent.plugins.types import Plugin, PluginCatalog
 
 _TOP: str = "acme-skills-" + "a" * 40
-_LOGOS: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static" / "icons" / "plugins"
+_LOGOS: Path = PLUGIN_LOGOS_DIR
 _SKILL: bytes = b"---\nname: alpha\ndescription: Does alpha things.\n---\n\nThe instructions.\n"
 
 # A member of an archive: its bytes, a folder (None), or a link to a path (a tuple).

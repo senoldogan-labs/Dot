@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dotagent import __version__
+from dotagent.assets import PLUGIN_LOGOS_DIR, PLUGIN_LOGOS_PATH
 from dotagent.core.errors import (
     BrowserError,
     ChannelError,
@@ -406,6 +407,10 @@ def create_app(ctx: ServerContext) -> FastAPI:
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
+    # The connected apps' logos answer at the address the interface has always used for them, from their own
+    # folder and never the interface's files (item 3432), so the address works with those files gone too. Mounted
+    # before the interface, whose mount at `/` would otherwise take the address.
+    app.mount(PLUGIN_LOGOS_PATH, StaticFiles(directory=PLUGIN_LOGOS_DIR), name="plugin-logos")
     # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
     # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
     if "index.html" in pages.files:

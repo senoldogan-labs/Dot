@@ -1,5 +1,5 @@
 // A shape of Dot's own SVG files drawn inline in the ink of where it stands (item 959): the logos of services
-// (`static/icons/plugins`, marks.js) and the marks of model providers (`static/icons/providers`, providers.js). Drawn as
+// (`assets/plugin_logos`, marks.js) and the marks of model providers (`static/icons/providers`, providers.js). Drawn as
 // a CSS mask of the file, as they were, WebKit (Dot.app's engine) drew the file anew on every repaint around it, a key
 // typed in the composer, which grows, among them, and the marks blinked. Inline, a mark is part of the page.
 

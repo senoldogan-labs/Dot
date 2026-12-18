@@ -10,7 +10,7 @@ import { drawInked } from "./inked.js";
 // added by hand. A service of the catalogue keeps its own mark, or the plug: its name is no one else's to draw.
 const DOT_ICON = "/icons/icon-96.png";
 
-/** A logo of `static/icons/plugins` in one colour, the ink of the tile it stands on (item 946): the file's shape drawn
+/** A logo of `assets/plugin_logos`, served at `/icons/plugins/` in one colour, the ink of the tile it stands on (item 946): the file's shape drawn
  * inline (item 959, `inked.js`), so that a logo drawn in its brand's colours reads as one drawn in none, in every look
  * and scheme, and a repaint around it has no image to draw anew. The shape keeps its file in `data-logo`. */
 function logoShape(file) {

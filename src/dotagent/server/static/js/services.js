@@ -1,7 +1,7 @@
 // The services Dot knows by their address (the owner's look of 2026-11-28): a step on one of their pages is asked as
 // "Allow Dot to post on X?" under the service's mark, and a link an agent wrote to an account's page shows inline as
 // the service's mark and the account's handle. Only the services whose logo Dot carries on the web and on the phone
-// (`static/icons/plugins`, the app's PluginLogos) are known; a service is read from the address alone, never guessed
+// (`assets/plugin_logos`, the app's PluginLogos) are known; a service is read from the address alone, never guessed
 // from words. Pure, so it can be read alone (tests/js/services.test.js); `ServiceRules.swift` of DotEngine holds the
 // same rules for the phone.
 

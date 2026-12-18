@@ -17,6 +17,7 @@ from typing import Literal, Self
 
 from pydantic import model_validator
 
+from dotagent.assets import PLUGIN_LOGOS_DIR
 from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import WAIT_S, CameBack
 from dotagent.oauth.providers import PROVIDERS, Provider, ProviderId
@@ -33,8 +34,7 @@ _STYLESHEET: Path = Path(__file__).resolve().with_name("callback.css")
 _FAVICON: str = "icons/favicon-64.png"
 _SVG: str = "image/svg+xml"
 _PNG: str = "image/png"
-_MARKS: str = "icons/plugins"
-# The marks of the providers, files of ``static/icons/plugins`` (the Accounts card's, accounts.js).
+# The marks of the providers, files of the plugin logos (the Accounts card's, accounts.js; item 3432).
 PROVIDER_MARKS: dict[ProviderId, str] = {"google": "google-icon.svg", "microsoft": "microsoft-icon.svg"}
 _STATUS_OK: int = 200
 _STATUS_REFUSED: int = 400
@@ -86,16 +86,16 @@ def page_style() -> PageStyle:
 
 
 @cache
-def _picture(relative: str, media: str) -> str:
-    """A picture of ``static`` (of the media type ``media``) as a ``data:`` address, which the page shows without
+def _picture(path: Path, media: str) -> str:
+    """The picture at ``path`` (of the media type ``media``) as a ``data:`` address, which the page shows without
     asking the server for it."""
-    body: bytes = (_STATIC / relative).read_bytes()
+    body: bytes = path.read_bytes()
     return f"data:{media};base64,{base64.b64encode(body).decode('ascii')}"
 
 
 class Subject(FrozenModel):
     """The account or the service the sign-in was for: its name, a line under it (the account's address, the service's
-    host), and the file of its mark in ``static/icons/plugins`` (None: its tile shows its initial)."""
+    host), and the file of its mark among the plugin logos (None: its tile shows its initial)."""
 
     name: str
     detail: str | None
@@ -104,7 +104,7 @@ class Subject(FrozenModel):
     @model_validator(mode="after")
     def _a_mark_is_a_file_name(self) -> Self:
         if self.mark is not None and (Path(self.mark).name != self.mark or not self.mark.endswith(".svg")):
-            raise ValueError(f"a mark is the name of an SVG file of {_MARKS}: {self.mark!r}")
+            raise ValueError(f"a mark is the name of an SVG file of the plugin logos: {self.mark!r}")
         return self
 
 
@@ -203,7 +203,7 @@ def _mark_of(subject: Subject) -> str:
     inside: str = (
         _escaped(subject.name[:1])
         if subject.mark is None
-        else f'<img src="{_picture(f"{_MARKS}/{subject.mark}", _SVG)}" alt="" width="24" height="24">'
+        else f'<img src="{_picture(PLUGIN_LOGOS_DIR / subject.mark, _SVG)}" alt="" width="24" height="24">'
     )
     return f'<span class="callback-mark" aria-hidden="true">{inside}</span>'
 
@@ -233,7 +233,7 @@ def render(callback: Callback) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         '<meta name="color-scheme" content="light dark">\n<meta name="referrer" content="no-referrer">\n'
         f"{themes}\n<title>{title} - Dot</title>\n"
-        f'<link rel="icon" href="{_picture(_FAVICON, _PNG)}" type="image/png">\n'
+        f'<link rel="icon" href="{_picture(_STATIC / _FAVICON, _PNG)}" type="image/png">\n'
         f"<style>{page_style().text}</style>\n"
         '</head>\n<body>\n<main class="signin"><div class="card"><div class="stack">\n'
         f'<div class="signin-mark">{WORDMARK}</div>\n'

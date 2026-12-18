@@ -11,6 +11,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dotagent.assets import PLUGIN_LOGOS_DIR
+from dotagent.connections.directory import logo_of_service
 from dotagent.server import app as app_module
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -70,6 +72,13 @@ def test_without_the_web_files_the_daemon_still_serves_what_the_phone_uses(
         # An account sign-in callback nobody waits for answers as before.
         callback = client.get("/oauth/callback?state=nobody-waits", headers=HEADERS)
         assert callback.status_code == 400 and "This sign-in has ended" in callback.text
+        # A logo the directory names still answers at the address the interface uses for it (item 3432): the
+        # logos live outside the interface's files, so its going does not take them.
+        logo_name: str | None = logo_of_service("github")
+        assert logo_name is not None
+        logo = client.get(f"/icons/plugins/{logo_name}", headers=HEADERS)
+        assert logo.status_code == 200 and logo.headers["content-type"].startswith("image/svg+xml")
+        assert logo.content == (PLUGIN_LOGOS_DIR / logo_name).read_bytes()
         # The interface itself is a plain 404, never a 500 and never the mount's 405.
         assert client.get("/", headers=HEADERS).status_code == 404
         assert client.get("/js/main.js", headers=HEADERS).status_code == 404

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.assets import PLUGIN_LOGOS_DIR
 from dotagent.connections.catalogue import FOLDER_APPS, MAC_APPS, WEB_APPS
 from dotagent.connections.directory import (
     PLUGINS,
@@ -24,7 +25,7 @@ from dotagent.connections.directory import (
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
 _STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
-_LOGOS: Path = _STATIC / "icons" / "plugins"
+_LOGOS: Path = PLUGIN_LOGOS_DIR
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",

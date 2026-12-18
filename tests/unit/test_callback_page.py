@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 from pydantic import ValidationError
 
+from dotagent.assets import PLUGIN_LOGOS_DIR
 from dotagent.config import McpServerConfig
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService
 from dotagent.oauth.accounts import CameBack, CameBackKind, denial_reason
@@ -51,8 +52,8 @@ def _body(page: str) -> str:
     return re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL)
 
 
-def _data_address(relative: str, media: str) -> str:
-    return f"data:{media};base64,{base64.b64encode((_STATIC / relative).read_bytes()).decode('ascii')}"
+def _data_address(path: Path, media: str) -> str:
+    return f"data:{media};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
 
 @pytest.mark.parametrize("callback", _OUTCOMES, ids=lambda one: f"{one.outcome}-{one.reason is not None}")
@@ -72,7 +73,10 @@ def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_fo
     assert re.findall(r"<h1[^>]*>(.*?)</h1>", page) == [title]
     sheet: str = (_STATIC.parent / "callback.css").read_text(encoding="utf-8")
     assert re.findall(r"<style>(.*?)</style>", page, re.DOTALL) == [sheet]
-    assert f'<link rel="icon" href="{_data_address("icons/favicon-64.png", "image/png")}" type="image/png">' in page
+    assert (
+        f'<link rel="icon" href="{_data_address(_STATIC / "icons" / "favicon-64.png", "image/png")}" type="image/png">'
+        in page
+    )
     assert '<meta name="color-scheme" content="light dark">' in page
     assert WORDMARK in page
     # Nothing it shows is fetched (Dot's own Chrome refuses every file of the interface), and nothing leads into the
@@ -123,7 +127,7 @@ def test_a_page_names_the_account_with_its_address_and_the_service_with_its_host
     signed_in: str = _body(render(_OUTCOMES[0]))
     assert '<h1 class="page-title">Signed in to Google</h1>' in signed_in
     assert (
-        f'src="{_data_address("icons/plugins/google-icon.svg", "image/svg+xml")}"' in signed_in
+        f'src="{_data_address(PLUGIN_LOGOS_DIR / "google-icon.svg", "image/svg+xml")}"' in signed_in
         and "ada@example.com" in signed_in
     )
     assert "Dot on this Mac already shows it" in signed_in
@@ -200,4 +204,4 @@ def test_every_provider_mark_is_a_file_of_the_logos() -> None:
     """The page draws each provider's mark from the plugins' logos, so a file renamed there is caught here."""
     assert set(PROVIDER_MARKS) == {"google", "microsoft"}
     for mark in PROVIDER_MARKS.values():
-        assert (_STATIC / "icons" / "plugins" / mark).is_file(), mark
+        assert (PLUGIN_LOGOS_DIR / mark).is_file(), mark
