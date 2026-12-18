@@ -184,7 +184,16 @@ def status_for(error: DotError) -> int:
 
 
 def _error_response(status: int, message: str, context: dict[str, JsonValue]) -> JSONResponse:
-    return JSONResponse(ErrorView(message=message, context=context).model_dump(mode="json"), status_code=status)
+    mac_only: bool = context.get("code") == "mac_only"
+    where: JsonValue = context.get("where")
+    view = ErrorView(
+        message=message,
+        context=context,
+        detail=message if mac_only else None,
+        code="mac_only" if mac_only else None,
+        where=where if mac_only and isinstance(where, str) else None,
+    )
+    return JSONResponse(view.model_dump(mode="json", exclude_none=True), status_code=status)
 
 
 def _masked_error_context(context: JsonObject) -> JsonObject:
@@ -363,7 +372,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         other error of the API, with its headers."""
         return JSONResponse(
             ErrorView(message=str(exc.detail), context={"method": request.method, "path": request.url.path}).model_dump(
-                mode="json"
+                mode="json", exclude_none=True
             ),
             status_code=exc.status_code,
             headers=exc.headers,
