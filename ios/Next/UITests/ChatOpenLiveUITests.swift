@@ -125,4 +125,37 @@ final class ChatOpenLiveUITests: XCTestCase {
         helper.tap()
         assertOpensAtItsEnd(app, "helper-chat")
     }
+
+    /// The phone opens where the owner left off (item 3444): a chat left open is the one a relaunch opens, with no
+    /// scene named; left from Home, a relaunch lands on Home. The launch arguments name no scene, as the owner's
+    /// own launch does not.
+    func testARelaunchOpensTheChatLastOpen() throws {
+        let environment: [String: String] = ProcessInfo.processInfo.environment
+        guard let host = environment["DOTNEXT_E2E_HOST"], let key = environment["DOTNEXT_E2E_KEY"] else {
+            throw XCTSkip("run by scripts/e2e_chat_open.sh against a throwaway daemon")
+        }
+        let app: XCUIApplication = XCUIApplication()
+        app.launchArguments = ["-DotNextHost", host, "-DotNextKey", key, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        // Another test of this class may have left a chat open on this daemon: go Home first, which forgets it.
+        if transcript(app).waitForExistence(timeout: 10), !app.buttons["home.bot.dot"].isHittable {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        let dot: XCUIElement = app.buttons["home.bot.dot"]
+        XCTAssertTrue(dot.waitForExistence(timeout: 60), "Dot on the home")
+        dot.tap()
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A", "last-chat-open")
+        app.terminate()
+        app.launch()
+        // No tap: the chat itself is back, not the home.
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A", "last-chat-relaunched")
+        XCTAssertFalse(dot.isHittable, "the home is not what the relaunch opened")
+        // Leaving to Home forgets it: the next relaunch lands there.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(dot.waitForExistence(timeout: 20), "back on the home")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(dot.waitForExistence(timeout: 60), "the home after leaving the chat")
+        XCTAssertTrue(dot.isHittable, "the home is what the relaunch opened")
+    }
 }

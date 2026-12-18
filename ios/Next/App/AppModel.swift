@@ -221,6 +221,8 @@ final class AppModel {
             for thread in gone.subtracting(goneChats) {
                 galleryCache.remove(thread)
                 galleryReads.removeValue(forKey: thread)?.task.cancel()
+                // A deleted chat is not the one a cold launch comes back to (item 3444).
+                LastChatStore.clear(thread: thread)
             }
             goneChats = gone
         }
@@ -681,6 +683,8 @@ final class AppModel {
             logger.error("the phone's key could not be deleted error=\(error.description, privacy: .public)")
         }
         hosts.forget()
+        // The last chat open was that Mac's (item 3444): unpairing forgets it with the key.
+        LastChatStore.clear()
         fixtureMac = nil
         fixtureAPI = nil
         show(.empty)

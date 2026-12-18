@@ -8,6 +8,9 @@ import SwiftUI
 /// and the sheets the home opens.
 struct HomeShell: View {
     let opensFirstChat: Bool
+    /// A cold launch with no scene named: the chat last open comes back once (item 3444). A named scene shows what
+    /// it names, and keeps the memory untouched.
+    let restoresLastChat: Bool
     /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
     /// sheet over the home is the e2e test's (`BotsLiveUITests`).
     let settings: SettingsStart?
@@ -23,6 +26,9 @@ struct HomeShell: View {
     @State private var toast: ToastMessage?
     /// Dot's welcome streamed once for an empty Dot (item 2185): forgotten once a chat exists, so an empty Dot again streams it again.
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
+    /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
+    /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
+    @State private var lastChatSettled: Bool = false
 
     var body: some View {
         if let settings {
@@ -128,6 +134,43 @@ struct HomeShell: View {
         .onChange(of: model.list.rows.count, initial: true) { _, count in
             if opensFirstChat, selection == nil, count > 0 { selection = BotRoute(bot: dotAgentId, thread: model.list.ordered.first?.summary.id, find: nil) }
         }
+        // The chat last open, once the list as first read (the cache, or the Mac's answer) can say whether it is
+        // still there (item 3444). A push or a link that opened the app is already asking by then, and wins.
+        .onChange(of: model.list.revision, initial: true) { _, _ in restoreLastChat() }
+        .onChange(of: model.requestedRun) { _, run in
+            if run != nil { lastChatSettled = true }
+        }
+        .onChange(of: selection) { _, route in
+            if route != nil {
+                lastChatSettled = true
+            } else if restoresLastChat, lastChatSettled {
+                // Back on Home: the owner left the chat, so the next launch lands here too.
+                LastChatStore.clear()
+            }
+        }
+    }
+
+    /// Opens the chat last open on a cold launch (item 3444), or settles for Home: a push or a link wins, a chat
+    /// deleted or hidden since falls back with no toast, and its memory is forgotten either way it cannot open.
+    private func restoreLastChat() {
+        guard restoresLastChat, !lastChatSettled, selection == nil else { return }
+        if model.requestedRun != nil || model.pairingStartWaiting != nil {
+            lastChatSettled = true
+            return
+        }
+        // Nothing read yet (no cache, the Mac not answered): the list cannot say, so the decision waits for it.
+        guard model.list.revision != nil else { return }
+        lastChatSettled = true
+        let saved: LastChat? = LastChatStore.load()
+        let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
+        let listed: Bool = row != nil && row?.summary.hiddenAt == nil && saved.map { !model.goneChats.contains($0.thread) } == true
+        guard let saved, lastChatOpens(saved: saved, mac: model.host?.name, launch: .ordinary, listed: listed) else {
+            if saved != nil { LastChatStore.clear() }
+            return
+        }
+        // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
+        let owner: String = model.bot(of: saved.thread)?.id ?? model.group(of: saved.thread)?.id ?? saved.bot
+        selection = BotRoute(bot: owner, thread: saved.thread, find: nil)
     }
 }
 

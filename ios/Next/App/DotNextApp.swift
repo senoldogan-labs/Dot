@@ -161,14 +161,14 @@ struct RootView: View {
                     .modifier(FixtureDotChat(shows: fixture != .group && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
                     .modifier(FixtureGroupChat(shows: fixture == .group))
                 case .settingsFixture(let fixture):
-                    paired(HomeShell(opensFirstChat: false, settings: fixture.start))
+                    paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start))
                         .onAppear { model.showSettingsFixture(fixture) }
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):
-                paired(HomeShell(opensFirstChat: false, settings: scene == .settings ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed) : nil))
-            case .liveChat: paired(HomeShell(opensFirstChat: true, settings: nil))
-            case nil: paired(HomeShell(opensFirstChat: false, settings: nil))
+                paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: scene == .settings ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed) : nil))
+            case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil))
+            case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil))
             }
         }
         // The chat screen made once, unseen, after the launch's first frame (item 2637): the first chat opens as fast as the next.
