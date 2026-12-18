@@ -24,7 +24,6 @@ src/dotagent/desktop/session.py::DesktopSession._run_steps	24
 src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/llm/antigravity.py::build_request_body	12
-src/dotagent/llm/router.py::ModelRouter._create	11
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
 src/dotagent/opencode/run.py::_Follow.tool	14
@@ -37,7 +36,6 @@ src/dotagent/policy/shell.py::_names_by_a_built_name	12
 src/dotagent/policy/shell.py::_read_switches	15
 src/dotagent/policy/shell.py::_walked_roots	17
 src/dotagent/process_groups.py::stop_orphans	12
-src/dotagent/scheduler/runner.py::Scheduler._fire	22
 src/dotagent/scheduler/runner.py::Scheduler._start_due	14
 src/dotagent/scheduler/runner.py::Scheduler.stop	12
 src/dotagent/server/bodylimit.py::BodyLimit.__call__	11
@@ -46,7 +44,7 @@ src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_mcp.py::mcp_router	72
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
-src/dotagent/server/routes_system.py::system_router	54
+src/dotagent/server/routes_system.py::system_router	43
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_voice.py::voice_router	12
 src/dotagent/server/stream.py::follow_screencast	11
@@ -56,7 +54,6 @@ src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/files.py::_search_files_tool	11
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
-src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_tls	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
