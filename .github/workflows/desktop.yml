@@ -35,6 +35,9 @@ jobs:
     timeout-minutes: 30
     env:
       XCODE: "26.6"
+      # Dot's own Mac's /etc/localtime is not a link into the zone database the scheduler reads, so the zone is named
+      # here, as the gate's and the night's macOS jobs do (item 3442).
+      TZ: UTC
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
