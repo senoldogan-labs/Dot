@@ -9,7 +9,7 @@ import SwiftUI
 struct HomeShell: View {
     let opensFirstChat: Bool
     /// A cold launch with no scene named: the chat last open comes back once (item 3444). A named scene shows what
-    /// it names, and keeps the memory untouched.
+    /// it names and restores nothing; a chat it opens is still noted as the last one.
     let restoresLastChat: Bool
     /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
     /// sheet over the home is the e2e test's (`BotsLiveUITests`).
@@ -163,8 +163,10 @@ struct HomeShell: View {
         lastChatSettled = true
         let saved: LastChat? = LastChatStore.load()
         let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
-        let listed: Bool = row != nil && row?.summary.hiddenAt == nil && saved.map { !model.goneChats.contains($0.thread) } == true
-        guard let saved, lastChatOpens(saved: saved, mac: model.host?.name, launch: .ordinary, listed: listed) else {
+        let seen: LastChatSeen = lastChatSeen(
+            inList: row != nil, hidden: row?.summary.hiddenAt != nil,
+            deleted: saved.map { model.goneChats.contains($0.thread) } ?? false, mayHaveMore: model.mayHaveMoreChats)
+        guard let saved, lastChatOpens(saved: saved, mac: model.host?.name, launch: .ordinary, seen: seen) else {
             if saved != nil { LastChatStore.clear() }
             return
         }

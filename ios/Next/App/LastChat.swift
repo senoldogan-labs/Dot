@@ -21,11 +21,30 @@ enum LastChatLaunch: Sendable {
     case scene
 }
 
+/// What the chat list as first read (its cache, or the Mac's answer) says of the saved chat.
+enum LastChatSeen: Sendable, Equatable {
+    /// In the list, and not hidden.
+    case listed
+    /// Deleted, hidden, or missing from a list that holds every chat of the Mac.
+    case gone
+    /// Missing from a list that shows only the Mac's newest chats: an older chat opened from search or a profile,
+    /// which its own screen says is deleted if it is.
+    case beyondWindow
+}
+
+/// How the list as first read sees the saved chat (pure): missing from it means gone only when the Mac may have no
+/// more chats than the list shows (`AppModel.mayHaveMoreChats`).
+func lastChatSeen(inList: Bool, hidden: Bool, deleted: Bool, mayHaveMore: Bool) -> LastChatSeen {
+    if deleted || hidden { return .gone }
+    if inList { return .listed }
+    return mayHaveMore ? .beyondWindow : .gone
+}
+
 /// Whether a cold launch opens the saved chat (pure): only an ordinary launch, only on the Mac it was saved on, and
-/// only while the chat is still listed — not deleted and not hidden. Anything else lands on Home.
-func lastChatOpens(saved: LastChat?, mac: String?, launch: LastChatLaunch, listed: Bool) -> Bool {
+/// only while the chat is not gone. Anything else lands on Home.
+func lastChatOpens(saved: LastChat?, mac: String?, launch: LastChatLaunch, seen: LastChatSeen) -> Bool {
     guard launch == .ordinary, let saved, let mac, saved.mac == mac else { return false }
-    return listed
+    return seen != .gone
 }
 
 /// The saved last chat in the app's preferences (`PrefKey.lastChat`, as JSON).
