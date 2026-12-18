@@ -19,9 +19,9 @@ import binascii
 
 from fastapi import APIRouter, Request
 
-from dotagent.core.errors import InvalidValueError, SignInError
+from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
-from dotagent.server.routes_accounts import on_this_mac
+from dotagent.server.routes_accounts import refuse_unless_on_this_mac
 from dotagent.server.views import (
     TranscriptView,
     VoiceAllowRequest,
@@ -77,11 +77,10 @@ async def _drop_stream(transcriber: Transcriber, stream_id: str) -> None:
 
 async def _allow(app: DesktopApp, opener: Opener, request: Request, body: VoiceAllowRequest) -> VoiceAllowView:
     """Show System Settings at the pane, from this Mac's own address alone and never for an old Dot.app."""
-    if not on_this_mac(request):
-        raise SignInError(
-            "System Settings opens on the Mac itself: ask for it at the Mac's own address, not from another device",
-            {},
-        )
+    refuse_unless_on_this_mac(
+        request,
+        "System Settings opens on the Mac itself: ask for it at the Mac's own address, not from another device",
+    )
     state: AppState = await asyncio.to_thread(app.state)
     if state == "old":
         log.info("voice_allow_old_app", pane=body.pane)
@@ -150,7 +149,8 @@ def _add_allow(router: APIRouter, app: DesktopApp, opener: Opener) -> None:
     async def allow(request: Request, body: VoiceAllowRequest) -> VoiceAllowView:
         """Show System Settings at the pane where Dot is allowed the microphone or speech recognition (item 636), for
         the Dot.app that was refused it, unless that Dot.app was built before it asked macOS for either: then nothing is
-        shown and the answer says ``old``. Refused (422) from any address but this Mac's own."""
+        shown and the answer says ``old``. Refused from any address but this Mac's own: a phone's key with the Mac-only
+        shape (403, item 3288), any other caller 422."""
         return await _allow(app, opener, request, body)
 
 

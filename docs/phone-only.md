@@ -27,7 +27,9 @@ The frequency labels below are estimates, not measured usage. A one-time setup s
   owner to the Mac. Do not broaden access or promise existing grants will carry over.
 - **P0: Ordinary use wherever it starts.** Preserve chat, live watching, owner approval, stopping and recovery on the
   phone, and keep the selected chat and its work when the link drops. A phone key deliberately limited by the daemon
-  should show the limit rather than silently claim success. These are exit checks.
+  should show the limit rather than silently claim success: the daemon now answers every such refusal 403 with
+  `code` `mac_only`, the sentence in `detail` and `message`, and `where` on the Mac it is done (item 3288); the phone
+  showing that limit is the later Swift slice. These are exit checks.
 - **P1: Daily or repeated friction.** Review Mac-only queue steering, navigation to cross-chat work, and incomplete settings
   that the owner actually needs. Treat power-user/developer settings separately from expected daily actions.
 - **P2: Occasional administration or developer tools.** Keep reachable fallback or a local documented path while deciding

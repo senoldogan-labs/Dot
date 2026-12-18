@@ -112,8 +112,15 @@ _PIECE_B64_CHARS: int = (MAX_PIECE_BYTES + 2) // 3 * 4
 
 
 class ErrorView(FrozenModel):
+    """Every error's body. A refusal of a phone's key for what only the Mac may do (item 3288) also carries
+    ``detail`` (the same sentence as ``message``, which older clients read), ``code`` ``mac_only`` and ``where``
+    on the Mac it is done; other errors leave those three out."""
+
     message: str
     context: dict[str, JsonValue]
+    detail: str | None = None
+    code: str | None = None
+    where: str | None = None
 
 
 # Whether the daemon keeps the Mac from idle sleep while Dot works (item 1671).

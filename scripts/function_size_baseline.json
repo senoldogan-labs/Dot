@@ -49,12 +49,6 @@
       "statements": 74
     },
     {
-      "file": "src/dotagent/agent/manager.py",
-      "name": "RunManager._drive",
-      "lines": 189,
-      "statements": 90
-    },
-    {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
       "name": "_new_tasks",
       "lines": 177,
