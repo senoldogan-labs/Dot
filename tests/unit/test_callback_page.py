@@ -16,6 +16,7 @@ from dotagent.config import McpServerConfig
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService
 from dotagent.oauth.accounts import CameBack, CameBackKind, denial_reason
 from dotagent.server import callback_page
+from dotagent.server.app import STATIC_DIR
 from dotagent.server.callback_page import (
     PROVIDER_MARKS,
     WORDMARK,
@@ -30,8 +31,8 @@ from dotagent.server.callback_page import (
 )
 from dotagent.server.guard import response_headers
 from dotagent.server.routes_mcp import mcp_subject
+from dotagent.server.shared_assets import ASSET_DIR
 
-_STATIC: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static"
 _NOTION: Subject = Subject(name="Notion", detail="mcp.notion.com", mark="notion-icon.svg")
 _GOOGLE: Subject = Subject(name="Google", detail="ada@example.com", mark="google-icon.svg")
 _MICROSOFT: Subject = Subject(name="Microsoft", detail=None, mark=None)
@@ -52,16 +53,16 @@ def _body(page: str) -> str:
 
 
 def _data_address(relative: str, media: str) -> str:
-    return f"data:{media};base64,{base64.b64encode((_STATIC / relative).read_bytes()).decode('ascii')}"
+    return f"data:{media};base64,{base64.b64encode((ASSET_DIR / relative).read_bytes()).decode('ascii')}"
 
 
 @pytest.mark.parametrize("callback", _OUTCOMES, ids=lambda one: f"{one.outcome}-{one.reason is not None}")
 def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_for_nothing(
     callback: Callback, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Only the existing pictures are available from the SPA tree, not its CSS.
-    (tmp_path / "icons").symlink_to(_STATIC / "icons", target_is_directory=True)
-    monkeypatch.setattr(callback_page, "_STATIC", tmp_path)
+    # The only pictures are the packaged assets, separate from the SPA.
+    (tmp_path / "icons").symlink_to(ASSET_DIR / "icons", target_is_directory=True)
+    monkeypatch.setattr(callback_page, "ASSET_DIR", tmp_path)
     page_style.cache_clear()
     try:
         page: str = render(callback)
@@ -70,7 +71,7 @@ def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_fo
     title: str = words_of(callback).title
     assert f"<title>{title} - Dot</title>" in page
     assert re.findall(r"<h1[^>]*>(.*?)</h1>", page) == [title]
-    sheet: str = (_STATIC.parent / "callback.css").read_text(encoding="utf-8")
+    sheet: str = (ASSET_DIR.parent / "callback.css").read_text(encoding="utf-8")
     assert re.findall(r"<style>(.*?)</style>", page, re.DOTALL) == [sheet]
     assert f'<link rel="icon" href="{_data_address("icons/favicon-64.png", "image/png")}" type="image/png">' in page
     assert '<meta name="color-scheme" content="light dark">' in page
@@ -190,7 +191,7 @@ def test_an_mcp_server_is_named_as_the_catalogue_names_its_service_and_never_by_
 
 
 def test_the_wordmark_is_the_one_of_the_page_kept_for_a_mac_out_of_reach() -> None:
-    offline: str = (_STATIC / "offline.html").read_text(encoding="utf-8")
+    offline: str = (STATIC_DIR / "offline.html").read_text(encoding="utf-8")
     found: re.Match[str] | None = re.search(r'<svg class="wordmark".*?</svg>', offline, re.DOTALL)
     assert found is not None
     assert re.sub(r">\s+<", "><", found.group(0)) == WORDMARK
@@ -200,4 +201,4 @@ def test_every_provider_mark_is_a_file_of_the_logos() -> None:
     """The page draws each provider's mark from the plugins' logos, so a file renamed there is caught here."""
     assert set(PROVIDER_MARKS) == {"google", "microsoft"}
     for mark in PROVIDER_MARKS.values():
-        assert (_STATIC / "icons" / "plugins" / mark).is_file(), mark
+        assert (ASSET_DIR / "icons" / "plugins" / mark).is_file(), mark

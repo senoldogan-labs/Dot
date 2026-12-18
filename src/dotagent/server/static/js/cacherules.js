@@ -298,11 +298,3 @@ export function touch(entries, touched, budget) {
   const dropped = evictions(next, budget, touched.id);
   return { entries: next.filter((entry) => !dropped.includes(entry.id)), dropped };
 }
-
-/**
- * The highest id among stored messages, 0 for none: what the stream goes on after. A live piece (no id) is not one.
- * @param {{ id: number }[]} messages
- */
-export function lastIdOf(messages) {
-  return messages.reduce((highest, message) => Math.max(highest, message.id), 0);
-}

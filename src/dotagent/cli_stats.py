@@ -14,10 +14,11 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from dotagent.agent.cache_report import CacheReport
 from dotagent.agent.context_parts import ContextParts, tokens_of
-from dotagent.cli_commands import Command, StatsCommand, StatsFailuresCommand
+from dotagent.cli_commands import Command, StatsCommand, StatsCompletionCommand, StatsFailuresCommand
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.paths import db_path, log_dir
 from dotagent.scheduler.failures import SCHEDULE_FAILURES_KEY, FiringFailure, FiringFailures, parse_failures
+from dotagent.store.completion import CompletionReport, CompletionSlice, read_completion
 from dotagent.store.endings import ENDING_LABELS
 from dotagent.store.failures import Count, FailureReport, RunEnd, failure_report, read_run_ends
 from dotagent.store.stats import (
@@ -571,6 +572,36 @@ def render_failures(report: FailureReport, days: int) -> list[str]:
     return lines
 
 
+def _completion_slices(title: str, slices: Sequence[CompletionSlice]) -> list[str]:
+    if not slices:
+        return []
+    return [f"  {title}:"] + [
+        f"    {slice_.label}: {slice_.done} of {slice_.started} done ({_percent(slice_.done, slice_.started)})"
+        for slice_ in slices
+    ]
+
+
+def render_completion(report: CompletionReport) -> list[str]:
+    """What ``dotx stats completion`` prints (item 3253): each week's completion rate, oldest first, whole and by
+    provider and by schedule; the newest week is the seven days up to now, still filling."""
+    lines: list[str] = ["Weekly completion rate: runs done over runs started, oldest week first."]
+    for week in report.weeks:
+        day: str = datetime.fromtimestamp(week.starts_at).date().isoformat()
+        if week.started == 0:
+            lines.append(f"Week from {day}: no run started.")
+            continue
+        lines.append(f"Week from {day}: {week.done} of {week.started} done ({_percent(week.done, week.started)}).")
+        lines.extend(_completion_slices("By provider", week.providers))
+        lines.extend(_completion_slices("By schedule", week.schedules))
+    return lines
+
+
+async def cmd_stats_completion(command: StatsCompletionCommand) -> int:
+    report: CompletionReport = await asyncio.to_thread(read_completion, db_path(), time.time(), command.weeks)
+    sys.stdout.write("\n".join(render_completion(report)) + "\n")
+    return 0
+
+
 async def cmd_stats_failures(command: StatsFailuresCommand) -> int:
     since: float = time.time() - command.days * _DAY_S
     ends: tuple[RunEnd, ...] = await asyncio.to_thread(read_run_ends, db_path(), since)
@@ -585,5 +616,7 @@ async def dispatch(command: Command) -> int:
             return await cmd_stats(command)
         case StatsFailuresCommand():
             return await cmd_stats_failures(command)
+        case StatsCompletionCommand():
+            return await cmd_stats_completion(command)
         case _:
             raise InvalidValueError("not a command of this module", {"name": command.name})

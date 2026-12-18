@@ -20,7 +20,8 @@ _MODULES = (
     "dotagent.tools.shell",
     "dotagent.claude_code.env",
     "dotagent.claude_code.ask",
-    "dotagent.repair.claude",
+    "dotagent.claude_code.session",
+    "dotagent.core.command",
 )
 _FRAMEWORKS = ("AppKit", "Quartz", "ApplicationServices", "CoreFoundation", "Foundation", "objc")
 
