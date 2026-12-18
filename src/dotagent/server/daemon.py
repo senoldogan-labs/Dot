@@ -632,6 +632,9 @@ async def run_daemon(config: AppConfig) -> int:
                 runtime.desktop.pointer,
             )
             cleanup.push_async_callback(runtime.snapshots.stop)
+            # A restart fence left by the waiter that restarted Dot (item 3439) lifts now, at this daemon's own
+            # start: it would otherwise still close admissions while the runs below resume and the queues drain.
+            await runtime.store.clear_restart_fence()
             recovered: int = await _recover_and_seed(runtime, manager, config.scheduler.same_chat, unclean)
             _start_state_watches(cleanup, runtime, manager, config, stopping)
             # Before the scheduler and the server start: a resumed run takes its place before any new run, and no new
