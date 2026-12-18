@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -130,6 +130,7 @@ from dotagent.agent.resume import (
     origin_source,
     resume_note,
     resumes_on_start,
+    retries_on_transient_end,
     stopped_line,
     stored_origin_source,
 )
@@ -731,6 +732,41 @@ def _unmarked(raw: str | None, run_ids: Sequence[str]) -> str:
 GROUP_REPORT_GRACE_S: float = 2.0
 
 
+def _watch_error_fields(
+    exc: DotError | sqlite3.Error | OSError,
+    count_key: str = "",
+    remaining: Sized | None = None,
+) -> JsonObject:
+    """The structured log fields when a step of :meth:`RunManager.watch_commands` fails: the items still waiting when
+    the step tracks them, and either ``DotError``'s message and context or the system error's text and class name."""
+    fields: JsonObject = {} if remaining is None else {count_key: len(remaining)}
+    if isinstance(exc, DotError):
+        fields["error"] = exc.message
+        fields["context"] = exc.context
+    else:
+        fields["error"] = str(exc)
+        fields["error_type"] = type(exc).__name__
+    return fields
+
+
+async def _watch_step(
+    work: Callable[[], Awaitable[int]],
+    done_event: str,
+    failed_event: str,
+    count_key: str,
+    remaining: Sized | None = None,
+) -> None:
+    """Run one check of :meth:`RunManager.watch_commands`: log its non-zero count when it succeeds, or log a store or
+    filesystem failure as a warning so the following checks still run."""
+    try:
+        count: int = await work()
+    except (DotError, sqlite3.Error, OSError) as exc:
+        log.warning(failed_event, **_watch_error_fields(exc, count_key, remaining))
+        return
+    if count:
+        log.info(done_event, **{count_key: count})
+
+
 class RunManager:
     """Owns the live runs of one process. At most ``max_concurrent_runs`` execute at the same time (0: any number).
 
@@ -964,54 +1000,36 @@ class RunManager:
         the store fails with sqlite3's own error), is logged and the next one goes on."""
         while True:
             await asyncio.sleep(COMMAND_CHECK_S)
-            try:
-                stored: int = await self.store_left_ends()
-            except DotError as exc:
-                log.warning("left_ends_not_stored", runs=len(self._left_ends), error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_ends_not_stored", runs=len(self._left_ends), error=str(exc), error_type=type(exc).__name__
-                )
-            else:
-                if stored:
-                    log.info("left_ends_stored", runs=stored)
-            try:
-                retried: int = await self.retry_left_claims()
-            except DotError as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=exc.message,
-                    context=exc.context,
-                )
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=str(exc),
-                    error_type=type(exc).__name__,
-                )
-            else:
-                if retried:
-                    log.info("left_claims_ended", claims=retried)
-            try:
-                closed: int = await self.close_runs_of_dead_commands()
-            except DotError as exc:
-                log.warning("dead_commands_not_checked", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("dead_commands_not_checked", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if closed:
-                    log.info("runs_of_dead_commands_closed", runs=closed)
-            try:
-                lapsed: int = await self.lapse_kept(time.time())
-            except DotError as exc:
-                log.warning("kept_steps_not_lapsed", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("kept_steps_not_lapsed", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if lapsed:
-                    log.info("kept_steps_lapsed", steps=lapsed)
+            await self._watch_commands_once()
+
+    async def _watch_commands_once(self) -> None:
+        """Run one pass of :meth:`watch_commands` for left ends, left claims, dead commands, and kept steps."""
+        await _watch_step(
+            self.store_left_ends,
+            "left_ends_stored",
+            "left_ends_not_stored",
+            "runs",
+            self._left_ends,
+        )
+        await _watch_step(
+            self.retry_left_claims,
+            "left_claims_ended",
+            "left_claims_not_ended",
+            "claims",
+            self._left_claims,
+        )
+        await _watch_step(
+            self.close_runs_of_dead_commands,
+            "runs_of_dead_commands_closed",
+            "dead_commands_not_checked",
+            "runs",
+        )
+        await _watch_step(
+            lambda: self.lapse_kept(time.time()),
+            "kept_steps_lapsed",
+            "kept_steps_not_lapsed",
+            "steps",
+        )
 
     async def _hold_claims_of_gone(self, directory: Path) -> None:
         """End the claims on queued messages (:meth:`Store.claim_queued`) of the processes that are gone, and hold the
@@ -6603,9 +6621,10 @@ class RunManager:
         with none waiting, the run that tells the chat of a command in the background that ended in the run's last
         step (:meth:`_tell_ended_commands`); any other end holds the queue until the owner resumes it, since what failed
         would likely fail the next message too and a stop stops the chat, and leaves such a command to the next run of
-        the chat, which is told at its first step. A delegated run leaves it alone, and so does a process that leaves
-        the queues to the daemon (:meth:`leave_queues`). A run stopped for a queued message sent now
-        (:meth:`send_queued_now`) starts that message, however it ended."""
+        the chat, which is told at its first step. A failed end a try helps is tried once more first (item 3251,
+        :meth:`_retry_transient`), and the queue moves on as that run ends. A delegated run leaves it alone, and so
+        does a process that leaves the queues to the daemon (:meth:`leave_queues`). A run stopped for a queued
+        message sent now (:meth:`send_queued_now`) starts that message, however it ended."""
         sent_now: bool = run.id in self._sent_now
         self._sent_now.discard(run.id)
         if run.parent_run_id is not None or self._leaves_queues:
@@ -6614,6 +6633,10 @@ class RunManager:
         if sent_now and status != "done":
             # Stopped for the queue's first message (:meth:`send_queued_now`): it starts now.
             await self._drain(run.thread_id, run.id)
+        elif status == "failed" and await self._retry_transient(run):
+            # Tried once more on its own (item 3251): the queue moves on as that run ends, and is held then if it
+            # fails too, as any failed run holds it.
+            pass
         elif status == "done":
             # A crash held the queue until this continuation ended. An owner hold stays until the owner resumes it.
             if run.source == RESUME_SOURCE:
@@ -6626,6 +6649,36 @@ class RunManager:
             await self._queue_changed(run.thread_id, None, None, None)
         if self._runtime.config.agent.chat_tasks > 1:
             await self._free_tasks(run.thread_id)
+
+    async def _retry_transient(self, run: RunRecord) -> bool:
+        """Try ``run`` once more on its own when its end is one a try helps (item 3251,
+        :func:`dotagent.agent.resume.retries_on_transient_end`): a passing error of the model service (a provider
+        error, a timeout) ended a run of the owner's that had done nothing but read, so the resumed run redoes
+        nothing with a side effect. Not while the daemon stops, and not with ``[agent] resume = "off"``, which
+        leaves every run Dot would go on with by itself to the owner. Whether the try started; one that cannot
+        start (the chat went on, its model cannot answer) is logged and the end stands for the owner, as now."""
+        if self._stopping or self._resume_mode != "safe" or run.source not in APP_MESSAGE_SOURCES:
+            return False
+        store: Store = self._runtime.store
+        try:
+            ended_run: RunRecord = await store.get_run(run.id)
+            finished: EventRecord | None = await store.last_event(run.id, "run_finished")
+            error: JsonValue = None if finished is None else finished.data.get("error")
+            kind: JsonValue = error.get("kind") if isinstance(error, dict) else None
+            if not retries_on_transient_end(
+                ended_run,
+                await self._newest_run_id(run.thread_id),
+                "passing" if kind == "passing" else None,
+                await store.result_steps(run.id),
+                len(await store.calls_without_result(run.id)) + await store.helper_calls_without_result(run.id),
+            ):
+                return False
+            retried: RunRecord = await self._resume(ended_run, await interrupted_calls(self._runtime, ended_run), True)
+        except DotError as exc:
+            log.warning("transient_retry_not_started", run_id=run.id, error=exc.message, context=exc.context)
+            return False
+        log.info("transient_retry_started", run_id=retried.id, from_run_id=run.id)
+        return True
 
     async def _drain(self, thread_id: str, after_run_id: str | None) -> None:
         """Start the first message of a chat's queue as the chat's next run, unless the queue is held or a run of any

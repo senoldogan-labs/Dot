@@ -166,33 +166,52 @@ def _key_opening(key: str) -> re.Pattern[str]:
     return re.compile(rf"^(\s*{_key_pattern(key)}\s*=\s*)(.*)$")
 
 
+def _string_end(line: str, start: int) -> int:
+    """Where the quoted string opening at ``start`` of ``line`` closes: the column after its closing quote, or
+    ``len(line)`` when the line ends first. A backslash escapes the next character in double quotes only."""
+    quote: str = line[start]
+    position: int = start + 1
+    while position < len(line):
+        char: str = line[position]
+        if char == "\\" and quote == '"':
+            position += 2
+            continue
+        if char == quote:
+            return position + 1
+        position += 1
+    return len(line)
+
+
+def _array_line(line: str, start: int, depth: int) -> tuple[int, int | None]:
+    """The bracket depth after reading ``line`` from ``start``, and the column after the ``]`` that brings ``depth``
+    back to zero (``None`` when the array stays open on ``line``). A bracket in a string or after ``#`` is skipped."""
+    position: int = start
+    while position < len(line):
+        char: str = line[position]
+        if char in ('"', "'"):
+            position = _string_end(line, position)
+            continue
+        if char == "#":
+            break
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return 0, position + 1
+        position += 1
+    return depth, None
+
+
 def _array_end(lines: list[str], index: int, column: int) -> tuple[int, int] | None:
     """Where the array opening at ``column`` of ``lines[index]`` closes, on that line or on a later one (an owner
     writes a list over several lines): the index of the line with its ``]`` and the column after it, or ``None`` when it
     never closes. A bracket in a string or after a ``#`` is not counted (item 558)."""
     depth: int = 0
     for number in range(index, len(lines)):
-        line: str = lines[number]
-        quote: str = ""
-        position: int = column if number == index else 0
-        while position < len(line):
-            char: str = line[position]
-            if quote:
-                if char == "\\" and quote == '"':
-                    position += 1
-                elif char == quote:
-                    quote = ""
-            elif char in "\"'":
-                quote = char
-            elif char == "#":
-                break
-            elif char == "[":
-                depth += 1
-            elif char == "]":
-                depth -= 1
-                if depth == 0:
-                    return number, position + 1
-            position += 1
+        depth, end_column = _array_line(lines[number], column if number == index else 0, depth)
+        if end_column is not None:
+            return number, end_column
     return None
 
 
