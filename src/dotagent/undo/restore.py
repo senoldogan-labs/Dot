@@ -129,18 +129,36 @@ def _chained(changes: Sequence[RunChange]) -> bool:
 
 def _verdict(first: JournalEntry, left: str, now: FileState) -> tuple[UndoState, str | None]:
     """Where a path stands, from the first change to it, the SHA-256 of what the last one left and what is there now."""
-    if now.kind == "folder":
-        return "cannot", "a folder is there now"
-    if now.kind == "linked":
-        return "cannot", _LINKED_REASON
-    if now.kind == "unreadable":
-        return "cannot", f"it cannot be looked at now, so what it holds is not known: {now.error}"
+    blocked: str | None = _blocked_reason(now)
+    if blocked is not None:
+        return "cannot", blocked
     if not first.existed:
-        if now.kind == "absent":
-            return "as_before", None
-        if now.digest == left:
-            return "ready", None
-        return "conflict", "it changed after the run's last change to it"
+        return _created_verdict(left, now)
+    return _existing_verdict(first, left, now)
+
+
+def _blocked_reason(now: FileState) -> str | None:
+    """Why what is at the path now prevents taking a change back, or None when it does not."""
+    if now.kind == "folder":
+        return "a folder is there now"
+    if now.kind == "linked":
+        return _LINKED_REASON
+    if now.kind == "unreadable":
+        return f"it cannot be looked at now, so what it holds is not known: {now.error}"
+    return None
+
+
+def _created_verdict(left: str, now: FileState) -> tuple[UndoState, str | None]:
+    """Where a path the runs created stands, from what their last change left and what is there now."""
+    if now.kind == "absent":
+        return "as_before", None
+    if now.digest == left:
+        return "ready", None
+    return "conflict", "it changed after the run's last change to it"
+
+
+def _existing_verdict(first: JournalEntry, left: str, now: FileState) -> tuple[UndoState, str | None]:
+    """Where a path that existed before the runs stands, from its first change, what was left and now."""
     if not first.backup:
         return "cannot", f"no copy of it was kept: {first.skipped}"
     if now.digest == first.before:
