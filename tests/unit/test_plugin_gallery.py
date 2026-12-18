@@ -197,6 +197,23 @@ class TestUnpack:
         )
         assert len({first.files, changed.files, renamed.files}) == 3
 
+    def test_count_kept_file_refuses_hardlinks_special_entries_and_byte_overflow(self) -> None:
+        hardlink = tarfile.TarInfo("skills/alpha/linked")
+        hardlink.type = tarfile.LNKTYPE
+        with pytest.raises(GalleryError, match="link"):
+            gallery._count_kept_file(hardlink, 0, 0, CopyLimit(files=5, bytes=1024), {})
+
+        fifo = tarfile.TarInfo("skills/alpha/pipe")
+        fifo.type = tarfile.FIFOTYPE
+        with pytest.raises(GalleryError, match="neither a file nor a folder"):
+            gallery._count_kept_file(fifo, 0, 0, CopyLimit(files=5, bytes=1024), {})
+
+        oversized = tarfile.TarInfo("skills/alpha/SKILL.md")
+        oversized.size = 600
+        assert gallery._count_kept_file(oversized, 0, 500, CopyLimit(files=5, bytes=1100), {}) == (1, 1100)
+        with pytest.raises(GalleryError, match="too big"):
+            gallery._count_kept_file(oversized, 0, 501, CopyLimit(files=5, bytes=1100), {})
+
 
 @pytest.fixture
 def folders(tmp_path: Path) -> tuple[Path, Path]:
