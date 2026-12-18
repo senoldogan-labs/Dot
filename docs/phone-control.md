@@ -1,9 +1,10 @@
 # Dot and your iPhone
 
-With `[phone] enabled = true` Dot keeps a link to your iPhone and can use it as it uses the Mac: read its screen, tap,
-type, swipe and open apps (item 2334; the rules and why are in [roadmap item 2333](https://github.com/senoldogann/Dot/blob/main/roadmap/2333.md)). The phone runs
-WebDriverAgent, an XCUITest runner app (`[phone] runner_bundle`), whose server on port 8100 Dot reaches at the first of
-`[phone] wda_urls` that answers (for example the Tailscale address, then the home network's).
+Dot's WebDriverAgent screen tools are off (item 3331): `config.toml` ignores the `[phone]` table, the daemon keeps no
+link to the phone and a run is offered none of `phone_status`, `phone_snapshot`, `phone_screenshot` or `phone_act`. The
+rest of this page describes how the link worked while it was on (item 2334; the rules and why are in
+[roadmap item 2333](https://github.com/senoldogann/Dot/blob/main/roadmap/2333.md)): the phone ran WebDriverAgent, an
+XCUITest runner app, whose server on port 8100 Dot reached at the first of its `wda_urls` that answered.
 
 **Experimental (Deneysel).** Only `phone_status` has answered on the owner's iPhone; no tap, typing or screen of the
 phone is on record yet ([Maturity](maturity.md)). Settings › Devices on the web and Dot Next's handover wear an
@@ -30,9 +31,8 @@ Typed text is counted in an approval card, never shown.
 
 ## Handing the phone over
 
-A run reads or drives the phone only while it holds it, since the phone may be in your hand. Its first screen call takes
-it as `[phone] take` says, your own setting, which only Dot Next changes (after Face ID; the Mac's Settings › Devices
-shows it):
+A run reads or drives the phone only while it holds it, since the phone may be in your hand. Its first screen call would
+take it as the `take` rule says (the default `idle_then_ask`; `[phone] take` is ignored, item 3331):
 
 - `idle_then_ask` (the default, your choice of 2026-12-01): "Allow while charging and idle". A run takes the phone
   unasked while it is on its charger, unlocked, and its screen has not changed for `idle_s` (120 s, two reads compared inside the daemon and never shown to
@@ -132,8 +132,8 @@ The phone is reached over Tailscale (its VPN On Demand on), and the question rea
 WebDriverAgent stops away from home, Dot cannot start it again until the phone is on the Mac's network or cable (below).
 
 **WebDriverAgent has no password and listens on every network of the phone.** Whoever reaches its port can drive the
-phone: a program on your Mac (the sandbox of a run's processes denies ports 8100 and 9100 and the port of each `[phone]
-wda_urls` address at every address, items 2337 and 2345, and usbmuxd's socket, which forwards the phone's ports over
+phone: a program on your Mac (the sandbox of a run's processes denies ports 8100 and 9100 at every address, items 2337
+and 2345, and usbmuxd's socket, which forwards the phone's ports over
 a cable or Wi-Fi sync, and CoreDevice's services, through which `devicectl` launches an app on the phone,
 item 2364, and Dot's browser and web tools refuse them, item 2343,
 its browser loading no extension while the phone is on, item 2363; a redirect hop a frame of another site starts is
@@ -147,8 +147,8 @@ WebDriverAgent only on networks you trust until it checks a token (phase 3).
 ## Keeping it reachable
 
 The daemon keeps WebDriverAgent up. Every `check_every_s` seconds it asks `/status` and `/wda/locked`, which answer
-without a session, locked or not. When no address answers and `xcrun devicectl list devices` lists the phone
-(`[phone] udid`) as available, it launches the runner app again with `xcrun devicectl device process launch --device
+without a session, locked or not. When no address answers and `xcrun devicectl list devices` lists the phone as
+available, it launches the runner app again with `xcrun devicectl device process launch --device
 <udid> --terminate-existing <runner_bundle>` and looks for its server for 40 seconds, the time its looks take counted;
 a launch that fails, or whose server stays silent (a phone out of the Mac's reach), is not tried again for five
 minutes; the log's `phone_relaunch_failed` carries the first line (300 characters at most) of what `devicectl` said. A
@@ -160,8 +160,8 @@ address on the home network) leaves the link *unclear*, and what it answered goe
 
 A phone that stays out of reach, or unclear, for `notify_after_s` seconds is told to you once, as any other notice of
 Dot's, and not again until it has been up (reachable and unlocked); a locked phone is never told, since locking it is
-how you use it. A tap on the notice opens Settings › Devices, whose first card, while `[phone]` is on, says
-how the link stands and for how long, locked included, and a run that looks with `phone_status` sees it too. Keep the
+how you use it. A tap on the notice opens Settings › Devices, whose first card said how the link stood and for how
+long, locked included, and a run that looked with `phone_status` saw it too. Keep the
 phone unlocked while it charges when Dot is to work on it: Settings › Display & Brightness ›
 Auto-Lock › Never, with Low Power Mode off (it holds Auto-Lock at 30 seconds). `GET /api/iphone` gives the state of
 the last look.

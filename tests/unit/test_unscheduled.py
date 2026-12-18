@@ -1,6 +1,6 @@
-"""What has no trigger (item 2850): Dot's list and the objectives, each with who wrote it, read-only. Only what is
-to do, being done or active is listed; the owner's own thing and an objective of an untainted run are the owner's, the
-rest Dot's."""
+"""What has no trigger (item 2850): Dot's list, each thing with who wrote it, read-only. Only what is to do or being
+done is listed; the owner's own thing is the owner's, the rest Dot's. The objectives routes are gone (item 3429):
+``GET /api/objectives`` answers 404 and the unscheduled answer carries no objective rows."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from dotagent.proactive.todos import OWNER_SOURCE, add_todo
 from dotagent.proactive.unscheduled import UnscheduledItem, unscheduled
 from dotagent.server.context import ServerContext
+from dotagent.server.routes_agents import agents_router
 from dotagent.server.routes_unscheduled import unscheduled_router
 from dotagent.store.db import Store
 from dotagent.store.models import ObjectiveWorkflow, TodoRecord
@@ -39,20 +40,12 @@ async def test_each_thing_says_who_wrote_it_and_only_what_is_open_is_listed(stor
     done: TodoRecord = await _todo(store, "Old thing", "initiative")
     await store.set_todo(done.id, "open", "done", 1, None, "Done.")
     await store.set_todo(dots.id, "open", "doing", 1, None, "")
-    wish = await store.add_objective("Learn Finnish", "A move.", "Weekly lessons", ObjectiveWorkflow(), False)
-    note = await store.add_objective("Watch the lease", "Read on a page.", "", ObjectiveWorkflow(), True)
-    ended = await store.add_objective("Ended", "", "", ObjectiveWorkflow(), False)
-    await store.update_objective(ended.id, "done", None, None)
-    rows: tuple[UnscheduledItem, ...] = unscheduled(
-        await store.list_todos(("doing", "open", "done"), 50), await store.list_objectives(("active", "done"), 50)
-    )
+    rows: tuple[UnscheduledItem, ...] = unscheduled(await store.list_todos(("doing", "open", "done"), 50))
     assert [(row.kind, row.title, row.status, row.written_by) for row in rows] == [
         ("todo", "Tidy the downloads", "doing", "dot"),
         ("todo", "Book the dentist", "open", "owner"),
-        ("objective", "Learn Finnish", "active", "owner"),
-        ("objective", "Watch the lease", "active", "dot"),
     ]
-    assert {row.id for row in rows} == {mine.id, dots.id, wish.id, note.id}
+    assert {row.id for row in rows} == {mine.id, dots.id}
 
 
 class _Runtime:
@@ -67,11 +60,15 @@ class _Context:
 
 async def test_the_route_lists_them_and_offers_no_way_to_add_a_trigger(store: Store) -> None:
     await _todo(store, "Book the dentist", OWNER_SOURCE)
+    # An objective in the store (slice 4 drops the records) is not carried by either route any more.
+    await store.add_objective("Learn Finnish", "A move.", "Weekly lessons", ObjectiveWorkflow(), False)
     app: FastAPI = FastAPI()
     app.include_router(unscheduled_router(cast(ServerContext, _Context(store))))
+    app.include_router(agents_router(cast(ServerContext, _Context(store))))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://dot") as client:
         answer: httpx.Response = await client.get("/api/standing-orders/unscheduled")
         wrote: httpx.Response = await client.post("/api/standing-orders/unscheduled", json={})
+        gone: httpx.Response = await client.get("/api/objectives")
     assert answer.status_code == 200
     assert answer.json() == [
         {
@@ -85,3 +82,4 @@ async def test_the_route_lists_them_and_offers_no_way_to_add_a_trigger(store: St
         }
     ]
     assert wrote.status_code == 405
+    assert gone.status_code == 404
