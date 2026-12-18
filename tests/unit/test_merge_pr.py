@@ -485,6 +485,26 @@ def test_the_docstring_says_the_rule() -> None:
         (
             "smoke-macos.yml",
             ["src/dotagent/agent/loop.py"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448485),
+                merge_pr.NativeJob("smoke", "completed", "skipped", 151030496809),
+            ],
+            "2026-12-17T18:02:18.6238375Z smoke on macOS: 0 files with a macOS-only test",
+            (),
+        ),
+        (
+            "smoke-macos.yml",
+            ["src/dotagent/agent/loop.py"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448485),
+                merge_pr.NativeJob("smoke", "completed", "skipped", 151030496809),
+            ],
+            "2026-12-17T18:02:18.6238375Z smoke on macOS: 3 files with a macOS-only test",
+            ("smoke (skipped)",),
+        ),
+        (
+            "smoke-macos.yml",
+            ["src/dotagent/agent/loop.py"],
             [merge_pr.NativeJob("select", "completed", "success", 151030448485)],
             "a draft or a fork's pull request runs no smoke test on macOS",
             ("smoke (missing)",),

@@ -294,9 +294,11 @@ def _job_result(jobs: list[NativeJob], name: str) -> str:
 
 def _zero_smoke_selection(log: str) -> bool:
     # The selector reads the hosted impact map, which may pick unit tests only.
-    # A selector-only draft does not print this decision.
+    # A selector-only draft does not print this decision. Since item 3199 a pull request's selector counts only the
+    # files with a macOS-only test, and says so after the count.
     decision: re.Pattern[str] = re.compile(
         r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?smoke on macOS: (0 files|[1-9]\d* files|every file)"
+        r"(?: with a macOS-only test)?"
     )
     decisions: list[str] = [match[1] for line in log.splitlines() if (match := decision.fullmatch(line.strip()))]
     return decisions == ["0 files"]
