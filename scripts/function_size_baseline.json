@@ -21,7 +21,7 @@
     {
       "file": "src/dotagent/server/routes_system.py",
       "name": "system_router",
-      "lines": 288,
+      "lines": 268,
       "statements": 6
     },
     {
