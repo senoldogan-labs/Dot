@@ -60,5 +60,4 @@ src/dotagent/tools/safari.py::_act_tool.run	15
 src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
-src/dotagent/web/search.py::engine_attempts	15
 src/dotagent/web/search.py::parse_anthropic	11
