@@ -390,6 +390,11 @@ def chosen_tools(wanted: tuple[str, ...], offered: tuple[str, ...]) -> list[str]
 _Everything = Callable[[], Awaitable[dict[str, tuple[McpServerConfig, McpOrigin]]]]
 _Start = Callable[[McpServerConfig, McpOrigin, str, McpBack], Awaitable[McpServerView]]
 _Listing = Callable[[], Awaitable[McpServersView]]
+_PageOrigin = Callable[[str], str]
+_BuiltinNow = Callable[[str], McpServerConfig | None]
+_PluginOf = Callable[[str], str | None]
+_View = Callable[[McpServerConfig, McpOrigin], McpServerView]
+_ChosenServer = Callable[[str], Awaitable[McpServerConfig]]
 
 
 async def _write_add_secrets(body: McpServerAdd, config: McpServerConfig) -> None:
@@ -945,55 +950,59 @@ async def _remove_plugin(name: str, *, ctx: ServerContext, hub: McpHub, listing:
     return await listing()
 
 
-def mcp_router(ctx: ServerContext) -> APIRouter:
+def _page_origin(origin: str, ctx: ServerContext, reach: frozenset[str]) -> str:
+    """``origin`` when it is an address of this server, the page a sign-in comes back to; ConfigError otherwise."""
+    if not origin_is_local(origin, ctx.port, reach):
+        raise ConfigError("the page's origin is not an address of this server", {"origin": origin})
+    return origin
+
+
+def _builtin_now(ctx: ServerContext, name: str) -> McpServerConfig | None:
+    """The server that comes with Dot called ``name`` as Dot starts it now, switched on; ``None`` for a name that
+    none has."""
+    return next(
+        (one.model_copy(update={"enabled": True}) for one in builtin_servers(ctx.runtime.config) if one.name == name),
+        None,
+    )
+
+
+def _plugin_of(ctx: ServerContext, server: str) -> str | None:
+    """The plugin the server ``server`` comes with, by its name."""
+    return next(
+        (plugin.name for plugin in ctx.runtime.plugins.plugins if any(one.name == server for one in plugin.servers)),
+        None,
+    )
+
+
+async def _expand_prompt(hub: McpHub, body: McpPromptRequest) -> McpPromptDraft:
+    """A starter resolved into editable composer text, without starting or steering a run."""
+    result: GetPromptResult = await hub.get_prompt(body.server, body.name, body.arguments)
+    return McpPromptDraft(text=prompt_draft(result, body.server, body.name))
+
+
+async def _offered_tools(name: str, *, chosen_server: _ChosenServer, hub: McpHub) -> McpOfferedView:
+    """Every tool the server ``name`` lists, to choose those the model gets from it."""
+    config: McpServerConfig = await chosen_server(name)
+    tools = await hub.offered(config)
+    return McpOfferedView(
+        server=name,
+        tools=tuple(McpOfferedTool(name=tool.remote_name, description=tool.description) for tool in tools),
+        allow=tuple(config.allow),
+    )
+
+
+def _mcp_listing_router(
+    *,
+    hub: McpHub,
+    listing: _Listing,
+    page_origin: _PageOrigin,
+    everything: _Everything,
+    tries: dict[str, _Try],
+    start: _Start,
+) -> APIRouter:
+    """The first MCP routes in registration order: the listing, prompt expansion, the left-out tools and adding a
+    server, over the state ``mcp_router`` binds."""
     router: APIRouter = APIRouter()
-    hub: McpHub = ctx.runtime.mcp
-    reach: frozenset[str] = frozenset(ctx.runtime.config.server.reach)
-    sign_ins: SignIns = SignIns(None)
-    # The tries under way, and the last failed try of a server Dot does not have, by server name.
-    tries: dict[str, _Try] = {}
-    # One switch of a server that comes with Dot at a time, so that two pages do not leave the file and the hub apart.
-    switching: asyncio.Lock = asyncio.Lock()
-
-    def page_origin(origin: str) -> str:
-        if not origin_is_local(origin, ctx.port, reach):
-            raise ConfigError("the page's origin is not an address of this server", {"origin": origin})
-        return origin
-
-    def builtin_now(name: str) -> McpServerConfig | None:
-        """The server that comes with Dot called ``name`` as Dot starts it now, switched on; ``None`` for a name that
-        none has."""
-        return next(
-            (
-                one.model_copy(update={"enabled": True})
-                for one in builtin_servers(ctx.runtime.config)
-                if one.name == name
-            ),
-            None,
-        )
-
-    def plugin_of(server: str) -> str | None:
-        """The plugin the server ``server`` comes with, by its name."""
-        return next(
-            (
-                plugin.name
-                for plugin in ctx.runtime.plugins.plugins
-                if any(one.name == server for one in plugin.servers)
-            ),
-            None,
-        )
-
-    async def everything() -> dict[str, tuple[McpServerConfig, McpOrigin]]:
-        return _known(ctx, hub, tries, builtin_now, await asyncio.to_thread(read_connected, connected_servers_path()))
-
-    def view(config: McpServerConfig, origin: McpOrigin) -> McpServerView:
-        return _view(config, origin, hub=hub, tries=tries, plugin_of=plugin_of)
-
-    async def listing() -> McpServersView:
-        return await _listing(everything, view)
-
-    async def start(config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack) -> McpServerView:
-        return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back)
 
     @router.get("/api/mcp/servers")
     async def list_servers() -> McpServersView:
@@ -1003,8 +1012,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     @router.post("/api/mcp/prompts/expand")
     async def expand_prompt(body: McpPromptRequest) -> McpPromptDraft:
         """Resolve a starter into editable composer text without starting or steering a run."""
-        result: GetPromptResult = await hub.get_prompt(body.server, body.name, body.arguments)
-        return McpPromptDraft(text=prompt_draft(result, body.server, body.name))
+        return await _expand_prompt(hub, body)
 
     @router.get(LEFT_OUT_PATH)
     async def left_out() -> list[LeftOutTool]:
@@ -1023,6 +1031,25 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
             body, request, page_origin=page_origin, everything=everything, tries=tries, start=start
         )
 
+    return router
+
+
+def _mcp_server_router(
+    *,
+    ctx: ServerContext,
+    hub: McpHub,
+    tries: dict[str, _Try],
+    page_origin: _PageOrigin,
+    everything: _Everything,
+    builtin_now: _BuiltinNow,
+    start: _Start,
+    chosen_server: _ChosenServer,
+    view: _View,
+) -> APIRouter:
+    """The next MCP routes in registration order: connecting again, the offered tools, choosing tools and the
+    read-only switch, over the state ``mcp_router`` binds."""
+    router: APIRouter = APIRouter()
+
     @router.post("/api/mcp/servers/{name}/connect")
     async def connect_again(name: str, body: McpReconnect) -> McpServerView:
         """Connect the server ``name`` again: tried once more, and signed in to again when it asks. One added on the
@@ -1031,19 +1058,10 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
             name, body, page_origin=page_origin, everything=everything, builtin_now=builtin_now, start=start
         )
 
-    async def chosen_server(name: str) -> McpServerConfig:
-        return await _chosen_server(everything, name)
-
     @router.get("/api/mcp/servers/{name}/offered")
     async def offered_tools(name: str) -> McpOfferedView:
         """Every tool the server ``name`` lists, to choose those the model gets from it."""
-        config: McpServerConfig = await chosen_server(name)
-        tools = await hub.offered(config)
-        return McpOfferedView(
-            server=name,
-            tools=tuple(McpOfferedTool(name=tool.remote_name, description=tool.description) for tool in tools),
-            allow=tuple(config.allow),
-        )
+        return await _offered_tools(name, chosen_server=chosen_server, hub=hub)
 
     @router.put("/api/mcp/servers/{name}/allow")
     async def choose_tools(name: str, body: McpAllow) -> McpServerView:
@@ -1059,6 +1077,25 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
         return await _set_read_only(
             name, body, request, chosen_server=chosen_server, tries=tries, hub=hub, ctx=ctx, view=view
         )
+
+    return router
+
+
+def _mcp_removal_router(
+    *,
+    ctx: ServerContext,
+    hub: McpHub,
+    tries: dict[str, _Try],
+    switching: asyncio.Lock,
+    sign_ins: SignIns,
+    everything: _Everything,
+    builtin_now: _BuiltinNow,
+    plugin_of: _PluginOf,
+    listing: _Listing,
+) -> APIRouter:
+    """The last MCP routes in registration order: the switch, removing a server and a plugin, and the sign-in
+    callback, over the state ``mcp_router`` binds."""
+    router: APIRouter = APIRouter()
 
     @router.put("/api/mcp/servers/{name}/switch")
     async def switch_server(name: str, body: McpSwitch) -> McpServersView:
@@ -1119,4 +1156,72 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
             state, code, error, error_description, iss, ctx=ctx, everything=everything, sign_ins=sign_ins, tries=tries
         )
 
+    return router
+
+
+def mcp_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter()
+    hub: McpHub = ctx.runtime.mcp
+    reach: frozenset[str] = frozenset(ctx.runtime.config.server.reach)
+    sign_ins: SignIns = SignIns(None)
+    # The tries under way, and the last failed try of a server Dot does not have, by server name.
+    tries: dict[str, _Try] = {}
+    # One switch of a server that comes with Dot at a time, so that two pages do not leave the file and the hub apart.
+    switching: asyncio.Lock = asyncio.Lock()
+
+    def page_origin(origin: str) -> str:
+        return _page_origin(origin, ctx, reach)
+
+    def builtin_now(name: str) -> McpServerConfig | None:
+        return _builtin_now(ctx, name)
+
+    def plugin_of(server: str) -> str | None:
+        return _plugin_of(ctx, server)
+
+    async def everything() -> dict[str, tuple[McpServerConfig, McpOrigin]]:
+        return _known(ctx, hub, tries, builtin_now, await asyncio.to_thread(read_connected, connected_servers_path()))
+
+    def view(config: McpServerConfig, origin: McpOrigin) -> McpServerView:
+        return _view(config, origin, hub=hub, tries=tries, plugin_of=plugin_of)
+
+    async def listing() -> McpServersView:
+        return await _listing(everything, view)
+
+    async def start(config: McpServerConfig, origin: McpOrigin, page: str, back: McpBack) -> McpServerView:
+        return await _start(ctx, hub, sign_ins, tries, view, config, origin, page, back)
+
+    async def chosen_server(name: str) -> McpServerConfig:
+        return await _chosen_server(everything, name)
+
+    router.include_router(
+        _mcp_listing_router(
+            hub=hub, listing=listing, page_origin=page_origin, everything=everything, tries=tries, start=start
+        )
+    )
+    router.include_router(
+        _mcp_server_router(
+            ctx=ctx,
+            hub=hub,
+            tries=tries,
+            page_origin=page_origin,
+            everything=everything,
+            builtin_now=builtin_now,
+            start=start,
+            chosen_server=chosen_server,
+            view=view,
+        )
+    )
+    router.include_router(
+        _mcp_removal_router(
+            ctx=ctx,
+            hub=hub,
+            tries=tries,
+            switching=switching,
+            sign_ins=sign_ins,
+            everything=everything,
+            builtin_now=builtin_now,
+            plugin_of=plugin_of,
+            listing=listing,
+        )
+    )
     return router
