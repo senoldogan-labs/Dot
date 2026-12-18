@@ -81,6 +81,7 @@ from dotagent.server.routes_channels import channels_router
 from dotagent.server.routes_connections import connections_router
 from dotagent.server.routes_data import memories_router, rules_router, schedules_router
 from dotagent.server.routes_desktop_app import desktop_app_router
+from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
 from dotagent.server.routes_files import files_router, looks_router
 from dotagent.server.routes_gallery import gallery_router
@@ -289,6 +290,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(about_router(ctx))
     app.include_router(mac_stats_router())
     app.include_router(backups_router(ctx))
+    app.include_router(doctor_router(ctx))
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
     app.include_router(rewind_router(ctx))
@@ -404,5 +406,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
-    app.mount("/", ServedPages(pages), name="ui")
+    # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
+    # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
+    if "index.html" in pages.files:
+        app.mount("/", ServedPages(pages), name="ui")
     return app
