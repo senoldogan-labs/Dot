@@ -37,6 +37,7 @@ from dotagent.core.types import FrozenModel
 log = get_logger(__name__)
 
 type GroupKind = Literal["shell", "terminal", "claude_code", "codemode"]
+type _RecordAction = Literal["keep", "unlink", "stop"]
 
 # How long an orphaned group is given to end on SIGTERM before it gets SIGKILL, and how often it is looked at meanwhile.
 TERM_GRACE_S: float = 3.0
@@ -203,6 +204,85 @@ def _signal(pgid: int, number: signal.Signals) -> None:
         os.killpg(pgid, number)
 
 
+def _is_stale_making(mtime: float, now: float) -> bool:
+    """Whether a half-written ``.making`` file is older than :data:`_MAKING_STALE_S`."""
+    return now - mtime > _MAKING_STALE_S
+
+
+def _prune_stale_making(directory: Path) -> None:
+    """Remove ``.making`` files a crash left behind once they are older than :data:`_MAKING_STALE_S`."""
+    # A file a crash left half made (between its write and its name): never a group's record, and one of a process
+    # that lives is renamed within moments, so only one older than that goes.
+    for making in directory.glob(f"*{_MAKING}"):
+        with contextlib.suppress(FileNotFoundError):
+            now: float = time.time()
+            if _is_stale_making(making.stat().st_mtime, now):
+                making.unlink(missing_ok=True)
+
+
+def _classify_record(
+    record: GroupRecord | None, working: frozenset[str], *, dot_alive: bool, still_there: bool
+) -> _RecordAction:
+    """How :func:`stop_orphans` handles one record file: keep a live owner's or working run's group, unlink a dead or
+    unreadable record, or stop a still-running orphan group."""
+    if record is None:
+        return "unlink"
+    if dot_alive or record.run_id in working:
+        return "keep"
+    return "stop" if still_there else "unlink"
+
+
+def _inspect_record(path: Path, working: frozenset[str]) -> tuple[Path, GroupRecord] | None:
+    """Read one group file, unlink it when unreadable or already gone, and return it when it is an orphan to stop."""
+    record: GroupRecord | None = _read(path)
+    dot_alive: bool = record is not None and _dot_alive(record)
+    active: bool = dot_alive or (record is not None and record.run_id in working)
+    still_there: bool = record is not None and not active and _still_there(record)
+    action: _RecordAction = _classify_record(record, working, dot_alive=dot_alive, still_there=still_there)
+    if action == "unlink":
+        path.unlink(missing_ok=True)
+        return None
+    return (path, record) if action == "stop" and record is not None else None
+
+
+def _collect_orphans(directory: Path, working: frozenset[str]) -> tuple[tuple[Path, GroupRecord], ...]:
+    """Scan ``directory`` for group records, unlink stale or unreadable ones, and return the orphans to stop."""
+    return tuple(
+        orphan
+        for path in sorted(directory.glob(f"*{_SUFFIX}"))
+        if (orphan := _inspect_record(path, working)) is not None
+    )
+
+
+def _wait_for_grace(records: Sequence[GroupRecord], grace_s: float) -> None:
+    """Poll ``records`` until none remain or ``grace_s`` elapses."""
+    deadline: float = time.monotonic() + grace_s
+    while time.monotonic() < deadline and any(_still_there(record) for record in records):
+        time.sleep(_POLL_S)
+
+
+def _stop_signal_name(still_alive: bool) -> Literal["SIGKILL", "SIGTERM"]:
+    """The signal name recorded in ``orphan_group_stopped`` for a group that survived or exited after SIGTERM."""
+    return "SIGKILL" if still_alive else "SIGTERM"
+
+
+def _finish_orphan(path: Path, record: GroupRecord) -> GroupRecord:
+    """Send SIGKILL if ``record`` survived SIGTERM, unlink its file, log the stop, and return ``record``."""
+    killed: bool = _still_there(record)
+    if killed:
+        _signal(record.pgid, signal.SIGKILL)
+    path.unlink(missing_ok=True)
+    log.warning(
+        "orphan_group_stopped",
+        pgid=record.pgid,
+        run_id=record.run_id,
+        kind=record.kind,
+        started=record.started,
+        signal=_stop_signal_name(killed),
+    )
+    return record
+
+
 def stop_orphans(working: frozenset[str], grace_s: float) -> tuple[GroupRecord, ...]:
     """End the process groups that Dot processes that are gone left behind (a crash, a ``kill -9``), and forget their
     files: each that is still the group written down (:func:`is_orphan`), whose Dot process is gone and whose run is
@@ -213,40 +293,9 @@ def stop_orphans(working: frozenset[str], grace_s: float) -> tuple[GroupRecord, 
     directory: Path = process_groups_dir()
     if not directory.is_dir():
         return ()
-    # A file a crash left half made (between its write and its name): never a group's record, and one of a process
-    # that lives is renamed within moments, so only one older than that goes.
-    for making in directory.glob(f"*{_MAKING}"):
-        with contextlib.suppress(FileNotFoundError):
-            if time.time() - making.stat().st_mtime > _MAKING_STALE_S:
-                making.unlink(missing_ok=True)
-    orphans: list[tuple[Path, GroupRecord]] = []
-    for path in sorted(directory.glob(f"*{_SUFFIX}")):
-        record: GroupRecord | None = _read(path)
-        if record is None:
-            path.unlink(missing_ok=True)
-            continue
-        if _dot_alive(record) or record.run_id in working:
-            continue
-        if _still_there(record):
-            orphans.append((path, record))
-        else:
-            path.unlink(missing_ok=True)
+    _prune_stale_making(directory)
+    orphans: tuple[tuple[Path, GroupRecord], ...] = _collect_orphans(directory, working)
     for _, record in orphans:
         _signal(record.pgid, signal.SIGTERM)
-    deadline: float = time.monotonic() + grace_s
-    while time.monotonic() < deadline and any(_still_there(record) for _, record in orphans):
-        time.sleep(_POLL_S)
-    for path, record in orphans:
-        killed: bool = _still_there(record)
-        if killed:
-            _signal(record.pgid, signal.SIGKILL)
-        path.unlink(missing_ok=True)
-        log.warning(
-            "orphan_group_stopped",
-            pgid=record.pgid,
-            run_id=record.run_id,
-            kind=record.kind,
-            started=record.started,
-            signal="SIGKILL" if killed else "SIGTERM",
-        )
-    return tuple(record for _, record in orphans)
+    _wait_for_grace(tuple(record for _, record in orphans), grace_s)
+    return tuple(_finish_orphan(path, record) for path, record in orphans)

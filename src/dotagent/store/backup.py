@@ -97,8 +97,13 @@ def _made_at(path: Path) -> float | None:
 
 
 def list_backups(folder: Path) -> list[Backup]:
-    """The copies in ``folder``, newest first; none when the folder is not there."""
+    """The copies in ``folder``, newest first; none when the folder is not there. A path that is there but is not a
+    folder (a regular file where the copies should be, item 3440) is a broken setup, not an empty folder, and raises
+    :class:`NotADirectoryError` as a folder that cannot be read raises its own ``OSError``: the phone's answer and
+    ``dotx`` already tell the owner of those, typed."""
     if not folder.is_dir():
+        if folder.exists():
+            raise NotADirectoryError(f"the copies' folder is not a folder: {folder}")
         return []
     found: list[Backup] = []
     for path in folder.iterdir():
@@ -202,13 +207,28 @@ def make_backup(database: Path, folder: Path, partial: Path, now: float) -> Back
     return Backup(path=str(final), made_at=float(int(now)), size=final.stat().st_size)
 
 
+def copy_reservation(main_size: int, wal_size: int) -> int:
+    """The room a copy is reserved, from the sizes of the database file and its write-ahead log (item 3440): the
+    uncompressed copy and the compressed one, each at most the two files together, as committed pages in WAL mode
+    can sit in the log while the main file stays small. Both are counted on each disk, as the two are often one."""
+    return 2 * (main_size + wal_size)
+
+
+def _file_size(path: Path) -> int:
+    """The size of ``path`` in bytes; 0 when it is not there."""
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
 def ensure_backup_space(database: Path, folder: Path, partial: Path, floor: int) -> None:
     """Refuse a copy before it begins (:class:`~dotagent.core.errors.DiskSpaceError`, item 1938) when it would leave a
-    disk below ``floor`` free: the uncompressed copy (the database's size) in ``partial``, and the compressed one, at
-    most as large, in ``folder``. Both are counted on each disk, as the two are often one."""
-    size: int = database.stat().st_size if database.exists() else 0
-    ensure_space(partial, 2 * size, floor, "a copy of the database")
-    ensure_space(folder, 2 * size, floor, "a copy of the database")
+    disk below ``floor`` free: the room :func:`copy_reservation` counts from the database and its write-ahead log,
+    in ``partial`` and in ``folder`` alike."""
+    needed: int = copy_reservation(_file_size(database), _file_size(database.with_name(f"{database.name}-wal")))
+    ensure_space(partial, needed, floor, "a copy of the database")
+    ensure_space(folder, needed, floor, "a copy of the database")
 
 
 def thin_backups(folder: Path, keep_hourly: int, keep_days: int, now: float) -> list[Backup]:
