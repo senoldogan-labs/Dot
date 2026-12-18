@@ -15,6 +15,7 @@ from dotagent.core.errors import ConfigError, ToolInputError
 from dotagent.scheduler.plans import ScheduleRequest, _edited_timing
 from dotagent.scheduler.timing import (
     MissedFirings,
+    _zone_name_from_target,
     describe_timing,
     firings,
     newest_missed,
@@ -226,3 +227,15 @@ def test_the_zone_is_looked_up_by_name() -> None:
         assert resolve_zone("Europe/Helsinki").key == "Europe/Helsinki"
     with pytest.raises(ConfigError, match="unknown time zone"):
         resolve_zone("Mars/Olympus_Mons")
+
+
+def test_the_zone_is_read_from_either_zone_database_the_link_points_into() -> None:
+    """Item 3451, found by the CI thread's Mac mini setup on 2026-12-18: a Mac whose /etc/localtime points into
+    /usr/share/zoneinfo.default/ (the second zone database every stock macOS has) read no zone at all, so schedules
+    without [scheduler] timezone or TZ failed."""
+    assert _zone_name_from_target("/usr/share/zoneinfo.default/Europe/Paris") == "Europe/Paris"
+    assert _zone_name_from_target("/var/db/timezone/zoneinfo/Europe/Helsinki") == "Europe/Helsinki"
+    assert _zone_name_from_target("/var/db/timezone/tz/2026a/zoneinfo/America/New_York") == "America/New_York"
+    with pytest.raises(ConfigError, match="cannot tell the time zone of this Mac") as caught:
+        _zone_name_from_target("/etc/localtime")
+    assert caught.value.context == {"localtime": "/etc/localtime"}
