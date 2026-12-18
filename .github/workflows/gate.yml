@@ -768,7 +768,11 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request'
       && needs.prose.outputs.prose_only != 'true'
       && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
-    runs-on: macos-26
+    # This repository's own pull requests run on Dot's own Mac (item 3442): GitHub's macOS runners were the queue's
+    # bottleneck. A fork's keeps GitHub's runner; the job-started hook there refuses a fork's job anyway.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 20
     env:
       # As ios.yml's: the engine needs Swift tools 6.2.
@@ -777,7 +781,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dot's own Mac has one Xcode (26.5, Swift 6.2), already selected; its job user has no sudo.
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: swift test
         working-directory: ios/DotEngine
