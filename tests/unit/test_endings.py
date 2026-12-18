@@ -20,8 +20,9 @@ from dotagent.store.endings import (
     RESULT_STOPPED,
     Ending,
     classify_ending,
+    failure_reason,
 )
-from dotagent.store.models import RunStatus
+from dotagent.store.models import RunRecord, RunStatus
 
 
 @pytest.mark.parametrize(
@@ -84,3 +85,100 @@ def test_a_run_stored_as_refused_before_the_check_that_could_not_run_had_an_endi
     assert classify_ending("failed", refused, "goal_check_refused") == "goal_check_refused"
     assert classify_ending("failed", "no mark at all", "goal_check_refused") == "goal_check_refused"
     assert classify_ending("failed", unavailable, "failed") == "failed"
+
+
+@pytest.mark.parametrize(
+    ("status", "result", "stored", "line"),
+    [
+        # The agent's own report, or an error of the model service: its first line, on one line.
+        ("failed", "The file does not exist.\nNothing was written.", None, "The file does not exist."),
+        ("failed", "\n\n  The   service  answered 429.  \nRetry later.", None, "The service answered 429."),
+        ("failed", "", None, "The run failed without a recorded reason."),
+        # Ends the daemon wrote itself keep their own first line, numbers and all.
+        (
+            "failed",
+            f"{PREFIX_LIMIT} (61.2 of 60 minutes) and did not finish when it was told to.",
+            None,
+            "Stopped: the run reached its limit (61.2 of 60 minutes) and did not finish when it was told to.",
+        ),
+        ("failed", f"{PREFIX_INTERNAL_ERROR}KeyError: 'x'\nTraceback follows.", None, "Internal error: KeyError: 'x'"),
+        ("failed", RESULT_EMPTY_REPLIES, None, RESULT_EMPTY_REPLIES),
+        ("failed", RESULT_RESTARTED, None, "Dot restarted while this task worked."),
+        # The model's own words and the answer stand in the result; the line is the stable cause alone.
+        (
+            "failed",
+            f"{PREFIX_MODEL_REFUSED} (ollama:m). Its words:\n\nI can't help with that.",
+            None,
+            "The model declined this task.",
+        ),
+        (
+            "failed",
+            f"the answer{GOAL_CHECK_MARK}the goal is still not reached",
+            None,
+            "Not verified: Dot could not confirm all of it.",
+        ),
+        ("failed", "the answer", "unmet_evidence", "Not verified: the evidence is not enough."),
+        ("failed", "the answer", "unverified", "Not verified: Dot could not confirm all of it."),
+        ("failed", "the answer", "partial", "Partly done: an outcome the request asked for was not delivered."),
+        # Only a run shown failed carries the line: the goal check's own trouble is shown done (item 2981), and a
+        # run that ended any other way, or still works, has no failure to name.
+        ("failed", f"the answer{GOAL_CHECK_MARK}{GOAL_CHECK_UNAVAILABLE} (HTTP 429).", None, None),
+        ("failed", "the answer", "provider_refusal", None),
+        ("done", "all files are written", None, None),
+        ("cancelled", RESULT_SHUTDOWN, None, None),
+        ("running", "", None, None),
+    ],
+)
+def test_a_failed_run_names_its_reason_in_one_stable_line(
+    status: RunStatus, result: str, stored: str | None, line: str | None
+) -> None:
+    assert failure_reason(status, result, stored) == line
+
+
+def test_a_long_first_line_is_cut_to_one_short_line() -> None:
+    line: str | None = failure_reason("failed", "word " * 100)
+    assert line is not None
+    assert "\n" not in line
+    assert len(line) <= 160
+    assert line.endswith("…")
+
+
+def _record(status: RunStatus, result: str, stored: str | None = None) -> RunRecord:
+    return RunRecord(
+        id="run-1",
+        thread_id="thr-1",
+        goal="Write the report",
+        mode="task",
+        model="scripted",
+        status=status,
+        created_at=1_700_000_000.0,
+        finished_at=1_700_000_060.0,
+        result=result,
+        steps=1,
+        input_tokens=0,
+        output_tokens=0,
+        parent_run_id=None,
+        source="test",
+        effort=None,
+        speed="standard",
+        once=None,
+        approvals="ask",
+        goal_mode=False,
+        agent_id=None,
+        rewindable=False,
+        end_reason=stored,
+    )
+
+
+def test_the_run_a_page_reads_carries_its_failure_reason() -> None:
+    """Item 3250: the run as the phone and the API read it holds the one line, derived from the stored end, so an
+    older daemon's run without the field gains it on read and a sent line is never taken over the stored end."""
+    failed: RunRecord = _record("failed", "The file does not exist.\nNothing was written.")
+    assert failed.failure_reason == "The file does not exist."
+    assert _record("done", "written").failure_reason is None
+    assert RunRecord.model_validate_json(failed.model_dump_json()) == failed
+    older: dict[str, object] = failed.model_dump(mode="json")
+    del older["failure_reason"]
+    assert RunRecord.model_validate(older).failure_reason == "The file does not exist."
+    older["failure_reason"] = "words a sender made up"
+    assert RunRecord.model_validate(older).failure_reason == "The file does not exist."
