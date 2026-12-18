@@ -44,7 +44,7 @@ def profile_holder_pid(profile: Path) -> int | None:
 # What the command line of Playwright's driver holds: a Chrome it started is a run's (the daemon's, or a dotx
 # command's), not a window opened on the profile (Sign in…, or the owner's).
 _PLAYWRIGHT_DRIVER: str = "playwright/driver"
-_PS_TIMEOUT_S: float = 5.0
+PS_TIMEOUT_S: float = 5.0
 
 
 def _ps(field: str, pid: int) -> str:
@@ -54,7 +54,7 @@ def _ps(field: str, pid: int) -> str:
             ["/bin/ps", "-o", f"{field}=", "-p", str(pid)],
             capture_output=True,
             text=True,
-            timeout=_PS_TIMEOUT_S,
+            timeout=PS_TIMEOUT_S,
             check=False,
             env={"LC_ALL": "C"},
         )
