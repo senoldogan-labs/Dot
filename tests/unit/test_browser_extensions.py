@@ -73,7 +73,7 @@ def test_a_folder_loaded_again_replaces_its_record_and_a_removal_drops_it() -> N
     assert with_loaded((first, other), again) == (other, again)
     assert without((first, other), A) == (other,)
     assert find_record((first, other), B) == other
-    with pytest.raises(BrowserError, match="browser_extension_list"):
+    with pytest.raises(BrowserError, match=r"was loaded into Dot.s browser"):
         find_record((first,), B)
 
 
