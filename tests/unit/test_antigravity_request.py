@@ -13,11 +13,16 @@ from dotagent.core.types import JsonObject
 from dotagent.llm.antigravity import (
     Credentials,
     TokenSource,
+    _generation_config,
+    _request_contents,
+    _system_instruction,
+    _tool_declarations,
     accepts_the_end_of_a_stream,
     build_request_body,
     read_credentials,
     traits_of,
 )
+from dotagent.llm.traits import ModelTraits
 from dotagent.llm.types import ChatRequest, Message, ToolCall
 
 GEMINI_FLASH: JsonObject = {
@@ -158,3 +163,66 @@ async def test_a_revoked_login_says_to_sign_in_again() -> None:
 
 def test_a_stream_cut_before_its_finish_reason_is_no_answer() -> None:
     assert not accepts_the_end_of_a_stream()
+
+
+def test_generation_config_clamps_output_and_honors_temperature_trait() -> None:
+    request = ChatRequest(
+        model="gemini-3-flash",
+        messages=(_message(role="user", content="hi"),),
+        tools=(),
+        temperature=0.5,
+        max_output_tokens=100_000,
+        effort="high",
+        speed="standard",
+        session_key="test",
+        cache_mark=None,
+        prompt_reuse="single",
+    )
+    with_temp = ModelTraits(
+        vision=True,
+        max_output_tokens=4096,
+        efforts=("low", "medium", "high"),
+        reasoning=True,
+        thinking_toggle=False,
+        temperature=True,
+    )
+    assert _generation_config(request, with_temp) == {
+        "temperature": 0.5,
+        "maxOutputTokens": 4096,
+        "thinkingConfig": {"thinkingLevel": "high"},
+    }
+    without_temp = with_temp.model_copy(update={"temperature": False})
+    assert _generation_config(request, without_temp) == {
+        "maxOutputTokens": 4096,
+        "thinkingConfig": {"thinkingLevel": "high"},
+    }
+    empty_request = request.model_copy(update={"temperature": None, "max_output_tokens": None})
+    no_efforts = with_temp.model_copy(update={"efforts": ()})
+    assert _generation_config(empty_request, no_efforts) == {}
+
+
+def test_system_instruction_joins_non_empty_system_messages() -> None:
+    messages = (
+        _message(role="system", content="First."),
+        _message(role="user", content="hi"),
+        _message(role="system", content=""),
+        _message(role="system", content="Second."),
+    )
+    assert _system_instruction(messages) == {"parts": [{"text": "First.\n\nSecond."}]}
+    assert _system_instruction((_message(role="user", content="hi"), _message(role="system", content=""))) is None
+
+
+def test_request_contents_skips_empty_turns_and_separates_non_consecutive_tool_results() -> None:
+    messages = (
+        _message(role="user", content=""),
+        _message(role="tool", tool_call_id="a", tool_name="read_file", content="A"),
+        _message(role="user", content="next"),
+        _message(role="tool", tool_call_id="b", tool_name="read_file", content="B"),
+    )
+    contents = _request_contents(messages, "antigravity:gemini-3-flash")
+    assert contents == [
+        {"role": "user", "parts": [{"functionResponse": {"name": "read_file", "response": {"result": "A"}}}]},
+        {"role": "user", "parts": [{"text": "next"}]},
+        {"role": "user", "parts": [{"functionResponse": {"name": "read_file", "response": {"result": "B"}}}]},
+    ]
+    assert _tool_declarations(()) == []

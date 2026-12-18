@@ -1,5 +1,5 @@
 """scripts/ui_ci.py (item 3039): which of the long UI suites a pull request runs on GitHub: the iPhone parts and the
-smoke tests on macOS (the browser tests are the owner's Mac's, item 3040). The selection is held to the night's own
+smoke tests on macOS (the browser suite still runs at night). The selection is held to the night's own
 parts (so a class keeps its part), to the Swift sources the iPhone tests open pages from, to the files that exist, and
 to the coarse question the merge asks; the workflows that use it are held to read-only jobs without a secret."""
 
@@ -317,23 +317,32 @@ def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
             assert "self-hosted" not in str(job.get("runs-on")), name
 
 
-def test_mains_macos_part_of_the_gate_runs_on_a_runner_only_main_asks_for() -> None:
-    """Item 3410: on 2026-12-17 main's macOS part of the gate waited for hours on GitHub's macOS runners behind the pull
-    requests' iPhone jobs, so main had no verdict and merges stopped. It now asks for a runner only main's runs ask for
-    and never runs for a pull request."""
-    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))
-    smoke = gate["jobs"]["smoke"]
-    assert "github.event_name != 'pull_request'" in smoke["if"]
-    assert smoke["runs-on"] == (
-        '${{ github.ref == \'refs/heads/main\' && fromJSON(\'["self-hosted", "macOS", "ARM64", "dot-mac-main"]\')'
-        " || 'macos-latest' }}"
-    )
-    for name, job in gate["jobs"].items():
-        if name != "smoke":
-            assert "dot-mac" not in str(job.get("runs-on")), name
+def test_the_engine_and_desktop_jobs_of_a_pull_request_run_on_dots_own_mac_and_a_forks_never_do() -> None:
+    """Item 3442: GitHub's macOS runners were the queue's bottleneck (64 runs queued, one in progress, 2026-12-18), so
+    a pull request of this repository runs the gate's `engine` job and the desktop checks on Dot's own Mac. A fork's,
+    and any other event's, keeps GitHub's runner. The Mac's job user has no sudo, so the Xcode step is GitHub's only."""
+    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["engine"]
+    desktop = yaml.safe_load((_WORKFLOWS / "desktop.yml").read_text(encoding="utf-8"))["jobs"]["desktop"]
+    for job in (gate, desktop):
+        runs_on = " ".join(str(job["runs-on"]).split())
+        assert runs_on.startswith(
+            "${{ github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+        ), runs_on
+        assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}""" in runs_on, runs_on
+        xcode = next(step for step in job["steps"] if step.get("name") == "Xcode")
+        assert xcode["if"] == "runner.environment == 'github-hosted'"
+    rustup = next(step for step in desktop["steps"] if step.get("name") == "rustup")
+    assert rustup["if"] == "runner.environment == 'self-hosted'"
+
+
+def test_no_workflow_asks_for_the_main_runner_while_its_eval_check_fails_there() -> None:
+    """Item 3410: main's macOS part of the gate failed `dotx eval check` on Dot's own Mac (run 50166701110) while it
+    passes on GitHub's runner, so no job asks for `dot-mac-main` until that is understood."""
     for workflow in _WORKFLOWS.glob("*.yml"):
-        if workflow.name != "gate.yml":
-            assert "dot-mac-main" not in workflow.read_text(encoding="utf-8"), workflow.name
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs", {})
+        for name, job in jobs.items():
+            assert "dot-mac-main" not in str(job.get("runs-on")), f"{workflow.name}: {name}"
 
 
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:
@@ -346,8 +355,8 @@ def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_st
 
 
 def test_no_browser_test_runs_on_github_for_a_pull_request() -> None:
-    """The browser suite of a pull request is the owner's Mac's (item 3040): browser.yml runs at night, as the deploy
-    check's record, and by hand, with no pull request trigger, no select job and no secret."""
+    """A pull request runs no browser test (item 3190): browser.yml runs at night, as the deploy check's record, and by
+    hand, with no pull request trigger, no select job and no secret."""
     text = (_WORKFLOWS / "browser.yml").read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
     assert set(workflow[True]) == {"schedule", "workflow_dispatch"}

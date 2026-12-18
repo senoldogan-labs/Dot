@@ -23,7 +23,7 @@ public struct PluginWayView: Codable, Sendable, Hashable {
 }
 
 /// A listing of `GET /api/plugins`: one service, the section it stands in, its mark (`logo`, a file of
-/// `static/icons/plugins`, else `glyph`, an icon name of the web) and its ways.
+/// the logos served at `/icons/plugins/<name>`, else `glyph`, an icon name of the web) and its ways.
 public struct PluginView: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String

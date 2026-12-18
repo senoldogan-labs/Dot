@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -518,180 +519,379 @@ async def _switch_free_now(
     return FreeModeView(free=ctx.runtime.approvals.free)
 
 
-def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
-    """The daemon's own routes; ``pages`` is what the pages it serves are
-    (``dotagent.server.kept_pages.pages_build``)."""
-    router: APIRouter = APIRouter(prefix="/api")
-    config: AppConfig = ctx.runtime.config
-    # One switch of free mode at a time (item 2125's security review): the one asked last is the one that holds, and a
-    # phone removed while its switch waited on the Mac's notification switches nothing.
-    switching_free: asyncio.Lock = asyncio.Lock()
+async def _engaged() -> bool:
+    return await asyncio.to_thread(failsafe_path().exists)
 
-    async def engaged() -> bool:
-        return await asyncio.to_thread(failsafe_path().exists)
 
-    def models_now() -> ModelsConfig:
-        """The configured models, with the default one as the owner last made it (item 199)."""
-        return config.models.model_copy(update={"main": ctx.manager.main_model()})
+def _models_now(ctx: ServerContext, config: AppConfig) -> ModelsConfig:
+    """The configured models, with the default one as the owner last made it (item 199)."""
+    return config.models.model_copy(update={"main": ctx.manager.main_model()})
 
-    def resume_now() -> ResumeView:
-        """Whether the daemon's next start resumes the runs it cut off, as the owner last chose (item 231)."""
-        return ResumeView(resume=ctx.manager.resume_mode(), resume_within_s=config.agent.resume_within_s)
 
+def _resume_now(ctx: ServerContext, config: AppConfig) -> ResumeView:
+    """Whether the daemon's next start resumes the runs it cut off, as the owner last chose (item 231)."""
+    return ResumeView(resume=ctx.manager.resume_mode(), resume_within_s=config.agent.resume_within_s)
+
+
+async def _push_subscribe(
+    ctx: ServerContext, config: AppConfig, phones: PairedPhones, request: PushSubscribeRequest, http: Request
+) -> PushSubscription:
+    problem: str | None = push_host_problem(request.endpoint, config.notify.push_hosts)
+    if problem is not None:
+        raise InvalidValueError(
+            f"that push address is refused: {problem}; a browser's own push service is taken, and another one is "
+            "added to [notify] push_hosts in config.toml",
+            {"endpoint": request.endpoint[:200]},
+        )
+    phone: object = getattr(http.state, PHONE_STATE, None)
+    phone_id: str | None = phone if isinstance(phone, str) else None
+    record: PushSubscription = await ctx.runtime.store.add_push_subscription(
+        request.endpoint, request.keys.p256dh, request.keys.auth, phone_id
+    )
+    # The phone may have been removed while this request was on its way: its subscription must not outlive it.
+    if phone_id is not None and all(paired.id != phone_id for paired in phones.listed()):
+        await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
+        raise NotFoundError("that phone is not paired", {})
+    return record
+
+
+async def _status(ctx: ServerContext, config: AppConfig, pages: str) -> StatusView:
+    pending: list[ApprovalRecord] = await ctx.runtime.store.list_approvals("pending", _PENDING_LIMIT)
+    now: float = time.time()
+    return StatusView(
+        version=__version__,
+        store_id=await ctx.runtime.store.store_id(),
+        pages=pages,
+        pid=os.getpid(),
+        started_at=ctx.started_at,
+        uptime_s=now - ctx.started_at,
+        home=str(dot_home()),
+        host=ctx.host,
+        port=ctx.port,
+        active_runs=ctx.manager.active_run_ids(),
+        pending_approvals=len(pending),
+        scheduler_running=ctx.scheduler is not None and ctx.scheduler.running(),
+        failsafe_engaged=await _engaged(),
+        preset=config.policy.preset,
+        approvals=config.policy.approvals,
+        goal_mode=config.agent.goal_mode,
+        schedule_history_runs=config.scheduler.history_runs,
+        schedule_same_chat=config.scheduler.same_chat,
+        schedule_stop_after_failures=config.scheduler.stop_after_failures,
+        schedule_notify=config.scheduler.notify,
+        browser_mode=ctx.runtime.browser.mode,
+        desktop_enabled=config.desktop.enabled,
+        mcp_tools=len(ctx.runtime.mcp.tools),
+        mcp_failures=list(ctx.runtime.mcp.failures),
+        models=_models_now(ctx, config),
+        resume=_resume_now(ctx, config),
+        awake=awake_state(config, ctx.runtime.work_awake),
+        night_work=[] if ctx.scheduler is None else list(ctx.scheduler.night_work()),
+        model_labels={f"{CLAUDE_CODE_PROVIDER}:{model}": label for model, label in model_labels().items()},
+        notifications=ctx.notifications.summary(),
+        restart_pending=await restart_pending_of(ctx.runtime, ctx.started_at),
+    )
+
+
+async def _models(ctx: ServerContext, config: AppConfig) -> list[ProviderModels]:
+    default_effort: Effort = config.models.effort
+    return list(
+        await asyncio.gather(
+            *(
+                _provider_models(
+                    ctx.runtime.router,
+                    name,
+                    default_effort,
+                    _models_now(ctx, config),
+                    config.code_review,
+                )
+                for name in (*KNOWN_PROVIDERS, *sorted(ctx.runtime.router.custom))
+            )
+        )
+    )
+
+
+async def _local_ollama(ctx: ServerContext, config: AppConfig) -> OllamaProvider:
+    connector: ChatProvider = await ctx.runtime.router.provider("ollama")
+    if not isinstance(connector, OllamaProvider) or not connector.on_this_mac():
+        raise ConfigError(
+            "models are pulled only into the Ollama on this Mac",
+            {"base_url": config.providers.ollama.base_url},
+        )
+    return connector
+
+
+async def _ollama_pull(
+    ctx: ServerContext, config: AppConfig, pulls: OllamaPulls, request: OllamaPullRequest
+) -> PullState:
+    name: str = request.model.strip().removeprefix("ollama:")
+    if not is_pull_name(name):
+        raise InvalidValueError("that is not a model name Ollama can pull", {"model": request.model})
+    await _local_ollama(ctx, config)
+    return pulls.start(name)
+
+
+async def _make_main_model(ctx: ServerContext, config: AppConfig, request: MainModelRequest) -> ModelsConfig:
+    ref: ModelRef = parse_model_ref(request.model)
+    if not answers_single_question(ref.provider):
+        raise ConfigError(
+            f"{ref.label} answers only as {WHOLE_RUN_AGENTS[ref.provider]}, so it cannot be the default model: "
+            "Dot's own work (summaries, checks) is asked of it; choose it for a task in the message box instead",
+            {"model": request.model},
+        )
+    info: ModelInfo = await ctx.runtime.router.model_info(ref)
+    if not info.tools:
+        raise ConfigError("a task needs a model that can use actions", {"model": request.model})
+    await asyncio.to_thread(set_default_model, config_path(), request.model)
+    ctx.manager.set_main_model(request.model)
+    return _models_now(ctx, config)
+
+
+async def _choose_resume(ctx: ServerContext, config: AppConfig, request: ResumeRequest) -> ResumeView:
+    await asyncio.to_thread(set_resume, config_path(), request.resume)
+    ctx.manager.set_resume_mode(request.resume)
+    return _resume_now(ctx, config)
+
+
+async def _switch_runs_add_scopes(ctx: ServerContext, request: RunsAddScopesRequest) -> RunsAddScopesView:
+    await asyncio.to_thread(set_runs_add_scopes, config_path(), request.on)
+    ctx.runtime.runs_add_scopes.switch(request.on)
+    log.info("runs_add_scopes_set", on=request.on)
+    return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+
+
+async def _remove_scope_hosts(request: ScopeHostsRemoval) -> ScopeHostsRemoved:
+    change: scopes.Removed = await asyncio.to_thread(scopes.remove_hosts, request.program, request.hosts, None)
+    log.info("scope_hosts_removed", program=request.program, removed=list(change.removed))
+    return ScopeHostsRemoved(program=request.program, removed=change.removed, scope_left=change.scope_left)
+
+
+async def _learned_list(config: AppConfig) -> LearnedSkillsView:
+    """The learned skills as the page shows them now (item 585: which rest, and after how many days)."""
+    entries: tuple[PlaybookEntry, ...] = await asyncio.to_thread(list_playbooks, playbooks_dir())
+    days: int = config.agent.skill_rest_days
+    now: float = time.time()
+    return LearnedSkillsView(items=tuple(learned_skill_view(entry, now, days) for entry in entries), rest_days=days)
+
+
+async def _palette(ctx: ServerContext, config: AppConfig) -> PaletteView:
+    catalog: SkillCatalog = await asyncio.to_thread(
+        load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
+    )
+    imported: frozenset[str] = await asyncio.to_thread(copied_skill_names, catalog.skills)
+    # Each server's mark, the one its Customize tile wears (item 408): the composer's menus draw it as the page
+    # does (items 447 and 477).
+    marks: dict[str, ServiceMark | None] = {
+        name: mark_of_service(service) if (service := service_of(server)) is not None else None
+        for name, server in ctx.runtime.mcp.configs().items()
+    }
+    view: PaletteView = palette_view(
+        catalog.skills, imported, ctx.runtime.mcp.tools, marks, await ctx.runtime.accounts.accounts()
+    )
+    prompts: tuple[PalettePrompt, ...] = tuple(
+        PalettePrompt(server=server, prompt=prompt)
+        for server in sorted(ctx.runtime.mcp.connected())
+        for prompt in ctx.runtime.mcp.catalogue(server).prompts
+    )
+    starters = starter_decks(
+        ctx.runtime.registry.tools.keys(), bool(view.accounts), await ctx.runtime.store.list_agents()
+    )
+    return view.model_copy(update={"prompts": prompts, "chat_starters": starters})
+
+
+async def _switch_free_locked(
+    ctx: ServerContext, phones: PairedPhones, request: FreeModeRequest, http: Request, switching_free: asyncio.Lock
+) -> FreeModeView:
+    async with switching_free:
+        return await _switch_free_now(ctx, phones, request, http)
+
+
+def _push_key(ctx: ServerContext) -> PushKeyView:
+    return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
+
+
+async def _push_unsubscribe(ctx: ServerContext, endpoint: str) -> None:
+    await ctx.runtime.store.delete_push_subscription(endpoint)
+
+
+def _ollama_pulls(pulls: OllamaPulls) -> list[PullState]:
+    return list(pulls.all())
+
+
+def _free_mode(ctx: ServerContext) -> FreeModeView:
+    return FreeModeView(free=ctx.runtime.approvals.free)
+
+
+def _runs_add_scopes_now(ctx: ServerContext) -> RunsAddScopesView:
+    return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+
+
+def _sandbox_now(ctx: ServerContext) -> SandboxView:
+    return SandboxView(sandbox=ctx.runtime.sandbox.on)
+
+
+async def _drop_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(drop_playbook, playbooks_dir(), name)
+    return await _learned_list(config)
+
+
+async def _share_learned(config: AppConfig, name: str, request: SkillShareRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(share_playbook, playbooks_dir(), name, request.shared)
+    return await _learned_list(config)
+
+
+async def _learned_versions(name: str) -> SkillVersionsView:
+    return SkillVersionsView(name=name, items=await asyncio.to_thread(versions_of, playbooks_dir(), name))
+
+
+async def _restore_learned(config: AppConfig, name: str, request: SkillRestoreRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(restore_playbook, playbooks_dir(), name, request.version, time.time())
+    return await _learned_list(config)
+
+
+async def _pin_learned(config: AppConfig, name: str, request: PinRequest) -> LearnedSkillsView:
+    await asyncio.to_thread(pin_playbook, playbooks_dir(), name, request.pinned, time.time())
+    return await _learned_list(config)
+
+
+async def _rest_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(rest_playbook, playbooks_dir(), name, time.time())
+    return await _learned_list(config)
+
+
+async def _wake_learned(config: AppConfig, name: str) -> LearnedSkillsView:
+    await asyncio.to_thread(wake_playbook, playbooks_dir(), name, time.time())
+    return await _learned_list(config)
+
+
+async def _skills_left_out(ctx: ServerContext, config: AppConfig) -> SkillsLeftOutView:
+    roots: tuple[SkillRoot, ...] = await asyncio.to_thread(
+        skill_roots, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
+    )
+    catalog: SkillCatalog = await asyncio.to_thread(load_catalog, roots)
+    return left_out_view(catalog.problems, roots)
+
+
+async def _doctor(ctx: ServerContext, config: AppConfig) -> list[CheckResult]:
+    # The models and the judge as they stand now, not as the config file said at start.
+    judge_config: JudgeConfig = config.judge.model_copy(update={"provider": ctx.runtime.judge.provider})
+    checks: list[CheckResult] = await run_quick_checks(
+        config.model_copy(update={"models": _models_now(ctx, config), "judge": judge_config})
+    )
+    # Tools the hub already left out (mcp_tool_left_out): the same warn rows dotx doctor prints.
+    return [*checks, *left_out_checks(ctx.runtime.mcp.omitted)]
+
+
+async def _desktop_permissions() -> PermissionsView:
+    return await _permissions_view(await asyncio.to_thread(check_permissions))
+
+
+async def _ask_desktop_permissions() -> PermissionsView:
+    return await _permissions_view(await asyncio.to_thread(request_permissions))
+
+
+async def _open_permission_pane(request: PaneRequest) -> PermissionsView:
+    await asyncio.to_thread(open_settings, request.pane)
+    return await _permissions_view(await asyncio.to_thread(check_permissions))
+
+
+async def _failsafe_state() -> FailsafeView:
+    return FailsafeView(engaged=await _engaged(), cancelled_runs=[])
+
+
+async def _engage_failsafe(ctx: ServerContext) -> FailsafeView:
+    await asyncio.to_thread(failsafe_path().touch)
+    return FailsafeView(engaged=True, cancelled_runs=await ctx.manager.emergency_stop())
+
+
+async def _release_failsafe() -> FailsafeView:
+    await asyncio.to_thread(failsafe_path().unlink, True)
+    return FailsafeView(engaged=False, cancelled_runs=[])
+
+
+def _judge_now(ctx: ServerContext, config: AppConfig) -> JudgeView:
+    """The typed judge as the owner last switched it (item 255), and whether its service's key is set."""
+    return JudgeView(
+        provider=ctx.runtime.judge.provider,
+        key_name=config.judge.api_key_env,
+        key_set=secret_state(config.judge.api_key_env).source is not None,
+    )
+
+
+async def _choose_judge(ctx: ServerContext, config: AppConfig, request: JudgeRequest) -> JudgeView:
+    before: JudgeProvider = ctx.runtime.judge.provider
+    ctx.runtime.judge.set_provider(request.provider)
+    try:
+        await asyncio.to_thread(set_judge_provider, config_path(), request.provider)
+    except (ConfigError, OSError):
+        # A config file that cannot be changed leaves the judge as it was, as the docstring says (item 558).
+        ctx.runtime.judge.set_provider(before)
+        raise
+    return _judge_now(ctx, config)
+
+
+def _register_push_model_routes(
+    router: APIRouter, ctx: ServerContext, config: AppConfig, phones: PairedPhones, pages: str
+) -> None:
     @router.get("/push/key")
     async def push_key() -> PushKeyView:
         """The key a page gives ``PushManager.subscribe``; the daemon signs its pushes with the private half."""
-        return PushKeyView(public_key=ctx.runtime.push_keys.public_key)
+        return _push_key(ctx)
 
     @router.post("/push/subscriptions", status_code=201)
     async def push_subscribe(request: PushSubscribeRequest, http: Request) -> PushSubscription:
         """Keep a browser's subscription (item 1311): its endpoint must be on a push service of ``[notify] push_hosts``,
         or Dot would post its pushes, signed, to any host the caller names. A phone's key ties the subscription to that
         phone, so that removing the phone removes it; the installation's token ties it to none."""
-        problem: str | None = push_host_problem(request.endpoint, config.notify.push_hosts)
-        if problem is not None:
-            raise InvalidValueError(
-                f"that push address is refused: {problem}; a browser's own push service is taken, and another one is "
-                "added to [notify] push_hosts in config.toml",
-                {"endpoint": request.endpoint[:200]},
-            )
-        phone: object = getattr(http.state, PHONE_STATE, None)
-        phone_id: str | None = phone if isinstance(phone, str) else None
-        record: PushSubscription = await ctx.runtime.store.add_push_subscription(
-            request.endpoint, request.keys.p256dh, request.keys.auth, phone_id
-        )
-        # The phone may have been removed while this request was on its way: its subscription must not outlive it.
-        if phone_id is not None and all(paired.id != phone_id for paired in phones.listed()):
-            await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
-            raise NotFoundError("that phone is not paired", {})
-        return record
+        return await _push_subscribe(ctx, config, phones, request, http)
 
     @router.delete("/push/subscriptions", status_code=204)
     async def push_unsubscribe(endpoint: str) -> None:
         """Drop the subscription at ``endpoint`` (a query parameter: a DELETE carries no body)."""
-        await ctx.runtime.store.delete_push_subscription(endpoint)
+        await _push_unsubscribe(ctx, endpoint)
 
     @router.get("/status")
     async def status() -> StatusView:
-        pending: list[ApprovalRecord] = await ctx.runtime.store.list_approvals("pending", _PENDING_LIMIT)
-        now: float = time.time()
-        return StatusView(
-            version=__version__,
-            store_id=await ctx.runtime.store.store_id(),
-            pages=pages,
-            pid=os.getpid(),
-            started_at=ctx.started_at,
-            uptime_s=now - ctx.started_at,
-            home=str(dot_home()),
-            host=ctx.host,
-            port=ctx.port,
-            active_runs=ctx.manager.active_run_ids(),
-            pending_approvals=len(pending),
-            scheduler_running=ctx.scheduler is not None and ctx.scheduler.running(),
-            failsafe_engaged=await engaged(),
-            preset=config.policy.preset,
-            approvals=config.policy.approvals,
-            goal_mode=config.agent.goal_mode,
-            schedule_history_runs=config.scheduler.history_runs,
-            schedule_same_chat=config.scheduler.same_chat,
-            schedule_stop_after_failures=config.scheduler.stop_after_failures,
-            schedule_notify=config.scheduler.notify,
-            browser_mode=ctx.runtime.browser.mode,
-            desktop_enabled=config.desktop.enabled,
-            mcp_tools=len(ctx.runtime.mcp.tools),
-            mcp_failures=list(ctx.runtime.mcp.failures),
-            models=models_now(),
-            resume=resume_now(),
-            awake=awake_state(config, ctx.runtime.work_awake),
-            night_work=[] if ctx.scheduler is None else list(ctx.scheduler.night_work()),
-            model_labels={f"{CLAUDE_CODE_PROVIDER}:{model}": label for model, label in model_labels().items()},
-            notifications=ctx.notifications.summary(),
-            restart_pending=await restart_pending_of(ctx.runtime, ctx.started_at),
-        )
+        return await _status(ctx, config, pages)
 
     @router.get("/models")
     async def models() -> list[ProviderModels]:
-        default_effort: Effort = config.models.effort
-        return list(
-            await asyncio.gather(
-                *(
-                    _provider_models(
-                        ctx.runtime.router,
-                        name,
-                        default_effort,
-                        models_now(),
-                        config.code_review,
-                    )
-                    for name in (*KNOWN_PROVIDERS, *sorted(ctx.runtime.router.custom))
-                )
-            )
-        )
+        return await _models(ctx, config)
 
-    async def local_ollama() -> OllamaProvider:
-        connector: ChatProvider = await ctx.runtime.router.provider("ollama")
-        if not isinstance(connector, OllamaProvider) or not connector.on_this_mac():
-            raise ConfigError(
-                "models are pulled only into the Ollama on this Mac",
-                {"base_url": config.providers.ollama.base_url},
-            )
-        return connector
-
-    pulls: OllamaPulls = OllamaPulls(local_ollama)
+    pulls: OllamaPulls = OllamaPulls(partial(_local_ollama, ctx, config))
 
     @router.get("/models/ollama/pulls")
     async def ollama_pulls() -> list[PullState]:
         """The pulls into the Ollama on this Mac the owner started (item 2203), the latest first, with progress."""
-        return list(pulls.all())
+        return _ollama_pulls(pulls)
 
     @router.post("/models/ollama/pull", status_code=202)
     async def ollama_pull(request: OllamaPullRequest) -> PullState:
         """Start pulling ``model`` into the Ollama on this Mac (item 2203): the owner's click, a local install, never a
         run's tool. It runs in the daemon; ``GET /models/ollama/pulls`` reads its progress."""
-        name: str = request.model.strip().removeprefix("ollama:")
-        if not is_pull_name(name):
-            raise InvalidValueError("that is not a model name Ollama can pull", {"model": request.model})
-        await local_ollama()
-        return pulls.start(name)
+        return await _ollama_pull(ctx, config, pulls, request)
 
     @router.post("/models/main")
     async def make_main_model(request: MainModelRequest) -> ModelsConfig:
         """Make ``model`` the default (item 199): the runs that name none start on it from now on, and the config
         file keeps it as ``[models] main``. A model its provider does not offer, or one that cannot call tools, is
         refused, and so is a config file that cannot be changed; nothing changes then."""
-        ref: ModelRef = parse_model_ref(request.model)
-        if not answers_single_question(ref.provider):
-            raise ConfigError(
-                f"{ref.label} answers only as {WHOLE_RUN_AGENTS[ref.provider]}, so it cannot be the default model: "
-                "Dot's own work (summaries, checks) is asked of it; choose it for a task in the message box instead",
-                {"model": request.model},
-            )
-        info: ModelInfo = await ctx.runtime.router.model_info(ref)
-        if not info.tools:
-            raise ConfigError("a task needs a model that can use actions", {"model": request.model})
-        await asyncio.to_thread(set_default_model, config_path(), request.model)
-        ctx.manager.set_main_model(request.model)
-        return models_now()
+        return await _make_main_model(ctx, config, request)
 
+
+def _register_judge_free_routes(
+    router: APIRouter, ctx: ServerContext, config: AppConfig, phones: PairedPhones, switching_free: asyncio.Lock
+) -> None:
     @router.put("/agent/resume")
     async def choose_resume(request: ResumeRequest) -> ResumeView:
         """Have the daemon's next start resume on its own the runs it cut off, or leave them to the owner (item 231):
         the config file keeps it as ``[agent] resume``; a config file that cannot be changed is refused, and nothing
         changes then. This start's runs were resumed or left as it began."""
-        await asyncio.to_thread(set_resume, config_path(), request.resume)
-        ctx.manager.set_resume_mode(request.resume)
-        return resume_now()
-
-    def judge_now() -> JudgeView:
-        """The typed judge as the owner last switched it (item 255), and whether its service's key is set."""
-        return JudgeView(
-            provider=ctx.runtime.judge.provider,
-            key_name=config.judge.api_key_env,
-            key_set=secret_state(config.judge.api_key_env).source is not None,
-        )
+        return await _choose_resume(ctx, config, request)
 
     @router.get("/judge")
     async def judge() -> JudgeView:
-        return judge_now()
+        return _judge_now(ctx, config)
 
     @router.put("/judge")
     async def choose_judge(request: JudgeRequest, http: Request) -> JudgeView:
@@ -700,19 +900,11 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         when the daemon started) is refused, as is a config file that cannot be changed; nothing changes then. The
         owner may switch it off from the phone as well: the owner's decision of 2026-12-17 (item 3191) lifts item 678's
         refusal for the extra checker; the sandbox's off stays refused."""
-        before: JudgeProvider = ctx.runtime.judge.provider
-        ctx.runtime.judge.set_provider(request.provider)
-        try:
-            await asyncio.to_thread(set_judge_provider, config_path(), request.provider)
-        except (ConfigError, OSError):
-            # A config file that cannot be changed leaves the judge as it was, as the docstring says (item 558).
-            ctx.runtime.judge.set_provider(before)
-            raise
-        return judge_now()
+        return await _choose_judge(ctx, config, request)
 
     @router.get("/policy/free")
     async def free_mode() -> FreeModeView:
-        return FreeModeView(free=ctx.runtime.approvals.free)
+        return _free_mode(ctx)
 
     @router.put("/policy/free")
     async def switch_free_mode(request: FreeModeRequest, http: Request) -> FreeModeView:
@@ -724,12 +916,13 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         one request from anywhere. Switches are taken one at a time, in the order they came, and every switch is logged
         with who made it and stored as a ``free_mode_switched`` event of Dot itself with where it came from (item
         2627)."""
-        async with switching_free:
-            return await _switch_free_now(ctx, phones, request, http)
+        return await _switch_free_locked(ctx, phones, request, http, switching_free)
 
+
+def _register_recon_sandbox_skill_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.get("/recon/runs-add-scopes")
     async def runs_add_scopes() -> RunsAddScopesView:
-        return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+        return _runs_add_scopes_now(ctx)
 
     @router.put("/recon/runs-add-scopes")
     async def switch_runs_add_scopes(request: RunsAddScopesRequest) -> RunsAddScopesView:
@@ -737,10 +930,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         scope itself from the page it read; off, it hands the owner a command using Dot's full Python path. The config
         file keeps it as ``[recon] runs_add_scopes``; one that cannot be changed leaves the switch as it was. It is the
         owner's own switch, so a paired phone switches it both ways."""
-        await asyncio.to_thread(set_runs_add_scopes, config_path(), request.on)
-        ctx.runtime.runs_add_scopes.switch(request.on)
-        log.info("runs_add_scopes_set", on=request.on)
-        return RunsAddScopesView(on=ctx.runtime.runs_add_scopes.on)
+        return await _switch_runs_add_scopes(ctx, request)
 
     @router.post("/recon/scopes/remove-hosts")
     async def remove_scope_hosts(request: ScopeHostsRemoval) -> ScopeHostsRemoved:
@@ -748,13 +938,11 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         from the next call on the port scan and ``security_scan`` leave them alone. A scope left with no host goes with
         them. It narrows, so a paired phone does it too; a host the scope no longer holds is not named as removed."""
         # A scopes.toml that cannot be read is a ConfigError (ScopesFileError) the app answers with its message.
-        change: scopes.Removed = await asyncio.to_thread(scopes.remove_hosts, request.program, request.hosts, None)
-        log.info("scope_hosts_removed", program=request.program, removed=list(change.removed))
-        return ScopeHostsRemoved(program=request.program, removed=change.removed, scope_left=change.scope_left)
+        return await _remove_scope_hosts(request)
 
     @router.get("/shell/sandbox")
     async def sandbox() -> SandboxView:
-        return SandboxView(sandbox=ctx.runtime.sandbox.on)
+        return _sandbox_now(ctx)
 
     @router.put("/shell/sandbox")
     async def switch_sandbox(request: SandboxRequest, http: Request) -> SandboxView:
@@ -764,64 +952,53 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         on the Mac (item 678)."""
         return await _switch_sandbox(ctx, request, http)
 
-    async def learned_list() -> LearnedSkillsView:
-        """The learned skills as the page shows them now (item 585: which rest, and after how many days)."""
-        entries: tuple[PlaybookEntry, ...] = await asyncio.to_thread(list_playbooks, playbooks_dir())
-        days: int = config.agent.skill_rest_days
-        now: float = time.time()
-        return LearnedSkillsView(items=tuple(learned_skill_view(entry, now, days) for entry in entries), rest_days=days)
-
     @router.get("/skills/learned")
     async def learned_skills() -> LearnedSkillsView:
         """The skills Dot learned from its own work, active first, then the retired ones."""
-        return await learned_list()
+        return await _learned_list(config)
 
     @router.delete("/skills/learned/{name}")
     async def drop_learned_skill(name: str) -> LearnedSkillsView:
         """Remove a learned skill, active or retired; the list after it. Only the owner deletes a skill: nothing Dot
         does on its own does (item 585)."""
-        await asyncio.to_thread(drop_playbook, playbooks_dir(), name)
-        return await learned_list()
+        return await _drop_learned(config, name)
 
     @router.put("/skills/learned/{name}")
     async def share_learned_skill(name: str, request: SkillShareRequest) -> LearnedSkillsView:
         """Offer an agent's learned skill to every run, or to its agent's alone again; the list after it."""
-        await asyncio.to_thread(share_playbook, playbooks_dir(), name, request.shared)
-        return await learned_list()
+        return await _share_learned(config, name, request)
 
+
+def _register_learned_elsewhere_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.get("/skills/learned/{name}/versions")
     async def learned_skill_versions(name: str) -> SkillVersionsView:
         """The versions of a learned skill, the oldest first and its own now last, with the run that made each and what
         its file says (item 585)."""
-        return SkillVersionsView(name=name, items=await asyncio.to_thread(versions_of, playbooks_dir(), name))
+        return await _learned_versions(name)
 
     @router.post("/skills/learned/{name}/restore")
     async def restore_learned_skill(name: str, request: SkillRestoreRequest) -> LearnedSkillsView:
         """Put a version of a learned skill back as its steps, as a new version of its own, so that it too can be taken
         back; the list after it (item 585)."""
-        await asyncio.to_thread(restore_playbook, playbooks_dir(), name, request.version, time.time())
-        return await learned_list()
+        return await _restore_learned(config, name, request)
 
     @router.put("/skills/learned/{name}/pin")
     async def pin_learned_skill(name: str, request: PinRequest) -> LearnedSkillsView:
         """Pin a learned skill so that it never rests (a skill that rests wakes), or take the pin off; the list after it
         (item 585)."""
-        await asyncio.to_thread(pin_playbook, playbooks_dir(), name, request.pinned, time.time())
-        return await learned_list()
+        return await _pin_learned(config, name, request)
 
     @router.post("/skills/learned/{name}/rest")
     async def rest_learned_skill(name: str) -> LearnedSkillsView:
         """Put a learned skill to rest by hand: no run is offered it until the owner wakes it; the list after it (item
         585)."""
-        await asyncio.to_thread(rest_playbook, playbooks_dir(), name, time.time())
-        return await learned_list()
+        return await _rest_learned(config, name)
 
     @router.post("/skills/learned/{name}/wake")
     async def wake_learned_skill(name: str) -> LearnedSkillsView:
         """Wake a learned skill that rests, whether for disuse, by hand or for a merge made earlier; the list after it
         (item 585)."""
-        await asyncio.to_thread(wake_playbook, playbooks_dir(), name, time.time())
-        return await learned_list()
+        return await _wake_learned(config, name)
 
     @router.get("/skills/left-out")
     async def skills_left_out() -> SkillsLeftOutView:
@@ -829,11 +1006,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         folder with the catalog's reason and where Dot looked for it, those whose file is wrong first and then those
         only not offered because another skill has the name. The same list ``dotx skills list`` and Doctor's skills
         row say; the learned skills and the others are on the routes above."""
-        roots: tuple[SkillRoot, ...] = await asyncio.to_thread(
-            skill_roots, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
-        )
-        catalog: SkillCatalog = await asyncio.to_thread(load_catalog, roots)
-        return left_out_view(catalog.problems, roots)
+        return await _skills_left_out(ctx, config)
 
     @router.get("/skills/elsewhere")
     async def skills_elsewhere() -> FoundElsewhere:
@@ -850,6 +1023,8 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         found after it. A server is added on the Mac (item 678): Dot starts it with its command outside the sandbox."""
         return await _change_elsewhere(ctx, config, change, http)
 
+
+def _register_palette_doctor_desktop_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.post("/skills/elsewhere/import")
     async def import_elsewhere(request: ElsewhereImport, http: Request) -> ElsewhereImported:
         """Add several skills and MCP servers found elsewhere at once: the owner's yes to each (item 219). Each is added
@@ -861,56 +1036,28 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     @router.get("/palette")
     async def palette() -> PaletteView:
         """The skills and the MCP tools for the composer's slash menu, read from the folders as a run reads them."""
-        catalog: SkillCatalog = await asyncio.to_thread(
-            load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
-        )
-        imported: frozenset[str] = await asyncio.to_thread(copied_skill_names, catalog.skills)
-        # Each server's mark, the one its Customize tile wears (item 408): the composer's menus draw it as the page
-        # does (items 447 and 477).
-        marks: dict[str, ServiceMark | None] = {
-            name: mark_of_service(service) if (service := service_of(server)) is not None else None
-            for name, server in ctx.runtime.mcp.configs().items()
-        }
-        view: PaletteView = palette_view(
-            catalog.skills, imported, ctx.runtime.mcp.tools, marks, await ctx.runtime.accounts.accounts()
-        )
-        prompts: tuple[PalettePrompt, ...] = tuple(
-            PalettePrompt(server=server, prompt=prompt)
-            for server in sorted(ctx.runtime.mcp.connected())
-            for prompt in ctx.runtime.mcp.catalogue(server).prompts
-        )
-        starters = starter_decks(
-            ctx.runtime.registry.tools.keys(), bool(view.accounts), await ctx.runtime.store.list_agents()
-        )
-        return view.model_copy(update={"prompts": prompts, "chat_starters": starters})
+        return await _palette(ctx, config)
 
     @router.get("/doctor")
     async def doctor() -> list[CheckResult]:
-        # The models and the judge as they stand now, not as the config file said at start.
-        judge_config: JudgeConfig = config.judge.model_copy(update={"provider": ctx.runtime.judge.provider})
-        checks: list[CheckResult] = await run_quick_checks(
-            config.model_copy(update={"models": models_now(), "judge": judge_config})
-        )
-        # Tools the hub already left out (mcp_tool_left_out): the same warn rows dotx doctor prints.
-        return [*checks, *left_out_checks(ctx.runtime.mcp.omitted)]
+        return await _doctor(ctx, config)
 
     @router.get("/desktop/permissions")
     async def desktop_permissions() -> PermissionsView:
         """What macOS has granted the program it holds responsible for this daemon, asked without a prompt (item
         409)."""
-        return await _permissions_view(await asyncio.to_thread(check_permissions))
+        return await _desktop_permissions()
 
     @router.post("/desktop/permissions")
     async def ask_for_desktop_permissions() -> PermissionsView:
         """Make macOS ask, in the name of the program it holds responsible for this daemon, for what the desktop is
         missing; the asking puts the program in the panes' lists."""
-        return await _permissions_view(await asyncio.to_thread(request_permissions))
+        return await _ask_desktop_permissions()
 
     @router.post("/desktop/permissions/open")
     async def open_permission_pane(request: PaneRequest) -> PermissionsView:
         """Show the pane of System Settings where ``pane`` is switched on (item 409)."""
-        await asyncio.to_thread(open_settings, request.pane)
-        return await _permissions_view(await asyncio.to_thread(check_permissions))
+        return await _open_permission_pane(request)
 
     @router.post("/system/restart")
     async def restart_daemon() -> RestartView:
@@ -919,26 +1066,42 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         launchd could not be asked about."""
         return await _restart_daemon(ctx)
 
+
+def _register_failsafe_image_routes(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/failsafe")
     async def failsafe_state() -> FailsafeView:
-        return FailsafeView(engaged=await engaged(), cancelled_runs=[])
+        return await _failsafe_state()
 
     @router.post("/failsafe")
     async def engage_failsafe() -> FailsafeView:
         """Block desktop control, stop every run that is going on as an emergency stop and hold the scheduler until the
         stop is released."""
-        await asyncio.to_thread(failsafe_path().touch)
-        return FailsafeView(engaged=True, cancelled_runs=await ctx.manager.emergency_stop())
+        return await _engage_failsafe(ctx)
 
     @router.delete("/failsafe")
     async def release_failsafe() -> FailsafeView:
-        await asyncio.to_thread(failsafe_path().unlink, True)
-        return FailsafeView(engaged=False, cancelled_runs=[])
+        return await _release_failsafe()
 
     @router.get("/images/{name}")
     async def image(name: str) -> FileResponse:
         return await _image_file(name)
 
+
+def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
+    """The daemon's own routes; ``pages`` is what the pages it serves are
+    (``dotagent.server.kept_pages.pages_build``). The handlers register in the order below, which is the order
+    the route table has always had (item 3366)."""
+    router: APIRouter = APIRouter(prefix="/api")
+    config: AppConfig = ctx.runtime.config
+    # One switch of free mode at a time (item 2125's security review): the one asked last is the one that holds, and a
+    # phone removed while its switch waited on the Mac's notification switches nothing.
+    switching_free: asyncio.Lock = asyncio.Lock()
+    _register_push_model_routes(router, ctx, config, phones, pages)
+    _register_judge_free_routes(router, ctx, config, phones, switching_free)
+    _register_recon_sandbox_skill_routes(router, ctx, config)
+    _register_learned_elsewhere_routes(router, ctx, config)
+    _register_palette_doctor_desktop_routes(router, ctx, config)
+    _register_failsafe_image_routes(router, ctx)
     return router
 
 

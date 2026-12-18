@@ -28,14 +28,14 @@ runs:
     # A pull request's run only restores caches. A cache saved there is scoped to that pull request, so no other run
     # could restore it, and saving it cost every macOS job about 47 seconds and pushed the repository past its cache
     # quota, which evicts main's caches. Runs on main (pushes, the night) save the caches every pull request restores.
-    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: true
         save-cache: ${{ github.event_name != 'pull_request' }}
     - name: Install
       shell: bash
       run: uv sync --frozen
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: inputs.node == 'true'
       with:
         node-version: 22
@@ -51,7 +51,7 @@ runs:
     - name: Ripgrep cache
       id: ripgrep-cache
       if: inputs.ripgrep == 'true'
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/ripgrep
         key: ripgrep-15.2.0-${{ runner.os }}-${{ runner.arch }}
@@ -90,7 +90,7 @@ runs:
       if: >-
         inputs.ripgrep == 'true' && github.event_name != 'pull_request'
         && steps.ripgrep-cache.outputs.cache-hit != 'true' && hashFiles('.ci/ripgrep/rg') != ''
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/ripgrep
         key: ripgrep-15.2.0-${{ runner.os }}-${{ runner.arch }}
@@ -102,7 +102,7 @@ runs:
     - name: Playwright browser cache
       id: browser-cache
       if: inputs.browsers == 'true'
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}
@@ -116,7 +116,7 @@ runs:
       run: uv run playwright install chromium chromium-headless-shell webkit
     - name: Save the browser cache
       if: inputs.browsers == 'true' && github.event_name != 'pull_request' && steps.browser-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}

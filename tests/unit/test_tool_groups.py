@@ -75,7 +75,6 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("vault_contacts", "vault"),
         ("todo_add", "todos"),
         ("todo_drop", "todos"),
-        ("objective_add", "todos"),
         ("assign_work", "core"),
         ("browser_fill_login", "browser"),
         ("draft_message", "drafts"),
@@ -104,7 +103,6 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
         "drafts",
         "accounts",
         "schedule",
-        "proof",
         "team",
         "chats",
         "replies",
@@ -204,7 +202,6 @@ def test_the_tools_of_the_groups_that_are_off_are_hidden_with_their_group() -> N
         "images",
         "judge",
         "worktree",
-        "proof",
         "recon",
         "replies",
         "skills",
@@ -278,16 +275,14 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "- browser: Chrome, for pages that need JavaScript, a log-in or clicking (browser_open, browser_new_tab, "
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_eval, browser_scroll, "
         "browser_read_text, browser_requests, browser_extract, browser_console, browser_viewport, "
-        "browser_screenshot, browser_wait_text and 12 more)",
-        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle, and their "
-        "objectives (todo_add, todo_drop, objective_add, objective_update, objectives)",
+        "browser_screenshot, browser_wait_text and 9 more)",
+        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle "
+        "(todo_add, todo_drop)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
         "mail_read, calendar_events, mail_draft)",
         "- schedule: goals that run later, once or on a cron expression (schedule_create, schedule_list, "
         "schedule_delete, schedule_watch)",
-        "- proof: a check (a test run, a command) that must exit 0 before the run counts as done, when the owner "
-        "names one (add_proof)",
         "- team: making a lasting teammate agent for a role the work needs again or in parallel (create_agent, "
         "create_team)",
         "- chats: what the other agents do now, reading one's chat to help it, finding and reading any chat or what "

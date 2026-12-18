@@ -420,8 +420,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it. VoiceOver reads
    a button per card, its name and "selected"; a name wraps between words and grows with the text size up to AX1 (a long
    press shows it large). A theme brings its page,
-   cards, inks and its action's colour, made from the web's own palettes by `ios/Next/scripts/theme_palettes.mjs`
-   (`tests/js/phonethemes.test.js` fails when the web's palettes change and the phone's do not), every one held to the
+   cards, inks and its action's colour, made by `ios/Next/scripts/theme_palettes.mjs` from the phone's own seed colours
+   in `ios/Next/scripts/themes/` (item 3404; it reads no web file, and while the web ships
+   `tests/js/phonethemes.test.js` fails when the two sets of seeds part), every one held to the
    same contrast as Graphite's in light, dark and Increase Contrast; the choice takes at once, with no relaunch, and stays
    on this phone (the share sheet keeps Graphite). Settings › Appearance › Dot's messages draws Dot's words in a bubble
    (the default) or plain on the page at the full width.
@@ -696,6 +697,9 @@ read keeps it from starting, and says so: a fault is never taken for no phones, 
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
+the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
+narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
 This does not change what an already-paired phone can do. A phone's key cannot make a
 sign-in code, nor see or remove the paired phones, nor switch the iMessage channel or pair or remove a number of it, so a phone that is
 taken cannot open another way in, nor close yours. Nor can it widen for good what runs do
@@ -966,6 +970,19 @@ three tries, no answer while the link is up after five. If the link drops, the o
 The outbox keeps a video as a file of its own beside its record, so a message waiting for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer
 or drop the video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
 
+On the iPhone, **Edit** under a message that was *Not sent* claims it in one step (a second tap gets nothing, and **Try
+again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of
+an older build alike) back in the composer, and lets the message leave the outbox only once the composer has them. It is
+all or nothing: a file that cannot be read or copied leaves the composer untouched and the message whole under *Not
+sent*, with a notice, so that half of it is never in the composer and the whole of it queued (item 3075). `/loop` leaves
+the draft and its files in the composer until its first message is kept: a loop that is not made leaves them as they are,
+and after a loop that was made while its first send could not be kept, the same command sends again and makes no second
+loop, also after the owner left the chat and came back (the app model remembers it; closing the app forgets it, and the
+composer's text changing away from the command forgets it too). When the connection or the model is replaced, the old
+outbox is cancelled and waited for before the new one reads the file (`Outbox.quiesce`, which refuses a `start()` while
+it waits), so a late answer cannot write an older picture of the file over a newer message; what was on the wire goes
+again under its own key, which the Mac answers once.
+
 ## DotNext push and Live Activities
 
 **Experimental (Deneysel)**, as Dot Next itself is until it passes its parity list on the owner's iPhone
@@ -1168,8 +1185,8 @@ each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and sh
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
 and Face ID approves it there (`POST /api/payments/phone-keys/{id}/approve`, a signature over
-`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question and a change of `[phone] take` carry the
-same key's signature (`dot-handover:<ask id>`, `dot-take:<rule>:<second>`). See [Safety](safety.md).
+`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question carries the same key's signature
+(`dot-handover:<ask id>`); no handover is offered while `[phone]` is ignored (item 3331). See [Safety](safety.md).
 
 ### Dot's asks to the phone (item 2051)
 
@@ -1664,6 +1681,10 @@ An **alert** (`alert_payload`):
   Dot's pages, always starting `#/`: `#/runs/<run id>`, `#/settings/schedules`,
   `#/settings/memory` or `#/runs`. DotNext task alerts use `title-loc-key` and `loc-key` so iOS resolves the
   title and body in the app's language.
+- `#/runs/<run id>` and `#/runs` in push `route` fields and `/api/activity` row `href`s are a phone wire contract
+  independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
+  `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
+  queued notifications and activity rows keep opening the right chat when the web interface is removed.
 - With a non-Dot Next topic, the daemon can also send a low- or medium-risk approval with
   `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`. Dot Next opens the chat for approval and
   question alerts.
