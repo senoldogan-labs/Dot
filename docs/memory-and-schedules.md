@@ -602,7 +602,10 @@ earlier runs.
   runs at 09:30. Several firings found late start 15 seconds apart; one still waiting stays due, so a restart meanwhile
   starts it and none runs twice (the schedule's next time is written before a run starts). The older firings it missed
   are told in one notice of a missed firing, once the oldest is past `misfire_grace_s` (within it, they collapse
-  unsaid). A firing later than `catch_up_s` is skipped and waits for the next; you are told, as you are when a firing's
+  unsaid to you, but the log names them `schedule_missed`, with their count, the oldest and newest times and why
+  they did not run (item 3252) — as it does the slots one skip drops after a long absence (the emergency stop, a
+  paused bot, a task still going), a check that failed, and a firing whose run could not start, so no missed slot
+  is silent. A firing later than `catch_up_s` is skipped and waits for the next; you are told, as you are when a firing's
   run cannot start (see the notifications under the web UI). A one-time schedule has no next time and is never
   dropped: overdue, it fires late, however late, and its run
   reads first when it was due and when it starts. One whose run could not start stays due and is tried again a minute

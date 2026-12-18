@@ -95,12 +95,13 @@ WAIT_S: float = 15.0
 
 _DEFAULT: AppConfig = load_default_config()
 # Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader and the typed judge's tools.
+# reader, making pictures and the typed judge's tools.
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
         "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
+        "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
 )
@@ -592,11 +593,6 @@ ROWS: tuple[Row, ...] = (
     # --- the web
     _row("web: fetch", "web_fetch", {"url": "https://example.com"}),
     _row("web: search", "web_search", {"query": "freedom contract"}),
-    _row(
-        "travel: search flights",
-        "search_flights",
-        {"flight": {"origin": "OUL", "destination": "HEL", "departure": "2030-01-02"}},
-    ),
     _row("web: crawl", "web_fetch", {"mode": "crawl", "url": "https://example.com"}),
     _row(
         "web: extract",
@@ -639,13 +635,6 @@ ROWS: tuple[Row, ...] = (
     _row("memory: recall", "recall", {"id": "run_abcd1234_ef56"}),
     _row("todo: add", "todo_add", {"title": "Call the client", "why": "the owner asked"}),
     _row("todo: drop", "todo_drop", {"title": "Call the client", "reason": "done already"}),
-    _row(
-        "objective: add",
-        "objective_add",
-        {"title": "Grow the list", "why": "income", "measure": "ten leads a week"},
-    ),
-    _row("objective: update", "objective_update", {"objective": "Grow the list", "progress": "three leads"}),
-    _row("objective: list", "objectives", {}),
     # --- a message for the owner to send, and a note to another chat
     _row(
         "draft: a mail for the owner to send",

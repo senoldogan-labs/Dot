@@ -7,6 +7,8 @@ How says "Not built" has nothing to label.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,7 @@ class Place:
 
 
 _PHONE_SCREEN = "src/dotagent/server/static/js/views/phone.js"
+_TOOLS_SCREEN = "src/dotagent/server/static/js/tools.js"
 EXPERIMENTAL: dict[str, Place] = {
     "The owner's iPhone (`phone_*` tools)": Place("docs/phone-control.md", _PHONE_SCREEN),
     "The iPhone app (DotNext)": Place("docs/phone.md", _PHONE_SCREEN),
@@ -72,16 +75,12 @@ EXPERIMENTAL: dict[str, Place] = {
     "Custom providers (`[providers.*]`, item 1949)": Place(
         "docs/models.md", "src/dotagent/server/static/js/views/keys.js"
     ),
-    "Flight search (`search_flights`, items 2146 and 2171)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/tools.js"
-    ),
     "Loading a browser extension (`browser_extension_load`, item 2322)": Place(
         "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
     ),
     "MCP resource reads (`mcp_resource`, item 2029)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/tools.js"
     ),
-    "Objectives (`objective_*`, item 2068)": Place("docs/proactive.md", "src/dotagent/server/static/js/tools.js"),
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
     "Proof checks (`add_proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
@@ -91,6 +90,13 @@ EXPERIMENTAL: dict[str, Place] = {
     "Webhook routines (`POST /api/hooks/<id>`, item 1970)": Place(
         "docs/hooks.md", "src/dotagent/server/static/js/views/hooks.js"
     ),
+    "One-time codes from Mail and Messages (`code_fetch`)": Place("docs/safety.md", _TOOLS_SCREEN),
+    "Recon (`recon`)": Place("docs/recon.md", _TOOLS_SCREEN),
+    "Security scan (`security_scan`)": Place("docs/security.md", _TOOLS_SCREEN),
+    "Solving human checks (`browser_captcha`)": Place("docs/captcha.md", _TOOLS_SCREEN),
+    "Skills (`skill`, `skill_save`)": Place("docs/extending.md", _TOOLS_SCREEN),
+    "Plugins": Place("docs/extending.md", _TOOLS_SCREEN),
+    "Pages shown in chat (`show_page`)": Place("docs/runs.md", _TOOLS_SCREEN),
 }
 
 
@@ -184,3 +190,30 @@ def test_a_label_missing_or_left_behind_is_found() -> None:
         "js/b.js shows no ('experimentalBadge()', '(experimental)'), the label of Proven again",
         "docs/c.md says 'Experimental (Deneysel)', and no unproven feature in EXPERIMENTAL has it as its page",
     ]
+
+
+# Features audit #1959 found with no scorecard row at all (item 3131): a row each, proven or unproven, so a feature
+# cannot be missing from the scorecard silently. The backticked tool names of every row must be tools Dot really has
+# (the prompt-surface fixture), except the conditional ones the fixture never carries.
+REQUIRED_ROWS: tuple[str, ...] = (
+    "One-time codes from Mail and Messages (`code_fetch`)",
+    "Recon (`recon`)",
+    "Security scan (`security_scan`)",
+    "Solving human checks (`browser_captcha`)",
+    "Skills (`skill`, `skill_save`)",
+    "Plugins",
+    "Pages shown in chat (`show_page`)",
+)
+# generate_image joins them with item 3259: it is built only while [image_generation] is on, so the default surface
+# the fixture renders does not carry it.
+CONDITIONAL_TOOLS: frozenset[str] = frozenset({"claude_code", "code_fetch", "generate_image", "mcp_resource"})
+
+
+def test_the_audited_features_have_rows_naming_real_tools() -> None:
+    table = rows((ROOT / SCORECARD).read_text(encoding="utf-8"))
+    features = {row.feature for row in table}
+    assert [name for name in REQUIRED_ROWS if name not in features] == []
+    fixture = json.loads((ROOT / "tests/fixtures/prompt_surface/tools.json").read_text(encoding="utf-8"))
+    real = {tool["name"] for tool in fixture} | CONDITIONAL_TOOLS
+    named = {name for row in table for name in re.findall(r"`([a-z][a-z0-9_]*)`", row.feature)}
+    assert sorted(named - real) == []

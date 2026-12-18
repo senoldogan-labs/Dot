@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from dotagent.connections.catalogue import FOLDER_APPS, MAC_APPS, WEB_APPS
+from dotagent.connections.catalogue import FOLDER_APPS, MAC_APPS, WEB_APPS, FolderApp, MacApp, WebApp
 from dotagent.core.types import FrozenModel
-from dotagent.mcp.catalogue import MCP_SERVICES
+from dotagent.mcp.catalogue import MCP_SERVICES, McpService
 
 type PluginSection = Literal[
     "popular",
@@ -1680,60 +1680,93 @@ _VAULT_DOES: str = (
 _FOLDER_HOW: str = "Dot reads and writes the files it keeps in sync in a folder of this Mac."
 
 
+def _mcp_way_data(service: McpService) -> str:
+    """Where ``service``'s data goes once connected, from its catalogue entry."""
+    if service.url is not None:
+        host: str = urlsplit(service.url).hostname or service.url
+        data: str = f"Between Dot and {host}, the service's own computer; {_TO_MODEL}"
+    else:
+        # A local service (item 408): a server Dot starts on this Mac, which reaches what its own docs say.
+        data = f"On this Mac, a small program Dot starts with {Path(service.command or '').name}; {_TO_MODEL}"
+    if service.signs_in:
+        data += " Dot keeps your sign-in in its own folder."
+    if service.signs_in and service.setup is not None:
+        data += " Your client's ID and secret are kept on this Mac and go to the service's sign-in alone."
+    elif service.setup is not None and service.command is not None:
+        data += " Dot keeps the ADC file path on this Mac. The local connector uses it to sign in to Google."
+    elif service.secrets:
+        data += " Your key is kept on this Mac and goes to the service alone."
+    return data
+
+
+def _mcp_way_how(service: McpService) -> str:
+    """How Dot connects to ``service``, from its catalogue entry."""
+    if service.command is not None:
+        if service.setup is not None:
+            return f"{_MCP_LOCAL.format(command=Path(service.command).name)} {service.setup}"
+        return _MCP_LOCAL.format(command=service.command) + (_MCP_LOCAL_KEY if service.secrets else "")
+    if service.setup is not None:
+        return f"{_MCP_OWN_CLIENT} {service.setup}"
+    if service.signs_in:
+        return _MCP_SIGNS_IN
+    if service.secrets:
+        return _MCP_KEY
+    return _MCP_OPEN
+
+
+def _mcp_way_view(ref: str) -> PluginWayView:
+    """The view of an MCP catalogue service ``ref``."""
+    service: McpService | None = next((one for one in MCP_SERVICES if one.id == ref), None)
+    if service is None:
+        raise LookupError(f"the MCP catalogue has no service {ref}")
+    return PluginWayView(
+        kind="mcp",
+        ref=service.id,
+        how=_mcp_way_how(service),
+        data=_mcp_way_data(service),
+        does=service.does,
+    )
+
+
+def _mac_way_view(ref: str) -> PluginWayView:
+    """The view of a Mac catalogue application ``ref``."""
+    app: MacApp | None = next((one for one in MAC_APPS if one.id == ref), None)
+    if app is None:
+        raise LookupError(f"the Mac's catalogue has no application {ref}")
+    return PluginWayView(kind="mac", ref=app.id, how=_MAC_HOW, data=_MAC_DATA, does=app.does)
+
+
+def _folder_way_view(ref: str) -> PluginWayView:
+    """The view of a synced-folder catalogue application ``ref``."""
+    folder: FolderApp | None = next((one for one in FOLDER_APPS if one.id == ref), None)
+    if folder is None:
+        raise LookupError(f"the folders' catalogue has no application {ref}")
+    data: str = f"The files stay in a folder of this Mac, which {folder.name} syncs with its cloud; {_TO_MODEL}"
+    return PluginWayView(kind="folder", ref=folder.id, how=_FOLDER_HOW, data=data, does=folder.does)
+
+
+def _web_way_view(ref: str) -> PluginWayView:
+    """The view of a web catalogue application ``ref``."""
+    web: WebApp | None = next((one for one in WEB_APPS if one.id == ref), None)
+    if web is None:
+        raise LookupError(f"the web's catalogue has no application {ref}")
+    signs_in_at: str = urlsplit(web.sign_in).hostname or web.sign_in
+    data = f"Between Dot's browser on this Mac and the service's sites (you sign in at {signs_in_at}); {_TO_MODEL}"
+    return PluginWayView(kind="web", ref=web.id, how=_WEB_HOW, data=data, does=web.does)
+
+
 def _way_view(way: PluginWay) -> PluginWayView:
     """``way`` with how it connects, where the data goes and what it lets Dot do, from its catalogue entry; a ``ref``
     no catalogue of its kind holds raises :class:`LookupError`."""
     if way.kind == "mcp":
-        service = next((one for one in MCP_SERVICES if one.id == way.ref), None)
-        if service is None:
-            raise LookupError(f"the MCP catalogue has no service {way.ref}")
-        if service.url is not None:
-            host: str = urlsplit(service.url).hostname or service.url
-            data: str = f"Between Dot and {host}, the service's own computer; {_TO_MODEL}"
-        else:
-            # A local service (item 408): a server Dot starts on this Mac, which reaches what its own docs say.
-            data = f"On this Mac, a small program Dot starts with {Path(service.command or '').name}; {_TO_MODEL}"
-        if service.signs_in:
-            data += " Dot keeps your sign-in in its own folder."
-        if service.signs_in and service.setup is not None:
-            data += " Your client's ID and secret are kept on this Mac and go to the service's sign-in alone."
-        elif service.setup is not None and service.command is not None:
-            data += " Dot keeps the ADC file path on this Mac. The local connector uses it to sign in to Google."
-        elif service.secrets:
-            data += " Your key is kept on this Mac and goes to the service alone."
-        how: str
-        if service.command is not None:
-            how = _MCP_LOCAL.format(command=service.command) + (_MCP_LOCAL_KEY if service.secrets else "")
-            if service.setup is not None:
-                how = f"{_MCP_LOCAL.format(command=Path(service.command).name)} {service.setup}"
-        elif service.setup is not None:
-            how = f"{_MCP_OWN_CLIENT} {service.setup}"
-        elif service.signs_in:
-            how = _MCP_SIGNS_IN
-        elif service.secrets:
-            how = _MCP_KEY
-        else:
-            how = _MCP_OPEN
-        return PluginWayView(kind="mcp", ref=service.id, how=how, data=data, does=service.does)
+        return _mcp_way_view(way.ref)
     if way.kind == "vault":
         return PluginWayView(kind="vault", ref=way.ref, how=_VAULT_HOW, data=_VAULT_DATA, does=_VAULT_DOES)
     if way.kind == "mac":
-        app = next((one for one in MAC_APPS if one.id == way.ref), None)
-        if app is None:
-            raise LookupError(f"the Mac's catalogue has no application {way.ref}")
-        return PluginWayView(kind="mac", ref=app.id, how=_MAC_HOW, data=_MAC_DATA, does=app.does)
+        return _mac_way_view(way.ref)
     if way.kind == "folder":
-        folder = next((one for one in FOLDER_APPS if one.id == way.ref), None)
-        if folder is None:
-            raise LookupError(f"the folders' catalogue has no application {way.ref}")
-        data = f"The files stay in a folder of this Mac, which {folder.name} syncs with its cloud; {_TO_MODEL}"
-        return PluginWayView(kind="folder", ref=folder.id, how=_FOLDER_HOW, data=data, does=folder.does)
-    web = next((one for one in WEB_APPS if one.id == way.ref), None)
-    if web is None:
-        raise LookupError(f"the web's catalogue has no application {way.ref}")
-    signs_in_at: str = urlsplit(web.sign_in).hostname or web.sign_in
-    data = f"Between Dot's browser on this Mac and the service's sites (you sign in at {signs_in_at}); {_TO_MODEL}"
-    return PluginWayView(kind="web", ref=web.id, how=_WEB_HOW, data=data, does=web.does)
+        return _folder_way_view(way.ref)
+    return _web_way_view(way.ref)
 
 
 def plugin_view(listing: PluginListing) -> PluginView:

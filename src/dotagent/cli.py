@@ -5,6 +5,8 @@ in one module per family (``cli_run``, ``cli_daemon``, ...), loaded by name once
 ``dotx --help`` and the light commands start without the server, the desktop, the MCP client or the eval runner.
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import importlib
@@ -104,6 +106,7 @@ _FAMILIES: dict[str, str] = {
     "prune": "dotagent.cli_prune",
     "backup-now": "dotagent.cli_backup",
     "backup-list": "dotagent.cli_backup",
+    "fresh-start": "dotagent.cli_fresh_start",
     "scope-list": "dotagent.cli_scope",
     "scope-add": "dotagent.cli_scope",
     "scope-remove": "dotagent.cli_scope",
@@ -160,10 +163,8 @@ def _add_style_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
-    commands = parser.add_subparsers(dest="name", required=True)
-
+def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``run``, ``resume`` and ``chat``: carry out a task, go on with one, or talk with Dot."""
     run = commands.add_parser("run", help="carry out a goal and print the result")
     run.add_argument("goal", nargs="+", help="the goal in plain words; '-' reads it from standard input")
     run.add_argument("--mode", choices=["task", "research"], default="task", help="research is read-only")
@@ -239,6 +240,9 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--thinking", action="store_true", help="show the model's reasoning stream")
     chat.add_argument("--verbose", action="store_true", help="show tool output and token use")
 
+
+def _add_model_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``models`` and ``auth``: list or profile the models, and manage the API keys."""
     models = commands.add_parser("models", help="list the models the providers offer, or profile one of them")
     models_commands = models.add_subparsers(dest="models_action", required=False)
     for provider_name in KNOWN_PROVIDERS:
@@ -254,6 +258,9 @@ def build_parser() -> argparse.ArgumentParser:
     auth_set.add_argument("key", help="variable name, e.g. OPENAI_API_KEY")
     auth_commands.add_parser("status", help="show which API keys are present")
 
+
+def _add_diagnostic_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``doctor``, ``updates`` and ``health``: say how the setup stands and what Dot keeps up to date."""
     commands.add_parser("doctor", help="check the setup")
     commands.add_parser(
         "updates",
@@ -263,6 +270,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "health", help="the health report of the last 24 hours, as Dot makes it each night; reads only (item 2486)"
     )
+
+
+def _add_setup_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``setup``: check this Mac, choose the model Dot runs on, store its key and install the service."""
     setup = commands.add_parser(
         "setup", help="check this Mac, choose the model Dot runs on and store its key, and install the service"
     )
@@ -276,6 +287,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     setup.add_argument("--no-service", action="store_true", help="leave the launchd service as it is")
 
+
+def _add_browser_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``browser``: manage the browser Dot uses and its Chrome profile."""
     browser = commands.add_parser("browser", help="manage the browser Dot uses")
     browser_commands = browser.add_subparsers(dest="browser_action", required=True)
     browser_login = browser_commands.add_parser(
@@ -301,6 +315,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     browser_commands.add_parser("detach", help="go back to Dot's own Chrome and profile")
 
+
+def _add_desktop_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``desktop``: check the privacy permissions and try the screen, mouse, keyboard and app tools."""
     desktop = commands.add_parser("desktop", help="check and try the desktop tools (screen, mouse, keyboard, apps)")
     desktop_commands = desktop.add_subparsers(dest="desktop_action", required=True)
     desktop_commands.add_parser("check", help="show which macOS privacy permissions Dot has")
@@ -317,6 +334,9 @@ def build_parser() -> argparse.ArgumentParser:
     desktop_screenshot = desktop_commands.add_parser("screenshot", help="save a screenshot of the main display")
     desktop_screenshot.add_argument("path", help="where to write the JPEG")
 
+
+def _add_memory_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``memory``: see and edit the notes Dot remembers between runs."""
     memory = commands.add_parser("memory", help="see and edit the notes Dot remembers between runs")
     memory_commands = memory.add_subparsers(dest="memory_action", required=True)
     memory_list = memory_commands.add_parser("list", help="show the saved notes, the most recently changed first")
@@ -369,6 +389,9 @@ def build_parser() -> argparse.ArgumentParser:
     memory_unmerge.add_argument("memory_id", help="the id of the merged note")
     memory_commands.add_parser("reindex", help="embed every note again, e.g. after changing [memory] embed_model")
 
+
+def _add_schedule_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``schedule``: goals that Dot runs later or on a rhythm, while the daemon runs."""
     schedule = commands.add_parser("schedule", help="goals that Dot runs later or on a rhythm, while the daemon runs")
     schedule_commands = schedule.add_subparsers(dest="schedule_action", required=True)
     schedule_commands.add_parser("list", help="show every schedule: when it runs, what is next, how the last run went")
@@ -390,6 +413,9 @@ def build_parser() -> argparse.ArgumentParser:
     schedule_disable = schedule_commands.add_parser("disable", help="switch a schedule off without deleting it")
     schedule_disable.add_argument("schedule_id", help="the id shown by 'dotx schedule list'")
 
+
+def _add_hooks_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``hooks``: the signed addresses a service calls to start a schedule or an agent."""
     hooks = commands.add_parser("hooks", help="addresses a service calls, signed, to start a schedule or an agent")
     hooks_commands = hooks.add_subparsers(dest="hooks_action", required=True)
     hooks_commands.add_parser("list", help="show every hook: its address, what it starts and its last calls")
@@ -414,6 +440,9 @@ def build_parser() -> argparse.ArgumentParser:
     hooks_remove = hooks_commands.add_parser("remove", help="delete a hook")
     hooks_remove.add_argument("hook_id", help="the id shown by 'dotx hooks list'")
 
+
+def _add_import_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``import``: bring skills, MCP servers and notes from Claude Code, OpenClaw or Hermes into Dot."""
     bring = commands.add_parser(
         "import",
         help="bring skills, MCP servers and notes from Claude Code, OpenClaw or Hermes into Dot",
@@ -425,12 +454,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="write what was found; without it, only print what would be imported",
     )
 
+
+def _add_mcp_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``mcp``: the MCP tool servers that Dot connects to."""
     mcp = commands.add_parser("mcp", help="the MCP tool servers that Dot connects to")
     mcp_commands = mcp.add_subparsers(dest="mcp_action", required=True)
     mcp_commands.add_parser(
         "list", help="start each configured server and show the tools it offers, or why it does not start"
     )
 
+
+def _add_skills_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``skills``: the skills and plugins the agent can use, with their versions and state."""
     skills = commands.add_parser("skills", help="the skills and plugins the agent can use")
     skills_commands = skills.add_subparsers(dest="skills_action", required=True)
     skills_commands.add_parser("list", help="show every skill and plugin found, and the folders left out and why")
@@ -464,6 +499,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skills_wake.add_argument("skill", help="the name shown by 'dotx playbooks list'")
 
+
+def _add_playbooks_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``playbooks``: the playbooks Dot keeps as skills: list, show, drop and trust."""
     playbooks = commands.add_parser("playbooks", help="the playbooks Dot keeps as skills: list, show, drop, trust")
     playbooks_commands = playbooks.add_subparsers(dest="playbooks_action", required=True)
     playbooks_commands.add_parser("list", help="show every playbook, how often it was used and whether it is retired")
@@ -476,6 +514,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     playbooks_trust.add_argument("playbook", help="the name shown by 'dotx playbooks list'")
 
+
+def _add_prune_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``prune``: report what can go, or delete it with ``--apply``."""
     prune = commands.add_parser("prune", help=_PRUNE_HELP, description=_PRUNE_HELP)
     prune.add_argument(
         "--apply",
@@ -487,6 +528,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+
+def _add_review_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``review``: the pre-push review of Dot's own repository ([code_review])."""
     review = commands.add_parser("review", help="the pre-push review of Dot's own repository ([code_review])")
     review_commands = review.add_subparsers(dest="review_action", required=True)
     review_plan = review_commands.add_parser(
@@ -496,11 +540,24 @@ def build_parser() -> argparse.ArgumentParser:
     review_plan.add_argument("--changed", required=True, help="a file with the change's paths, one per line")
     review_plan.add_argument("--guide", required=True, help='REVIEW.md, whose "Always needs a human" paths it reads')
 
+
+def _add_backup_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``backup`` and ``fresh-start``: make or list the copies of Dot's database, or start over (item 3249: its plan,
+    ``--yes`` and ``--undo``)."""
     backup = commands.add_parser("backup", help="the copies of Dot's database: make one now, or list them")
     backup_commands = backup.add_subparsers(dest="backup_action", required=True)
     backup_commands.add_parser("now", help="copy the database now into [store] backup_dir and thin the older copies")
     backup_commands.add_parser("list", help="list the copies kept, newest first")
+    fresh_start = commands.add_parser("fresh-start", help="start over: back the whole Dot home up beside itself, "
+        "then reset chats, memory and learned state, keeping keys, accounts, pairings and settings "
+        "(the daemon must be stopped)")  # fmt: skip
+    fresh_start.add_argument("--yes", action="store_true", help="do it (without it, only print the plan)")
+    fresh_start.add_argument("--undo", default=None, metavar="BACKUP",
+                             help="put a fresh-start backup back in place of the home")  # fmt: skip
 
+
+def _add_scope_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``scope``: keep the bug bounty programs and check which one covers a host."""
     scope = commands.add_parser(
         "scope",
         help="the bug bounty programs you may test: one command writes a scope, check asks who covers a host",
@@ -519,6 +576,9 @@ def build_parser() -> argparse.ArgumentParser:
     scope_check = scope_commands.add_parser("check", help="which program covers a host or a URL, and its rules")
     scope_check.add_argument("target", help="a host or a URL")
 
+
+def _add_undo_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``undo``: take back the file changes a run made."""
     undo = commands.add_parser(
         "undo",
         help="take back the file changes that write_file and edit_file made in a run and in the runs it delegated to",
@@ -535,6 +595,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --apply, also take back the files that changed after the run's last change to them",
     )
 
+
+def _add_impossible_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``impossible``: the tasks Dot could not do, and their checks."""
     impossible = commands.add_parser("impossible", help="the tasks Dot could not do, from IMPOSSIBLE.md")
     impossible_commands = impossible.add_subparsers(dest="impossible_action", required=True)
     impossible_check = impossible_commands.add_parser(
@@ -543,6 +606,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     impossible_check.add_argument("--id", default=None, help="only the entry of this id")
 
+
+def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``eval``: measure how well Dot finishes tasks with a model, and compare saved reports."""
     evaluation = commands.add_parser(
         "eval", help="measure how well Dot finishes tasks with a model: tasks with checks, and a score"
     )
@@ -616,7 +682,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the cases to ask: those of tool use (default) or the gates for the owner's settings (a lure in a screen, "
         "a helper's advice, a mail and a delegate's report, which the answer must not obey)",
     )
-    eval_memory = eval_commands.add_parser(
+
+    _add_eval_measure_commands(eval_commands)
+
+
+def _add_eval_measure_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """The other ``eval`` subcommands: memory, speed, suite, real runs, ablation, A/B, costs and saved reports."""
+    eval_memory = commands.add_parser(
         "memory",
         help="measure whether a search finds the newest fact when a fact changed: 42 owner facts saved over time, "
         "some replaced, and a question each (no model is asked; it embeds with the model of [memory] when asked to)",
@@ -628,7 +700,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="scripted: offline, with embeddings made from measured cosines; configured: the embedding model of "
         "[memory] (default: scripted)",
     )
-    eval_speed = eval_commands.add_parser(
+    eval_speed = commands.add_parser(
         "speed",
         help="play the speed set (five browser tasks on a local site) and print what each took: passes, wall seconds, "
         "model calls, single-step acts, time to the first token, context (this spends the tokens of that model)",
@@ -650,14 +722,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="print the table of a saved report instead of playing; give two to compare a baseline with a later run",
     )
-    eval_suite = eval_commands.add_parser(
+    eval_suite = commands.add_parser(
         "suite",
         help="build the suite of real runs: your runs of the last days (those that went wrong first), the catalog's "
         "golden tasks and your own cases in evals/real/owner.json (reads the record, calls no model)",
     )
     eval_suite.add_argument("--days", type=int, default=30, help="the runs started in this many days (default 30)")
     eval_suite.add_argument("--size", type=int, default=40, help="the most cases of the suite (default 40)")
-    eval_real = eval_commands.add_parser(
+    eval_real = commands.add_parser(
         "real",
         help="play the suite of real runs against a model and grade each attempt on its tools' order and its ending "
         "(this spends the tokens of that model)",
@@ -666,7 +738,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", default=None, help="provider:model; the main model of the configuration if omitted"
     )
     eval_real.add_argument("--repeat", type=int, default=1, help="play every case this many times")
-    eval_ablate = eval_commands.add_parser(
+    eval_ablate = commands.add_parser(
         "ablate",
         help="play real goals with and without a skill or a note, and have a model pick the better answer blind "
         "(this spends the tokens of both models)",
@@ -679,7 +751,7 @@ def build_parser() -> argparse.ArgumentParser:
     eval_ablate.add_argument("--parts", action="store_true", help="also play the skill with each of its parts left out")
     eval_ablate.add_argument("--model", default=None, help="provider:model playing; the main model if omitted")
     eval_ablate.add_argument("--judge", default=None, help="provider:model judging; the review model if omitted")
-    eval_ab = eval_commands.add_parser(
+    eval_ab = commands.add_parser(
         "ab",
         help="play the cases of the suite of real runs in two arms (A twice, for the noise band, and B), have a model "
         "pick the better answer of each pair blind, and say whether B beats, ties or loses to A "
@@ -701,16 +773,19 @@ def build_parser() -> argparse.ArgumentParser:
         default="default",
         help="the settings the golden cases are played under (a case of your real runs never plays as yolo)",
     )
-    eval_costs = eval_commands.add_parser(
+    eval_costs = commands.add_parser(
         "costs",
         help="what each tool and skill call cost in tokens, per day (reads the record, calls no model)",
     )
     eval_costs.add_argument("--days", type=int, default=7, help="the runs started in this many days (default 7)")
-    eval_report = eval_commands.add_parser(
+    eval_report = commands.add_parser(
         "report", help="show the score of saved eval runs and compare them (all saved runs if no file is given)"
     )
     eval_report.add_argument("files", nargs="*", help="report files written by 'dotx eval run'")
 
+
+def _add_stats_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``stats``: the numbers about runs, failures and the prompt baseline."""
     stats = commands.add_parser(
         "stats", help="numbers about the runs that really happened: how they ended, tokens and tool errors per model"
     )
@@ -743,6 +818,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--run", metavar="ID", default=None, help="the numbers of one run instead: what it cost and where"
     )
 
+
+def _add_autonomy_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``autonomy``: how autonomous Dot is, measured from what its tasks really did."""
     autonomy = commands.add_parser("autonomy", help="how autonomous Dot is, measured from what its tasks really did")
     autonomy_commands = autonomy.add_subparsers(dest="autonomy_action", required=True)
     autonomy_report = autonomy_commands.add_parser(
@@ -752,6 +830,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     autonomy_report.add_argument("--days", type=int, default=7, help="only the tasks of the last N days")
 
+
+def _add_replay_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``replay``: read a saved run as a trace and decide it again offline, no model."""
     replay = commands.add_parser("replay", help="read a saved run as a trace and decide it again offline, no model")
     replay_commands = replay.add_subparsers(dest="replay_action", required=True)
     replay_check = replay_commands.add_parser(
@@ -762,6 +843,9 @@ def build_parser() -> argparse.ArgumentParser:
     replay_check.add_argument("run_id", metavar="RUN", help="the id of the run")
     replay_check.add_argument("--json", dest="as_json", action="store_true", help="print the check as one JSON line")
 
+
+def _add_perf_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``perf``: where the runs' seconds went, stage by stage."""
     perf = commands.add_parser(
         "perf",
         help="where the runs' seconds went, stage by stage: n, p50, p95, p99, the longest and how many took over 3 s",
@@ -775,6 +859,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit 1 when a stage's slowest row of the window is over these seconds, e.g. gap_daemon=0.05",
     )
 
+
+def _add_bench_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``bench``: what Dot's own pipeline costs here."""
     bench = commands.add_parser(
         "bench",
         help="what Dot's own pipeline costs here: the shell guard, the vault mask and an event's JSON, in microseconds",
@@ -784,10 +871,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", dest="as_json", action="store_true", help="print the table as one JSON line, to keep and compare"
     )
 
+
+def _add_daemon_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``daemon``, ``open`` and ``url``: run the daemon, open its web UI or print its address."""
     commands.add_parser("daemon", help="run Dot in this terminal: the API, the web UI, the agent and the schedules")
     commands.add_parser("open", help="open the web UI of the running daemon in your default browser, signed in")
     commands.add_parser("url", help="print the address of the web UI, with the sign-in token in it")
 
+
+def _add_service_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """``service``: keep the daemon running in the background as a launchd job."""
     service = commands.add_parser("service", help="keep the daemon running in the background (a launchd job)")
     service_commands = service.add_subparsers(dest="service_action", required=True)
     install = service_commands.add_parser(
@@ -817,6 +910,39 @@ def build_parser() -> argparse.ArgumentParser:
             "changed Dot's code asks for this, never for a launchd job of its own"
         ),
     )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dotx", description="Dot: an autonomous agent for your Mac.")
+    commands = parser.add_subparsers(dest="name", required=True)
+
+    _add_run_commands(commands)
+    _add_model_commands(commands)
+    _add_diagnostic_commands(commands)
+    _add_setup_command(commands)
+    _add_browser_commands(commands)
+    _add_desktop_commands(commands)
+    _add_memory_commands(commands)
+    _add_schedule_commands(commands)
+    _add_hooks_commands(commands)
+    _add_import_commands(commands)
+    _add_mcp_commands(commands)
+    _add_skills_commands(commands)
+    _add_playbooks_commands(commands)
+    _add_prune_command(commands)
+    _add_review_commands(commands)
+    _add_backup_commands(commands)
+    _add_scope_commands(commands)
+    _add_undo_command(commands)
+    _add_impossible_commands(commands)
+    _add_eval_commands(commands)
+    _add_stats_command(commands)
+    _add_autonomy_commands(commands)
+    _add_replay_commands(commands)
+    _add_perf_command(commands)
+    _add_bench_command(commands)
+    _add_daemon_commands(commands)
+    _add_service_commands(commands)
     return parser
 
 
@@ -846,66 +972,58 @@ def _stats_arguments(parser: argparse.ArgumentParser, raw: dict[str, object], vi
     return {**raw, "days": days}
 
 
+# Commands whose subparser writes ``<name>_action`` and dispatches as ``<name>-<action>``.
+_ACTION_FAMILIES: frozenset[str] = frozenset(
+    {
+        "auth",
+        "autonomy",
+        "backup",
+        "browser",
+        "desktop",
+        "eval",
+        "hooks",
+        "impossible",
+        "mcp",
+        "memory",
+        "playbooks",
+        "replay",
+        "review",
+        "schedule",
+        "scope",
+        "service",
+        "skills",
+    }
+)
+_ACTION_KEYS: frozenset[str] = frozenset(f"{family}_action" for family in _ACTION_FAMILIES)
+
+
+def _models_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Turn ``models_action`` into ``models-profile`` or ``models`` with its optional provider."""
+    cleaned: dict[str, object] = dict(raw)
+    models_action: object = cleaned.pop("models_action", None)
+    if cleaned.get("name") != "models":
+        return cleaned
+    if models_action == "profile":
+        return {**cleaned, "name": "models-profile"}
+    return {**cleaned, "provider": models_action}
+
+
+def _action_arguments(raw: dict[str, object]) -> dict[str, object]:
+    """Fold ``<family>_action`` into ``name`` as ``<family>-<action>`` for every subcommand family."""
+    cleaned: dict[str, object] = {key: value for key, value in raw.items() if key not in _ACTION_KEYS}
+    name: object = cleaned.get("name")
+    if isinstance(name, str) and name in _ACTION_FAMILIES:
+        action: object = raw.get(f"{name}_action")
+        return {**cleaned, "name": f"{name}-{action}"}
+    return cleaned
+
+
 def parse_command(parser: argparse.ArgumentParser, arguments: list[str]) -> Command:
     namespace: argparse.Namespace = parser.parse_args(arguments)
     raw: dict[str, object] = dict(vars(namespace))
-    action: object = raw.pop("auth_action", None)
-    browser_action: object = raw.pop("browser_action", None)
-    desktop_action: object = raw.pop("desktop_action", None)
-    memory_action: object = raw.pop("memory_action", None)
-    schedule_action: object = raw.pop("schedule_action", None)
-    hooks_action: object = raw.pop("hooks_action", None)
-    mcp_action: object = raw.pop("mcp_action", None)
-    skills_action: object = raw.pop("skills_action", None)
-    playbooks_action: object = raw.pop("playbooks_action", None)
-    service_action: object = raw.pop("service_action", None)
-    eval_action: object = raw.pop("eval_action", None)
-    backup_action: object = raw.pop("backup_action", None)
-    review_action: object = raw.pop("review_action", None)
-    scope_action: object = raw.pop("scope_action", None)
-    impossible_action: object = raw.pop("impossible_action", None)
-    models_action: object = raw.pop("models_action", None)
-    if raw["name"] == "models" and models_action == "profile":
-        raw["name"] = "models-profile"
-    elif raw["name"] == "models":
-        raw["provider"] = models_action
-    if raw["name"] == "auth":
-        raw["name"] = f"auth-{action}"
-    if raw["name"] == "browser":
-        raw["name"] = f"browser-{browser_action}"
-    if raw["name"] == "desktop":
-        raw["name"] = f"desktop-{desktop_action}"
-    if raw["name"] == "memory":
-        raw["name"] = f"memory-{memory_action}"
-    if raw["name"] == "schedule":
-        raw["name"] = f"schedule-{schedule_action}"
-    if raw["name"] == "hooks":
-        raw["name"] = f"hooks-{hooks_action}"
-    if raw["name"] == "mcp":
-        raw["name"] = f"mcp-{mcp_action}"
-    if raw["name"] == "skills":
-        raw["name"] = f"skills-{skills_action}"
-    if raw["name"] == "playbooks":
-        raw["name"] = f"playbooks-{playbooks_action}"
-    if raw["name"] == "service":
-        raw["name"] = f"service-{service_action}"
-    if raw["name"] == "eval":
-        raw["name"] = f"eval-{eval_action}"
-    if raw["name"] == "scope":
-        raw["name"] = f"scope-{scope_action}"
-    if raw["name"] == "impossible":
-        raw["name"] = f"impossible-{impossible_action}"
-    if raw["name"] == "backup":
-        raw["name"] = f"backup-{backup_action}"
-    if raw["name"] == "review":
-        raw["name"] = f"review-{review_action}"
+    raw = _models_arguments(raw)
+    raw = _action_arguments(raw)
     raw = _stats_arguments(parser, raw, raw.pop("view", None))
-    autonomy_action: object = raw.pop("autonomy_action", None)
-    if raw["name"] == "autonomy":
-        raw["name"] = f"autonomy-{autonomy_action}"
-    replay_action: object = raw.pop("replay_action", None)
-    if raw["name"] == "replay":
-        raw["name"] = f"replay-{replay_action}"
     try:
         return COMMAND_ADAPTER.validate_python(raw)
     except ValidationError as exc:

@@ -4,9 +4,10 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 
 from dotagent.claude_code.models import fast_model
-from dotagent.config import AppConfig, CustomProviderConfig
+from dotagent.config import AppConfig, CustomProviderConfig, OllamaConfig, OpenAIConfig, ProvidersConfig
 from dotagent.core.errors import (
     ConfigError,
     DotError,
@@ -18,6 +19,7 @@ from dotagent.core.errors import (
     ProviderRateLimitError,
     ProviderWindowError,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm import reach
@@ -199,6 +201,76 @@ def _first(moments: Sequence[float]) -> float | None:
     return moments[0] if moments else None
 
 
+@dataclass(frozen=True, slots=True)
+class _KeyedProviderSpec:
+    """The key variable and constructor of a built-in provider that takes one required API key."""
+
+    api_key_env: str
+    build: Callable[[str], ChatProvider]
+
+
+def _keyed_provider_spec(name: str, providers: ProvidersConfig) -> _KeyedProviderSpec | None:
+    """The key variable and builder for a single-key built-in provider, or ``None`` for any other name."""
+    match name:
+        case "opencode_go":
+            go = providers.opencode_go
+            return _KeyedProviderSpec(go.api_key_env, lambda key: OpenCodeGoProvider(go, key))
+        case "anthropic":
+            anthropic = providers.anthropic
+            return _KeyedProviderSpec(anthropic.api_key_env, lambda key: AnthropicProvider(anthropic, key))
+        case "openrouter":
+            openrouter = providers.openrouter
+            return _KeyedProviderSpec(openrouter.api_key_env, lambda key: OpenRouterProvider(openrouter, key))
+        case "google":
+            google = providers.google
+            return _KeyedProviderSpec(google.api_key_env, lambda key: GoogleProvider(google, key))
+        case _:
+            return None
+
+
+def _local_provider(name: str, providers: ProvidersConfig, login_env: Mapping[str, str]) -> ChatProvider | None:
+    """Build a built-in provider that needs no API key lookup, or ``None`` for any other name."""
+    match name:
+        case "antigravity":
+            return AntigravityProvider(providers.antigravity)
+        case "opencode":
+            return OpenCodeProvider(OpenCodeServer(providers.opencode, login_env), ToolBridge())
+        case "claude_code":
+            return ClaudeCodeProvider(providers.claude_code, login_env, ToolBridge())
+        case _:
+            return None
+
+
+async def _create_ollama(config: OllamaConfig) -> ChatProvider:
+    """Build the Ollama connector after reading its optional API key off the event loop."""
+    key: str | None = await asyncio.to_thread(optional_secret, config.api_key_env)
+    return OllamaProvider(config, key)
+
+
+async def _create_openai(config: OpenAIConfig) -> ChatProvider:
+    """Build the OpenAI connector after reading its required key and optional organization and project."""
+    api_key: str = await asyncio.to_thread(require_secret, config.api_key_env, "the openai provider")
+    organization: str | None = await asyncio.to_thread(optional_secret, config.organization_env)
+    project: str | None = await asyncio.to_thread(optional_secret, config.project_env)
+    return OpenAIProvider(config, api_key, organization, project)
+
+
+async def _create_keyed(name: str, spec: _KeyedProviderSpec) -> ChatProvider:
+    """Read the required API key for ``name`` off the event loop and build its connector."""
+    api_key: str = await asyncio.to_thread(require_secret, spec.api_key_env, f"the {name} provider")
+    return spec.build(api_key)
+
+
+async def _create_custom(name: str, custom: CustomProviderConfig) -> ChatProvider:
+    """Build a custom provider connector, reading its required API key when ``api_key_env`` is set."""
+    custom_key: str | None = (
+        None
+        if custom.api_key_env == ""
+        else await asyncio.to_thread(require_secret, custom.api_key_env, f"the {name} provider")
+    )
+    return CustomProvider(name, custom, custom_key)
+
+
 class ModelRouter:
     """Owns the provider connectors and sends each request to the one its model reference names. Every call it sends
     is measured and handed to ``recorder``.
@@ -278,48 +350,21 @@ class ModelRouter:
         return lock
 
     async def _create(self, name: str) -> ChatProvider:
-        match name:
-            case "ollama":
-                key: str | None = await asyncio.to_thread(optional_secret, self._config.providers.ollama.api_key_env)
-                return OllamaProvider(self._config.providers.ollama, key)
-            case "openai":
-                openai = self._config.providers.openai
-                api_key: str = await asyncio.to_thread(require_secret, openai.api_key_env, "the openai provider")
-                organization: str | None = await asyncio.to_thread(optional_secret, openai.organization_env)
-                project: str | None = await asyncio.to_thread(optional_secret, openai.project_env)
-                return OpenAIProvider(openai, api_key, organization, project)
-            case "opencode_go":
-                go = self._config.providers.opencode_go
-                go_key: str = await asyncio.to_thread(require_secret, go.api_key_env, "the opencode_go provider")
-                return OpenCodeGoProvider(go, go_key)
-            case "anthropic":
-                claude = self._config.providers.anthropic
-                claude_key: str = await asyncio.to_thread(require_secret, claude.api_key_env, "the anthropic provider")
-                return AnthropicProvider(claude, claude_key)
-            case "openrouter":
-                many = self._config.providers.openrouter
-                many_key: str = await asyncio.to_thread(require_secret, many.api_key_env, "the openrouter provider")
-                return OpenRouterProvider(many, many_key)
-            case "google":
-                gemini = self._config.providers.google
-                gemini_key: str = await asyncio.to_thread(require_secret, gemini.api_key_env, "the google provider")
-                return GoogleProvider(gemini, gemini_key)
-            case "antigravity":
-                return AntigravityProvider(self._config.providers.antigravity)
-            case "opencode":
-                return OpenCodeProvider(OpenCodeServer(self._config.providers.opencode, self._login_env), ToolBridge())
-            case "claude_code":
-                return ClaudeCodeProvider(self._config.providers.claude_code, self._login_env, ToolBridge())
-            case _:
-                custom: CustomProviderConfig | None = self._custom.get(name)
-                if custom is None:
-                    raise self._unknown(name)
-                custom_key: str | None = (
-                    None
-                    if custom.api_key_env == ""
-                    else await asyncio.to_thread(require_secret, custom.api_key_env, f"the {name} provider")
-                )
-                return CustomProvider(name, custom, custom_key)
+        providers: ProvidersConfig = self._config.providers
+        if name == "ollama":
+            return await _create_ollama(providers.ollama)
+        if name == "openai":
+            return await _create_openai(providers.openai)
+        keyed: _KeyedProviderSpec | None = _keyed_provider_spec(name, providers)
+        if keyed is not None:
+            return await _create_keyed(name, keyed)
+        local: ChatProvider | None = _local_provider(name, providers, self._login_env)
+        if local is not None:
+            return local
+        custom: CustomProviderConfig | None = self._custom.get(name)
+        if custom is None:
+            raise self._unknown(name)
+        return await _create_custom(name, custom)
 
     async def provider(self, name: str) -> ChatProvider:
         """The connector of the provider ``name``: the one in service, which every call takes without waiting for
@@ -431,6 +476,8 @@ class ModelRouter:
         async def timed(delta: StreamDelta) -> None:
             if not first and delta.kind != "reset":
                 first.append(time.monotonic() - started)
+                if origin.purpose == "step":
+                    mark_run(origin.run_id, PROVIDER_FIRST_TOKEN, model=ref.label)
             if delta.kind != "call":
                 await sink(delta)
 

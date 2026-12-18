@@ -47,7 +47,9 @@ class WatcherState(FrozenModel):
     with ``seen`` taking out what it handled), ``modified`` the ``Last-Modified`` GitHub's last answer carried (the next
     request is a conditional one). ``seen`` are the keys of what it handled, the oldest first; ``told`` and ``ran`` the
     times of its tells and of the runs it started within the last hour, which its limits count. ``last`` says in words
-    what its last look came to, and ``error`` why the last one failed (None when it did not)."""
+    what its last look came to, and ``error`` why the last one failed (None when it did not); ``told_error`` is whether
+    the owner was told of the failure that stands, so a cut look neither hides a real failure nor its recovery and a
+    tell that could not go out is tried again (item 3130)."""
 
     primed: bool = False
     since: float | None = None
@@ -59,6 +61,7 @@ class WatcherState(FrozenModel):
     next_look_at: float = 0.0
     error: str | None = None
     error_at: float | None = None
+    told_error: bool = False
     last: str = ""
 
 

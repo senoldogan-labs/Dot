@@ -40,7 +40,7 @@ from dotagent.policy.types import ActionInfo, Decision, Flag, Preset, Verdict
 from dotagent.store.models import RunMode
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
-from dotagent.tools.mcp import _lost, _rejection, build_mcp_tools, classify_mcp_call
+from dotagent.tools.mcp import _fenced_error, _lost, _rejection, _with_flags, build_mcp_tools, classify_mcp_call
 from dotagent.tools.mcp_result import MAX_IMAGES, fence_mcp, render_call_result
 from dotagent.tools.schema import flatten_json_schema
 
@@ -537,3 +537,47 @@ def test_mcp_error_rendering_masks_the_connection_address_and_arguments() -> Non
     for shown in (lost.text, rejected.text, diagnostic.model_dump_json(), str(logs[0]), bare):
         assert marker not in shown
         assert "Connection closed" in shown
+
+
+def test_extra_flags_extend_an_action_without_duplicates() -> None:
+    base: ActionInfo = classify_mcp_call(_tool("silent", None, None, None), {})
+    assert base.flags == ("destructive", "external_send")
+    assert _with_flags(base, ()) is base
+    merged: ActionInfo = _with_flags(base, ("external_send", "exfiltration", "external_send"))
+    assert merged.flags == ("destructive", "external_send", "exfiltration")
+
+
+def test_fenced_error_distinguishes_reraised_fenced_and_held_send_failures() -> None:
+    read_tool: McpTool = _tool("read", True, None, None)
+    send_tool: McpTool = _tool("send", False, False, False)
+    silent: McpRejected = McpRejected("rejected", {"server": "srv", "tool": "read", "error": " "})
+    assert _fenced_error(read_tool, silent, "n0nce") is None
+    timed_out: McpError = McpError("timed out", {"server": "srv", "tool": "read", "timeout_s": 5})
+    assert _fenced_error(read_tool, timed_out, "n0nce") is None
+
+    closed: McpError = McpError("closed", {"server": "srv", "stderr_tail": "server words"})
+    lost: tuple[ToolResult, bool] | None = _fenced_error(send_tool, closed, "n0nce")
+    assert lost is not None and lost[0].is_error and lost[0].untrusted and not lost[1]
+
+    capability_error: McpRejected = McpRejected(
+        "rejected",
+        {"server": "srv", "tool": "send", "code": -32000, "error": "need form", "capability": "Needs form."},
+    )
+    read_refused: tuple[ToolResult, bool] | None = _fenced_error(read_tool, capability_error, "n0nce")
+    send_refused: tuple[ToolResult, bool] | None = _fenced_error(send_tool, capability_error, "n0nce")
+    assert read_refused is not None and not read_refused[1]
+    assert send_refused is not None and send_refused[1] and "Needs form." in send_refused[0].text
+
+    declined: JsonObject = {"server": "srv", "tool": "send", "code": -32000, "error": "not confirmed"}
+    declined[ELICITATIONS_FIELD] = [
+        {
+            "server": "srv",
+            "tool": "send",
+            "message": "Send now?",
+            "fields": [],
+            "action": "decline",
+            "reason": "declined",
+        }
+    ]
+    held: tuple[ToolResult, bool] | None = _fenced_error(send_tool, McpRejected("rejected", declined), "n0nce")
+    assert held is not None and held[1]

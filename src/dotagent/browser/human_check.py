@@ -723,6 +723,111 @@ async def _read_after(
     return _with_crop(outcome, await _crop(page, shown.box, reading.viewport))
 
 
+def _no_check_outcome(reading: Reading, started: float) -> HumanCheckOutcome:
+    """Outcome when the first reading shows no check: unreadable if a frame failed, otherwise none."""
+    if reading.unreadable:
+        return _unreadable(None, started, ())
+    return HumanCheckOutcome(result="none", kind="", role="", box=None, text="", seconds=time.monotonic() - started)
+
+
+def _already_passed(front: Check, started: float) -> HumanCheckOutcome:
+    """Outcome when the check in front of the page already reports that it passed."""
+    return HumanCheckOutcome(
+        result="passed",
+        kind=front.kind,
+        role=front.role,
+        box=front.box,
+        text=front.text,
+        seconds=time.monotonic() - started,
+        note="the page already says it passed",
+    )
+
+
+def _wait_outcome(front: Check, waited: bool, started: float) -> HumanCheckOutcome:
+    """Outcome after waiting for a page's own checking screen to clear."""
+    return HumanCheckOutcome(
+        result="passed" if waited else "unfinished",
+        kind=front.kind,
+        role="wait",
+        box=front.box,
+        text=front.text,
+        seconds=time.monotonic() - started,
+        did=("waited for the page's own check to clear",),
+        note="the page went on" if waited else "the page is still checking",
+    )
+
+
+def _hold_outcome(check: Check, held: float, note: str, reading: Reading, started: float) -> HumanCheckOutcome:
+    """Outcome after a Press & Hold button was held and the page was polled."""
+    did: tuple[str, ...] = (f"held it {held:.1f} s at {check.box.words()}",)
+    if _passed(reading.checks) or _settled(reading):
+        return HumanCheckOutcome(
+            result="passed",
+            kind=check.kind,
+            role="hold",
+            box=check.box,
+            text=check.text,
+            seconds=time.monotonic() - started,
+            did=did,
+            note=note,
+        )
+    if reading.unreadable:
+        return _unreadable(check, started, did, note)
+    return HumanCheckOutcome(
+        result="unfinished",
+        kind=check.kind,
+        role="hold",
+        box=check.box,
+        text=check.text,
+        seconds=time.monotonic() - started,
+        did=did,
+        note=f"{note} and the check is still there",
+    )
+
+
+async def _click_check(
+    page: Page,
+    press: _Press,
+    timeout_s: float,
+    guard: PressGuard | None,
+    watched: set[Frame],
+    started: float,
+) -> HumanCheckOutcome:
+    """Weigh, click, and poll a checkbox or widget check after its press point is confirmed."""
+    point: tuple[float, float] = press.point
+    if guard is not None:
+        await guard(point[0], point[1])
+    await page.mouse.click(point[0], point[1])
+    pressed: str = f"pressed the check at {point[0]:.0f},{point[1]:.0f}"
+    return await _read_after(
+        page,
+        press.check,
+        await _poll(page, time.monotonic() + timeout_s, watched),
+        started,
+        (pressed,),
+        "it cleared",
+        "it did not clear",
+    )
+
+
+async def _press_check(
+    page: Page,
+    front: Check,
+    timeout_s: float,
+    guard: PressGuard | None,
+    watched: set[Frame],
+    started: float,
+) -> HumanCheckOutcome:
+    """Confirm a pressable check's position, then hold or click it and read the result."""
+    press, latest, why = await _confirm_press(page, front, watched)
+    if press is None:
+        return await _read_after(page, front, latest, started, (), why, why)
+    if front.role == "hold":
+        held, note, held_after = await _hold(page, press, timeout_s, guard, watched)
+        return _hold_outcome(press.check, held, note, held_after, started)
+    return await _click_check(page, press, timeout_s, guard, watched, started)
+
+
 async def pass_human_check(page: Page, timeout_s: float, guard: PressGuard | None = None) -> HumanCheckOutcome:
     """Find the human check in front of the page and pass the part of it a press can pass.
 
@@ -737,76 +842,13 @@ async def pass_human_check(page: Page, timeout_s: float, guard: PressGuard | Non
     reading: Reading = await find_checks(page, watched)
     front: Check | None = _front(reading.checks)
     if front is None:
-        if reading.unreadable:
-            return _unreadable(None, started, ())
-        return HumanCheckOutcome(result="none", kind="", role="", box=None, text="", seconds=time.monotonic() - started)
+        return _no_check_outcome(reading, started)
     if front.passed:
-        return HumanCheckOutcome(
-            result="passed",
-            kind=front.kind,
-            role=front.role,
-            box=front.box,
-            text=front.text,
-            seconds=time.monotonic() - started,
-            note="the page already says it passed",
-        )
+        return _already_passed(front, started)
     if front.role == "challenge":
         return _with_crop(_challenge(front, reading.checks, started), await _crop(page, front.box, reading.viewport))
     if front.role == "wait":
-        waited: bool = await wait_cleared(page, timeout_s)
-        return HumanCheckOutcome(
-            result="passed" if waited else "unfinished",
-            kind=front.kind,
-            role="wait",
-            box=front.box,
-            text=front.text,
-            seconds=time.monotonic() - started,
-            did=("waited for the page's own check to clear",),
-            note="the page went on" if waited else "the page is still checking",
-        )
+        return _wait_outcome(front, await wait_cleared(page, timeout_s), started)
     # A button to hold, a checkbox, or a widget whose inside could not be read: the page is read once more, and the
     # press goes to where the check stands now if it is the element under that pixel.
-    press, latest, why = await _confirm_press(page, front, watched)
-    if press is None:
-        return await _read_after(page, front, latest, started, (), why, why)
-    check: Check = press.check
-    if front.role == "hold":
-        held, note, held_after = await _hold(page, press, timeout_s, guard, watched)
-        did: tuple[str, ...] = (f"held it {held:.1f} s at {check.box.words()}",)
-        if _passed(held_after.checks) or _settled(held_after):
-            return HumanCheckOutcome(
-                result="passed",
-                kind=check.kind,
-                role="hold",
-                box=check.box,
-                text=check.text,
-                seconds=time.monotonic() - started,
-                did=did,
-                note=note,
-            )
-        if held_after.unreadable:
-            return _unreadable(check, started, did, note)
-        return HumanCheckOutcome(
-            result="unfinished",
-            kind=check.kind,
-            role="hold",
-            box=check.box,
-            text=check.text,
-            seconds=time.monotonic() - started,
-            did=did,
-            note=f"{note} and the check is still there",
-        )
-    point: tuple[float, float] = press.point
-    if guard is not None:
-        await guard(point[0], point[1])
-    await page.mouse.click(point[0], point[1])
-    pressed = f"pressed the check at {point[0]:.0f},{point[1]:.0f}"
-    return await _read_after(
-        page,
-        check,
-        await _poll(page, time.monotonic() + timeout_s, watched),
-        started,
-        (pressed,),
-        "it cleared",
-        "it did not clear",
-    )
+    return await _press_check(page, front, timeout_s, guard, watched, started)

@@ -673,53 +673,99 @@ def _listed_folder(root: Path) -> int:
         os.close(above)
 
 
+def _needs_parent_link_check(error: OSError) -> bool:
+    """Whether opening a listed path failed in a way that a symlinked parent explains."""
+    return isinstance(error, NotADirectoryError) or error.errno in (errno.ELOOP, errno.ENOTDIR)
+
+
+def _list_open_error(root: Path, error: OSError, *, root_is_link: bool, parent_is_link: bool) -> ToolExecutionError:
+    """Why ``list_dir`` could not open ``root``: missing, moved behind a link, a file, or another folder error."""
+    if isinstance(error, FileNotFoundError):
+        return ToolExecutionError("path does not exist", {"path": str(root)})
+    if root_is_link or (parent_is_link and error.errno in (errno.ELOOP, errno.ENOTDIR)):
+        return ToolExecutionError(_MOVED, {"path": str(root), "error": str(error)})
+    if isinstance(error, NotADirectoryError) and not parent_is_link:
+        return ToolExecutionError("path is not a directory", {"path": str(root)})
+    return ToolExecutionError(f"a folder on the path cannot be opened: {error.strerror}", {"path": str(root)})
+
+
+def _open_listed_root(root: Path) -> int:
+    """Open ``root`` for ``list_dir``, refusing any link on the way without following it. Blocking."""
+    try:
+        return _listed_folder(root)
+    except FileNotFoundError as exc:
+        raise _list_open_error(root, exc, root_is_link=False, parent_is_link=False) from exc
+    except OSError as exc:
+        root_is_link: bool = root.is_symlink()
+        check_parents: bool = not root_is_link and _needs_parent_link_check(exc)
+        parent_is_link: bool = any(parent.is_symlink() for parent in root.parents) if check_parents else False
+        raise _list_open_error(root, exc, root_is_link=root_is_link, parent_is_link=parent_is_link) from exc
+
+
+def _entry_order(is_dir: bool, name: str) -> tuple[bool, str]:
+    """Sort key placing directories before other entries, then case-insensitively by ``name``."""
+    return (not is_dir, name.lower())
+
+
+def _unreadable_line(level: int, reason: str | None) -> str:
+    """The listing line for a folder at ``level`` that could not be opened or read."""
+    return f"{'  ' * level}[unreadable: {reason}]"
+
+
+def _can_descend(name: str, level: int, depth: int) -> bool:
+    """Whether a subfolder named ``name`` at ``level`` is entered for a walk of ``depth``."""
+    return level + 1 < depth and name not in _SKIPPED_DIRS
+
+
+def _capped_listing(lines: list[str], limit: int) -> list[str]:
+    """``lines``, with the cap notice at the end when ``limit`` stopped the walk."""
+    if len(lines) < limit:
+        return list(lines)
+    return [*lines, f"[listing capped at {limit} entries]"]
+
+
+def _entry_lines(directory: int, entry: os.DirEntry[str], level: int, depth: int, count: int, limit: int) -> list[str]:
+    """The listing line for ``entry`` in ``directory`` and, when entered, the lines below it. Blocking."""
+    head: str = _entry_line(entry, "  " * level, directory)
+    if not _can_descend(entry.name, level, depth) or not entry.is_dir(follow_symlinks=False):
+        return [head]
+    try:
+        inner: int = os.open(entry.name, _LISTED, dir_fd=directory)
+    except OSError as exc:
+        return [head, _unreadable_line(level + 1, exc.strerror)]
+    try:
+        return [head, *_walk_directory(inner, level + 1, depth, count + 1, limit)]
+    finally:
+        os.close(inner)
+
+
+def _walk_directory(directory: int, level: int, depth: int, count: int, limit: int) -> list[str]:
+    """The lines listed under the open ``directory`` at ``level``, stopping once ``limit`` is reached. Blocking."""
+    try:
+        with os.scandir(directory) as listed:
+            entries: list[os.DirEntry[str]] = list(listed)
+    except OSError as exc:
+        return [_unreadable_line(level, exc.strerror)]
+    entries.sort(key=lambda entry: _entry_order(entry.is_dir(follow_symlinks=False), entry.name))
+    lines: list[str] = []
+    for entry in entries:
+        if count + len(lines) >= limit:
+            break
+        lines.extend(_entry_lines(directory, entry, level, depth, count + len(lines), limit))
+    return lines
+
+
 def _walk(root: Path, depth: int) -> list[str]:
     """The listing of the folder at the resolved ``root``, opened and walked with no link followed (item 681): a link a
     command of the run put on the way since the call was allowed is refused, and a link inside is listed, not
     entered. Blocking."""
+    limit: int = _LIST_LIMIT
+    folder: int = _open_listed_root(root)
     try:
-        folder: int = _listed_folder(root)
-    except FileNotFoundError as exc:
-        raise ToolExecutionError("path does not exist", {"path": str(root)}) from exc
-    except OSError as exc:
-        if root.is_symlink():
-            raise ToolExecutionError(_MOVED, {"path": str(root), "error": str(exc)}) from exc
-        if isinstance(exc, NotADirectoryError) and not any(parent.is_symlink() for parent in root.parents):
-            raise ToolExecutionError("path is not a directory", {"path": str(root)}) from exc
-        raise _not_opened(root, exc) from exc
-    lines: list[str] = []
-
-    def visit(directory: int, level: int) -> None:
-        indent: str = "  " * level
-        try:
-            with os.scandir(directory) as listed:
-                entries: list[os.DirEntry[str]] = list(listed)
-        except OSError as exc:
-            lines.append(f"{indent}[unreadable: {exc.strerror}]")
-            return
-        entries.sort(key=lambda entry: (not entry.is_dir(follow_symlinks=False), entry.name.lower()))
-        for entry in entries:
-            if len(lines) >= _LIST_LIMIT:
-                return
-            lines.append(_entry_line(entry, indent, directory))
-            if level + 1 < depth and entry.name not in _SKIPPED_DIRS and entry.is_dir(follow_symlinks=False):
-                try:
-                    inner: int = os.open(entry.name, _LISTED, dir_fd=directory)
-                except OSError as exc:
-                    lines.append(f"{indent}  [unreadable: {exc.strerror}]")
-                    continue
-                try:
-                    visit(inner, level + 1)
-                finally:
-                    os.close(inner)
-
-    try:
-        visit(folder, 0)
+        lines: list[str] = _walk_directory(folder, 0, depth, 0, limit)
     finally:
         os.close(folder)
-    if len(lines) >= _LIST_LIMIT:
-        lines.append(f"[listing capped at {_LIST_LIMIT} entries]")
-    return lines
+    return _capped_listing(lines, limit)
 
 
 def _list_dir_tool() -> RegisteredTool:
@@ -903,48 +949,69 @@ class SearchFilesArgs(ToolArgs):
     ignore_case: bool = Field(default=False, description="Case-insensitive match.")
 
 
-def _search_files_tool() -> RegisteredTool:
-    def target_of(args: SearchFilesArgs, ctx: ToolContext) -> Path:
-        return resolve_path(args.path, ctx) if args.path else ctx.workspace
+def _search_target(path: str | None, ctx: ToolContext) -> Path:
+    """The resolved directory or file a search walks: ``path`` when given, else ``ctx.workspace``."""
+    return resolve_path(path, ctx) if path else ctx.workspace
 
+
+def _search_rg_arguments(args: SearchFilesArgs, target: Path) -> list[str]:
+    """The ripgrep arguments for ``search_files`` on ``target``."""
+    options: list[str] = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"]
+    if args.ignore_case:
+        options.append("-i")
+    if args.glob:
+        options.extend(["-g", args.glob])
+    return [*options, "-e", args.pattern, "--", str(target)]
+
+
+def _search_matches_text(lines: list[str], *, capped: bool, unread: list[str] | None) -> str:
+    """The formatted match lines of ``search_files``, with any cap note and unreadable paths."""
+    cut: str = _cut_note("matches") if capped else ""
+    rendered: str = _capped(lines, "matches") + cut
+    if unread is None:
+        return rendered
+    return _with_unread(rendered if any(line.strip() for line in lines) else "No matches.", unread)
+
+
+def _search_rg_error(code: int | None, stderr: str, pattern: str, target: Path) -> ToolExecutionError | ToolInputError:
+    """The tool error for a failed ``search_files`` ripgrep exit once unreadable-path exits are ruled out."""
+    if code == _RG_ERROR and _missing(stderr, target):
+        return ToolExecutionError("path does not exist", {"path": str(target)})
+    if code == _RG_ERROR and (fault := _pattern_fault(stderr)) is not None:
+        # The model's pattern, not a failure of ripgrep's own (item 1988): told as an error of the call's input.
+        return ToolInputError(
+            f"The pattern has a regex syntax error ({fault}). search_files reads {_PATTERN_SYNTAX}.",
+            {"pattern": pattern},
+        )
+    return ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "pattern": pattern})
+
+
+def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspace: Path) -> ToolResult:
+    """Turn ripgrep's ``searched`` output into ``search_files``'s result or raise its tool error."""
+    if searched.code == 1:
+        return ok("No matches.")
+    unread: list[str] | None = _unread(searched.stderr) if searched.code == _RG_ERROR else None
+    if searched.code != 0 and unread is None:
+        raise _search_rg_error(searched.code, searched.stderr, pattern, target)
+    lines: list[str] = searched.stdout.splitlines()
+    found: ToolResult = ok(_search_matches_text(lines, capped=searched.capped, unread=unread))
+    # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
+    return mark_untrusted(found) if matches_third_party(lines, target, workspace) else found
+
+
+def _search_files_tool() -> RegisteredTool:
     def classify(args: SearchFilesArgs, ctx: ToolContext) -> ActionInfo:
-        return _read_action("search_files", target_of(args, ctx), ctx, "Search in")
+        return _read_action("search_files", _search_target(args.path, ctx), ctx, "Search in")
 
     async def run(args: SearchFilesArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        options: list[str] = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"]
-        if args.ignore_case:
-            options.append("-i")
-        if args.glob:
-            options.extend(["-g", args.glob])
+        target: Path = _search_target(args.path, ctx)
         searched: RgOutput = await run_rg(
-            [*options, "-e", args.pattern, "--", str(target_of(args, ctx))],
+            _search_rg_arguments(args, target),
             run_sandbox(ctx).search,
             ctx.workspace,
             ctx.runtime.shell_env,
         )
-        code, stdout, stderr = searched.code, searched.stdout, searched.stderr
-        if code == 1:
-            return ok("No matches.")
-        lines: list[str] = stdout.splitlines()
-        cut: str = _cut_note("matches") if searched.capped else ""
-        unread: list[str] | None = _unread(stderr) if code == _RG_ERROR else None
-        found: ToolResult
-        if unread is not None:
-            found = ok(_with_unread(_capped(lines, "matches") + cut if stdout.strip() != "" else "No matches.", unread))
-        elif code == _RG_ERROR and _missing(stderr, target_of(args, ctx)):
-            raise ToolExecutionError("path does not exist", {"path": str(target_of(args, ctx))})
-        elif code == _RG_ERROR and (fault := _pattern_fault(stderr)) is not None:
-            # The model's pattern, not a failure of ripgrep's own (item 1988): told as an error of the call's input.
-            raise ToolInputError(
-                f"The pattern has a regex syntax error ({fault}). search_files reads {_PATTERN_SYNTAX}.",
-                {"pattern": args.pattern},
-            )
-        elif code != 0:
-            raise ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "pattern": args.pattern})
-        else:
-            found = ok(_capped(lines, "matches") + cut)
-        # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
-        return mark_untrusted(found) if matches_third_party(lines, target_of(args, ctx), ctx.workspace) else found
+        return _search_files_result(searched, args.pattern, target, ctx.workspace)
 
     return make_path_tool(
         name="search_files",

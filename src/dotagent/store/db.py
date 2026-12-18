@@ -135,6 +135,7 @@ from dotagent.store.models import (
     ScheduleFiring,
     ScheduleOptions,
     ScheduleRecord,
+    SentClaim,
     SentMessage,
     ShownPage,
     StepRow,
@@ -471,6 +472,60 @@ _WRITES_DONE: str = (
     " AND json_extract(data, '$.tool') IN (?, ?) AND json_extract(data, '$.ok') = 1"
 )
 
+type _ChatFile = tuple[float, str, Literal["attachment", "made"], str, str, str | None]
+
+
+def _completed_writes(rows: Sequence[aiosqlite.Row]) -> dict[tuple[str, str], float]:
+    """The time each succeeded write in ``rows`` finished, keyed by ``(run_id, call_id)``."""
+    return {(str(row["run_id"]), str(row["call_id"])): float(row["ts"]) for row in rows}
+
+
+def _matching_chat_files(
+    attached: Sequence[aiosqlite.Row],
+    calls: Sequence[aiosqlite.Row],
+    done: dict[tuple[str, str], float],
+    terms: Sequence[str],
+) -> list[_ChatFile]:
+    """The attached and written files whose name is not empty and whose folded path holds every word of ``terms``,
+    newest first; a write is kept once ``done`` holds its result's time."""
+    files: list[_ChatFile] = [
+        (
+            float(row["ts"]),
+            str(row["run_id"]),
+            "attachment",
+            str(row["name"] or ""),
+            str(row["name"] or ""),
+            str(row["attachment_id"] or "") or None,
+        )
+        for row in attached
+    ]
+    for row in calls:
+        at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
+        if at is not None:
+            path: str = str(row["path"])
+            files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
+    files.sort(key=lambda file: file[0], reverse=True)
+    return [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
+
+
+def _chat_file_hits(matching: Sequence[_ChatFile], roots: dict[str, tuple[str, str]], limit: int) -> list[FileHit]:
+    """At most ``limit`` file hits from ``matching`` (already newest first), each under the chat of its run's root in
+    ``roots`` and once per ``(thread_id, kind, path)``; a file whose run has no root is left out."""
+    found: dict[tuple[str, str, str], FileHit] = {}
+    for at, run_id, kind, name, path, attachment_id in matching:
+        root: tuple[str, str] | None = roots.get(run_id)
+        if root is None:
+            continue
+        key: tuple[str, str, str] = (root[1], kind, path)
+        if key in found:
+            continue
+        found[key] = FileHit(
+            thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
+        )
+        if len(found) >= limit:
+            break
+    return list(found.values())
+
 
 def _prepare_dirs(database: Path, image_dir: Path) -> None:
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -741,6 +796,92 @@ def _family_of(seed: str) -> str:
     return (
         f"WITH RECURSIVE family(id) AS ({seed}"
         " UNION SELECT runs.id FROM runs JOIN family ON runs.parent_run_id = family.id)"
+    )
+
+
+def _check_rewind_run(run_id: str, run: RunRecord, rewound_at: object) -> JsonObject:
+    """Refuse a run that cannot start a rewind and return the error context for the rest of the unit."""
+    context: JsonObject = {"run_id": run_id, "thread_id": run.thread_id}
+    if run.parent_run_id is not None:
+        raise InvalidValueError("a helper's run has no message of the owner's to go back to", context)
+    if not run.rewindable:
+        raise InvalidValueError(
+            "this message was sent before Dot kept the place of each message in its chat, so the chat cannot be"
+            " rewound to it",
+            context,
+        )
+    if rewound_at is not None:
+        raise RunConflict("the chat was rewound to before this message already", context)
+    return context
+
+
+def _rewind_ids(rewound: Sequence[RunRecord], expected: Sequence[str], context: JsonObject) -> tuple[str, ...]:
+    """The ids of ``rewound`` when they match ``expected``; ``RunConflict`` when the chat changed meanwhile."""
+    found_ids: list[str] = [item.id for item in rewound]
+    if found_ids != list(expected):
+        planned: JsonArray = [*expected]
+        found: JsonArray = [*found_ids]
+        raise RunConflict(
+            "the chat changed while it was being rewound; try again",
+            {**context, "expected": planned, "found": found},
+        )
+    return tuple(found_ids)
+
+
+def _rewind_run_statements(ids: tuple[str, ...], now: float) -> tuple[tuple[str, tuple[object, ...]], ...]:
+    """The statements that mark ``ids`` rewound and expire the questions and unused permits of their families."""
+    marks: str = ",".join("?" * len(ids))
+    family: str = _family_of(f"SELECT id FROM runs WHERE id IN ({marks})")
+    return (
+        (f"UPDATE runs SET rewound_at = ? WHERE id IN ({marks})", (now, *ids)),
+        (
+            f"{family} UPDATE approvals SET status = 'expired', decided_at = ?, decided_by = 'system', note = ?"
+            " WHERE status = 'left' AND run_id IN (SELECT id FROM family)",
+            (*ids, now, "the chat was rewound to before the run that asked"),
+        ),
+        # The owner's yes to a step those runs kept goes with them, unused (item 483).
+        (
+            f"{family} UPDATE approvals SET permit_until = NULL WHERE status = 'approved' AND used_at IS NULL"
+            " AND permit_until IS NOT NULL AND run_id IN (SELECT id FROM family)",
+            ids,
+        ),
+    )
+
+
+def _rewind_history_statements(
+    thread_id: str,
+    version: int,
+    place: int,
+    now: float,
+    same_version: bool,
+    kept: int | None,
+    context: JsonObject,
+) -> tuple[tuple[str, tuple[object, ...]], ...]:
+    """The statements that cut or restore ``messages`` and trim ``message_archive`` to before ``(version, place)``."""
+    trim_archive: tuple[str, tuple[object, ...]] = (
+        "DELETE FROM message_archive WHERE thread_id = ? AND (version > ? OR (version = ? AND seq >= ?))",
+        (thread_id, version, version, place),
+    )
+    if same_version:
+        return (
+            ("DELETE FROM messages WHERE thread_id = ? AND seq >= ?", (thread_id, place)),
+            ("UPDATE threads SET updated_at = ? WHERE id = ?", (now, thread_id)),
+            trim_archive,
+        )
+    if kept is None or kept != place:
+        raise StoreError(
+            "the history kept aside for this message is not whole",
+            {**context, "version": version, "place": place, "kept": 0 if kept is None else kept},
+        )
+    return (
+        ("DELETE FROM messages WHERE thread_id = ?", (thread_id,)),
+        (
+            "INSERT INTO messages(thread_id, seq, body) SELECT thread_id, seq, body FROM message_archive"
+            " WHERE thread_id = ? AND version = ? AND seq < ?",
+            (thread_id, version, place),
+        ),
+        ("UPDATE threads SET history_version = history_version + 1, updated_at = ? WHERE id = ?", (now, thread_id)),
+        trim_archive,
     )
 
 
@@ -3896,49 +4037,27 @@ class Store:
         that a search costs the same on a store of years (item 2039: 24 s before on 2.4 million events, 0.1 s since)."""
         if not terms:
             return []
+        attached: list[aiosqlite.Row] = await self._recent_attached_files()
+        calls, done = await self._recent_write_calls()
+        matching: list[_ChatFile] = _matching_chat_files(attached, calls, done, terms)
+        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
+        return _chat_file_hits(matching, roots, limit)
+
+    async def _recent_attached_files(self) -> list[aiosqlite.Row]:
+        """The newest ``attachments`` and ``steer`` file rows within :data:`_FILE_ATTACHMENTS_READ` of each kind."""
         attached: list[aiosqlite.Row] = []
         for kind in ("attachments", "steer"):
             attached.extend(await self._all(_ATTACHED_FILES, (kind, _FILE_ATTACHMENTS_READ)))
+        return attached
+
+    async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], float]]:
+        """The newest write calls within :data:`_FILE_CALLS_READ` and the time each succeeded call finished."""
         calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ, *_WRITING_TOOLS))
-        done: dict[tuple[str, str], float] = {}
-        if calls:
-            since: float = min(float(row["ts"]) for row in calls)
-            for row in await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS)):
-                done[(str(row["run_id"]), str(row["call_id"]))] = float(row["ts"])
-        # (time, run, kind, name, path, attachment id), newest first; a write once its result said it did its job.
-        files: list[tuple[float, str, Literal["attachment", "made"], str, str, str | None]] = [
-            (
-                float(row["ts"]),
-                str(row["run_id"]),
-                "attachment",
-                str(row["name"] or ""),
-                str(row["name"] or ""),
-                str(row["attachment_id"] or "") or None,
-            )
-            for row in attached
-        ]
-        for row in calls:
-            at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
-            if at is not None:
-                path: str = str(row["path"])
-                files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
-        files.sort(key=lambda file: file[0], reverse=True)
-        matching = [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
-        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
-        found: dict[tuple[str, str, str], FileHit] = {}
-        for at, run_id, kind, name, path, attachment_id in matching:
-            root: tuple[str, str] | None = roots.get(run_id)
-            if root is None:
-                continue
-            key: tuple[str, str, str] = (root[1], kind, path)
-            if key in found:
-                continue
-            found[key] = FileHit(
-                thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
-            )
-            if len(found) >= limit:
-                break
-        return list(found.values())
+        if not calls:
+            return [], {}
+        since: float = min(float(row["ts"]) for row in calls)
+        rows: list[aiosqlite.Row] = await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS))
+        return calls, _completed_writes(rows)
 
     async def _run_roots(self, run_ids: set[str]) -> dict[str, tuple[str, str]]:
         """The run at the root of each run's line of helpers and its chat, ``(root id, thread id)`` by run id, read up
@@ -4019,114 +4138,69 @@ class Store:
         delegated run, for a run from before the places of messages were kept (``InvalidValueError``), for one a
         rewind took out already, while a run works on the chat and while messages wait in its queue
         (``RunConflict``)."""
+        return await self._unit(lambda: self._rewind_chat_in(run_id, expected))
 
-        async def statements() -> RewindCut:
-            row: aiosqlite.Row | None = await self._one("SELECT * FROM runs WHERE id = ?", (run_id,))
-            if row is None:
-                raise NotFoundError("run not found", {"run_id": run_id})
-            run: RunRecord = _run(row)
-            context: JsonObject = {"run_id": run_id, "thread_id": run.thread_id}
-            if run.parent_run_id is not None:
-                raise InvalidValueError("a helper's run has no message of the owner's to go back to", context)
-            if not run.rewindable:
-                raise InvalidValueError(
-                    "this message was sent before Dot kept the place of each message in its chat, so the chat cannot be"
-                    " rewound to it",
-                    context,
-                )
-            if row["rewound_at"] is not None:
-                raise RunConflict("the chat was rewound to before this message already", context)
-            await self._refuse_working_chats((run.thread_id,), "a chat cannot be rewound while a run works on it")
-            # An agent's chat holds the work sent to it (item 952), whose runs keep no place in its history: a rewind
-            # past one would cut its words and leave the run counted, read as the next work's history (the pre-push
-            # review), so a chat is not rewound to before work an agent did in it.
-            later_work: aiosqlite.Row | None = await self._one(
-                "SELECT COUNT(*) AS n FROM runs WHERE thread_id = ? AND parent_run_id IS NOT NULL AND source = ?"
-                " AND created_at >= ?",
-                (run.thread_id, TEAM_SOURCE, run.created_at),
+    async def _rewind_chat_in(self, run_id: str, expected: Sequence[str]) -> RewindCut:
+        """The statements of :meth:`rewind_chat`, in the caller's transaction."""
+        row: aiosqlite.Row | None = await self._one("SELECT * FROM runs WHERE id = ?", (run_id,))
+        if row is None:
+            raise NotFoundError("run not found", {"run_id": run_id})
+        run: RunRecord = _run(row)
+        context: JsonObject = _check_rewind_run(run_id, run, row["rewound_at"])
+        await self._refuse_unrewindable_chat(run, context)
+        rewound: tuple[RunRecord, ...] = tuple(_run(item) for item in await self._all(_RUNS_FROM, (run_id, run_id)))
+        ids: tuple[str, ...] = _rewind_ids(rewound, expected, context)
+        now: float = time.time()
+        for sql, params in _rewind_run_statements(ids, now):
+            await self._db.execute(sql, params)
+        await self._rewind_history(run.thread_id, int(row["history_version"]), int(row["history_seq"]), now, context)
+        back: aiosqlite.Row | None = await self._one(
+            "SELECT id FROM runs WHERE thread_id = ? AND parent_run_id IS NULL AND rewound_at IS NULL"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (run.thread_id,),
+        )
+        return RewindCut(thread_id=run.thread_id, rewound=rewound, back_to=None if back is None else str(back["id"]))
+
+    async def _refuse_unrewindable_chat(self, run: RunRecord, context: JsonObject) -> None:
+        """Refuse rewinding ``run.thread_id`` while a run works on it, after agent work, or with queued messages."""
+        await self._refuse_working_chats((run.thread_id,), "a chat cannot be rewound while a run works on it")
+        # An agent's chat holds the work sent to it (item 952), whose runs keep no place in its history: a rewind
+        # past one would cut its words and leave the run counted, read as the next work's history (the pre-push
+        # review), so a chat is not rewound to before work an agent did in it.
+        later_work: aiosqlite.Row | None = await self._one(
+            "SELECT COUNT(*) AS n FROM runs WHERE thread_id = ? AND parent_run_id IS NOT NULL AND source = ?"
+            " AND created_at >= ?",
+            (run.thread_id, TEAM_SOURCE, run.created_at),
+        )
+        if later_work is not None and int(later_work["n"]) > 0:
+            raise InvalidValueError(
+                "an agent worked in this chat after this message: it cannot be rewound to before that work",
+                {**context, "runs": int(later_work["n"])},
             )
-            if later_work is not None and int(later_work["n"]) > 0:
-                raise InvalidValueError(
-                    "an agent worked in this chat after this message: it cannot be rewound to before that work",
-                    {**context, "runs": int(later_work["n"])},
-                )
-            queued: aiosqlite.Row | None = await self._one(
-                "SELECT COUNT(*) AS n FROM queued_messages WHERE thread_id = ?", (run.thread_id,)
-            )
-            if queued is not None and int(queued["n"]) > 0:
-                raise RunConflict(
-                    "messages wait in the chat's queue: send them or take them out before rewinding it",
-                    {**context, "queued": int(queued["n"])},
-                )
-            rewound: tuple[RunRecord, ...] = tuple(_run(item) for item in await self._all(_RUNS_FROM, (run_id, run_id)))
-            if [item.id for item in rewound] != list(expected):
-                planned: JsonArray = [*expected]
-                found: JsonArray = [item.id for item in rewound]
-                raise RunConflict(
-                    "the chat changed while it was being rewound; try again",
-                    {**context, "expected": planned, "found": found},
-                )
-            now: float = time.time()
-            ids: tuple[str, ...] = tuple(item.id for item in rewound)
-            marks: str = ",".join("?" * len(ids))
-            await self._db.execute(f"UPDATE runs SET rewound_at = ? WHERE id IN ({marks})", (now, *ids))
-            await self._db.execute(
-                _family_of(f"SELECT id FROM runs WHERE id IN ({marks})")
-                + " UPDATE approvals SET status = 'expired', decided_at = ?, decided_by = 'system', note = ?"
-                " WHERE status = 'left' AND run_id IN (SELECT id FROM family)",
-                (*ids, now, "the chat was rewound to before the run that asked"),
-            )
-            # The owner's yes to a step those runs kept goes with them, unused (item 483).
-            await self._db.execute(
-                _family_of(f"SELECT id FROM runs WHERE id IN ({marks})")
-                + " UPDATE approvals SET permit_until = NULL WHERE status = 'approved' AND used_at IS NULL"
-                " AND permit_until IS NOT NULL AND run_id IN (SELECT id FROM family)",
-                ids,
-            )
-            version: int = int(row["history_version"])
-            place: int = int(row["history_seq"])
-            thread: aiosqlite.Row | None = await self._one(
-                "SELECT history_version FROM threads WHERE id = ?", (run.thread_id,)
-            )
-            if thread is None:
-                raise NotFoundError("thread not found", context)
-            if int(thread["history_version"]) == version:
-                await self._db.execute("DELETE FROM messages WHERE thread_id = ? AND seq >= ?", (run.thread_id, place))
-                await self._db.execute("UPDATE threads SET updated_at = ? WHERE id = ?", (now, run.thread_id))
-            else:
-                kept: aiosqlite.Row | None = await self._one(
-                    "SELECT COUNT(*) AS n FROM message_archive WHERE thread_id = ? AND version = ? AND seq < ?",
-                    (run.thread_id, version, place),
-                )
-                if kept is None or int(kept["n"]) != place:
-                    raise StoreError(
-                        "the history kept aside for this message is not whole",
-                        {**context, "version": version, "place": place, "kept": 0 if kept is None else int(kept["n"])},
-                    )
-                await self._db.execute("DELETE FROM messages WHERE thread_id = ?", (run.thread_id,))
-                await self._db.execute(
-                    "INSERT INTO messages(thread_id, seq, body) SELECT thread_id, seq, body FROM message_archive"
-                    " WHERE thread_id = ? AND version = ? AND seq < ?",
-                    (run.thread_id, version, place),
-                )
-                await self._db.execute(
-                    "UPDATE threads SET history_version = history_version + 1, updated_at = ? WHERE id = ?",
-                    (now, run.thread_id),
-                )
-            await self._db.execute(
-                "DELETE FROM message_archive WHERE thread_id = ? AND (version > ? OR (version = ? AND seq >= ?))",
-                (run.thread_id, version, version, place),
-            )
-            back: aiosqlite.Row | None = await self._one(
-                "SELECT id FROM runs WHERE thread_id = ? AND parent_run_id IS NULL AND rewound_at IS NULL"
-                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (run.thread_id,),
-            )
-            return RewindCut(
-                thread_id=run.thread_id, rewound=rewound, back_to=None if back is None else str(back["id"])
+        queued: aiosqlite.Row | None = await self._one(
+            "SELECT COUNT(*) AS n FROM queued_messages WHERE thread_id = ?", (run.thread_id,)
+        )
+        if queued is not None and int(queued["n"]) > 0:
+            raise RunConflict(
+                "messages wait in the chat's queue: send them or take them out before rewinding it",
+                {**context, "queued": int(queued["n"])},
             )
 
-        return await self._unit(statements)
+    async def _rewind_history(self, thread_id: str, version: int, place: int, now: float, context: JsonObject) -> None:
+        """Cut or restore ``thread_id``'s stored messages to before ``(version, place)`` and trim its archive."""
+        thread: aiosqlite.Row | None = await self._one("SELECT history_version FROM threads WHERE id = ?", (thread_id,))
+        if thread is None:
+            raise NotFoundError("thread not found", context)
+        same_version: bool = int(thread["history_version"]) == version
+        kept: int | None = None
+        if not same_version:
+            archived: aiosqlite.Row | None = await self._one(
+                "SELECT COUNT(*) AS n FROM message_archive WHERE thread_id = ? AND version = ? AND seq < ?",
+                (thread_id, version, place),
+            )
+            kept = None if archived is None else int(archived["n"])
+        for sql, params in _rewind_history_statements(thread_id, version, place, now, same_version, kept, context):
+            await self._db.execute(sql, params)
 
     async def save_images(self, images: Sequence[ImageData]) -> list[str]:
         """Write images to the screenshot directory (idempotent) and return their file names."""
@@ -4153,6 +4227,8 @@ class Store:
         follows_reaction: ReactionName | None = None,
         hops: int = 0,
         owner_words: tuple[OwnerWord, ...] = (),
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """A new queued run; ``owner`` is the process that drives it (:mod:`dotagent.agent.owners`),
         ``follows_reaction`` the reaction it follows up (item 844), ``hops`` how many hand-offs between agents it is
@@ -4187,10 +4263,7 @@ class Store:
         )
         # ``ending`` occupies the chat too: a run whose end is not stored yet is not a free chat.
         working: tuple[RunStatus, ...] = tuple(sorted(OCCUPIED_STATUSES))
-        # Where the run's first message goes in the chat's history (item 282): the history's version and the place after
-        # its last message. Nothing comes in between, as a chat has one run at work at a time and a run stores all it
-        # says before it stops working. A delegated run has none: a helper works in a chat of its own, and an agent's
-        # chat, which its work goes on in (item 952), is not rewound past that work (:meth:`rewind_chat`).
+        # The next place in the chat's history; delegated runs have none (items 282, 952).
         place: str = (
             "NULL, NULL"
             if parent_run_id is not None
@@ -4278,7 +4351,7 @@ class Store:
                 f" p.team_id = substr(excluded.key, {len(TEAM_MAIN_CHAT_KEY) + 1}))",
                 (TEAM_MAIN_CHAT_KEY, thread_id, record.id),
             )
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id if inserted is not None else None)
         if inserted is None:
             rows = await self._all(
                 f"SELECT id FROM runs WHERE thread_id = ?{'' if shared else ' AND parent_run_id IS NULL'}"
@@ -4734,10 +4807,12 @@ class Store:
 
     async def settled_sent_target(self, key: str, kept_after: float) -> str | None:
         """Read a settled receipt without claiming, refreshing or re-sending a message."""
-        row: aiosqlite.Row | None = await self._one(
-            "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
-        )
-        return None if row is None or row["target"] is None else str(row["target"])
+        # A receipt is an acknowledgement: never expose an uncommitted target on this shared connection.
+        async with self._write_lock:
+            row: aiosqlite.Row | None = await self._one(
+                "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
+            )
+            return None if row is None or row["target"] is None else str(row["target"])
 
     async def claim_sent(self, key: str, now: float, stale_before: float, forget_before: float) -> SentMessage | None:
         """Take the key of a message the pages send for this sending, in one write: ``None`` when it is taken, else
@@ -4806,17 +4881,37 @@ class Store:
         )
         return [str(row["data"]) for row in rows]
 
-    @_writing
-    async def settle_sent(self, key: str, target: str) -> None:
-        """Keep what the message of ``key`` came to: the run it started or steered, or the queued message it became."""
-        await self._db.execute("UPDATE sent_messages SET target = ? WHERE key = ?", (target, key))
+    async def _admit_sent(self, claim: SentClaim | None, target: str | None) -> None:
+        """Inside the admission transaction: never commit a run or message under someone else's claim."""
+        if claim is None or target is None:
+            return
+        cursor = await self._db.execute(
+            "UPDATE sent_messages SET target = ? WHERE key = ? AND sent_at = ? AND (target IS NULL OR target = ?)",
+            (target, claim.key, claim.sent_at, target),
+        )
+        if cursor.rowcount != 1:
+            raise RunConflict("the message is no longer claimed by this sender", {})
+
+    async def _commit_admission(self, claim: SentClaim | None, target: str | None) -> None:
+        await self._admit_sent(claim, target)
         await self._db.commit()
 
     @_writing
-    async def release_sent(self, key: str) -> None:
-        """Let the key of a message whose sending failed go, so that sending it again is tried anew."""
-        await self._db.execute("DELETE FROM sent_messages WHERE key = ? AND target IS NULL", (key,))
+    async def settle_sent(self, claim: SentClaim, target: str) -> None:
+        """Keep a result that was not already recorded by the run or queue insertion."""
+        await self._commit_admission(claim, target)
+
+    @_writing
+    async def release_sent(self, claim: SentClaim) -> str | None:
+        """Release only this attempt if unadmitted. An accepted target survives and identifies a later failure."""
+        await self._db.execute(
+            "DELETE FROM sent_messages WHERE key = ? AND sent_at = ? AND target IS NULL", (claim.key, claim.sent_at)
+        )
+        row = await self._one(
+            "SELECT target FROM sent_messages WHERE key = ? AND sent_at = ?", (claim.key, claim.sent_at)
+        )
         await self._db.commit()
+        return None if row is None else str(row["target"])
 
     @_writing
     async def mark_interrupted_runs(self, gone: Sequence[str]) -> int:
@@ -6858,6 +6953,7 @@ class Store:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue; ``follow_up`` is what it follows up when a reaction made it (item
         586)."""
@@ -6885,7 +6981,7 @@ class Store:
             mode_audit=mode_audit,
         )
         await self._insert_queued(record)
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id)
         return record
 
     @_writing
@@ -8662,11 +8758,16 @@ class Store:
         for row in rows:
             record: ScheduleRecord = _schedule(row)
             if command_unreadable(record):
-                await self._db.execute(
+                cursor = await self._db.execute(
                     "UPDATE schedules SET enabled = 0, next_run_at = NULL"
                     " WHERE id = ? AND command IS ? AND enabled = 1 AND next_run_at IS ?",
                     (record.id, row["command"], row["next_run_at"]),
                 )
+                if cursor.rowcount:
+                    # Its due slot and every later one do not run: named, never silently (item 3252).
+                    log.warning(
+                        "schedule_switched_off_unreadable_command", schedule_id=record.id, due_at=row["next_run_at"]
+                    )
             else:
                 due.append(record)
         await self._db.commit()

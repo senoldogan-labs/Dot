@@ -59,6 +59,73 @@ _INDEPENDENT_ACTIONS: frozenset[str] = frozenset({"fill", "type", "insert", "hov
 PAGE_UNCHANGED: str = "but the page did not change"
 
 
+def _check_input_fields(action: StepAction, *, ref: str | None, text: str | None, key: str | None) -> None:
+    """Require ref, text and key fields for the actions that read them."""
+    if action in WRITING_ACTIONS and ref is None:
+        raise ValueError(
+            f"{action} needs a ref: the ref of the field to write in, from browser_find (for example 'textbox') "
+            "or the snapshot, a field inside a frame too; a click_at gives the steps after it no field"
+        )
+    if action in _REF_ACTIONS and ref is None:
+        raise ValueError(f"{action} needs a ref")
+    if action in _TEXT_ACTIONS and text is None:
+        raise ValueError(f"{action} needs text")
+    if action in ("type", "insert") and text == "":
+        raise ValueError(f"{action} needs text that is not empty; fill with an empty text clears a field")
+    if action == "press" and key is None:
+        raise ValueError("press needs a key")
+
+
+def _check_pointer_fields(
+    action: StepAction,
+    *,
+    ref: str | None,
+    to_ref: str | None,
+    x: float | None,
+    y: float | None,
+    to_x: float | None,
+    to_y: float | None,
+) -> None:
+    """Require coordinate and drag-target fields for pointer and drag actions."""
+    if action == "click_at" and (x is None or y is None or ref is not None):
+        raise ValueError("click_at needs x and y and no ref")
+    has_drag_points: bool = x is not None and y is not None and to_x is not None and to_y is not None
+    if action == "drag_at" and (not has_drag_points or ref is not None or to_ref is not None):
+        raise ValueError("drag_at needs x, y, to_x and to_y and no refs")
+    if action == "drag" and to_ref is None:
+        raise ValueError("drag needs a to_ref")
+
+
+def _check_unused_fields(
+    action: StepAction,
+    *,
+    ref: str | None,
+    to_ref: str | None,
+    text: str | None,
+    key: str | None,
+    x: float | None,
+    y: float | None,
+    to_x: float | None,
+    to_y: float | None,
+) -> None:
+    """Reject optional fields that the step's action does not read."""
+    unused: list[str] = []
+    if text is not None and action not in _TEXT_ACTIONS:
+        unused.append("text")
+    if key is not None and action != "press":
+        unused.append("key")
+    if (x is not None or y is not None) and action not in ("click_at", "drag_at"):
+        unused.append("x/y")
+    if (to_x is not None or to_y is not None) and action != "drag_at":
+        unused.append("to_x/to_y")
+    if ref is not None and action not in _REF_ACTIONS and action != "press":
+        unused.append("ref")
+    if to_ref is not None and action != "drag":
+        unused.append("to_ref")
+    if unused:
+        raise ValueError(f"{action} does not use {', '.join(unused)}")
+
+
 class Step(BaseModel):
     # One browser step (no docstring: it would be the schema's description, which the model reads).
 
@@ -122,48 +189,27 @@ class Step(BaseModel):
 
     @model_validator(mode="after")
     def _check_fields(self) -> Self:
-        action: str = self.action
-        if action in WRITING_ACTIONS and self.ref is None:
-            raise ValueError(
-                f"{action} needs a ref: the ref of the field to write in, from browser_find (for example 'textbox') "
-                "or the snapshot, a field inside a frame too; a click_at gives the steps after it no field"
-            )
-        if action in _REF_ACTIONS and self.ref is None:
-            raise ValueError(f"{action} needs a ref")
-        if action in _TEXT_ACTIONS and self.text is None:
-            raise ValueError(f"{action} needs text")
-        if action in ("type", "insert") and self.text == "":
-            raise ValueError(f"{action} needs text that is not empty; fill with an empty text clears a field")
-        if action == "press" and self.key is None:
-            raise ValueError("press needs a key")
-        if action == "click_at" and (self.x is None or self.y is None or self.ref is not None):
-            raise ValueError("click_at needs x and y and no ref")
-        if action == "drag_at" and (
-            self.x is None
-            or self.y is None
-            or self.to_x is None
-            or self.to_y is None
-            or self.ref is not None
-            or self.to_ref is not None
-        ):
-            raise ValueError("drag_at needs x, y, to_x and to_y and no refs")
-        if action == "drag" and self.to_ref is None:
-            raise ValueError("drag needs a to_ref")
-        unused: list[str] = []
-        if self.text is not None and action not in _TEXT_ACTIONS:
-            unused.append("text")
-        if self.key is not None and action != "press":
-            unused.append("key")
-        if (self.x is not None or self.y is not None) and action not in ("click_at", "drag_at"):
-            unused.append("x/y")
-        if (self.to_x is not None or self.to_y is not None) and action != "drag_at":
-            unused.append("to_x/to_y")
-        if self.ref is not None and action not in _REF_ACTIONS and action != "press":
-            unused.append("ref")
-        if self.to_ref is not None and action != "drag":
-            unused.append("to_ref")
-        if unused:
-            raise ValueError(f"{action} does not use {', '.join(unused)}")
+        _check_input_fields(self.action, ref=self.ref, text=self.text, key=self.key)
+        _check_pointer_fields(
+            self.action,
+            ref=self.ref,
+            to_ref=self.to_ref,
+            x=self.x,
+            y=self.y,
+            to_x=self.to_x,
+            to_y=self.to_y,
+        )
+        _check_unused_fields(
+            self.action,
+            ref=self.ref,
+            to_ref=self.to_ref,
+            text=self.text,
+            key=self.key,
+            x=self.x,
+            y=self.y,
+            to_x=self.to_x,
+            to_y=self.to_y,
+        )
         return self
 
     def has_side_effects(self) -> bool:

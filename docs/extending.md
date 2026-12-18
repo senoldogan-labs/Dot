@@ -1,25 +1,8 @@
 # Apps, MCP servers, skills and plugins
 
-## Flight quotes in chat
-
-**Experimental (Deneysel).** See [Maturity](maturity.md).
-
-Ask Dot to find flights between airports for specific dates. `search_flights` sends airport codes, dates, the adult
-passenger count, cabin, requested checked bags and currency to the public [Kiwi.com MCP][kiwi-mcp]. The
-search supports one-way and return flights. It uses the same carousel in the web chat and DotNext for up to five
-matching quotes, lowest price first. Each card carries the party price and currency, departure route and local
-time, the baggage counts reported by Kiwi.com and the link to the offer. The carousel title shows when Dot received
-the quotes in UTC. Open the offer to check current prices, additional fees, baggage dimensions and fare change or
-cancellation terms. Kiwi.com's search payload does not break out fees or include fare terms.
-
-The search runs on demand and requires no API key. The carousel links to Kiwi.com for the next step. In-chat
-booking requires a payment approval gate that obtains the owner's explicit yes for each payment. For automated price alerts,
-use a source that authorizes recurring searches and reports comparable totals after fees. Hotel comparison needs
-API access for the selected provider or owner permission for the browser workflow.
-
-[kiwi-mcp]: https://github.com/alpic-ai/kiwi-mcp-server-public
-
 ## Settings › Plugins and Connectors
+
+**Experimental (Deneysel).** The unproven connectors below are labelled in [Maturity](maturity.md).
 
 **Plugins** and **Connectors** (items 278, 289, 316, 401, 542, 545 and 1336; before item 1336 the three tabs of
 a page called **Customize**) are pages of the settings, under **Connections** in their nav: **Plugins**, the gallery of the
@@ -36,6 +19,8 @@ name (Cloudflare, Supabase, MongoDB and Hugging Face), where that address opens 
 <a id="settings--plugins"></a>
 
 ## Settings › Plugins
+
+**Experimental (Deneysel).** See [Maturity](maturity.md).
 
 **Plugins** (item 542) is the gallery of the plugins Dot installs, after Qoder's page: a head that says what a plugin
 is, with the search (it reads the names, the publishers, the kinds and the names of the skills); **New & noteworthy**,
@@ -95,7 +80,8 @@ same asks as anything else the run does ([Safety](safety.md)).
 **Proposed for you** (items 710-712) stands at the top of Settings › Plugins. By default Dot checks for new plugins
 and updates on Mondays at 03:30 in `[scheduler] timezone`. Set `[scout] time` to a weekday and time such as
 `"Fri 03:30"` for a different weekly schedule, a time such as `"03:30"` for a daily look, or `"off"` to stop
-scheduled looks. Existing time settings still apply.
+scheduled looks. Existing time settings still apply. A scheduled look whose time passed while Dot was off is
+caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
 Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
 title shows the last look and its outcome. Proposals the review refused appear under the cards with the reason.
@@ -888,6 +874,8 @@ as a read, with no flag; any other counts as one that may change things (`destru
 
 ## Skills and plugins
 
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
 Use `dotx skills list` on your Mac to see the skills Dot reads and why a skill was left out.
 
 A skill is a folder of instructions for one kind of work, in the Agent Skills layout: `<name>/SKILL.md` with a YAML
@@ -1056,7 +1044,8 @@ What is read, from each app's own layout:
   ([Where things live on disk](https://docs.openclaw.ai/help/faq/where-things-live-on-disk),
   [Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)). Skills are `~/.openclaw/skills`,
   `<workspace>/skills` and `skills.load.extraDirs` when those directories are inside the home. Notes are the
-  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent), `memory/*.md`, `USER.md`,
+  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent, named as it is spelled
+  on disk), `memory/*.md`, `USER.md`,
   `SOUL.md`, `AGENTS.md` and `IDENTITY.md`. A state folder moved with `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH` or
   `--profile` is not read, nor the skills of `~/.agents/skills` that other apps share.
 - **Hermes.** `~/.hermes/config.yaml` holds `mcp_servers` (`command`, `args` and `env`, or `url` and `headers`;

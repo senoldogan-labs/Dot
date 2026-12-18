@@ -186,6 +186,7 @@ from dotagent.core.errors import (
     RunCancelled,
     RunHoldLapsed,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
@@ -876,6 +877,7 @@ class _Follow:
         return self.agent.runtime
 
     async def show(self, delta: StreamDelta) -> None:
+        mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
     async def emit(self, kind: str, data: JsonObject, persisted: bool) -> None:
@@ -957,102 +959,31 @@ class _Follow:
             return True
         config: AgentConfig = self.runtime.config.agent
         finished: FinishArgs | None = self.quiet.finished
-        if finished is None and record.used_tools and record.nudges < config.finish_nudges:
+        uncalled: RunOutcome | SendBack | None = _uncalled_finish(
+            finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
+        )
+        if isinstance(uncalled, SendBack):
             record.nudges += 1
-            await self.note(NO_TOOL_NOTE if self.last_text else EMPTY_NOTE)
+            await self.note(uncalled.note)
             return False
-        if finished is None and record.used_tools and not self.last_text:
-            # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
-            record.settled = RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+        if isinstance(uncalled, RunOutcome):
+            record.settled = uncalled
             return True
-        ended: RunOutcome = (
-            # The reply that ended the turn is the answer, not an earlier step's words (the pre-push review).
-            RunOutcome(status="done", result=self.last_text or self.answer, needs="")
-            if finished is None
-            else RunOutcome(
-                status="done" if finished.success else "failed",
-                result=finished.answer,
-                needs=finished.needs_from_user or "",
-                # The questions it named: a claim of success is not reached while they are pending (item 2502).
-                owner_questions=len(finished.questions or []),
-            )
-        )
-        if hands_back(ended, self.agent.run) and not self.agent.inbox.asks():
-            # A part not reached in whole goes back to the run that asked, said in the answer, as in Dot's own loop
-            # (item 2243): no plan reminder or goal check holds a finish that already says it did not get there. Before
-            # this, every finish was settled here and the hand-back in `_outcome` was never reached (item 2258).
-            record.settled = handed_back_end(ended)
+        ended: RunOutcome = _turn_outcome(finished, self.last_text, self.answer)
+        handed_back: RunOutcome | None = _hand_back_outcome(ended, self.agent.run, self.agent.inbox.asks())
+        if handed_back is not None:
+            record.settled = handed_back
             return True
-        plan: PlanPayload = await current_plan(self.agent)
-        unclosed: tuple[int, ...] = open_steps(plan.steps)
-        if unclosed and record.plan_reminders < config.stall_limit:
-            record.plan_reminders += 1
-            record.nudges = 0
-            await self.emit("plan_reminder", {"open_steps": list(unclosed)}, True)
-            await self.note(plan_note(unclosed))
-            return False
-        if unclosed and (self.checker is None or record.plan_handed):
-            steps: str = ", ".join(str(number) for number in unclosed)
-            stopped: str = stop_result(
-                f"finish was called while plan step(s) {steps} were still open",
-                record.ledger,
-                plan_lines(plan),
-            )
-            record.settled = RunOutcome(status="failed", result=stopped, needs="")
-            return True
-        # The record holds a finish with success to the acts it shows held (item 2096), as in Dot's own loop. A run told
-        # that its limit is reached is not sent back to look: it ends not verified at once.
-        recorded: RunOutcome | SendBack | None = evidence_end(
-            record.facts, ended, record.evidence_reminded or self.told is not None
-        )
-        if isinstance(recorded, SendBack):
-            record.evidence_reminded = True
-            record.nudges = 0
-            self.quiet.finished = None
-            await emit_evidence_reminder(self.agent, record.facts)
-            await self.note(recorded.note)
-            return False
-        if isinstance(recorded, RunOutcome):
-            if self.agent.inbox.asks():
-                # The owner sent something during this turn, such as the answer to a question the run left: the run
-                # reads it before it ends, as Dot's own loop does (the pre-push review).
-                return False
-            record.settled = recorded
-            return True
-        # An outcome the owner's request owes and the record does not show delivered (item 2581) sends the finish back
-        # once, with the same budget as the acts above, as in Dot's own loop; past the limit nothing sends it back, and
-        # the end is assessed where it is stored.
-        if (
-            ended.status == "done"
-            and not record.evidence_reminded
-            and self.told is None
-            and not waits_on_owner(ended.needs, ended.owner_questions)
-        ):
-            undelivered: tuple[OwedCheck, ...] = await missing_of(self.runtime.store, self.agent.run.id)
-            if undelivered:
-                record.evidence_reminded = True
-                record.nudges = 0
-                self.quiet.finished = None
-                await emit_outcome_reminder(self.runtime.bus, self.agent.run.id, undelivered)
-                await self.note(outcome_note(undelivered))
-                return False
-        if self.checker is None:
-            # Its inbox is drained as it arrives (_pump_inbox), so a hold could not wake on the answer (item 2888).
-            record.settled = await asked_owner_end(self.agent, ended, False)
-            return True
-        record.plan_handed = record.plan_handed or bool(unclosed)
-        settled: RunOutcome | SendBack = await check_goal(
-            self.agent, self.checker, record.history, record.goal, ended, record.sent_back, record.facts, False
-        )
-        if isinstance(settled, RunOutcome):
-            record.settled = settled
-            return True
-        record.sent_back += 1
-        record.nudges = 0
-        # What the finish said is what the check did not accept: the run's end is the next one's.
-        self.quiet.finished = None
-        await self.note(settled.note)
-        return False
+        unclosed, plan_settled = await _settle_plan(self, record, config.stall_limit)
+        if plan_settled is not None:
+            return plan_settled
+        verified: bool | None = await _settle_evidence(self, record, ended)
+        if verified is not None:
+            return verified
+        owed: bool | None = await _settle_owed(self, record, ended)
+        if owed is not None:
+            return owed
+        return await _settle_goal(self, record, ended, unclosed)
 
     async def seen(self, event: ClaudeEvent) -> bool:
         """Show ``event``; whether the run is over after it."""
@@ -1346,6 +1277,158 @@ class _Follow:
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
         await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.opened + self.added))
+
+
+def _uncalled_finish(
+    finished: FinishArgs | None, used_tools: bool, nudges: int, finish_nudges: int, last_text: str
+) -> RunOutcome | SendBack | None:
+    """What happens when a turn ended without calling ``finish`` after tool work (item 1694): a nudge while within
+    ``finish_nudges``, ``RESULT_EMPTY_REPLIES`` when empty replies ran out of nudges, or ``None`` when the reply
+    stands."""
+    if finished is not None or not used_tools:
+        return None
+    if nudges < finish_nudges:
+        return SendBack(note=NO_TOOL_NOTE if last_text else EMPTY_NOTE)
+    if not last_text:
+        # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
+        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+    return None
+
+
+def _turn_outcome(finished: FinishArgs | None, last_text: str, answer: str) -> RunOutcome:
+    """The candidate outcome of the turn that just ended: its ``finish`` call's status, answer, needs and question
+    count (item 2502), or ``done`` with the turn's reply (else the run's answer so far) when ``finish`` was not
+    called."""
+    if finished is None:
+        # The reply that ended the turn is the answer, not an earlier step's words (the pre-push review).
+        return RunOutcome(status="done", result=last_text or answer, needs="")
+    return RunOutcome(
+        status="done" if finished.success else "failed",
+        result=finished.answer,
+        needs=finished.needs_from_user or "",
+        # The questions it named: a claim of success is not reached while they are pending (item 2502).
+        owner_questions=len(finished.questions or []),
+    )
+
+
+def _hand_back_outcome(ended: RunOutcome, run: RunRecord, inbox_asks: bool) -> RunOutcome | None:
+    """The handed-back end of a child run whose ``finish`` did not succeed when nothing waits in its inbox (items 2243
+    and 2258): no plan reminder or goal check holds a finish that already says it did not get there."""
+    if hands_back(ended, run) and not inbox_asks:
+        return handed_back_end(ended)
+    return None
+
+
+def _open_plan_outcome(
+    plan: PlanPayload,
+    plan_reminders: int,
+    stall_limit: int,
+    has_checker: bool,
+    plan_handed: bool,
+    ledger: RunLedger,
+) -> tuple[tuple[int, ...], RunOutcome | SendBack | None]:
+    """The open step numbers of ``plan`` and what they do to the turn's end: send the model back while within
+    ``stall_limit``, fail the run when no goal check will read them (or already did), or let the goal check see them."""
+    unclosed: tuple[int, ...] = open_steps(plan.steps)
+    if not unclosed:
+        return (), None
+    if plan_reminders < stall_limit:
+        return unclosed, SendBack(note=plan_note(unclosed))
+    if not has_checker or plan_handed:
+        steps: str = ", ".join(str(number) for number in unclosed)
+        stopped: str = stop_result(
+            f"finish was called while plan step(s) {steps} were still open", ledger, plan_lines(plan)
+        )
+        return unclosed, RunOutcome(status="failed", result=stopped, needs="")
+    return unclosed, None
+
+
+def _checks_owed_outcomes(ended: RunOutcome, evidence_reminded: bool, told: LimitReached | None) -> bool:
+    """Whether a successful end still has its one reminder budget to check for owed outcomes (item 2581): ``done``, not
+    reminded yet, not past a run limit, and not waiting on the owner."""
+    return (
+        ended.status == "done"
+        and not evidence_reminded
+        and told is None
+        and not waits_on_owner(ended.needs, ended.owner_questions)
+    )
+
+
+async def _settle_plan(follow: _Follow, record: _Record, stall_limit: int) -> tuple[tuple[int, ...], bool | None]:
+    """Check the run's plan at the end of a turn: remind or fail when open steps hold the finish, else pass them on."""
+    plan: PlanPayload = await current_plan(follow.agent)
+    unclosed, decision = _open_plan_outcome(
+        plan, record.plan_reminders, stall_limit, follow.checker is not None, record.plan_handed, record.ledger
+    )
+    if isinstance(decision, SendBack):
+        record.plan_reminders += 1
+        record.nudges = 0
+        await follow.emit("plan_reminder", {"open_steps": list(unclosed)}, True)
+        await follow.note(decision.note)
+        return unclosed, False
+    if isinstance(decision, RunOutcome):
+        record.settled = decision
+        return unclosed, True
+    return unclosed, None
+
+
+async def _settle_evidence(follow: _Follow, record: _Record, ended: RunOutcome) -> bool | None:
+    """Hold a ``finish`` with success to the acts its record shows held (item 2096); ``None`` when none is open."""
+    # A run told that its limit is reached is not sent back to look: it ends not verified at once.
+    recorded: RunOutcome | SendBack | None = evidence_end(
+        record.facts, ended, record.evidence_reminded or follow.told is not None
+    )
+    if isinstance(recorded, SendBack):
+        record.evidence_reminded = True
+        record.nudges = 0
+        follow.quiet.finished = None
+        await emit_evidence_reminder(follow.agent, record.facts)
+        await follow.note(recorded.note)
+        return False
+    if isinstance(recorded, RunOutcome):
+        if follow.agent.inbox.asks():
+            # The owner sent something during this turn, such as the answer to a question the run left: the run reads
+            # it before it ends, as Dot's own loop does (the pre-push review).
+            return False
+        record.settled = recorded
+        return True
+    return None
+
+
+async def _settle_owed(follow: _Follow, record: _Record, ended: RunOutcome) -> bool | None:
+    """Send a ``done`` finish back once when an outcome the owner's request owes is still missing (item 2581)."""
+    if not _checks_owed_outcomes(ended, record.evidence_reminded, follow.told):
+        return None
+    undelivered: tuple[OwedCheck, ...] = await missing_of(follow.runtime.store, follow.agent.run.id)
+    if not undelivered:
+        return None
+    record.evidence_reminded = True
+    record.nudges = 0
+    follow.quiet.finished = None
+    await emit_outcome_reminder(follow.runtime.bus, follow.agent.run.id, undelivered)
+    await follow.note(outcome_note(undelivered))
+    return False
+
+
+async def _settle_goal(follow: _Follow, record: _Record, ended: RunOutcome, unclosed: tuple[int, ...]) -> bool:
+    """Settle the turn's end through ``asked_owner_end`` when goal mode is off, else through ``check_goal``."""
+    if follow.checker is None:
+        # Its inbox is drained as it arrives (_pump_inbox), so a hold could not wake on the answer (item 2888).
+        record.settled = await asked_owner_end(follow.agent, ended, False)
+        return True
+    record.plan_handed = record.plan_handed or bool(unclosed)
+    settled: RunOutcome | SendBack = await check_goal(
+        follow.agent, follow.checker, record.history, record.goal, ended, record.sent_back, record.facts, False
+    )
+    if isinstance(settled, RunOutcome):
+        record.settled = settled
+        return True
+    record.sent_back += 1
+    record.nudges = 0
+    # What the finish said is what the check did not accept: the run's end is the next one's.
+    follow.quiet.finished = None
+    await follow.note(settled.note)
+    return False
 
 
 def _images(files: tuple[StoredAttachment, ...], vision: bool) -> tuple[ImageData, ...]:
@@ -2044,19 +2127,154 @@ class _Cuts:
         return [_Pending(text=text, images=self.pictures, keep=False, own=False, chat=len(sent))]
 
 
+def starts_tainted(resumed: ChatSession | None, renewal: Renewal | None, own_words: bool) -> bool:
+    """Whether a run starts tainted from the chat's session: its renewal's seed holds untrusted content (item 2474), or
+    the session it resumes does (item 2434), and no word of the owner's starts this run (``own_words``)."""
+    if renewal is not None:
+        return renewal.tainted and not own_words
+    return resumes_tainted(resumed, own_words)
+
+
+def first_text(opening: str, earlier: list[Message], resumed: ChatSession | None, renewal: Renewal | None) -> str:
+    """The text of a run's first message to the program: its renewal's seed before ``opening`` (item 2474), or
+    ``opening`` with what the chat said since the resumed session last saw it (:func:`meanwhile`)."""
+    if renewal is not None:
+        return seeded(renewal.seed, opening)
+    return meanwhile(opening, earlier[0 if resumed is None else resumed.seen :])
+
+
+def kept_session(
+    follow: _Follow | None,
+    *,
+    shares_session: bool,
+    resumed: ChatSession | None,
+    summary: SessionSummary | None,
+    tainted: bool,
+    stopped: bool,
+) -> ChatSession | None:
+    """The :class:`ChatSession` a run that ended or stopped keeps for the chat's next run (item 2434), or ``None``
+    when the run does not share the chat's session, never took a message into a session, or ended cut short."""
+    if (
+        follow is None
+        or not shares_session
+        or not follow.session_id
+        or not follow.heard
+        or (not stopped and follow.finish in _CUT_SHORT)
+    ):
+        return None
+    seen: int = follow.heard if stopped else seen_with_answer(follow.heard, follow.opened + follow.added)
+    return ChatSession(
+        session_id=follow.session_id,
+        seen=seen,
+        stopped=stopped,
+        tainted=tainted,
+        tokens=session_size(follow.last_input, follow.steps, resumed),
+        summary=summary,
+    )
+
+
+def return_unread(queue: asyncio.Queue[_Item], inbox: asyncio.Queue[UserInput]) -> None:
+    """Put any :class:`UserInput` left in ``queue`` back into ``inbox`` ahead of what reached ``inbox`` meanwhile, so
+    messages the program never took in stay in the order they were sent (item 1076)."""
+    later: list[UserInput] = [inbox.get_nowait() for _ in range(inbox.qsize())]
+    while not queue.empty():
+        unread: _Item = queue.get_nowait()
+        if isinstance(unread, UserInput):
+            inbox.put_nowait(unread)
+    for sent_later in later:
+        inbox.put_nowait(sent_later)
+
+
+async def _emit_opening(agent: AgentRun) -> None:
+    """Emit the opening events of ``agent``'s run before its model is looked up: the run it resumes (item 1076) with
+    its plan (item 1693), and its attached files."""
+    runtime: Runtime = agent.runtime
+    run_id: str = agent.run.id
+    if agent.opening.resumed is not None:
+        await runtime.bus.emit(run_id, RESUMED_EVENT, resumed_event_data(agent.opening.resumed), True)
+        if agent.opening.resumed.plan.steps:
+            await runtime.bus.emit(run_id, PLAN_EVENT, plan_event_data(agent.opening.resumed.plan), True)
+    if agent.opening.files:
+        await runtime.bus.emit(run_id, ATTACHMENTS_EVENT, {"files": attachment_summary(agent.opening.files)}, True)
+
+
+async def _prepare_session(
+    agent: AgentRun,
+    renew_tokens: int,
+    earlier: list[Message],
+) -> tuple[ChatSession | None, ChatSession | None, Renewal | None]:
+    """Read the chat's kept session when ``agent``'s run shares it (not a helper, item 2475), renew it when it reached
+    ``renew_tokens`` (item 2474), and taint ``agent.gate`` when the session or renewal carries untrusted content."""
+    runtime: Runtime = agent.runtime
+    run: RunRecord = agent.run
+    shares: bool = run.parent_run_id is None
+    chat: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(run.thread_id)) if shares else None
+    renewal: Renewal | None = None
+    if chat is not None and renewal_due(chat, renew_tokens):
+        renewal = await renew(runtime, run.id, run.thread_id, chat, earlier)
+        await runtime.bus.emit(run.id, RENEWED_EVENT, renewal.event, True)
+        log.info("claude_code_session_renewed", run_id=run.id, session=chat.session_id, **renewal.event)
+    resumed: ChatSession | None = chat if renewal is None else None
+    if starts_tainted(resumed, renewal, owners_words(run)):
+        agent.gate.taint()
+    return chat, resumed, renewal
+
+
+async def _run_until_answer(
+    agent: AgentRun,
+    follow: _Follow,
+    cuts: _Cuts,
+    current: _Program,
+    first: _Pending,
+) -> tuple[str, bool]:
+    """Send ``first`` to ``current``, follow the program across continuations and session moves until it answers, and
+    clean up its pumps, unread messages, process group and permissions as the block ends."""
+    pumps: tuple[asyncio.Task[None], ...] = (
+        asyncio.create_task(_pump_inbox(agent.inbox, follow.queue), name="claude-code-inbox"),
+        asyncio.create_task(_pump_stop(agent.cancel, follow.queue), name="claude-code-stop"),
+    )
+    try:
+        outgoing: list[_Pending] = [first]
+        # A program that is cut goes on in place (item 1581): the same run, the same session, the same events.
+        while True:
+            try:
+                for one in outgoing:
+                    await follow.send(one)
+                answer: str = await follow.follow()
+                break
+            except _SessionFull as full:
+                # The session grew to the ceiling within the run (item 2634): it goes on in a new one.
+                current, outgoing = await cuts.move(full, current)
+            except ClaudeCodeError as error:
+                gone: tuple[_Program, list[_Pending]] | None = await cuts.after(error, current)
+                if gone is None:
+                    answer = follow.answer
+                    break
+                current, outgoing = gone
+        clean: bool = ended_clean(follow.over, follow.finish) and not cuts.at_finish
+        await _close_input(current.stdin)
+        if clean:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(_EXIT_WAIT_S):
+                    await current.process.wait()
+        return answer, clean
+    finally:
+        for task in (*pumps, *current.pumps):
+            task.cancel()
+        await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
+        return_unread(follow.queue, agent.inbox)
+        await asyncio.shield(_end_program(current.process))
+        current.tail.cancel()
+        await asyncio.gather(current.tail, return_exceptions=True)
+        await let_go(agent.runtime, agent.run.id, ())
+
+
 async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     """Run ``agent``'s run in Claude Code on the owner's plan (module docstring)."""
     started: float = time.monotonic()
     runtime: Runtime = agent.runtime
     run = agent.run
-    # A resumed run says which it goes on from, as Dot's own loop's does (item 1076): its page links that run.
-    if agent.opening.resumed is not None:
-        await runtime.bus.emit(run.id, RESUMED_EVENT, resumed_event_data(agent.opening.resumed), True)
-        # The plan of the run it resumes becomes this run's plan, as in Dot's own loop (item 1693).
-        if agent.opening.resumed.plan.steps:
-            await runtime.bus.emit(run.id, PLAN_EVENT, plan_event_data(agent.opening.resumed.plan), True)
-    if agent.opening.files:
-        await runtime.bus.emit(run.id, ATTACHMENTS_EVENT, {"files": attachment_summary(agent.opening.files)}, True)
+    await _emit_opening(agent)
     ref: ModelRef = parse_model_ref(run.model)
     provider: ClaudeCodeProvider = await _provider_of(runtime, ref)
     program: Path = await provider.program()
@@ -2076,24 +2294,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # own, told the chat's newest messages with its first one: it never resumes, keeps or lets go of the chat's session,
     # which holds the work of the runs before it (item 2475: a helper that resumed its agent's chat began at 332k).
     shares_session: bool = run.parent_run_id is None
-    chat: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(run.thread_id)) if shares_session else None
-    # A kept session that has grown long is started anew, told a note of the chat and its newest messages (item 2474);
-    # a note that cannot be written fails the run here, before anything of the chat changes.
-    renewal: Renewal | None = None
-    if chat is not None and renewal_due(chat, provider.config.renew_tokens):
-        renewal = await renew(runtime, run.id, run.thread_id, chat, earlier)
-        await runtime.bus.emit(run.id, RENEWED_EVENT, renewal.event, True)
-        log.info("claude_code_session_renewed", run_id=run.id, session=chat.session_id, **renewal.event)
-    # The session the run goes on in: the chat's kept one, unless it is renewed.
-    resumed: ChatSession | None = chat if renewal is None else None
-    if renewal is not None and renewal.tainted and not owners_words(run):
-        # The note and the newest messages hold what a tainted run read, and no word of the owner's starts this run: it
-        # starts as a run that resumes a tainted session does (item 2474).
-        agent.gate.taint()
-    elif resumes_tainted(resumed, owners_words(run)):
-        # The session holds what a tainted run read, and no word of the owner's starts this one (the pre-push review of
-        # item 2434): its steps are checked as those after untrusted content are.
-        agent.gate.taint()
+    chat, resumed, renewal = await _prepare_session(agent, provider.config.renew_tokens, earlier)
     # The notes the session the run goes on in heard, read from the messages it took in whole, as Dot's own loop reads
     # what its context carries (``handed_note_ids``); what the chat said on other models since comes cut short
     # (``meanwhile``), and a new session has heard none (the pre-push reviews of item 1055).
@@ -2189,10 +2390,6 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 opened=len(earlier) + 2,
             )
             following = follow
-            pumps: tuple[asyncio.Task[None], ...] = (
-                asyncio.create_task(_pump_inbox(agent.inbox, queue), name="claude-code-inbox"),
-                asyncio.create_task(_pump_stop(agent.cancel, queue), name="claude-code-stop"),
-            )
             opening: str = after_stop(f"{goal.content}\n\n{noted.content}", chat)
             cuts: _Cuts = _Cuts(
                 agent=agent,
@@ -2205,77 +2402,28 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 record=record,
                 summary=summary,
             )
-            clean: bool = False
-            try:
-                outgoing: list[_Pending] = [
-                    _Pending(
-                        text=meanwhile(opening, earlier[0 if resumed is None else resumed.seen :])
-                        if renewal is None
-                        else seeded(renewal.seed, opening),
-                        images=pictures,
-                        keep=True,
-                        own=False,
-                        chat=follow.opened,
-                    )
-                ]
-                # A program that is cut goes on in place (item 1581): the same run, the same session, the same events.
-                while True:
-                    try:
-                        for one in outgoing:
-                            await follow.send(one)
-                        answer: str = await follow.follow()
-                        break
-                    except _SessionFull as full:
-                        # The session grew to the ceiling within the run (item 2634): it goes on in a new one.
-                        current, outgoing = await cuts.move(full, current)
-                    except ClaudeCodeError as error:
-                        gone: tuple[_Program, list[_Pending]] | None = await cuts.after(error, current)
-                        if gone is None:
-                            answer = follow.answer
-                            break
-                        current, outgoing = gone
-                clean = ended_clean(follow.over, follow.finish) and not cuts.at_finish
-                await _close_input(current.stdin)
-                if clean:
-                    with contextlib.suppress(TimeoutError):
-                        async with asyncio.timeout(_EXIT_WAIT_S):
-                            await current.process.wait()
-            finally:
-                for task in (*pumps, *current.pumps):
-                    task.cancel()
-                await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
-                # What the owner sent that the program never took in (a message in the run's last seconds) goes back
-                # to the run's inbox, where Dot keeps it as it keeps one a run of its own loop did not read (item 1076).
-                # Ahead of what reached the inbox meanwhile, so that they keep the order they were sent in.
-                later: list[UserInput] = [agent.inbox.get_nowait() for _ in range(agent.inbox.qsize())]
-                while not queue.empty():
-                    unread: _Item = queue.get_nowait()
-                    if isinstance(unread, UserInput):
-                        agent.inbox.put_nowait(unread)
-                for sent_later in later:
-                    agent.inbox.put_nowait(sent_later)
-                await asyncio.shield(_end_program(current.process))
-                current.tail.cancel()
-                await asyncio.gather(current.tail, return_exceptions=True)
-                await let_go(runtime, run.id, ())
+            first: _Pending = _Pending(
+                text=first_text(opening, earlier, resumed, renewal),
+                images=pictures,
+                keep=True,
+                own=False,
+                chat=follow.opened,
+            )
+            answer, clean = await _run_until_answer(agent, follow, cuts, current, first)
         # The chat keeps the run's answer, its finish's when it called one (the pre-push review: the reply after a
         # finish is often empty, and a later run read nothing of the answer).
         closing: str = answer if quiet.finished is None else quiet.finished.answer
         await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
-        if shares_session and follow.finish not in _CUT_SHORT and follow.session_id and follow.heard:
-            seen: int = seen_with_answer(follow.heard, follow.opened + follow.added)
-            await asyncio.to_thread(
-                write_chat,
-                chat_path(run.thread_id),
-                ChatSession(
-                    session_id=follow.session_id,
-                    seen=seen,
-                    stopped=False,
-                    tainted=agent.gate.tainted,
-                    tokens=session_size(follow.last_input, follow.steps, resumed),
-                    summary=summary,
-                ),
-            )
+        session: ChatSession | None = kept_session(
+            follow,
+            shares_session=shares_session,
+            resumed=resumed,
+            summary=summary,
+            tainted=agent.gate.tainted,
+            stopped=False,
+        )
+        if session is not None:
+            await asyncio.to_thread(write_chat, chat_path(run.thread_id), session)
             kept = True
     except (RunCancelled, asyncio.CancelledError, ClaudeCodeRenewalFailed):
         # Stopped (a Stop sets the run's cancel and cancels its task, so either may come): the program is ended already
@@ -2283,20 +2431,17 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
         # and whose note could not be written (item 2634): its session is kept as a stopped run's, at the size it
         # reached, so that the next message starts it anew from a note, which is tried again then. Neither it nor a
         # new session with less of the run stands in for the note now.
-        if shares_session and not kept and following is not None and following.session_id and following.heard:
+        stopped: ChatSession | None = kept_session(
+            None if kept else following,
+            shares_session=shares_session,
+            resumed=resumed,
+            summary=summary,
+            tainted=agent.gate.tainted,
+            stopped=True,
+        )
+        if stopped is not None:
             writing: asyncio.Future[None] = asyncio.ensure_future(
-                asyncio.to_thread(
-                    write_chat,
-                    chat_path(run.thread_id),
-                    ChatSession(
-                        session_id=following.session_id,
-                        seen=following.heard,
-                        stopped=True,
-                        tainted=agent.gate.tainted,
-                        tokens=session_size(following.last_input, following.steps, resumed),
-                        summary=summary,
-                    ),
-                )
+                asyncio.to_thread(write_chat, chat_path(run.thread_id), stopped)
             )
             # A second cancel that comes meanwhile waits for the write to end, so that the file is whole and the
             # ``finally`` below does not forget the chat while it is written.
@@ -2310,8 +2455,8 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             log.info(
                 "claude_code_session_kept_after_stop",
                 run_id=run.id,
-                session=following.session_id,
-                seen=following.heard,
+                session=stopped.session_id,
+                seen=stopped.seen,
             )
         raise
     finally:

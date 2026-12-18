@@ -79,7 +79,10 @@ async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installat
         for path in ("/api/health", "/api/new-route"):
             refused = client.post(path, headers=phone)
             assert refused.status_code == 403
-            assert refused.json() == {"message": "a phone cannot use this route: do it on your Mac", "context": {}}
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["where"] == "your Mac"
+            assert body["detail"] == body["message"] == "a phone cannot use this route: do it on your Mac"
+            assert body["context"] == {"phone": True, "code": "mac_only", "where": "your Mac"}
             assert refused.headers["Cache-Control"] == "no-store"
             main = client.post(path, headers={"Authorization": f"Bearer {TOKEN}"})
             assert main.status_code == 200 and main.json() == {"phone": False}
@@ -96,9 +99,12 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert client.get("/").status_code == client.get("/", headers=phone).status_code == 200
         # These entry points refused before reading a body, even for an unsupported method.
         old = client.post("/api/phone/pairing", headers=phone, content=b"not a request")
-        assert old.status_code == 403 and old.json()["context"] == {}
+        assert old.status_code == 403 and old.json()["code"] == "mac_only"
+        assert old.json()["where"] == "Settings › Devices"
         assert client.patch("/api/phone/phones", headers=phone).json() == old.json()
-        assert client.post("/api/hooks/preview", headers=phone).json() == old.json()
+        hooks = client.post("/api/hooks/preview", headers=phone).json()
+        assert hooks["message"] == old.json()["message"] and hooks["code"] == "mac_only"
+        assert hooks["where"] == "your Mac"
         # A hook call retains its own authentication, not the phone's refusal for managing hooks.
         unsigned = client.post("/api/hooks/0123456789ab", headers=phone, json={})
         anonymous = client.post("/api/hooks/0123456789ab", json={})
@@ -106,10 +112,49 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert unsigned.json() == anonymous.json() != old.json()
         # Handler-only checks keep their particular words/contexts and do not conceal invalid inputs.
         talk = client.put("/api/voice/talk", headers=phone, json={"live": True})
-        assert talk.status_code == 403 and talk.json()["context"] == {"phone": True}
+        assert talk.status_code == 403 and talk.json()["code"] == "mac_only"
+        assert talk.json()["where"] == "Settings › General › Voice"
+        assert talk.json()["context"]["phone"] is True
         assert "switched on on your Mac" in talk.json()["message"]
         assert client.put("/api/voice/talk", headers=phone, json={}).status_code == 422
         rule = client.post("/api/rules/abc/move", headers=phone, json={"direction": "up"})
         assert rule.status_code == 403 and "change the order" in rule.json()["message"]
-        judge = client.put("/api/judge", headers=phone, json={"provider": "none"})
-        assert judge.status_code == 403 and "extra checker off" in judge.json()["message"]
+        assert rule.json()["code"] == "mac_only"
+        # Switching the extra checker off from the phone is allowed (item 3191); the served-daemon case is in
+        # tests/smoke/test_phone_limits.py, since this app's runtime is a mock.
+
+
+async def test_every_mac_at_guard_route_refuses_a_phone_key_in_the_mac_only_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, phone = await _app(tmp_path, monkeypatch)
+    guarded = sorted(key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.MAC_AT_GUARD)
+    assert len(guarded) == 13
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        for key in guarded:
+            method, _, template = key.partition(" ")
+            path = template.replace("{phone_id}", "phone-1").replace("{hook_id}", "0123456789ab")
+            refused = client.request(method, path, headers=phone, json={})
+            assert refused.status_code == 403, (key, refused.status_code, refused.text)
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], key
+            assert body["context"] == {"phone": True, "code": "mac_only", "where": body["where"]}, key
+
+
+async def test_handler_mac_only_refusals_answer_the_same_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, phone = await _app(tmp_path, monkeypatch)
+    cases = [
+        ("POST", "/api/accounts/google/start", None),
+        ("POST", "/api/accounts/google/a@example.com/drafts", None),
+        ("POST", "/api/vault/connect", None),
+        ("POST", "/api/vault/token", {"token": "ops_" + "x" * 24}),
+        ("POST", "/api/vault/items/item-1/reveal", {"part": "password"}),
+        ("POST", "/api/voice/allow", {"pane": "microphone"}),
+        ("GET", "/api/phone/pair-qr", None),
+    ]
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        for method, path, payload in cases:
+            refused = client.request(method, path, headers=phone, json=payload)
+            assert refused.status_code == 403, (path, refused.status_code, refused.text)
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], path

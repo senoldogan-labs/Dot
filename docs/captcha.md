@@ -1,5 +1,7 @@
 # Captcha and human checks
 
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
 Dot solves the human check in front of it — hCaptcha, reCAPTCHA, Cloudflare Turnstile, a site's own "Press & Hold" or
 "Verify you are human" — in its own Chrome, and then carries on with the task. It does not stop to ask the owner; that
 is a standing instruction.

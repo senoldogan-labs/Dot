@@ -1431,14 +1431,14 @@ class ReconConfig(FrozenModel):
         return None
 
 
-# Who the typed judge asks: nobody, or TypeSafe's System One API.
-JudgeProvider = Literal["none", "typesafe"]
+# Who the typed judge asks: nobody, or Google's Gemini Decision 2 API (item 3191).
+JudgeProvider = Literal["none", "gemini"]
 
 
 class JudgeConfig(FrozenModel):
     """The typed judge (``[judge]``, :mod:`dotagent.agent.judge`): ``provider = "none"`` leaves its two questions to the
-    policy's patterns and the goal checker; ``"typesafe"`` asks TypeSafe's System One API at ``base_url`` with the key
-    named by ``api_key_env``. ``timeout_s`` bounds one judgment, retries included. With ``second_opinion`` each
+    policy's patterns and the goal checker; ``"gemini"`` asks Google's Gemini Decision 2 API at ``base_url`` with the
+    key named by ``api_key_env``. ``timeout_s`` bounds one judgment, retries included. With ``second_opinion`` each
     question is asked a second time in an independent phrasing, and the two answers have to agree before the judge
     acts on them. The judge_items tool (:mod:`dotagent.tools.judge_items`) uses the same key, address, model and
     timeout whatever ``provider`` says, and asks about ``items_per_request`` items in one request."""
@@ -1453,33 +1453,42 @@ class JudgeConfig(FrozenModel):
     second_opinion: bool
     items_per_request: int = Field(ge=1, le=500)
 
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _provider_replaced(cls, value: object) -> object:
+        """A config of the judge service item 3191 replaced fails saying what to write instead."""
+        if value == "typesafe":
+            raise ValueError('typesafe was replaced by gemini (item 3191): set [judge] provider = "gemini" or "none"')
+        return value
+
 
 class PhoneConfig(FrozenModel):
-    """The owner's iPhone, reached over WebDriverAgent (``[phone]``, item 1196, docs/phone-control.md)."""
+    """The owner's iPhone, reached over WebDriverAgent (``[phone]``, item 1196, docs/phone-control.md). Its default is
+    off: item 3331 ignores the ``[phone]`` table, and the default stays until slice 3 removes this model."""
 
-    enabled: bool
+    enabled: bool = False
     # The addresses of WebDriverAgent's server on the phone, tried in order (Tailscale first, then the home network).
-    wda_urls: list[str]
+    wda_urls: list[str] = Field(default_factory=list)
     # The phone's UDID for ``xcrun devicectl``; empty leaves the keeper to relaunch nothing.
-    udid: str
+    udid: str = ""
     # The bundle id of the WebDriverAgent runner app that opening starts the server.
-    runner_bundle: str
-    check_every_s: float = Field(gt=0, allow_inf_nan=False)
+    runner_bundle: str = "dev.dotagent.wda.xctrunner"
+    check_every_s: float = Field(default=30.0, gt=0, allow_inf_nan=False)
     # How long the phone stays out of reach (or unclear) before the owner is told, once until it is up again.
-    notify_after_s: float = Field(ge=0, allow_inf_nan=False)
-    request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    notify_after_s: float = Field(default=300.0, ge=0, allow_inf_nan=False)
+    request_timeout_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     # How a run comes to hold the phone (item 2334, docs/phone-control.md): ``ask`` the owner, take it unasked while
     # it charges and is idle else ask (``idle_then_ask``), or only then and never ask (``idle_only``).
-    take: TakeRule
+    take: TakeRule = "idle_then_ask"
     # How long a call waits for the owner's answer before it goes on without the phone.
-    take_wait_s: float = Field(gt=0, allow_inf_nan=False)
+    take_wait_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
     # How long the phone's screen stays unchanged on its charger before it counts as idle.
-    idle_s: float = Field(gt=0, allow_inf_nan=False)
+    idle_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
     # How long one hold lasts at most, in minutes.
-    lease_minutes: int = Field(ge=1, le=30)
+    lease_minutes: int = Field(default=10, ge=1, le=30)
     # The steps of one phone_act at most, and how long a step waits for the screen to settle before the next.
-    max_batch_steps: int = Field(ge=1)
-    settle_ms: int = Field(ge=0)
+    max_batch_steps: int = Field(default=20, ge=1)
+    settle_ms: int = Field(default=500, ge=0)
 
     @field_validator("wda_urls")
     @classmethod
@@ -1590,6 +1599,14 @@ class VoiceConfig(FrozenModel):
     most_minutes: float = Field(gt=0, le=240, allow_inf_nan=False)
 
 
+class ImageGenerationConfig(FrozenModel):
+    """Making pictures (``[image_generation]``, item 3259, docs/image-generation.md): whether runs are offered the
+    ``generate_image`` tool at all. Off by default, as a plugin the owner turns on; pictures already made still show
+    in the chat and on the phone either way."""
+
+    enabled: bool
+
+
 class AppConfig(FrozenModel):
     mcp: list[McpServerConfig]
     builtin_mcp: BuiltinMcpConfig
@@ -1625,11 +1642,12 @@ class AppConfig(FrozenModel):
     health: HealthConfig
     recon: ReconConfig
     voice: VoiceConfig
-    phone: PhoneConfig
+    phone: PhoneConfig = Field(default_factory=PhoneConfig)
     code: CodeConfig
     code_review: CodeReviewConfig
     updates: UpdatesConfig
     pr_review: PrReviewConfig
+    image_generation: ImageGenerationConfig
 
     @field_validator("mcp")
     @classmethod
@@ -1773,9 +1791,9 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and
 # ``[posts]``, the shares of post cards; item 2726: ``[harness]``, the self-improvement loop; item 2712: ``[meetings]``,
-# the Meet feature). A file that still has one loads: the table is dropped before validation and named with the removed
-# keys.
-_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings")
+# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link). A file that still has one loads: the table is
+# dropped before validation and named with the removed keys.
+_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings", "phone")
 
 
 def _without_custom_model_windows(custom: JsonObject) -> tuple[JsonObject, list[str]]:
@@ -1872,15 +1890,12 @@ def load_user_config() -> AppConfig:
     return load_config(config_path())
 
 
-# The service of the typed judge ([judge]); its key is listed with the providers' and reaches the judge, not the router.
-JUDGE_SERVICE: str = "typesafe"
-
-
 def providers_by_key(config: AppConfig, custom: Mapping[str, CustomProviderConfig]) -> dict[str, str]:
     """The provider of each key Dot manages (Settings › Providers, ``dotx auth``), by the name of its variable, in the
     order they are listed: the providers whose models need a key first, Ollama (whose models the local server runs
-    without one) next, the typed judge's service, and the ``custom`` providers that take a key last (the ones in use:
-    the daemon's, which Settings changes while it runs, or the configuration's)."""
+    without one) next, and the ``custom`` providers that take a key last (the ones in use: the daemon's, which
+    Settings changes while it runs, or the configuration's). The typed judge has no row of its own: it asks with the
+    google provider's key (``[judge] api_key_env`` names it, item 3191), so that key's row is the judge's too."""
     providers: ProvidersConfig = config.providers
     return {
         providers.openai.api_key_env: "openai",
@@ -1889,6 +1904,5 @@ def providers_by_key(config: AppConfig, custom: Mapping[str, CustomProviderConfi
         providers.openrouter.api_key_env: "openrouter",
         providers.google.api_key_env: "google",
         providers.ollama.api_key_env: "ollama",
-        config.judge.api_key_env: JUDGE_SERVICE,
         **{provider.api_key_env: name for name, provider in custom.items() if provider.api_key_env != ""},
     }

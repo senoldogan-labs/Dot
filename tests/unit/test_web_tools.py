@@ -2,8 +2,20 @@
 may have meant, how a missing page is reported, and how an oversized request is cut rather than refused."""
 
 from dotagent.browser.types import Step
+from dotagent.core.errors import WebHandshakeRefused
 from dotagent.tools.batch import batch_cut_note, first_steps
-from dotagent.tools.web import front_page, likely_links, path_words, render_http_failure, wanted_results
+from dotagent.tools.web import (
+    front_page,
+    javascript_note,
+    likely_links,
+    path_words,
+    plain_read_document,
+    render_binary_failure,
+    render_handshake_failure,
+    render_http_failure,
+    wanted_results,
+)
+from dotagent.web.documents import ReadableText
 from dotagent.web.types import FetchedDocument
 
 _LINKS: tuple[str, ...] = (
@@ -77,3 +89,24 @@ def test_an_oversized_request_is_cut_to_its_limit_and_the_result_says_so() -> No
         "2."
     )
     assert batch_cut_note(5, 5) == ""
+
+
+def test_the_plain_fetch_helpers_describe_refusals_binaries_and_javascript_shells() -> None:
+    refused: WebHandshakeRefused = WebHandshakeRefused("the request failed in transit", {"error": "TLS EOF"})
+    handshake: str = render_handshake_failure(refused, "Dot's browser could not read it either: closed.")
+    assert handshake.startswith("web_fetch: the request failed in transit")
+    assert "Dot's browser could not read it either: closed." in handshake
+    assert "The site refuses this machine." in handshake
+    assert render_binary_failure("https://acme.example/a.bin", "application/octet-stream", 12) == (
+        "web_fetch cannot show https://acme.example/a.bin: it is application/octet-stream (12 bytes), "
+        "not a page, a PDF or a text file."
+    )
+    assert "of an unknown type (4 bytes)" in render_binary_failure("https://acme.example/a", "", 4)
+    shell_body: bytes = b"<!doctype html>" + b"<script>var x = 1;</script>" * 12 + b'<div id="app"></div>'
+    shell: FetchedDocument = _document(200).model_copy(update={"body": shell_body})
+    empty: ReadableText = ReadableText(title="", description="", text="")
+    assert javascript_note(shell, "html", empty, "").endswith("browser_open renders it in a real Chrome.")
+    assert javascript_note(shell, "html", empty, "Dot's browser could not read it either: x.").endswith("either: x.")
+    assert javascript_note(shell, "text", empty, "Dot's browser could not read it either: x.") == ""
+    kept = plain_read_document(shell, "html", empty, 32, "")
+    assert kept.document.body == b"" and kept.cut_at == 32 and "browser_open" in kept.tail

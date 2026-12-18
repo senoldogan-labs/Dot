@@ -20,7 +20,7 @@ export const PROTOCOLS = {
 // A custom provider's name, as the daemon takes one: lower case, from a letter, up to 32 (`custom_provider_name`).
 const NAME_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 // The built-in providers' names and the typed judge's, which a custom provider cannot take.
-const TAKEN = new Set(["ollama", "openai", "google", "opencode_go", "anthropic", "openrouter", "antigravity", "opencode", "claude_code", "typesafe"]);
+const TAKEN = new Set(["ollama", "openai", "google", "opencode_go", "anthropic", "openrouter", "antigravity", "opencode", "claude_code"]);
 const KEY_PATTERN = /^[!-~]+$/;
 const DEFAULT_OUTPUT = 8192;
 

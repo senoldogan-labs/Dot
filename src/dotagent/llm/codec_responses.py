@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import ProviderProtocolError
+from dotagent.core.errors import ProviderError, ProviderProtocolError
 from dotagent.core.ids import new_id
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.connector import StreamCodec, parse_event_object
@@ -243,10 +243,75 @@ def _with_text(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple
     return state.model_copy(update={"text": state.text + piece}), (StreamDelta(kind="text", text=piece),)
 
 
+def _with_refusal(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    # Its words reach the owner as an answer's do, and the reply says the model declined (item 552).
+    declined, deltas = _with_text(state, piece)
+    return declined.model_copy(update={"refused": state.refused or bool(deltas)}), deltas
+
+
 def _with_thinking(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     if not piece:
         return state, ()
     return state.model_copy(update={"thinking": state.thinking + piece}), (StreamDelta(kind="thinking", text=piece),)
+
+
+def _reasoning_part_added(state: ResponsesState) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    return _with_thinking(state, "\n\n") if state.thinking else (state, ())
+
+
+def _added_item(state: ResponsesState, item: JsonObject) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    item_kind: str = get_str(item, "type")
+    if item_kind == "message" and state.text:
+        return _with_text(state, "\n\n")
+    if item_kind == "function_call":
+        # A call's start is the reply's first word when it has no words before it (item 2303).
+        return state, (StreamDelta(kind="call", text=""),)
+    return state, ()
+
+
+def _done_item(state: ResponsesState, data: JsonObject) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    items: dict[int, JsonObject] = {**state.items, get_int(data, "output_index"): get_obj(data, "item")}
+    return state.model_copy(update={"items": items}), ()
+
+
+def _stream_error(
+    kind: str, event_name: str | None, data: JsonObject, context: JsonObject, classify: StatusClassifier
+) -> ProviderError | None:
+    errored: bool = kind == "error" or event_name == "error"
+    if kind != "" and not errored:
+        return None
+    wire: WireError | None = wire_error_from_object(data)
+    if wire is not None:
+        return error_from_stream(wire, context, classify)
+    # An error event that names no error still ends the answer, as in codec_messages (the outside audit of
+    # 2026-10-17, R10): taken for nothing, the stream would end as if the model had stopped.
+    if errored:
+        return ProviderProtocolError("error event carries no error description", context)
+    return None
+
+
+def _fold_delta_event(
+    state: ResponsesState, kind: str, data: JsonObject
+) -> tuple[ResponsesState, tuple[StreamDelta, ...]] | None:
+    if kind == "response.output_text.delta":
+        return _with_text(state, get_str(data, "delta"))
+    if kind == "response.refusal.delta":
+        return _with_refusal(state, get_str(data, "delta"))
+    if kind == "response.reasoning_summary_text.delta":
+        return _with_thinking(state, get_str(data, "delta"))
+    if kind == "response.reasoning_summary_part.added":
+        return _reasoning_part_added(state)
+    return None
+
+
+def _fold_item_event(
+    state: ResponsesState, kind: str, data: JsonObject
+) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    if kind == "response.output_item.added":
+        return _added_item(state, get_obj(data, "item"))
+    if kind == "response.output_item.done":
+        return _done_item(state, data)
+    return state, ()
 
 
 def _terminal(
@@ -280,37 +345,15 @@ def fold_responses_event(
         return state, ()
     data: JsonObject = parse_event_object(event, context)
     kind: str = get_str(data, "type") or (event.event or "")
-    errored: bool = kind == "error" or event.event == "error"
-    if kind == "" or errored:
-        wire: WireError | None = wire_error_from_object(data)
-        if wire is not None:
-            raise error_from_stream(wire, context, classify)
-        # An error event that names no error still ends the answer, as in codec_messages (the outside audit of
-        # 2026-10-17, R10): taken for nothing, the stream would end as if the model had stopped.
-        if errored:
-            raise ProviderProtocolError("error event carries no error description", context)
-        return state, ()
-    if kind == "response.output_text.delta":
-        return _with_text(state, get_str(data, "delta"))
-    if kind == "response.refusal.delta":
-        # Its words reach the owner as an answer's do, and the reply says the model declined (item 552).
-        declined, deltas = _with_text(state, get_str(data, "delta"))
-        return declined.model_copy(update={"refused": state.refused or bool(deltas)}), deltas
-    if kind == "response.reasoning_summary_text.delta":
-        return _with_thinking(state, get_str(data, "delta"))
-    if kind == "response.reasoning_summary_part.added" and state.thinking:
-        return _with_thinking(state, "\n\n")
-    if kind == "response.output_item.added" and state.text and get_str(get_obj(data, "item"), "type") == "message":
-        return _with_text(state, "\n\n")
-    if kind == "response.output_item.added" and get_str(get_obj(data, "item"), "type") == "function_call":
-        # A call's start is the reply's first word when it has no words before it (item 2303).
-        return state, (StreamDelta(kind="call", text=""),)
-    if kind == "response.output_item.done":
-        items: dict[int, JsonObject] = {**state.items, get_int(data, "output_index"): get_obj(data, "item")}
-        return state.model_copy(update={"items": items}), ()
+    failure: ProviderError | None = _stream_error(kind, event.event, data, context, classify)
+    if failure is not None:
+        raise failure
     if kind in _TERMINAL_EVENTS:
         return _terminal(state, kind, data, context, classify), ()
-    return state, ()
+    delta_step: tuple[ResponsesState, tuple[StreamDelta, ...]] | None = _fold_delta_event(state, kind, data)
+    if delta_step is not None:
+        return delta_step
+    return _fold_item_event(state, kind, data)
 
 
 def _keep(item: JsonObject) -> bool:

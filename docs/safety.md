@@ -82,8 +82,8 @@ run needs, sent where the configuration points:
   them submits the forms, so a research run may only list them (item 2536).
 - **From the shell: whatever a command sends.** The sandbox closes Dot's own files, not the network; a run that has read
   untrusted content asks before a line that sends data out (see [Safety](#safety)).
-- **To TypeSafe, once its key is saved: the texts it judges.** `judge_items` sends
-  the texts it judges; with `[judge] provider = "typesafe"` the judge of clicks and checks sends what it judges (a
+- **To Google's Gemini Decision 2 API, once the Google key is saved: the texts it judges.** `judge_items` sends
+  the texts it judges; with `[judge] provider = "gemini"` the judge of clicks and checks sends what it judges (a
   button's words, the page's address without its query, its title and visible text). `[judge] provider` is `"none"` by
   default. With `[agent] step_router = true` every step sends the goal and up to 1,500 characters of what the last step
   brought back, with the secrets Dot holds and keys of a known form masked (item 551).
@@ -244,8 +244,6 @@ run needs, sent where the configuration points:
   with npm, Claude Code's installer or cargo and installs it as you (never with sudo), while no task works. Such an
   install runs the package's own install scripts, as installing it by hand does: an update is only as safe as the
   release it takes, which is why Claude Code follows its `stable` channel, a week behind `latest`.
-- **To Kiwi.com: the flight search criteria.** `search_flights` sends the trip details to `mcp.kiwi.com` on demand.
-  The same `[browser] allowed_hosts` and `blocked_hosts` check as `web_fetch` applies to that endpoint.
 - **To your Google and Microsoft accounts, once you sign one in: what the mail and calendar tools ask.** `mail_search`,
   `mail_read` and `calendar_events` ask Gmail and Google Calendar (`googleapis.com`) or Microsoft Graph
   (`graph.microsoft.com`) for your messages and events, with the words of a search (see
@@ -284,7 +282,7 @@ allow, ask, hand off to you, or deny.
 search, browse and look at the screen, and a research run can only delegate to research runs. The one file it may write
 is its notes file (`write_notes`, below), and it may save memory notes.
 
-**One-time codes from your own Mail and Messages.** With `[policy] code_sources = ["mail", "messages"]` (empty by
+**One-time codes from your own Mail and Messages (Experimental (Deneysel), see [Maturity](maturity.md)).** With `[policy] code_sources = ["mail", "messages"]` (empty by
 default), the agent has `code_fetch(app, sender, subject, within_minutes)`: it reads the newest message of Mail (through
 AppleScript) or of Messages (its database, read-only; the program that runs Dot needs Full Disk Access, and `dotx
 doctor` says whether the database opens) from a sender or with a subject within the last minutes, and returns the code
@@ -372,8 +370,9 @@ that first one: Dot Next registers its key each time it starts, so open it once 
 lists the phones that approve payments, where one you do not know stands out); every later one, from a new device or a phone whose Face ID changed, waits until a phone that already
 approves payments approves it with Face ID in Dot Next › This Mac, and the phones that approve payments are told. The
 trust on first use never opens again, a removed phone's key included; if you lose every phone, remove
-`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. Allowing a handover of the phone and
-changing `[phone] take` need the same Face ID signature. The proof is kept with the yes and judged again where the yes
+`payment_keys.json` from Dot's home by hand, and the next phone's key is trusted. Allowing a handover of the phone needed
+the same Face ID signature; no handover is offered while `[phone]` is ignored (item 3331). The proof is kept with the
+yes and judged again where the yes
 is used (the waiting run, a yes decided in another process, a kept step's permit), so a row written as approved without
 it is not used.
 
@@ -1439,12 +1438,14 @@ checks hold for such a run, and neither asks you:
   `~/Library/LaunchAgents`, where launchd finds the jobs it starts at a login. Nor can it look up the clipboard's
   service (item 534: no `pbpaste`, no `the clipboard` of an AppleScript, no `NSPasteboard`, whatever the line says;
   `pbcopy` fails too, `desktop_clipboard_write` puts text there from Dot's own process). Nor can it reach any address at
-  the ports of WebDriverAgent on your iPhone, 8100, 9100 and the port of each address of `[phone] wda_urls` but 80 and 443
-  (items 2337, 2345, 2365), nor usbmuxd's socket, which forwards an iPhone's ports over a cable or Wi-Fi sync, nor
+  the ports of WebDriverAgent on your iPhone, 8100 and 9100 (items 2337 and 2345; the ports `[phone] wda_urls` once
+  added are gone while `[phone]` is ignored, item 3331), nor usbmuxd's socket, which forwards an iPhone's ports over a
+  cable or Wi-Fi sync, nor
   CoreDevice's services, through which `devicectl` launches an app on a phone over its tunnel (item 2364; a command in
   the sandbox cannot reach or install on a phone through either, Xcode's or `devicectl`'s among them): WebDriverAgent
   asks for no password, and only
-  the phone tools, with their handover and rules, drive the phone ([Dot and your iPhone](phone-control.md)). These
+  the phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331)
+  ([Dot and your iPhone](phone-control.md)). These
   rules are best-effort, as the guard's are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
@@ -1523,11 +1524,13 @@ checks hold for such a run, and neither asks you:
 **Typed judgments (optional, off by default).** The policy reads what a click does from the control's label, with
 patterns in English and Turkish, and a few in Finnish ("Post", "Send", "Delete", "Pay now", "Paylaş", "Lähetä"…); a
 label they do not know (Mastodon's "Boost", the German "Teilen") passes as an ordinary click. With `[judge] provider =
-"typesafe"` (the switch "Extra checker (TypeSafe)" on the page of TypeSafe in Settings › AI services writes it and switches the
-judge from the next judgment on, with no restart; item 255) and `TYPESAFE_API_KEY` saved (made at console.typesafe.ai;
-Settings › AI services, or `dotx auth set TYPESAFE_API_KEY`), TypeSafe's System One API is asked about such a click in
+"gemini"` (the extra checker's switch on the phone's Rules page writes it and switches the judge from the next judgment
+on, with no restart; the daemon also takes a phone's switch off, which the app does not send yet, and reads the
+`typesafe` an older app sends as `gemini`; items 255 and 3191) and `GOOGLE_API_KEY` saved (the Google AI Studio
+key, in Settings › AI services or `dotx auth set GOOGLE_API_KEY`; the judge has no key row of its own), Google's Gemini
+Decision 2 API is asked about such a click in
 four yes/no questions (does it publish, send, pay or delete?) over the label, the role and the page's address (without
-its query and fragment). A probability of at least `public_action_threshold` (0.45: below each yes measured; a wrong
+its query and fragment). A probability of at least `public_action_threshold` (0.19, set on the measurement of item 3191; a wrong
 flag only asks) gives the click that flag, so the policy treats it as a click on "Post" or "Delete", and the action's
 summary says so: `(judge: public_post 0.93)`. It never allows anything and never decides a step; it only adds
 flags, or stops a claim early. With `[judge] second_opinion = true` (off by default) every question is asked a second
@@ -1535,9 +1538,10 @@ time, in a request of its own with an independent phrasing, and the two answers 
 when either answer is at the threshold, and the summary names both and says when they disagreed (`judge: public_post
 0.62/0.31 (disagreed)`), so a disagreement ends in the policy's question rather than in a silent pass; a claim is
 refused only when both answers are below `target_threshold`, and a disagreement leaves it to the goal checker. It is a
-paid service, though a cheap one (input tokens only, $0.042 a million on 2026-10-10): one request per judged click or
-claim, two with a second opinion, at most `timeout_s` (5 s) each. The thresholds were set on answers of `jev-1.13.0`,
-the version `[judge] model` names; move them together. A missing or refused key, a spent quota or a failed request turns
+paid service: one request per judged click or claim, two with a second opinion, at most `timeout_s` (5 s) each. The
+thresholds were set on answers of `gemini-decision-2`, the model `[judge] model` names (item 3191: 39 click labels and
+9 goal claims, each asked three times; at 0.19 every positive label passes except LinkedIn's "Compartir" at 0.05-0.07,
+and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a spent quota or a failed request turns
 it off for `[models] helper_cooldown_s`, with a note in the timeline, and meanwhile the patterns and the goal checker
 decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
 The click questions are asked in every mode, `yolo` too, where the payment, message or post they find is the run's
@@ -1553,7 +1557,7 @@ asked only while no goal check, proof check or plan hand-off has sent the run ba
 the main model's, so a sound answer the judge scores low is sent back once at most, never failed by the judge alone.
 
 **A step's model chosen by a typed judgment (off by default).** With `[agent] step_router = true` and
-`TYPESAFE_API_KEY` saved, every step of a run starts with one Choice of TypeSafe's over the run's models, from the goal,
+`GOOGLE_API_KEY` saved, every step of a run starts with one Choice of Gemini's over the run's models, from the goal,
 what the last step brought back, the failures so far and the failures in a row: a hard step goes to the first available helper of `[models] helpers`,
 and the run's own model takes a step unless the helper's probability reaches `step_router_threshold` (0.6). A model that cannot take the run's tools or its
 images is not offered; a routed model that cannot answer has the step asked again on the run's model. Each step another
@@ -1561,7 +1565,7 @@ model takes is a `step_routed` line under Set up in the side panel (item 365). I
 on your runs shows less time per task at the same success: a change of model loses the prompt cache the hosted providers
 keep, and a weaker model can add steps.
 
-Whatever `[judge] provider` says, saving `TYPESAFE_API_KEY` also gives the agent the `judge_items` tool (acting and
+Whatever `[judge] provider` says, saving `GOOGLE_API_KEY` also gives the agent the `judge_items` tool (acting and
 research runs; the daemon reads the key when it starts): one question about every item of a list, answered in one
 request and handed back ranked, so the model reads a short ordered list instead of weighing each search hit, post, link
 or file in its own words. Without levels every item gets the probability of yes to a yes/no question ("Is this post
@@ -1569,7 +1573,7 @@ about Python packaging?"); with two to ten ordered levels every item gets its ex
 Each item's question is its own, so the ids stay in the code and the question carries the whole meaning; a list longer
 than `items_per_request` (100) goes in several requests, each bounded by `timeout_s`. The ranking is a probability, not
 a fact: the decision stays with the model. The tool and the judge share one connection and one pause: an outage pauses
-both for `helper_cooldown_s`; a request TypeSafe rejects (HTTP 422) or an answer outside its reference is an error of
+both for `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its reference is an error of
 Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
 
 **Pace on social platforms.** A click whose label posts, replies, reposts, quotes or sends ("Post", "Reply", "Repost",

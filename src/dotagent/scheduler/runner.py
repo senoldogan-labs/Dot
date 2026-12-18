@@ -25,6 +25,7 @@ from dotagent.core.errors import (
 )
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, workspace_dir
+from dotagent.core.types import FrozenModel
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.health.night import last_report_at, nightly_report, report_due
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -100,7 +101,15 @@ from dotagent.scheduler.recovery import (
     started_stored,
     supersede_stored,
 )
-from dotagent.scheduler.timing import DAILY_OFF, MissedFirings, daily_due, format_local, newest_missed, next_firing
+from dotagent.scheduler.timing import (
+    DAILY_OFF,
+    MissedFirings,
+    daily_cron,
+    daily_due,
+    format_local,
+    newest_missed,
+    next_firing,
+)
 from dotagent.scheduler.watch import QUIET_STATUS as WATCH_QUIET_STATUS
 from dotagent.scheduler.watch import (
     Looked,
@@ -206,6 +215,41 @@ def _firings(count: int) -> str:
     return "1 firing" if count == 1 else f"{count} firings"
 
 
+def _log_missed(record: ScheduleRecord, missed: int, due: float, newest: float, reason: str) -> None:
+    """Log the ``missed`` firings of ``record`` that do not run, oldest due at ``due`` and newest at ``newest``, as
+    missed, with ``reason`` (item 3252): a slot that collapses into a later one within the grace, or into one skip
+    after a long absence, is told to nobody, and its status names one firing at most, so the log is where every
+    missed slot is named, never silently."""
+    if missed:
+        log.warning(
+            "schedule_missed",
+            schedule_id=record.id,
+            missed=missed,
+            due_at=due,
+            newest_due_at=newest,
+            reason=reason,
+        )
+
+
+def _log_daily_missed(job: str, cron: str, anchor: float, now: float, zone: ZoneInfo) -> None:
+    """Log the slots of a daily job that do not run (item 3286), as a schedule's missed firings are logged (item
+    3252): the newest slot due since ``anchor`` starts now, late, and the older ones collapse into it, named in the
+    log with how many, when the oldest and newest were due, and why, never silently."""
+    first: float | None = next_firing(cron, anchor, zone)
+    if first is None or first > now:
+        return
+    missed: MissedFirings = newest_missed(cron, first, now, zone)
+    if missed.older:
+        log.warning(
+            "daily_job_missed",
+            job=job,
+            missed=missed.older,
+            due_at=first,
+            newest_due_at=missed.newest,
+            reason="collapsed_into_newest",
+        )
+
+
 def firing_words(record: ScheduleRecord) -> tuple[OwnerWord, ...]:
     """What a firing of ``record`` carries as the owner's words (item 2611): the goal of a schedule the owner made; for
     one a run made, the owner's words that run held when it made it, never its goal, which is the run's wording and may
@@ -262,6 +306,67 @@ def retry_dropped(record: ScheduleRecord) -> bool:
     return record.last_status.startswith(AGENT_DELETED_STATUS) or command_unreadable(record)
 
 
+class FiringWindow(FrozenModel):
+    """Timing of one due firing at ``now``: due time, next slot, collapsed misses, and whether it is late."""
+
+    due: float
+    following: float | None
+    one_time: bool
+    missed: MissedFirings
+    overdue_s: float
+    late: bool
+    too_late: bool
+
+
+def due_at(record: ScheduleRecord) -> float:
+    """When ``record`` was read due; raises :class:`StoreError` when a due schedule has no next run."""
+    if record.next_run_at is None:
+        raise StoreError("a due schedule has no next run", {"schedule_id": record.id})
+    return record.next_run_at
+
+
+def firing_window(
+    record: ScheduleRecord, due: float, now: float, zone: ZoneInfo, config: SchedulerConfig
+) -> FiringWindow:
+    """The timing of ``record``'s firing read due at ``due`` and weighed at ``now`` in ``zone``."""
+    following: float | None = _following(record, now, zone)
+    one_time: bool = record.cron is None
+    missed: MissedFirings = (
+        MissedFirings(newest=due, older=0) if record.cron is None else newest_missed(record.cron, due, now, zone)
+    )
+    overdue_s: float = now - missed.newest
+    late: bool = overdue_s > config.misfire_grace_s
+    return FiringWindow(
+        due=due,
+        following=following,
+        one_time=one_time,
+        missed=missed,
+        overdue_s=overdue_s,
+        late=late,
+        too_late=late and not one_time and overdue_s > config.catch_up_s,
+    )
+
+
+def failure_waits(failure: FiringFailure | None, due: float | None, now: float) -> bool:
+    """Whether ``failure`` is of the firing at ``due`` and holds the schedule from trying again at ``now``."""
+    return failure is not None and due is not None and failure.last_failure_at >= due and now < retry_after(failure)
+
+
+def overdue_skip_status(
+    due: float, now: float, overdue_s: float, older_missed: int, failed_before: FiringFailure | None
+) -> str:
+    """Skip status of a repeating firing past ``catch_up_s``: names a slot failure (item 553) or minutes overdue."""
+    before: str = f"{_firings(older_missed)} missed before it; " if older_missed else ""
+    if failed_before is not None and failed_before.last_failure_at >= due:
+        return f"skipped: {before}it could not fire for {round((now - due) / 60)} minutes: {failed_before.last_error}"
+    return f"skipped: {before}{round(overdue_s / 60)} minutes overdue (Dot was off or the Mac slept)"
+
+
+def late_slot_ready(now: float, next_late_start: float) -> float | None:
+    """Next :data:`CATCH_UP_GAP_S` deadline when a late firing starts at ``now``, or ``None`` while held (item 1204)."""
+    return None if now < next_late_start else now + CATCH_UP_GAP_S
+
+
 class Scheduler:
     """Looks for due schedules every ``tick_s`` seconds and starts a run for each, in the chat a firing goes in
     (:meth:`_firing_chat`).
@@ -293,15 +398,16 @@ class Scheduler:
         self._next_late_start: float = float("-inf")
         self._watchers: set[asyncio.Task[None]] = set()
         self._loop: asyncio.Task[None] | None = None
-        # The plugin scout (item 711) runs at its configured weekly or daily time.
-        self._scouted_from: float = time.time()
+        # The plugin scout (item 711) runs at its configured weekly or daily time: the last attempt of this process,
+        # as the health report's is; the anchor is its last run, or the process start with none.
+        self._scouted_from: float = 0.0
         self._scouting: asyncio.Task[None] | None = None
         self._store_maintained_from: float = time.time()
         self._maintaining_store: asyncio.Task[None] | None = None
         # The manager review of the team (item 2068), when the owner turned it on.
         self._team_reviewing: asyncio.Task[None] | None = None
         # The look at Dot's own problems (items 921, 2727), timed like the plugin scout.
-        self._looked_from: float = time.time()
+        self._looked_from: float = 0.0
         self._looking: asyncio.Task[bool] | None = None
         # The local pull request reviewer (item 2428): a pass every [pr_review] interval_minutes, one at a time.
         self._pr_reviewed_from: float = float("-inf")
@@ -320,7 +426,7 @@ class Scheduler:
         # Dot's own initiative (item 715): its runs while the Mac is idle, started from the tick.
         self._initiative: Initiative = Initiative(runtime, manager)
         # The day's check and update of the programs Dot runs (item 2488), timed like the scout.
-        self._updates_from: float = time.time()
+        self._updates_from: float = 0.0
         self._updating: asyncio.Task[None] | None = None
         # What was logged of a state file of the updates that cannot be read, so that it is logged once.
         self._updates_unreadable: str = ""
@@ -702,12 +808,13 @@ class Scheduler:
             return
         if self._looking is not None and not self._looking.done():
             return
-        if not daily_due(config.time, self._looked_from, now, self._zone):
+        if self._looked_from and not daily_due(config.time, self._looked_from, now, self._zone):
             return
         kept: Book = read_book(await self._runtime.store.kv_get(BOOK_KEY))
-        anchor: float = max(self._looked_from, 0.0 if kept.looked_at is None else kept.looked_at)
+        anchor: float = max(self._looked_from, PROCESS_STARTED_AT if kept.looked_at is None else kept.looked_at)
         if not daily_due(config.time, anchor, now, self._zone):
             return
+        _log_daily_missed("repair_look", daily_cron(config.time), anchor, now, self._zone)
         self._looked_from = now
         self.look_now()
 
@@ -770,8 +877,9 @@ class Scheduler:
         return not self._manager.active_run_ids() and not self._night_jobs()
 
     async def _update_programs_if_due(self, now: float) -> None:
-        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or this scheduler's
-        start), check the programs Dot runs and install what is due (:func:`~dotagent.updates.daily.check_and_install`);
+        """The daemon's scheduler alone: once ``[updates] time`` has passed since the last check (or, with none, this
+        process's start), check the programs Dot runs and install what is due
+        (:func:`~dotagent.updates.daily.check_and_install`);
         between checks, install what the last one found due once Dot is idle. One at a time; none starts while the
         emergency stop is engaged, and one under way finishes its install, its check and its going back."""
         config: UpdatesConfig = self._runtime.config.updates
@@ -788,8 +896,9 @@ class Scheduler:
                 log.error("updates_state_unreadable", error=error.message, context=error.context)
             return
         self._updates_unreadable = ""
-        anchor: float = max(self._updates_from, before.checked_at if before is not None else 0.0)
+        anchor: float = max(self._updates_from, PROCESS_STARTED_AT if before is None else before.checked_at)
         if daily_due(config.time, anchor, now, self._zone):
+            _log_daily_missed("program_update", daily_cron(config.time), anchor, now, self._zone)
             self._updates_from = now
             self._updating = asyncio.create_task(self._check_programs(before, now), name="program-updates")
         elif config.auto and before is not None and due(before) and await self._idle_for_updates():
@@ -839,14 +948,16 @@ class Scheduler:
         cron: str | None = self._runtime.config.scout.cron
         if cron is None:
             return
-        firing: float | None = next_firing(cron, self._scouted_from, self._zone)
+        if self._scouted_from:
+            attempted: float | None = next_firing(cron, self._scouted_from, self._zone)
+            if attempted is None or attempted > now:
+                return
+        last: ScoutState = await scout_service.load(self._runtime.store)
+        anchor: float = max(self._scouted_from, PROCESS_STARTED_AT if last.last_run is None else last.last_run)
+        firing: float | None = next_firing(cron, anchor, self._zone)
         if firing is None or firing > now:
             return
-        last: ScoutState = await scout_service.load(self._runtime.store)
-        if last.last_run is not None and last.last_run >= firing:
-            firing = next_firing(cron, last.last_run, self._zone)
-            if firing is None or firing > now:
-                return
+        _log_daily_missed("plugin_scout", cron, anchor, now, self._zone)
         self._scouted_from = now
         if scout_service.running(self._runtime):
             # A look the owner started (Look now) counts as this firing.
@@ -939,9 +1050,7 @@ class Scheduler:
         """Whether a schedule whose firings of this time failed waits before it is tried again (:func:`retry_after`): a
         recurring one as a one-time one does, rather than at every tick (the review of 2026-11-01: a zone that could
         not be read failed every 15 seconds for an hour)."""
-        failure: FiringFailure | None = await firing_failure(self._runtime.store, record.id)
-        due: float | None = record.next_run_at
-        return failure is not None and due is not None and failure.last_failure_at >= due and now < retry_after(failure)
+        return failure_waits(await firing_failure(self._runtime.store, record.id), record.next_run_at, now)
 
     async def _still_due(self, schedule_id: str, now: float) -> ScheduleRecord | None:
         """The schedule as the store has it now, when it is still switched on and due at ``now``; ``None`` when it was
@@ -964,108 +1073,145 @@ class Scheduler:
         one overdue fires late, its opening saying when it was due (:func:`caught_up_goal`). An emergency stop engaged
         while the run was being started ends it as one. A firing missed where nobody saw it, one overdue, one whose run
         could not start or the older ones a late firing leaves behind, is told (:meth:`_tell_missed`)."""
-        store: Store = self._runtime.store
-        if record.next_run_at is None:
-            raise StoreError("a due schedule has no next run", {"schedule_id": record.id})
-        # The time it was read due at: a skip moves it on only while it still is (item 1047).
-        due: float = record.next_run_at
+        due: float = due_at(record)
         zone: ZoneInfo = await schedule_zone(record.options, self._zone)
-        following: float | None = _following(record, now, zone)
-        config: SchedulerConfig = self._runtime.config.scheduler
-        one_time: bool = record.cron is None
-        # The firing that runs: a repeating schedule's newest missed one (item 1204), how late it is, and the older
-        # ones it missed, told only once the oldest is past the grace (within it they collapse unsaid, as before).
-        missed: MissedFirings = (
-            MissedFirings(newest=due, older=0) if record.cron is None else newest_missed(record.cron, due, now, zone)
-        )
-        overdue_s: float = now - missed.newest
-        late: bool = overdue_s > config.misfire_grace_s
-        too_late: bool = late and not one_time and overdue_s > config.catch_up_s
-        told_missed: int = missed.older if now - due > config.misfire_grace_s else 0
-        if await _emergency_stop_engaged():
-            if one_time:
-                if record.last_status != HELD_STATUS:
-                    log.warning("schedule_held_emergency_stop", schedule_id=record.id)
-                    await store.set_schedule_status(record.id, HELD_STATUS)
-                return
-            log.warning("schedule_skipped_emergency_stop", schedule_id=record.id)
-            await store.record_schedule_skip(record.id, due, following, "skipped: the emergency stop is engaged")
+        window: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
+        if await self._blocked_before_start(record, window, now) or not self._claim_late_slot(window.late, now):
             return
-        paused: AgentRecord | None = await self._paused_agent(record)
-        if paused is not None:
-            # A pause is the owner's: not a failure, so nobody is told. The firing it skips is counted (item 1401),
-            # so the count of firings skipped in a row grows for as long as the pause lasts.
-            if one_time:
-                waiting: str = f"waiting: {paused.name} is paused"
-                if record.last_status != waiting:
-                    log.info("schedule_waiting_agent_paused", schedule_id=record.id, agent_id=paused.id)
-                    await store.set_schedule_status(record.id, waiting)
-                return
-            log.info("schedule_skipped_agent_paused", schedule_id=record.id, agent_id=paused.id)
-            await store.record_schedule_skip(record.id, due, following, f"skipped: {paused.name} is paused")
-            return
-        if one_time:
-            # The wait is that of a try of this time again: a time given since the last failure fires when it comes.
-            failure: FiringFailure | None = await firing_failure(store, record.id)
-            if failure is not None and failure.last_failure_at >= record.next_run_at and now < retry_after(failure):
-                return
-        await self._adopt_resumed(record)
-        if record.id in self._in_flight or record.id in self._starting:
-            if one_time:
-                # Only a run by hand is at work while a one-time schedule is still due (item 455): the schedule waits,
-                # due, and fires once that run has ended, as it waits for the release of the emergency stop.
-                return
-            log.warning("schedule_skipped_running", schedule_id=record.id, run_id=self._in_flight.get(record.id))
-            await store.record_schedule_skip(record.id, due, following, "skipped: the previous task was still going")
-            return
-        if too_late:
-            log.warning("schedule_skipped_overdue", schedule_id=record.id, overdue_s=round(overdue_s))
-            # The daemon was off or the Mac slept past the catch-up window: the clock cannot tell which (item 553).
-            failed_before: FiringFailure | None = await firing_failure(store, record.id)
-            before: str = f"{_firings(missed.older)} missed before it; " if missed.older else ""
-            overdue: str = (
-                f"skipped: it could not fire for {round((now - due) / 60)} minutes: {failed_before.last_error}"
-                if failed_before is not None and failed_before.last_failure_at >= record.next_run_at
-                else f"skipped: {before}{round(overdue_s / 60)} minutes overdue (Dot was off or the Mac slept)"
-            )
-            await store.record_schedule_skip(record.id, due, following, overdue)
-            await self._tell_missed(record, overdue)
-            return
-        if await self._waits_for_chat(record):
-            # Queued behind the run in its chat (item 1951): the firing stays due, so it starts at the first tick after
-            # that run ended. Another firing that comes due meanwhile collapses into the newest, as a missed one does,
-            # so at most one waits, and what waits past ``catch_up_s`` is skipped above, as a late one is.
-            if record.last_status != BUSY_STATUS:
-                log.info("schedule_waits_chat_busy", schedule_id=record.id, thread_id=record.thread_id)
-                await store.set_schedule_status(record.id, BUSY_STATUS)
-            return
-        if late:
-            # A late start waits its turn (item 1204): the firing stays due, so a later tick, or the next process
-            # after a restart, starts it; the claim moves the schedule on before its run starts, so none runs twice.
-            if now < self._next_late_start:
-                return
-            self._next_late_start = now + CATCH_UP_GAP_S
         self._starting.add(record.id)
         try:
-            woken: CheckVerdict | None = None
-            if record.options.precheck is not None:
-                woken = await self._woken(record, record.options.precheck, due, following)
-                if woken is None:
-                    return
-            watched: str = ""
-            if record.options.watch:
-                said: str | None = await self._watched(record, due, following, now)
-                if said is None:
-                    return
-                watched = said
+            gates: tuple[CheckVerdict | None, str] | None = await self._firing_gates(record, window, now)
+            if gates is None:
+                return
+            woken, watched = gates
             await self._start_due(
-                record, missed.newest, told_missed, now, zone, following, late, overdue_s, woken, watched
+                record,
+                window.missed.newest,
+                window.missed.older,
+                now,
+                zone,
+                window.following,
+                window.late,
+                window.overdue_s,
+                woken,
+                watched,
             )
         finally:
             self._starting.discard(record.id)
-            if late and record.id not in self._in_flight:
+            if window.late and record.id not in self._in_flight:
                 # No run started (the claim was dropped, the start failed): the next late firing need not wait.
                 self._next_late_start = now
+
+    async def _blocked_before_start(self, record: ScheduleRecord, window: FiringWindow, now: float) -> bool:
+        """Whether ``record``'s due firing is held or skipped before claiming a start slot, in the firing's order."""
+        if await self._hold_emergency_stop(record, window):
+            return True
+        if await self._hold_paused_agent(record, window):
+            return True
+        if window.one_time and await self._waits_after_failure(record, now):
+            return True
+        if await self._hold_in_flight(record, window):
+            return True
+        if await self._skip_if_too_late(record, window, now):
+            return True
+        return await self._hold_busy_chat(record)
+
+    async def _hold_emergency_stop(self, record: ScheduleRecord, window: FiringWindow) -> bool:
+        """Hold a one-time firing or skip a repeating one while the emergency stop is engaged."""
+        if not await _emergency_stop_engaged():
+            return False
+        store: Store = self._runtime.store
+        if window.one_time:
+            if record.last_status != HELD_STATUS:
+                log.warning("schedule_held_emergency_stop", schedule_id=record.id)
+                await store.set_schedule_status(record.id, HELD_STATUS)
+            return True
+        log.warning("schedule_skipped_emergency_stop", schedule_id=record.id)
+        _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "emergency_stop")
+        await store.record_schedule_skip(
+            record.id, window.due, window.following, "skipped: the emergency stop is engaged"
+        )
+        return True
+
+    async def _hold_paused_agent(self, record: ScheduleRecord, window: FiringWindow) -> bool:
+        """Hold a one-time firing or skip a repeating one while the agent it runs as is paused (item 465)."""
+        paused: AgentRecord | None = await self._paused_agent(record)
+        if paused is None:
+            return False
+        store: Store = self._runtime.store
+        if window.one_time:
+            waiting: str = f"waiting: {paused.name} is paused"
+            if record.last_status != waiting:
+                log.info("schedule_waiting_agent_paused", schedule_id=record.id, agent_id=paused.id)
+                await store.set_schedule_status(record.id, waiting)
+            return True
+        log.info("schedule_skipped_agent_paused", schedule_id=record.id, agent_id=paused.id)
+        _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "agent_paused")
+        await store.record_schedule_skip(record.id, window.due, window.following, f"skipped: {paused.name} is paused")
+        return True
+
+    async def _hold_in_flight(self, record: ScheduleRecord, window: FiringWindow) -> bool:
+        """Follow a hand-resumed firing run if any, then wait or skip while a run of ``record`` is active."""
+        await self._adopt_resumed(record)
+        if record.id not in self._in_flight and record.id not in self._starting:
+            return False
+        if window.one_time:
+            return True
+        log.warning("schedule_skipped_running", schedule_id=record.id, run_id=self._in_flight.get(record.id))
+        _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "previous_running")
+        await self._runtime.store.record_schedule_skip(
+            record.id, window.due, window.following, "skipped: the previous task was still going"
+        )
+        return True
+
+    async def _skip_if_too_late(self, record: ScheduleRecord, window: FiringWindow, now: float) -> bool:
+        """Skip and tell a repeating firing that is past ``catch_up_s`` (item 553)."""
+        if not window.too_late:
+            return False
+        store: Store = self._runtime.store
+        log.warning("schedule_skipped_overdue", schedule_id=record.id, overdue_s=round(window.overdue_s))
+        failed_before: FiringFailure | None = await firing_failure(store, record.id)
+        overdue: str = overdue_skip_status(window.due, now, window.overdue_s, window.missed.older, failed_before)
+        _log_missed(record, window.missed.older + 1, window.due, window.missed.newest, "overdue")
+        await store.record_schedule_skip(record.id, window.due, window.following, overdue)
+        await self._tell_missed(record, overdue)
+        return True
+
+    async def _hold_busy_chat(self, record: ScheduleRecord) -> bool:
+        """Wait, still due, while a run works in the chat ``record`` continues in (item 1951)."""
+        if not await self._waits_for_chat(record):
+            return False
+        if record.last_status != BUSY_STATUS:
+            log.info("schedule_waits_chat_busy", schedule_id=record.id, thread_id=record.thread_id)
+            await self._runtime.store.set_schedule_status(record.id, BUSY_STATUS)
+        return True
+
+    def _claim_late_slot(self, late: bool, now: float) -> bool:
+        """Reserve :data:`CATCH_UP_GAP_S` for a late firing at ``now``, or ``False`` while held (item 1204)."""
+        if not late:
+            return True
+        next_late: float | None = late_slot_ready(now, self._next_late_start)
+        if next_late is None:
+            return False
+        self._next_late_start = next_late
+        return True
+
+    async def _firing_gates(
+        self, record: ScheduleRecord, window: FiringWindow, now: float
+    ) -> tuple[CheckVerdict | None, str] | None:
+        """Run ``record``'s precheck and watched-sources look; ``None`` when either moved the firing on."""
+        woken: CheckVerdict | None = None
+        if record.options.precheck is not None:
+            woken = await self._woken(record, record.options.precheck, window.due, window.following, window.missed)
+            if woken is None:
+                return None
+        watched: str = ""
+        if record.options.watch:
+            said: str | None = await self._watched(record, window.due, window.following, now)
+            if said is None:
+                return None
+            watched = said
+        return woken, watched
 
     async def _waits_for_chat(self, record: ScheduleRecord) -> bool:
         """Whether a firing of ``record`` goes on in a chat in which a run is working, which another schedule's or the
@@ -1093,7 +1239,7 @@ class Scheduler:
         )
 
     async def _woken(
-        self, record: ScheduleRecord, name: str, due: float, following: float | None
+        self, record: ScheduleRecord, name: str, due: float, following: float | None, missed: MissedFirings
     ) -> CheckVerdict | None:
         """What the check ``name`` of ``record`` said when it said to wake; ``None`` when it did not, the firing moved
         on to the schedule's next time with its status saying why: quiet when the check said there is nothing to wake
@@ -1107,6 +1253,7 @@ class Scheduler:
                 "schedule_check_failed", schedule_id=record.id, check=name, error=error.message, context=error.context
             )
             failed: str = f"skipped: its check failed: {failure_line(error)}"
+            _log_missed(record, missed.older + 1, due, missed.newest, "check_failed")
             await store.record_schedule_skip(record.id, due, following, failed)
             await self._tell_missed(record, failed)
             return None
@@ -1406,7 +1553,7 @@ class Scheduler:
         watched: str,
     ) -> None:
         """Start the run of the firing of ``record`` that was due at ``occurrence``, once :meth:`_fire` let it, with the
-        ``missed`` firings before it that are told: the firing is written (its next time, its chat) before the run
+        ``missed`` firings before it: the firing is written (its next time, its chat) before the run
         starts, so a crash can lose a firing but never repeat one. ``woken`` is what the schedule's check said when it
         woke the firing (item 1855), which the run reads; ``None`` for a schedule without one. ``watched`` is
         what the look at its watched sources said when it woke the firing (item 2138), read before the goal; "" without
@@ -1416,6 +1563,9 @@ class Scheduler:
             raise StoreError("a due schedule has no next run", {"schedule_id": record.id})
         # The schedule's next time as the store has it, which the claim compares; ``occurrence`` is the newest firing.
         due: float = record.next_run_at
+        # The missed firings before this one that are told: once the oldest is past the grace (item 1204); within
+        # it they collapse unsaid, and the log names them either way (item 3252).
+        told: int = missed if now - due > self._runtime.config.scheduler.misfire_grace_s else 0
         one_time: bool = record.cron is None
         # As the store had it when it was found due: what the claim below compares (the brief rewrites its goal).
         found: ScheduleRecord = record
@@ -1425,7 +1575,7 @@ class Scheduler:
             record, digest, now, zone, thread_title(f"{record.name} · {format_local(now, zone)}")
         )
         # After the cut to a title's length, so that a long name keeps it (item 1204); the brief's own title too.
-        thread_id, made = await self._firing_chat(record, same_chat, f"{title}{firing_tail(late, missed)}")
+        thread_id, made = await self._firing_chat(record, same_chat, f"{title}{firing_tail(late, told)}")
         if not await store.claim_schedule_fire(record.id, due, found, now, following, thread_id):
             # Changed, switched off or deleted while the firing was being prepared: the owner's change stands.
             log.info("schedule_fire_dropped", schedule_id=record.id)
@@ -1434,15 +1584,15 @@ class Scheduler:
             return
         if late:
             log.warning("schedule_fired_late", schedule_id=record.id, overdue_s=round(overdue_s), missed=missed)
-        told: str = caught_up_goal(record.goal, occurrence, now, zone, missed) if late else record.goal
+        said: str = caught_up_goal(record.goal, occurrence, now, zone, told) if late else record.goal
         if watched:
-            told = f"{watched}\n\n{told}"
+            said = f"{watched}\n\n{said}"
         started: RunRecord | None = None
         try:
             # Read inside the try (item 785): a store that fails here keeps a one-time schedule due, as a run that did
             # not start does, where the firing above had switched it off for good.
             carried: tuple[str, ...] = await self._carried(digest, made, thread_id)
-            started = await self._start(*_with_check(record, firing_opening(told, digest), woken), thread_id, carried)
+            started = await self._start(*_with_check(record, firing_opening(said, digest), woken), thread_id, carried)
         except DotError as exc:
             if _chat_busy(exc):
                 # A run that started in the schedule's chat after :meth:`_waits_for_chat` looked (the owner's message in
@@ -1462,6 +1612,7 @@ class Scheduler:
             # A firing that failed to start is no skip: the skips in a row (item 1401) are over.
             await store.clear_schedule_skips(record.id)
             await record_firing_failure(store, record.id, now, failed)
+            _log_missed(record, missed + 1, due, occurrence, "failed_to_start")
             await self._tell_missed(record, failed)
             return
         finally:
@@ -1476,9 +1627,10 @@ class Scheduler:
                 await store.keep_schedule_due(record.id, due, now, "interrupted")
         run: RunRecord = started
         await self._track(record.id, run, self._level(record))
-        if missed:
+        _log_missed(record, missed, due, occurrence, "collapsed_into_newest")
+        if told:
             # Once its run started: one that could not start is told as such, not as running late.
-            await self._tell_missed(record, missed_status(missed, occurrence, late, zone))
+            await self._tell_missed(record, missed_status(told, occurrence, late, zone))
         try:
             await store.mark_schedule_running(record.id, run.id)
             # The firings skipped in a row are over (item 1401), whether or not the run is still at work.

@@ -49,6 +49,7 @@ from dotagent.core.errors import (
     VaultRefused,
     VoiceError,
 )
+from dotagent.core.first_word import begin_request
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import looks_dir, phone_access_path, phones_path
 from dotagent.core.text import redact_json, redact_secrets, truncate_middle
@@ -73,12 +74,14 @@ from dotagent.server.routes_accounts import accounts_router
 from dotagent.server.routes_agenda import agenda_router
 from dotagent.server.routes_agents import agents_router
 from dotagent.server.routes_assistant import assistant_router
+from dotagent.server.routes_backups import backups_router
 from dotagent.server.routes_branch import branch_router
 from dotagent.server.routes_browser import browser_router
 from dotagent.server.routes_channels import channels_router
 from dotagent.server.routes_connections import connections_router
 from dotagent.server.routes_data import memories_router, rules_router, schedules_router
 from dotagent.server.routes_desktop_app import desktop_app_router
+from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
 from dotagent.server.routes_files import files_router, looks_router
 from dotagent.server.routes_gallery import gallery_router
@@ -99,8 +102,10 @@ from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
+from dotagent.server.routes_restart import restart_router
 from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
+from dotagent.server.routes_service import service_router
 from dotagent.server.routes_snapshots import snapshots_router
 from dotagent.server.routes_system import (
     awake_state,
@@ -180,7 +185,16 @@ def status_for(error: DotError) -> int:
 
 
 def _error_response(status: int, message: str, context: dict[str, JsonValue]) -> JSONResponse:
-    return JSONResponse(ErrorView(message=message, context=context).model_dump(mode="json"), status_code=status)
+    mac_only: bool = context.get("code") == "mac_only"
+    where: JsonValue = context.get("where")
+    view = ErrorView(
+        message=message,
+        context=context,
+        detail=message if mac_only else None,
+        code="mac_only" if mac_only else None,
+        where=where if mac_only and isinstance(where, str) else None,
+    )
+    return JSONResponse(view.model_dump(mode="json", exclude_none=True), status_code=status)
 
 
 def _masked_error_context(context: JsonObject) -> JsonObject:
@@ -258,6 +272,18 @@ def _phone_held(ctx: ServerContext, phone_id: str) -> bool:
     return desk is not None and desk.handover.leased_phone(phone_id)
 
 
+class _FirstWordRequest:
+    """Start the first-word timing trace of a run request (item 3257)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app: ASGIApp = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/runs":
+            begin_request()
+        await self._app(scope, receive, send)
+
+
 def create_app(ctx: ServerContext) -> FastAPI:
     """Build the application for one running Dot; the guard wraps everything, the UI files answer last, as they were
     when it was built (item 309, :mod:`dotagent.server.kept_pages`)."""
@@ -269,9 +295,13 @@ def create_app(ctx: ServerContext) -> FastAPI:
     phones: PairedPhones = ctx.phones if ctx.phones is not None else PairedPhones.load(phones_path())
     app.include_router(proof_router(ctx.token, phones))
     app.include_router(system_router(ctx, pages.build, phones))
+    app.include_router(restart_router())
+    app.include_router(service_router())
     app.include_router(capabilities_router())
     app.include_router(about_router(ctx))
     app.include_router(mac_stats_router())
+    app.include_router(backups_router(ctx))
+    app.include_router(doctor_router(ctx))
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
     app.include_router(rewind_router(ctx))
@@ -344,7 +374,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         other error of the API, with its headers."""
         return JSONResponse(
             ErrorView(message=str(exc.detail), context={"method": request.method, "path": request.url.path}).model_dump(
-                mode="json"
+                mode="json", exclude_none=True
             ),
             status_code=exc.status_code,
             headers=exc.headers,
@@ -369,6 +399,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         hook_call=is_hook_call,
         hook_most=HOOK_MOST,
     )
+    app.add_middleware(_FirstWordRequest)
     app.add_middleware(
         LocalGuard,
         token=ctx.token,
@@ -386,5 +417,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
-    app.mount("/", ServedPages(pages), name="ui")
+    # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
+    # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
+    if "index.html" in pages.files:
+        app.mount("/", ServedPages(pages), name="ui")
     return app

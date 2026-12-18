@@ -141,14 +141,13 @@ brief's or check-in's card, the Watchers panel, Settings › Hooks. Nothing is m
 ## Unscheduled
 
 **Unscheduled** (item 2850) is the section under the top of Scheduled tasks for what Dot keeps for you that no time or
-event starts: the things on Dot's own list that are to do or being done, and your active objectives. It is read-only: no
-trigger can be added from it, and nothing is made, changed or deleted. Each row has its title, why, where it stands
-(**Doing now**, **To do** or **Active**), which list it is on (**Dot's list** or **Objective**) and who wrote it:
+event starts: the things on Dot's own list that are to do or being done. It is read-only: no trigger can be added from
+it, and nothing is made, changed or deleted. Each row has its title, why, where it stands (**Doing now** or **To do**),
+which list it is on (**Dot's list**) and who wrote it:
 
-- **You wrote it**: a thing you put on Dot's list yourself, or an objective of a task that had read only what you wrote;
+- **You wrote it**: a thing you put on Dot's list yourself;
 - **Dot wrote it**: a thing a task or Dot's own search for work put on its list (even a task you asked for: only the
-  card's own box marks a thing as yours), or an objective of a task that had read content others can write (a page, a
-  mail, an issue), which is Dot's note and not your wish.
+  card's own box marks a thing as yours).
 
 `GET /api/standing-orders/unscheduled` answers it, behind the same token as the rest. Dot's list is changed on its own
 card ([On its own](#on-its-own)).
@@ -233,15 +232,17 @@ declined events are left out, and, when you gave words, those that do not have t
 looks at least every five minutes, and again when the next event comes inside its minutes.
 
 **Limits.** At most `[watchers] tells_per_hour` (20) tells from one watcher in an hour; what comes past it that hour is
-said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the newest
-`judged_per_look` (25) of them (oldest first), and reads at most 50 mails: the rest of a flood is left unjudged and not
-told, and the row says how many. A look ends at 180 seconds, between two mails or in the question it waits for, and
+said in one line ("and 7 more"). A mail or notification handled is never told twice. One look judges at most the oldest
+`judged_per_look` (25) of them, and reads at most 50 mails: the rest of a flood is left unjudged, is
+not written down as handled and does not move the look's place, so the next look judges and tells it; the row says how
+many were left (item 3130). A look ends at 180 seconds, between two mails or in the question it waits for, and
 says so on the row with how far it came ("it had dealt with 3 of the 7 new ones (2 told)"); an item it was telling is
 told and written down first. One question of the main model has 30 seconds of its own, under the look's and not the 420
 of `[agent] model_call_timeout_s`, which is for a run's step and which one stalled answer could outlast the look with:
 a question that is not answered is a mail the model could not judge. A watcher that fails (no account, a refused token,
-a provider that cannot be reached, a look that was cut) says so on its row, with the error, and tries again no sooner
-than five minutes later; the others look on.
+a provider that cannot be reached) says so on its row, with the error, tells you once when the failure starts and once
+when it clears, and tries again no sooner than five minutes later; a look cut by its time limit is on the row only,
+since the next look takes the rest on its own. The others look on (item 3130).
 Nothing looks while the emergency stop is engaged. A watcher switches on and off on its row, and at most 20 can be made.
 
 **What a tell is.** A push to your phone (title: the watcher's name; text: the mail's sender and subject with the
@@ -403,33 +404,23 @@ database.
 
 ### Objectives
 
-**Experimental (Deneysel).** See [Maturity](maturity.md).
-
 **Dot keeps what you want moved forward over time** (item 908): an objective is a title, why it matters and how
-progress is judged, with dated lines of progress that only grow, and it is active, done or dropped. Dot's own runs keep
-them with `objective_add`, `objective_update` (a line of progress, and the status) and `objectives`, in the tool group
-`todos`; a run of an agent, and one another run handed its work to, has none of them, as it has no list of its own. A
-run writes one down for what you asked for or plainly want, up to twelve active at once.
+progress is judged, with dated lines of progress that only grow, and it is active, done or dropped. The tools a run
+kept them with were removed (item 3244): no run writes or changes one now, a call of a removed tool is refused in one
+plain sentence, and what is stored stays as it stands.
 
 The look for work and the morning brief read the active objectives, each with how it is judged, its newest line of
 progress and the work orders that serve it (see [Work orders](agents-and-campaigns.md#work-orders)), and the orders
 waiting for review or for you; the look is told to prefer work that moves an objective forward, and the brief says how
 they stand. What a run wrote after it read content third parties can author (a page, a mail) is marked: it is Dot's note
-and not your wish, the look and the brief count it and do not quote it, a run that reads it back gets it fenced and is
-marked as having read outside content, and such a run may add a line of progress but never change where an objective
-stands (done, dropped); a run that read nothing of the kind does that, when you ask. The Agents page shows the active
-objectives at the top of its **Work orders** part, read only.
+and not your wish, and the look and the brief count it and do not quote it.
 
 **Continuing work** (item 1227). An objective that is continuing work (a client pipeline, a weekly report) also says
 how it is done, each part optional: `sources` (where its facts come from), `rules` (what its decisions follow),
 `evidence` (what shows a step done), `exceptions` (what is handled otherwise or brought to you), `next_step`, and
-`record`, the workspace file that is the one record of its items. `objective_add` and `objective_update` set them (an
-empty text clears one); a run reads them with the objective, and the look for work and the brief read its next step and
-record. A run that read outside content may set the next step, never the rules, sources, evidence, exceptions or
-record, and the next step it set is marked: the look and the brief count it and do not quote it, until a run that read
-nothing of the kind sets it again. The run that sets one up takes these from what you said and from two or three of your real cases (a mail you
-sent, a reply you got, a lead you skipped), and asks only for a part none of them shows; a one-off task gets none of
-this.
+`record`, the workspace file that is the one record of its items. No run sets them now (item 3244); the look for work
+and the brief still read the next step and record of what is stored, and a next step a run set after reading outside
+content stays marked: the look and the brief count it and do not quote it.
 
 The ledger tools an earlier version had for that record (`pipeline_*`, item 1227) were removed (item 2771): no real run
 had used them, and a model carried five more schemas for them. A record file that still holds their block (between `<!--
@@ -496,7 +487,6 @@ it.
 (`[initiative] retry_under_tokens`, item 916), and `todos`, what is being done and to do, then what was done or let go in the last two weeks, each with `id`, `title`, `why`, `source` (`owner` or `run`), `status`, `attempts`, `run_id`, `note` and `updated_at` |
 | `PUT /api/initiative` | switch it: `{"enabled": true}`; a run of it under way goes on until its end or a stop |
 | `POST /api/initiative/todos` | put a thing of yours on the list, 201: `{"title", "why"}`; 422 when it is on it, or was done or let go in the last 30 days |
-| `GET /api/objectives` | Dot's objectives (item 908): the active ones, then those done or dropped, each with `id`, `title`, `why`, `measure`, `status`, `notes` (`at`, `text`, `tainted`), `tainted` and the times |
-| `GET /api/work-orders` | the work orders (item 907, [Work orders](agents-and-campaigns.md#work-orders)): the open ones first, each as `order` (its record), `agent_name` and `objective_title` |
+| `GET /api/work-orders` | the work orders (item 907, [Work orders](agents-and-campaigns.md#work-orders)): the open ones first, each as `order` (its record) and `agent_name` |
 | `POST /api/initiative/todos/{id}/drop`, `.../again` | take a thing to do off the list; put one that was let go back, its tries from none (404 for none) |
 | `PUT /api/brief` | set it: `{"enabled": true, "time": "08:00", "days": "every" \| "weekdays", "lines": [...]}`; 422 for a time that is not `HH:MM`, a line over 300 characters, more than 20 lines, and what the scheduler refuses (too many schedules switched on) |

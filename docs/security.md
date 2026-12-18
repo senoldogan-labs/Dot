@@ -1,5 +1,7 @@
 # Security scan: the forms of a host you own or may test
 
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
 `security_scan` (item 781) reads the forms of a page on a host in `[recon] owned_hosts` or in a scope (`[recon] scopes`
 in the config file, or `scopes.toml`, which `dotx scope` writes), and tries a small, benign set of payloads on them: SQL injection, reflected XSS, a login bypass and
 default credentials. It is the quick check an owner runs after shipping a form, before a real assessment, and the

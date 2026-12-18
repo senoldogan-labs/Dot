@@ -221,3 +221,12 @@ def test_which_scripts_post_input() -> None:
 def test_the_wait_for_the_owner_to_step_away_is_short() -> None:
     # A step that waits for the owner to step away holds the run at most two minutes (it was four hours).
     assert load_default_config().desktop.away_wait_s <= 120
+
+
+def test_quiet_window_slices_stop_at_silence_or_the_settle_deadline() -> None:
+    assert ax._quiet_slice(now=10.1, last=10.0, quiet_s=0.5, deadline=12.0) == pytest.approx(0.4)
+    assert ax._quiet_slice(now=11.8, last=11.6, quiet_s=0.5, deadline=12.0) == pytest.approx(0.2)
+    assert ax._quiet_slice(now=10.5, last=10.0, quiet_s=0.5, deadline=12.0) == pytest.approx(0.0)
+    assert ax._quiet_slice(now=12.1, last=12.0, quiet_s=0.5, deadline=12.0) < 0.0
+    assert ax._remaining_sleep_s(now=9.7, deadline=10.0) == pytest.approx(0.3)
+    assert ax._remaining_sleep_s(now=10.4, deadline=10.0) == 0.0

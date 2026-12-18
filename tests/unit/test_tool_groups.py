@@ -30,9 +30,18 @@ from dotagent.tools.groups import (
 from dotagent.tools.registry import ToolRegistry, build_registry, specs_for_mode
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool: the desktop ones exist only when the desktop is enabled.
+# Every built-in tool: the desktop ones exist only when the desktop is enabled, generate_image only while
+# [image_generation] is on (item 3259).
 REGISTRY: ToolRegistry = build_registry(
-    _tool_groups(_DEFAULT.model_copy(update={"desktop": _DEFAULT.desktop.model_copy(update={"enabled": True})}), True)
+    _tool_groups(
+        _DEFAULT.model_copy(
+            update={
+                "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
+                "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
+            }
+        ),
+        True,
+    )
 )
 # What a task run is offered.
 TASK_SPECS: tuple[ToolSpec, ...] = specs_for_mode(REGISTRY, "task")
@@ -66,12 +75,11 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("vault_contacts", "vault"),
         ("todo_add", "todos"),
         ("todo_drop", "todos"),
-        ("objective_add", "todos"),
         ("assign_work", "core"),
         ("browser_fill_login", "browser"),
         ("draft_message", "drafts"),
         ("watch_video", "video"),
-        # Offered once configured (TypeSafe's key, [policy] code_sources): not a schema every run carries (item 2769).
+        # Offered once configured (the judge's key, [policy] code_sources): not a schema every run carries (item 2769).
         ("judge_items", "judge"),
         ("code_fetch", "codes"),
         ("mail_search", "accounts"),
@@ -91,8 +99,6 @@ def test_each_tool_is_in_the_group_of_what_it_reaches(tool: str, group: str) -> 
 def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_tool_definitions() -> None:
     assert groups_of(TASK_TOOLS) == (
         "browser",
-        # Flight quotes, looked up on demand (items 2145 and 2146).
-        "travel",
         "todos",
         "drafts",
         "accounts",
@@ -119,7 +125,6 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
     # mail and calendars (item 424).
     assert groups_of([spec.name for spec in specs_for_mode(REGISTRY, "research")]) == (
         "browser",
-        "travel",
         "todos",
         "accounts",
         "schedule",
@@ -205,7 +210,6 @@ def test_the_tools_of_the_groups_that_are_off_are_hidden_with_their_group() -> N
         "team",
         "terminal",
         "todos",
-        "travel",
         "vault",
         "video",
     }
@@ -274,9 +278,8 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_eval, browser_scroll, "
         "browser_read_text, browser_requests, browser_extract, browser_console, browser_viewport, "
         "browser_screenshot, browser_wait_text and 12 more)",
-        "- travel: flight quotes from Kiwi.com for exact dates, airports, passengers, bags and cabin (search_flights)",
-        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle, and their "
-        "objectives (todo_add, todo_drop, objective_add, objective_update, objectives)",
+        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle "
+        "(todo_add, todo_drop)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
         "mail_read, calendar_events, mail_draft)",

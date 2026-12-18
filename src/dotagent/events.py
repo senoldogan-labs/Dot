@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
+from dotagent.core.first_word import RUN_STARTED, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.store.db import Store
@@ -181,6 +182,8 @@ class EventBus:
         else:
             record = EventRecord(id=0, run_id=run_id, ts=time.time(), kind=kind, data=data)
         self.publish(record)
+        if kind == RUN_STARTED:
+            mark_run(run_id, RUN_STARTED)
         return record
 
     def publish(self, record: EventRecord) -> None:

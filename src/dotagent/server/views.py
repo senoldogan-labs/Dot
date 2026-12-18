@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
+from pydantic import Field, JsonValue, StrictBool, StringConstraints, field_validator, model_validator
 
 from dotagent.agent.account import RunAccount
 from dotagent.agent.attachments import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, AttachedFile, AttachmentKind
@@ -112,8 +112,15 @@ _PIECE_B64_CHARS: int = (MAX_PIECE_BYTES + 2) // 3 * 4
 
 
 class ErrorView(FrozenModel):
+    """Every error's body. A refusal of a phone's key for what only the Mac may do (item 3288) also carries
+    ``detail`` (the same sentence as ``message``, which older clients read), ``code`` ``mac_only`` and ``where``
+    on the Mac it is done; other errors leave those three out."""
+
     message: str
     context: dict[str, JsonValue]
+    detail: str | None = None
+    code: str | None = None
+    where: str | None = None
 
 
 # Whether the daemon keeps the Mac from idle sleep while Dot works (item 1671).
@@ -1010,11 +1017,12 @@ class ScheduleCreateRequest(FrozenModel):
 
 
 class ScheduleUpdateRequest(FrozenModel):
-    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``history_runs``,
-    ``same_chat`` and ``speed`` left out take the configured ones, as a client from before item 257 sends none of them
-    (the standard speed for ``speed``, item 291). ``agent_id`` left out keeps the schedule's agent (item 462), so a
-    client that does not know of it never turns an agent's schedule into Dot's, whose runs have every tool; ``null``
-    makes it Dot's. ``enabled`` left out keeps it switched on or off as it is (item 723)."""
+    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``speed``,
+    ``history_runs``, ``same_chat``, ``stop_after_failures`` and ``notify`` left out keep the schedule's own (item
+    3407), as the phone's edit sheet sends none of them; sent as ``null`` they take the configured ones, as the web
+    form sends. ``agent_id`` left out keeps the schedule's agent (item 462), so a client that does not know of it
+    never turns an agent's schedule into Dot's, whose runs have every tool; ``null`` makes it Dot's. ``enabled``
+    left out keeps it switched on or off as it is (item 723)."""
 
     name: str = Field(min_length=1, max_length=_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
@@ -1084,10 +1092,21 @@ class ResumeView(FrozenModel):
     resume_within_s: int
 
 
+# What the Dot Next builds made before item 3191 send to switch the extra checker on (``DaemonAPI+Safety.swift``).
+_OLD_JUDGE_ON: str = "typesafe"
+
+
 class JudgeRequest(FrozenModel):
-    """Whether the typed judge answers through TypeSafe or answers nothing (item 255): ``[judge] provider``."""
+    """Whether the typed judge answers through the judge service or answers nothing (item 255): ``[judge] provider``.
+    An installed phone app built before item 3191 still sends ``typesafe`` to switch it on; that is read as
+    ``gemini``, so its switch keeps working until the app sends ``gemini`` itself."""
 
     provider: JudgeProvider
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _old_app_on(cls, value: object) -> object:
+        return "gemini" if value == _OLD_JUDGE_ON else value
 
 
 class JudgeView(FrozenModel):
@@ -1317,12 +1336,11 @@ class WorkOrderAnswer(FrozenModel):
 
 
 class WorkOrderView(FrozenModel):
-    """A work order as the Agents page lists it (item 907): the record, the name of the agent that has it ("" when that
-    agent is gone) and the title of the objective it serves (``None`` for none)."""
+    """A work order as the Agents page lists it (item 907): the record and the name of the agent that has it ("" when
+    that agent is gone)."""
 
     order: WorkOrderRecord
     agent_name: str
-    objective_title: str | None
 
 
 class TeamMessage(FrozenModel):
@@ -2013,6 +2031,34 @@ class RestartView(FrozenModel):
     """The daemon stops so that its service starts it again (item 409)."""
 
     restarting: bool
+
+
+class RestartWhenIdleView(FrozenModel):
+    """A restart that waits until Dot is idle (item 3367): whether one waits, whether one was on its way already
+    when the phone asked (so nothing changed), and what the CLI tells of it."""
+
+    waiting: bool
+    already: bool
+    message: str
+
+
+class ServiceStatusView(FrozenModel):
+    """The narrow service status the phone reads (item 3377): names and states only, no path, environment or
+    command line. ``state`` is the launchd job's state, ``not loaded``, or ``unknown`` with ``reason`` when
+    launchd cannot be asked (the fields launchd would have answered are then ``None``)."""
+
+    state: str
+    installed: bool | None
+    running_as_service: bool
+    job_label: str
+    job_loaded: bool | None
+    last_exit: str | None
+    watchdog_label: str
+    watchdog_loaded: bool | None
+    watchdog_state: str | None
+    restart_waiting: bool | None
+    restart_state: str | None
+    reason: str | None
 
 
 class FailsafeView(FrozenModel):
