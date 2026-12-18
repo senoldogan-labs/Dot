@@ -166,11 +166,12 @@ or free run deny something it allowed is a regression too.
   reads too; the guard narrows less: a read on such a page runs).
 - The phone tools stay away from password managers, Wallet, authenticators, Shortcuts, Settings and Dot's own app and
   web UI in every mode (item 2334, [Dot and your iPhone](phone-control.md); the owner's yes of 2026-12-01).
-- While the phone tools are on (none is offered while `[phone]` is ignored, item 3331), Dot's browser loads no
-  extension in every mode (no run loads one since item 3242, and no start of Chrome loads a recorded one), and the
-  recorded ones are passed over at each start of Chrome (item 2363, M1 of the deep review of 2026-12-01, whose highs
-  and mediums the owner said to fix): an extension's service worker could reach WebDriverAgent's ports past the
-  browser's guards and drive the phone without its handover.
+- No run loads an extension into Dot's browser in any mode: the tools that loaded one were removed (item 3242,
+  M1 of the deep review of 2026-12-01, whose highs and mediums the owner said to fix, item 2363) and the code behind
+  them is deleted (item 3256), so no start of Chrome loads a recorded one either. An extension the owner installed
+  in the profile still loads; while the phone tools are on (none is offered while `[phone]` is ignored, item 3331),
+  its service worker could reach WebDriverAgent's ports past the browser's guards and drive the phone without its
+  handover.
 - **A run nobody started keeps the sandbox in yolo and free mode** (item 2016, the owner's word of 2026-11-27,
   `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, Dot's own
   initiative and what goes on from them (`SwitchedSandbox.for_run`, `policy/sandbox.py`; which run it is,
