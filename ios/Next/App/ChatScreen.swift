@@ -707,7 +707,7 @@ struct ChatScreen: View {
                     let key: String = String(id.dropFirst(2))
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
-                OwnerMessage(text: text).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: quoteMessage, tell: { toast = $0 }))
+                OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: quoteMessage, tell: { toast = $0 }))
                 // "Pending" (or why it was refused) until the Mac took the message; nothing once it did (item 1927).
                 if let delivery, delivery != .delivered { deliveryLine(id: id, delivery: delivery) }
             }
@@ -737,7 +737,7 @@ struct ChatScreen: View {
         case .answer(let id, let text, let writing, let endedAt):
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                    AnswerBody(markdown: text, writing: writing)
+                    AnswerBody(markdown: text, writing: writing, thread: thread)
                 }
                 .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
                 // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
@@ -779,7 +779,7 @@ struct ChatScreen: View {
         case .firstWords(_, let text):
             // Dot's first words as the run begins (item 2018), drawn as its short messages are.
             DotBubble(blank: firstWordsText(text).isEmpty) {
-                AnswerBody(markdown: firstWordsText(text), writing: false)
+                AnswerBody(markdown: firstWordsText(text), writing: false, thread: thread)
             }
         case .plan:
             // The plan is the chip beside the capsule (item 1880), never a card in the stream.

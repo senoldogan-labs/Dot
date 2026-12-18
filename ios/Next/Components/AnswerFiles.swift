@@ -65,6 +65,8 @@ struct FilePreviewSheet: View {
     /// The id of a file a message carried, whose place on the Mac the preview asks for first (`path` is then only its name
     /// until the Mac says): the owner's document, a sound or a video opens in this sheet as a path an answer names does.
     var attachment: String? = nil
+    /// The chat the file was named in, when known: a bare name first matches where its runs wrote or read it (item 3307).
+    var thread: String? = nil
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: PreviewState = .loading
     @State private var saving: URL?
@@ -104,7 +106,7 @@ struct FilePreviewSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)
         .tint(Tone.text)
-        .task(id: attachment ?? path) { state = await model.filePreview(path, attachment: attachment) }
+        .task(id: attachment ?? path) { state = await model.filePreview(path, attachment: attachment, thread: thread) }
         .onDisappear {
             // The copy stops and leaves no file: nobody is left to save it.
             mediaSave.cancel()
@@ -282,7 +284,7 @@ struct FilePreviewSheet: View {
     private func revealOnMac(_ file: ShownFile) {
         opening = true
         Task {
-            let failure: String? = await model.revealOnMac(file.path)
+            let failure: String? = await model.revealOnMac(file.path, thread: thread)
             opening = false
             notice =
                 failure.map { (.failure, $0) }
@@ -311,7 +313,7 @@ struct FilePreviewSheet: View {
     private func openOnMac(_ file: ShownFile) {
         opening = true
         Task {
-            let failure: String? = await model.openOnMac(file.path)
+            let failure: String? = await model.openOnMac(file.path, thread: thread)
             opening = false
             notice =
                 failure.map { (.failure, $0) }
@@ -394,9 +396,9 @@ struct SaveToFiles: UIViewControllerRepresentable {
 extension AppModel {
     /// What the preview sheet shows of the file at `path`, or of the file a message carried (`attachment`, whose place on
     /// the Mac is asked for first): its content fetched and kept as a file on the phone.
-    func filePreview(_ path: String, attachment: String? = nil) async -> PreviewState {
+    func filePreview(_ path: String, attachment: String? = nil, thread: String? = nil) async -> PreviewState {
         let file: ShownFile
-        switch await shownFile(path, attachment: attachment) {
+        switch await shownFile(path, attachment: attachment, thread: thread) {
         case .success(let shown): file = shown
         case .failure(let words): return .failed(words.words)
         }
@@ -405,7 +407,7 @@ extension AppModel {
             switch file.preview {
             case .image:
                 guard file.size <= phoneImageBytes else { return .ready(file, .facts(tooLargeWords)) }
-                let data: Data = try await api.fileImage(path: file.path)
+                let data: Data = try await api.fileImage(path: file.path, thread: thread)
                 guard let image: UIImage = UIImage(data: data) else {
                     return .ready(file, .facts(String(localized: "The phone cannot draw this image.", comment: "File preview: an image of a kind iOS does not draw")))
                 }
@@ -414,7 +416,7 @@ extension AppModel {
                 guard pages.count <= phonePdfPages, let width: Int = phonePageWidth(widths) else { return .ready(file, .facts(tooLargeWords)) }
                 let document: PDFDocument = PDFDocument()
                 for (index, size) in pages.enumerated() {
-                    let png: Data = try await api.filePage(path: file.path, number: index + 1, width: width)
+                    let png: Data = try await api.filePage(path: file.path, number: index + 1, width: width, thread: thread)
                     guard let image: UIImage = UIImage(data: png),
                         let page: PDFPage = PDFPage(image: image, options: [.mediaBox: CGRect(x: 0, y: 0, width: size.width, height: size.height), .upscaleIfSmaller: true])
                     else { continue }
@@ -429,9 +431,9 @@ extension AppModel {
             case .table(let table):
                 return .ready(file, .table(table))
             case .video:
-                return .ready(file, .media(try await mediaAsset(api, file.path), video: true))
+                return .ready(file, .media(try await mediaAsset(api, file.path, thread), video: true))
             case .audio:
-                return .ready(file, .media(try await mediaAsset(api, file.path), video: false))
+                return .ready(file, .media(try await mediaAsset(api, file.path, thread), video: false))
             case .other:
                 return .ready(file, .facts(String(localized: "Files of this kind are not shown here.", comment: "File preview: a file of a kind neither the Mac nor the phone shows")))
             case .drawn:
@@ -446,10 +448,10 @@ extension AppModel {
     }
 
     /// Opens the file at `path` in its application on the Mac: nil when it opened, else why not.
-    func openOnMac(_ path: String) async -> String? {
+    func openOnMac(_ path: String, thread: String? = nil) async -> String? {
         guard let api: DaemonAPI = settingsAPI else { return fileFailureWords(.transport(path: path, underlying: URLError(.notConnectedToInternet))) }
         do throws(DaemonRequestError) {
-            try await api.openFileOnMac(path: path)
+            try await api.openFileOnMac(path: path, thread: thread)
             return nil
         } catch {
             answersLogger.warning("a file did not open on the Mac path=\(path, privacy: .public) error=\(String(describing: error), privacy: .public)")
@@ -457,15 +459,15 @@ extension AppModel {
         }
     }
 
-    private func shownFile(_ path: String, attachment: String?) async -> Result<ShownFile, FileFailure> {
-        if attachment == nil, let held = heldFacts[path], held.at.timeIntervalSinceNow > -60 { return .success(held.file) }
+    private func shownFile(_ path: String, attachment: String?, thread: String?) async -> Result<ShownFile, FileFailure> {
+        if attachment == nil, let held = heldFacts[(thread ?? "") + "\n" + path], held.at.timeIntervalSinceNow > -60 { return .success(held.file) }
         guard let api: DaemonAPI = settingsAPI else { return .failure(FileFailure(words: fileFailureWords(.transport(path: path, underlying: URLError(.notConnectedToInternet))))) }
         do throws(DaemonRequestError) {
             if let attachment {
                 return .success(try await api.shownAttachment(id: attachment))
             }
-            let file: ShownFile = try await api.shownFile(path: path)
-            heldFacts[path] = (Date(), file)
+            let file: ShownFile = try await api.shownFile(path: path, thread: thread)
+            heldFacts[(thread ?? "") + "\n" + path] = (Date(), file)
             return .success(file)
         } catch {
             answersLogger.info("a file's facts were not read path=\(path, privacy: .public) error=\(String(describing: error), privacy: .public)")
@@ -474,10 +476,10 @@ extension AppModel {
     }
 
     /// Shows the file at `path` in the Finder on the Mac: nil when it did, else why not.
-    func revealOnMac(_ path: String) async -> String? {
+    func revealOnMac(_ path: String, thread: String? = nil) async -> String? {
         guard let api: DaemonAPI = settingsAPI else { return fileFailureWords(.transport(path: path, underlying: URLError(.notConnectedToInternet))) }
         do throws(DaemonRequestError) {
-            try await api.revealFileOnMac(path: path)
+            try await api.revealFileOnMac(path: path, thread: thread)
             return nil
         } catch {
             answersLogger.warning("a file was not shown in the Finder path=\(path, privacy: .public) error=\(String(describing: error), privacy: .public)")
@@ -511,8 +513,8 @@ extension AppModel {
     }
 
     /// The asset a video or a sound of the Mac plays from, streamed in ranges with the phone's key.
-    private func mediaAsset(_ api: DaemonAPI, _ path: String) async throws(DaemonRequestError) -> AVURLAsset {
-        let media: (url: URL, headers: [String: String]) = try await api.fileMedia(path: path)
+    private func mediaAsset(_ api: DaemonAPI, _ path: String, _ thread: String?) async throws(DaemonRequestError) -> AVURLAsset {
+        let media: (url: URL, headers: [String: String]) = try await api.fileMedia(path: path, thread: thread)
         // The key AVFoundation reads for the headers of its requests: a player has no other way to carry a bearer token.
         return AVURLAsset(url: media.url, options: ["AVURLAssetHTTPHeaderFieldsKey": media.headers])
     }

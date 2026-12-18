@@ -425,6 +425,7 @@ struct TableGrid: Layout {
 /// The owner's message, folded at twice its folded height with "Show full message" (plan §4.1, R-c #10).
 struct OwnerMessage: View {
     let text: String
+    var thread: String? = nil
     @State private var unfolded: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     /// The lines shown while folded; a message more than twice as long folds.
@@ -435,7 +436,7 @@ struct OwnerMessage: View {
         let long: Bool = words.split(whereSeparator: \.isNewline).count > Self.foldedLines * 2 || words.count > Self.foldedLines * 2 * 42
         VStack(alignment: .trailing, spacing: Space.xxs) {
             if let quote { QuoteBlock(quote: quote) }
-            if !words.isEmpty { UserBubble(text: words, lineLimit: long && !unfolded ? Self.foldedLines : nil) }
+            if !words.isEmpty { UserBubble(text: words, thread: thread, lineLimit: long && !unfolded ? Self.foldedLines : nil) }
             if long {
                 Button(
                     unfolded

@@ -6464,6 +6464,28 @@ class Store:
             [(row["id"], row["run_id"], row["created_at"], row["title"], row["size"]) for row in pages],
         )
 
+    async def thread_file_targets(self, thread_id: str) -> list[tuple[str, str]]:
+        """The ``(tool, target)`` of this chat's runs' file and shell calls that worked, newest first, a helper's
+        too (as ``gallery_records`` scopes them): the paths the chat wrote or read, so a file an answer names by
+        its bare name opens where the run made it (item 3307). An unknown chat has none."""
+        rows = await self._all(
+            "WITH RECURSIVE family(id) AS ("
+            "SELECT r.id FROM runs AS r WHERE r.thread_id = ? AND r.rewound_at IS NULL"
+            " UNION SELECT helper.id FROM runs AS helper JOIN family"
+            " ON helper.parent_run_id = family.id WHERE helper.thread_id != ? AND helper.rewound_at IS NULL)"
+            " SELECT json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target"
+            " FROM family JOIN events AS e ON e.run_id = family.id"
+            " WHERE e.kind = 'tool_result' AND json_extract(e.data, '$.ok') = 1"
+            " AND json_extract(e.data, '$.tool') IN ('read_file', 'write_file', 'edit_file', 'generate_image', 'shell')"
+            " AND COALESCE(json_extract(e.data, '$.ran'), 1) = 1"
+            " AND COALESCE(json_extract(e.data, '$.refused'), 0) = 0"
+            " AND COALESCE(json_extract(e.data, '$.steered'), 0) = 0"
+            " AND json_extract(e.data, '$.target') != ''"
+            " ORDER BY e.id DESC LIMIT 500",
+            (thread_id, thread_id),
+        )
+        return [(str(row["tool"]), str(row["target"])) for row in rows]
+
     @property
     def image_dir(self) -> Path:
         """Where the store keeps the images it names in tool receipts."""
