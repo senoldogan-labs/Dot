@@ -370,7 +370,9 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
    (`ios/DotEngine/Sources/DotEngine/Contract/ShownPage.swift:25`; `N/Components/ShownPageCard.swift:114,150–170`;
    `N/Settings/SavedPages.swift:228–230`) and account sign-in callbacks (`N/Settings/ConnectAppsSheet.swift:452–525`).
    Keep the daemon API, rendered content and callbacks separate from the SPA mount
-   (`src/dotagent/server/app.py:307–326,386–387`). Treat pending sends, drafts, their picks and files, and
+   (`src/dotagent/server/app.py:307–326,386–387`). Since item 3399 the mount is optional: with the interface's
+   files gone the daemon still serves the API, shown pages and callbacks, and `/` answers a plain 404
+   (`tests/unit/test_daemon_without_web.py`). Treat pending sends, drafts, their picks and files, and
    delivery/rewind receipts separately from caches (`W/datacache.js:28–32`). Keep exactly-once behavior on retry
    and reconnect. Offer owner-controlled drain, retention or discard; never copy credentials or replay ambiguous work.
    Verify interrupted sends and web-only drafts before removing a route or storage reader.
