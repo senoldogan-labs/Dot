@@ -949,48 +949,69 @@ class SearchFilesArgs(ToolArgs):
     ignore_case: bool = Field(default=False, description="Case-insensitive match.")
 
 
-def _search_files_tool() -> RegisteredTool:
-    def target_of(args: SearchFilesArgs, ctx: ToolContext) -> Path:
-        return resolve_path(args.path, ctx) if args.path else ctx.workspace
+def _search_target(path: str | None, ctx: ToolContext) -> Path:
+    """The resolved directory or file a search walks: ``path`` when given, else ``ctx.workspace``."""
+    return resolve_path(path, ctx) if path else ctx.workspace
 
+
+def _search_rg_arguments(args: SearchFilesArgs, target: Path) -> list[str]:
+    """The ripgrep arguments for ``search_files`` on ``target``."""
+    options: list[str] = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"]
+    if args.ignore_case:
+        options.append("-i")
+    if args.glob:
+        options.extend(["-g", args.glob])
+    return [*options, "-e", args.pattern, "--", str(target)]
+
+
+def _search_matches_text(lines: list[str], *, capped: bool, unread: list[str] | None) -> str:
+    """The formatted match lines of ``search_files``, with any cap note and unreadable paths."""
+    cut: str = _cut_note("matches") if capped else ""
+    rendered: str = _capped(lines, "matches") + cut
+    if unread is None:
+        return rendered
+    return _with_unread(rendered if any(line.strip() for line in lines) else "No matches.", unread)
+
+
+def _search_rg_error(code: int | None, stderr: str, pattern: str, target: Path) -> ToolExecutionError | ToolInputError:
+    """The tool error for a failed ``search_files`` ripgrep exit once unreadable-path exits are ruled out."""
+    if code == _RG_ERROR and _missing(stderr, target):
+        return ToolExecutionError("path does not exist", {"path": str(target)})
+    if code == _RG_ERROR and (fault := _pattern_fault(stderr)) is not None:
+        # The model's pattern, not a failure of ripgrep's own (item 1988): told as an error of the call's input.
+        return ToolInputError(
+            f"The pattern has a regex syntax error ({fault}). search_files reads {_PATTERN_SYNTAX}.",
+            {"pattern": pattern},
+        )
+    return ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "pattern": pattern})
+
+
+def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspace: Path) -> ToolResult:
+    """Turn ripgrep's ``searched`` output into ``search_files``'s result or raise its tool error."""
+    if searched.code == 1:
+        return ok("No matches.")
+    unread: list[str] | None = _unread(searched.stderr) if searched.code == _RG_ERROR else None
+    if searched.code != 0 and unread is None:
+        raise _search_rg_error(searched.code, searched.stderr, pattern, target)
+    lines: list[str] = searched.stdout.splitlines()
+    found: ToolResult = ok(_search_matches_text(lines, capped=searched.capped, unread=unread))
+    # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
+    return mark_untrusted(found) if matches_third_party(lines, target, workspace) else found
+
+
+def _search_files_tool() -> RegisteredTool:
     def classify(args: SearchFilesArgs, ctx: ToolContext) -> ActionInfo:
-        return _read_action("search_files", target_of(args, ctx), ctx, "Search in")
+        return _read_action("search_files", _search_target(args.path, ctx), ctx, "Search in")
 
     async def run(args: SearchFilesArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        options: list[str] = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"]
-        if args.ignore_case:
-            options.append("-i")
-        if args.glob:
-            options.extend(["-g", args.glob])
+        target: Path = _search_target(args.path, ctx)
         searched: RgOutput = await run_rg(
-            [*options, "-e", args.pattern, "--", str(target_of(args, ctx))],
+            _search_rg_arguments(args, target),
             run_sandbox(ctx).search,
             ctx.workspace,
             ctx.runtime.shell_env,
         )
-        code, stdout, stderr = searched.code, searched.stdout, searched.stderr
-        if code == 1:
-            return ok("No matches.")
-        lines: list[str] = stdout.splitlines()
-        cut: str = _cut_note("matches") if searched.capped else ""
-        unread: list[str] | None = _unread(stderr) if code == _RG_ERROR else None
-        found: ToolResult
-        if unread is not None:
-            found = ok(_with_unread(_capped(lines, "matches") + cut if stdout.strip() != "" else "No matches.", unread))
-        elif code == _RG_ERROR and _missing(stderr, target_of(args, ctx)):
-            raise ToolExecutionError("path does not exist", {"path": str(target_of(args, ctx))})
-        elif code == _RG_ERROR and (fault := _pattern_fault(stderr)) is not None:
-            # The model's pattern, not a failure of ripgrep's own (item 1988): told as an error of the call's input.
-            raise ToolInputError(
-                f"The pattern has a regex syntax error ({fault}). search_files reads {_PATTERN_SYNTAX}.",
-                {"pattern": args.pattern},
-            )
-        elif code != 0:
-            raise ToolExecutionError("ripgrep failed", {"exit": code, "stderr": stderr[:500], "pattern": args.pattern})
-        else:
-            found = ok(_capped(lines, "matches") + cut)
-        # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
-        return mark_untrusted(found) if matches_third_party(lines, target_of(args, ctx), ctx.workspace) else found
+        return _search_files_result(searched, args.pattern, target, ctx.workspace)
 
     return make_path_tool(
         name="search_files",

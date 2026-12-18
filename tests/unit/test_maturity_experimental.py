@@ -81,7 +81,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "MCP resource reads (`mcp_resource`, item 2029)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/tools.js"
     ),
-    "Objectives (`objective_*`, item 2068)": Place("docs/proactive.md", "src/dotagent/server/static/js/tools.js"),
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
     "Proof checks (`add_proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
