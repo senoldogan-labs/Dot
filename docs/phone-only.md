@@ -70,7 +70,7 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
 | Bots — settingstabs.js:20, views/settings.js:57 | Partial: Agents/AgentsHome.swift:12 and :210 + App/BotProfile.swift:9; native BotEditPage :257–318 edits name/look, preserves advanced fields. |
 | Browser — settingstabs.js:21, views/system.js:1846 | Exists: Settings/BrowserSettingsPage.swift:11–25, :164; access entry AccessPage.swift:64. Sign-in opens Chrome and explicitly says to finish on the Mac (:109–114). |
 | Web search — settingstabs.js:22, views/settings.js:34 | Exists: Settings/WebSearchPage.swift:9–25, :137–141. |
-| Scheduled tasks — settingstabs.js:23, views/settings.js:54 | Partial / split across Settings/SchedulesPages.swift:169/425 and SettingsRoot.swift:107–110 Standing orders, Next 7 days, etc.; don't claim full form-field parity without further mapping. |
+| Scheduled tasks — settingstabs.js:23, views/settings.js:54 | Partial / split across Settings/SchedulesPages.swift:169/425 and SettingsRoot.swift:107–110 Standing orders, Next 7 days, etc.; every web form field is mapped against the phone below (item 3407). |
 | Connect apps — settingstabs.js:25–29, views/connectors.js:328,711 | Exists / distinct control boundaries: Settings/ConnectAppsSheet.swift:16, :71–88, :567 MCP read-only, :824+ details; SettingsRoot.swift:98 and :390. Phone permissions native AccessPage.swift:114–154. |
 | Plugins — settingstabs.js:30, views/plugins.js:499–507,536–564 | Partial: Settings/InstalledPluginsPage.swift:32–54, :114–132 installed/revert/remove; ConnectAppsSheet.swift:71,439. No full web gallery equivalent in that list. |
 | AI services — settingstabs.js:31, views/settings.js:33 | Exists: Settings/KeysPages.swift:144,173; SettingsRoot.swift:234–235. |
@@ -89,6 +89,35 @@ Skill URLs redirect to Plugins (main.js:64); unknown settings fall back to Gener
 (N/Settings/SettingsRoot.swift:92,111,232,238). There are 17 top-level rows, four Access children (memory, rules,
 vault, browser), and Plugins under Connect apps. Hooks, repair, diagnostics and speed hide from normal navigation
 and search, not direct addresses (settingstabs.js:89–96). System stays. Native Access also links Devices and Plugins.
+
+### Scheduled tasks, field by field (item 3407)
+
+Mapped at `6db8324e`: the web form (`W/views/schedules.js` submit) against the phone's create sheet
+(`N/Settings/ScheduleCreatePages.swift`), edit sheet (`N/Settings/SchedulesPages.swift:425`) and wire models
+(`E/Contract/ScheduleCreateModels.swift`, `E/Contract/SettingsModels.swift` `ScheduleCreate`/`ScheduleEdit`/
+`ScheduleOptions`). The engine refuses no schedule field from a paired phone key (`POST`/`PATCH /api/schedules` are
+paired routes) and `GET /api/schedules` returns the whole record, every option included; the gaps below are the
+phone screen and its wire models, not the engine, except the one fixed in item 3407.
+
+| Field | Web form | Phone | Gap |
+|---|---|---|---|
+| `name`, `goal` | create + edit | create + edit | none |
+| `cron` / `at` | presets, custom cron, once | create: presets, custom cron, once; edit: rhythm shown, resent unchanged | edit cannot change when it runs |
+| `mode` (`task`/`research`) | create + edit | create; edit resends it, a `chat` schedule is not editable | edit cannot change mode |
+| `model`, `effort` | create + edit | create; edit resends both | edit cannot change model or effort |
+| `approvals`, `goal_mode` | create + edit | create + edit | none (create sends `goal_mode` only as true or left out) |
+| `timezone` | create + edit, free text with suggestions | create: none sent (repeats read in the Mac's zone, a once in the phone's); edit resends it | no zone choice on create or edit |
+| `agent_id` | create + edit | create; edit leaves it out and the engine keeps the agent | edit cannot change the agent |
+| `watch` | create + edit, repeating only | edit only (repeating, non-command, sent when changed); create sends none | create cannot set watched sources |
+| `enabled` | edit switch, sent only when touched | list toggle (`enable`/`disable`); create always on | none for switching; no create-switched-off |
+| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | neither sheet sends them, and `ScheduleOptions` does not decode them | phone half: decode, show and send them; until then an edit leaves them out and the engine keeps them (item 3407; before it, a phone edit reset all four, and `speed`, to the configured choices) |
+| `speed` | no control; the form resends the schedule's own | not decoded, not sent | none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web |
+| `precheck` | create + edit, repeating non-command only | not decoded, not sent; an edit leaves it out and the engine keeps it | phone half: decode and offer it, or name it deliberately Mac-only |
+| `command` (`command`, `cwd`, `timeout_s`) | edit of a command schedule (a new one is a goal's) | edit shows it read-only with its last result; an edit leaves it out and the engine keeps it | phone half or deliberately Mac-only: the engine accepts it from a phone key today, so this is a screen and safety decision, not an engine refusal |
+
+`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three. The configured
+choices a `null` takes (`schedule_history_runs` and kin in `GET /api/status`) are likewise not decoded by the
+phone, so a phone control for the four run choices also needs those defaults to label its Default row.
 
 ## Sidebar actions
 
@@ -197,7 +226,7 @@ Paths: `P = src/dotagent/`, `R = src/dotagent/server/`, `I = ios/Next/Settings/`
 | Restart now vs when idle: P/cli_daemon:517–557; R/routes_system:824–834,866–884 verifies launchd ownership before immediate restart. | **Immediate exists; deferred engine exists (item 3367), button missing** I/SystemChecks:57–156, FW/System:29–34 confirm then verify via uptime or show unconfirmed. Placement I/SettingsRoot:124–128,284–296. Resume after interruption is not deferred restart. | P1 done engine-side (item 3367): typed `POST`/`GET /api/system/restart/when-idle`, pending-state readback, paired-phone access as restart now, and the held-phone write refusal; no generic command runner. The iPhone button remains. |
 | Mac grants: P/cli:306–307, P/cli_desktop:54–85 desktop check/setup applies to foreground program; P/cli_daemon:605–643 service permissions applies to service. P/desktop/perms:48–56,101–134 checks Accessibility, posting inputs and Screen Recording, with two settings panes. R/routes_system:835–864 GET/POST /desktop/permissions and POST /desktop/permissions/open; R/phone_routes:138,310–311. | **Partial** I/SystemChecks:74–82,122–124 uses FW/System:10–16,29–30 for service/service_problem only. I/AccessPage:58–76,114–155 is iPhone-local. I/ConnectAppsSheet:456, FW/Connect:79–80, R/routes_connections:125–166 handle per-app connection steps, not this grant checklist. | P0: decode existing status, identify the responsible Mac program, show missing grants, observation time and explicit recheck. Item 3124 gives the phone read-only status; owner interaction with grants stays in the Mac flow. |
 | Program/pin freshness: P/cli_doctor:64–76 dotx updates checks, does not install. P/updates/service:270,362,461; P/defaults.toml:1376–1386 scheduler, auto, time, skip. Separately, docs/daemon.md:2048–2072 covers app-managed update, idle restart, ownership limits and conditional rollback. | **Partial** I/MaintenancePage:90–118,145–151,187–210, FW/Maintenance:9, R/routes_about:161–174 include version and program compatibility; P/doctor:1017 cached rows. No matching on-demand fresh CLI check, package installer, rollback or updater policy editor located. | P1: show version, check age, pending change, supported update path and Mac handoff. Do not equate program pins, updater schedule or app version. |
-| Doctor: P/cli_doctor:46–61, P/doctor:1034–1056,1060–1147. R/routes_system:814–822 GET /doctor runs quick checks plus omitted tool rows. | **Quick exists; full missing** I/SystemChecks:8–42, FW/System:25–26. Full CLI includes an isolated browser launch omitted by quick. Developer-mode placement I/SettingsRoot:124–128,284–296. | P0: surface the useful quick failures near setup. Explain limitations. P1: offer full check on Mac. |
+| Doctor: P/cli_doctor:46–61, P/doctor:1034–1056,1060–1147. R/routes_system:814–822 GET /doctor runs quick checks plus omitted tool rows. | **Quick exists; full engine exists (item 3402), phone screen pending** `POST /api/doctor/full` (paired phone) runs the full check `dotx doctor` runs on the Mac, browser launch included, one at a time (a second ask is a 409), and `GET /api/doctor/full` reads the last result back without running it again; the last result is in memory only, so a daemon restart forgets it. I/SystemChecks:8–42, FW/System:25–26 still show the quick check only. Developer-mode placement I/SettingsRoot:124–128,284–296. | P0: surface the useful quick failures near setup. Explain limitations. P1: offer the item 3402 full check on the phone (the lead's iPhone part). |
 | Health and repair: P/cli_health:20–26 rolling 24-hour report vs a liveness probe; docs/daemon.md:1566–1594 nightly reporting/canary. R/routes_repair:44–60 exposes repair and a manual look; docs/phone.md:117–121 keeps the problem book on web. | **Partial** I/MaintenancePage:90–118, I/DiagnosticsPage:54,79,114,143,183, FW/Diagnostics:73–90, FW/ToolsSettings:50–56, R/routes_about:115–160 cover metrics, stalls, disk and log views; no equivalent native manual repair flow found. Emergency stop release is separate: I/SettingsRoot:146–155, FW/Settings:113, R/routes_system:885–899. | P1: show recent health, time checked and concrete next step. Respect deliberate web-only scope. No automatic repair. |
 | Backup and recovery: P/cli_backup:37,54, P/cli_prune:180–185, docs/configuration.md:152–158. Backup now/list, prune preview/apply and manual restoration; no dotx restore observed. | **Engine read exists (item 3389), phone screen pending** `GET /api/system/backups` (paired-phone read) answers when the last successful backup was made, how many are kept, each shown copy's name, time and size newest first and capped, and the recovery directions saying restoring is done on the Mac; no backup yet or an unreadable folder is answered typed, and no path is given. P/doctor:1028–1030 via FW/System:25–26, I/SystemChecks:8–42 still shows freshness only, and I/SettingsRoot:212–244 has no equivalent screen yet. | P1: show the item 3389 read on the phone (the lead's iPhone part). Keep destructive maintenance or offline restoration Mac-local: no restore, prune or delete from the phone. |
 
