@@ -25,9 +25,17 @@ _DECLARATIONS: dict[PhoneAccess, str] = {
     PhoneAccess.PUBLIC: """
 GET /api/health
 GET /api/proof
+GET /fonts/GeistMono-Variable.woff2
+GET /fonts/InterVariable.woff2
+GET /icons/favicon-64.png
+GET /icons/plugins/{name}.svg
 GET /looks/{drawing}/{name}
 GET /oauth/callback
 GET /pages/{page_id}
+HEAD /fonts/GeistMono-Variable.woff2
+HEAD /fonts/InterVariable.woff2
+HEAD /icons/favicon-64.png
+HEAD /icons/plugins/{name}.svg
 MOUNT / ui
 MOUNT /voice/static voice
 POST /api/phone/pair

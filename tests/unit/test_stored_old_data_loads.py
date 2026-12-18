@@ -27,7 +27,6 @@ from dotagent.agent.context_parts import ContextParts
 from dotagent.agent.handover import ChatSession
 from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.team_review import TeamReviewState
-from dotagent.browser.extensions import ExtensionRecord
 from dotagent.browser.job_replay import JobRecording
 from dotagent.browser.site_actions import SiteAction
 from dotagent.channels.handles import ImessageState
@@ -103,7 +102,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "DraftMailbox": DraftMailbox,
     "EvalReport": EvalReport,
     "EventRecord": EventRecord,
-    "ExtensionRecord": ExtensionRecord,
     "FiringFailures": FiringFailures,
     "FollowUpOf": FollowUpOf,
     "GalleryAsset": GalleryAsset,
