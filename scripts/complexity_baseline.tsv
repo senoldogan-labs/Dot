@@ -41,12 +41,10 @@ src/dotagent/server/bodylimit.py::BodyLimit.__call__	11
 src/dotagent/server/daemon.py::run_daemon	14
 src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
-src/dotagent/server/routes_mcp.py::mcp_router	72
+src/dotagent/server/routes_mcp.py::mcp_router	37
 src/dotagent/server/routes_system.py::system_router	43
-src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_voice.py::voice_router	12
-src/dotagent/server/stream.py::follow_screencast	11
 src/dotagent/store/endings.py::_failed_ending	11
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
@@ -59,5 +57,4 @@ src/dotagent/tools/safari.py::_act_tool.run	15
 src/dotagent/undo/restore.py::_verdict	11
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
-src/dotagent/web/search.py::engine_attempts	15
 src/dotagent/web/search.py::parse_anthropic	11
