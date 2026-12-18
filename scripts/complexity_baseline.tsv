@@ -55,7 +55,6 @@ src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/files.py::_search_files_tool	11
 src/dotagent/tools/mail_calendar.py::build_mail_calendar_tools	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
-src/dotagent/tools/phone_app.py::build_phone_app_tools	11
 src/dotagent/tools/recon.py::_tls	11
 src/dotagent/tools/safari.py::_act_tool	18
 src/dotagent/tools/safari.py::_act_tool.run	15
