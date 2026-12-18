@@ -66,3 +66,26 @@ async def test_a_stored_next_step_written_after_outside_content_is_counted_not_q
     assert "Send the price list" not in "\n".join(lines) and "not quoted" in lines[1]
     await store.update_objective(record.id, None, None, ObjectiveWorkflow(next_step="Answer the reply"))
     assert "Answer the reply" in (await objective_lines(store))[1]
+
+
+async def test_an_objective_of_before_item_1227_reads_with_no_workflow(tmp_path: Path) -> None:
+    """A database whose objectives table has no workflow column gets it, and its objectives read with none (moved
+    here from test_objectives.py when item 3247 deleted that file: stored objectives stay readable)."""
+    import aiosqlite
+
+    path: Path = tmp_path / "old.sqlite3"
+    async with aiosqlite.connect(path) as old:
+        await old.execute(
+            "CREATE TABLE objectives (id TEXT PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, measure TEXT NOT"
+            " NULL, status TEXT NOT NULL, notes TEXT NOT NULL, tainted INTEGER NOT NULL, created_at REAL NOT NULL,"
+            " updated_at REAL NOT NULL)"
+        )
+        await old.execute(
+            "INSERT INTO objectives VALUES ('obj_old', 'Old goal', 'Why', 'Measure', 'active', '[]', 0, 1.0, 1.0)"
+        )
+        await old.commit()
+    opened: Store = await Store.open(path, tmp_path / "screenshots")
+    try:
+        assert (await opened.get_objective("obj_old")).workflow == ObjectiveWorkflow()
+    finally:
+        await opened.close()
