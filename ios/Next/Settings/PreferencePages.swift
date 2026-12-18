@@ -1,4 +1,5 @@
 import DotEngine
+import Observation
 import SwiftUI
 import UIKit
 
@@ -551,8 +552,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.haptics) private var haptics: Bool = true
     @AppStorage(PrefKey.showSteps) private var showSteps: Bool = true
     @AppStorage(PrefKey.showMascot) private var showMascot: Bool = true
-    @State private var reactions: Loadable<ReactionsConfig> = .loading
-    @State private var problem: SettingsFailure?
+    private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
         SettingsScroll(title: String(localized: "Chat", comment: "Settings row: chat preferences")) {
@@ -576,36 +576,123 @@ struct ChatSettingsPage: View {
                     isOn: $showMascot)
                 .accessibilityIdentifier("settings.showMascot")
             }
-            if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › General › Reactions", comment: "Where on the Mac: the reactions settings"), retry: nil) }
-            LoadedPage(state: reactions, macPlace: String(localized: "Settings › General › Reactions", comment: "Where on the Mac: the reactions settings"), retry: { Task { await load() } }) { config in
+            if let problem = reactions.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            LoadedPage(state: reactions.state, macPlace: macPlace, retry: { reactions.load(model) }) { config in
                 GroupedSection(
                     header: String(localized: "Reactions", comment: "Chat settings section: what reactions do"),
-                    footer: String(localized: "👎 on a working task reaches it, ✋ holds it until you write, 📌 keeps a note. Which reaction does what is set on the Mac.", comment: "Chat settings: footer about reactions' meaning")
+                    footer: String(localized: "These choices apply after a task ends. Turn on follow-ups to change them; when off, reactions are kept as feedback. ✋ can still hold an active task, and 📌 keeps a note.", comment: "Chat settings: when reaction choices apply and why they can be disabled")
                 ) {
                     ToggleRow(
                         systemImage: "arrowshape.turn.up.left", title: String(localized: "Reactions start a follow-up", comment: "Chat settings: reactions make Dot act"),
-                        description: String(localized: "Off: a reaction is only kept as feedback", comment: "Chat settings: what the switch off means"),
-                        isOn: Binding(get: { reactions.value?.followUps ?? config.followUps }, set: { on in Task { await setFollowUps(on) } }))
+                        description: nil,
+                        isOn: Binding(get: { reactions.state.value?.followUps ?? config.followUps }, set: { reactions.setFollowUps($0, model: model) }))
+                        .accessibilityIdentifier("reactions.followUps")
+                        .disabled(reactions.busy)
+                    ForEach(ReactionSettingsKey.allCases, id: \.self) { key in
+                        ReactionChoiceRow(key: key, selection: Binding(
+                            get: { reactions.state.value?[key] ?? config[key] },
+                            set: { if let value = ReactionAfterRun(rawValue: $0) { reactions.set(key, to: value, model: model) } }))
+                    }
+                    .disabled(!config.followUps || reactions.busy)
                 }
             }
         }
-        .task { await load() }
+        .task { reactions.load(model) }
+        .onDisappear { reactions.closed() }
     }
 
-    private func load() async {
-        reactions = await model.read { api throws(DaemonRequestError) in try await api.reactionSettings() }
+    private var macPlace: String {
+        String(localized: "Settings › General › Reactions", comment: "Where on the Mac: the reactions settings")
+    }
+}
+
+/// One row per server reaction, with the current choice read by the native segmented control.
+private struct ReactionChoiceRow: View {
+    let key: ReactionSettingsKey
+    @Binding var selection: String
+    @Environment(\.dynamicTypeSize) private var size: DynamicTypeSize
+
+    var body: some View {
+        let layout: AnyLayout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: Space.s))
+        let followUp: String = String(localized: "Start a follow-up", comment: "Reaction setting: start a new task after reacting to an ended task")
+        let feedback: String = String(localized: "Keep as feedback", comment: "Reaction setting: record the reaction without starting a task")
+        layout {
+            Text(verbatim: "\(label.emoji) \(label.name)").textRole(.body).foregroundStyle(Tone.text).accessibilityHidden(true)
+            Picker(selection: $selection) {
+                Text(followUp).tag(ReactionAfterRun.followUp.rawValue)
+                Text(feedback).tag(ReactionAfterRun.feedback.rawValue)
+            } label: { Text(label.name) }
+                .pickerStyle(.segmented)
+                .accessibilityLabel(label.name)
+                .accessibilityValue(selection == ReactionAfterRun.followUp.rawValue ? followUp : selection == ReactionAfterRun.feedback.rawValue ? feedback : "")
+                .accessibilityIdentifier("reactions.after.\(key.rawValue)")
+        }
+        .padding(.horizontal, Space.groupedGutter)
+        .frame(minHeight: Metric.row)
     }
 
-    private func setFollowUps(_ on: Bool) async {
-        guard let before = reactions.value else { return }
-        reactions = .loaded(ReactionsConfig(followUps: on, good: before.good, love: before.love, wrong: before.wrong, again: before.again, explain: before.explain, hold: before.hold))
-        switch await model.write({ api throws(DaemonRequestError) in try await api.setReactionsFollowUps(on) }) {
-        case .success(let saved):
-            reactions = .loaded(saved)
-            problem = nil
-        case .failure(let box):
-            reactions = .loaded(before)
-            problem = box.failure
+    private var label: (emoji: String, name: String) {
+        switch key {
+        case .good: ("👍", String(localized: "Good", comment: "Reaction setting row: thumbs up"))
+        case .love: ("❤️", String(localized: "Love", comment: "Reaction setting row: heart"))
+        case .wrong: ("👎", String(localized: "Wrong", comment: "Reaction setting row: thumbs down"))
+        case .again: ("🔁", String(localized: "Do it again", comment: "Reaction setting row: ask to do it again"))
+        case .explain: ("❓", String(localized: "Explain", comment: "Reaction setting row: ask why"))
+        case .hold: ("✋", String(localized: "Hold", comment: "Reaction setting row: raised hand"))
+        }
+    }
+}
+
+/// All seven controls write one full-config response; serialize reads and writes across views so a late reply cannot
+/// overwrite a newer choice. In particular, a page opened during a write must not read the daemon's tentative state.
+@MainActor
+@Observable
+final class ReactionPreferences {
+    private(set) var state: Loadable<ReactionsConfig> = .loading
+    private(set) var problem: SettingsFailure?
+    private(set) var busy: Bool = false
+
+    func load(_ model: AppModel) {
+        guard !busy else { return }
+        busy = true
+        state = .loading
+        problem = nil
+        // The read belongs to these settings, not to the view that can be closed and opened again meanwhile.
+        Task {
+            defer { busy = false }
+            state = await model.read { api throws(DaemonRequestError) in try await api.reactionSettings() }
+        }
+    }
+
+    func closed() { if !busy { state = .loading; problem = nil } }
+
+    func setFollowUps(_ on: Bool, model: AppModel) {
+        guard !busy, let before = state.value, before.followUps != on else { return }
+        save(before.with(followUps: on), replacing: before, model: model) { api throws(DaemonRequestError) in
+            try await api.setReactionsFollowUps(on)
+        }
+    }
+
+    func set(_ key: ReactionSettingsKey, to value: ReactionAfterRun, model: AppModel) {
+        guard !busy, let before = state.value, before.followUps, before[key] != value.rawValue else { return }
+        save(before.with(key, after: value), replacing: before, model: model) { api throws(DaemonRequestError) in
+            try await api.setReactionSetting(key, value: value)
+        }
+    }
+
+    private func save(
+        _ next: ReactionsConfig, replacing before: ReactionsConfig, model: AppModel,
+        write: @escaping (DaemonAPI) async throws(DaemonRequestError) -> ReactionsConfig
+    ) {
+        busy = true
+        state = .loaded(next)
+        problem = nil
+        Task {
+            defer { busy = false }
+            switch await model.write(write) {
+            case .success(let saved): state = .loaded(saved)
+            case .failure(let box): state = .loaded(before); problem = box.failure
+            }
         }
     }
 }

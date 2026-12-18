@@ -11,6 +11,29 @@ final class SettingsDetailTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
     }
 
+    func testReactionSettingsSendOneTypedKeyAndValue() async throws {
+        let daemon = FakeDaemon(version: "1")
+        let api: DaemonAPI = daemon.api()
+        let path: String = "/api/reactions/settings"
+        let answer: String = #"{"follow_ups":true,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#
+        XCTAssertEqual(ReactionSettingsKey.allCases.map(\.rawValue), ["good", "love", "wrong", "again", "explain", "hold"])
+        daemon.failNext("POST", path: path, status: 200, body: answer)
+        let saved: ReactionsConfig = try await api.setReactionSetting(.love, value: .followUp)
+        XCTAssertEqual(saved.hold, "follow_up", "the response is the full config")
+        daemon.failNext("POST", path: path, status: 200, body: answer)
+        _ = try await api.setReactionSetting(.hold, value: .feedback)
+        daemon.failNext("POST", path: path, status: 200, body: answer)
+        _ = try await api.setReactionsFollowUps(false)
+        let writes: [[String: JSONValue]] = try daemon.requests.filter { $0.method == "POST" && $0.path == path }.map {
+            try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap($0.body))
+        }
+        XCTAssertEqual(writes, [
+            ["key": .string("love"), "value": .string("follow_up")],
+            ["key": .string("hold"), "value": .string("feedback")],
+            ["key": .string("follow_ups"), "value": .bool(false)],
+        ])
+    }
+
     func testFreeModeOnSaysItWasConfirmedAndOffDoesNot() throws {
         let on: [String: Any] = try object(FreeModeSwitch(free: true, confirmed: true))
         XCTAssertEqual(Set(on.keys), ["free", "confirmed"])

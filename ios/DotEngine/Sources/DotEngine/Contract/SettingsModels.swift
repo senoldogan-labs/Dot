@@ -734,15 +734,25 @@ public struct MemoryHit: Codable, Sendable, Hashable {
     }
 }
 
+/// The reaction settings the daemon allows a phone to change. Pinning is not configurable.
+public enum ReactionSettingsKey: String, CaseIterable, Sendable {
+    case good, love, wrong, again, explain, hold
+}
+
+public enum ReactionAfterRun: String, CaseIterable, Sendable {
+    case followUp = "follow_up"
+    case feedback
+}
+
 /// `GET/POST /api/reactions/settings`: what each reaction does.
 public struct ReactionsConfig: Codable, Sendable, Hashable {
-    public let followUps: Bool
-    public let good: String
-    public let love: String
-    public let wrong: String
-    public let again: String
-    public let explain: String
-    public let hold: String
+    public private(set) var followUps: Bool
+    public private(set) var good: String
+    public private(set) var love: String
+    public private(set) var wrong: String
+    public private(set) var again: String
+    public private(set) var explain: String
+    public private(set) var hold: String
 
     public init(followUps: Bool, good: String, love: String, wrong: String, again: String, explain: String, hold: String) {
         self.followUps = followUps
@@ -752,6 +762,31 @@ public struct ReactionsConfig: Codable, Sendable, Hashable {
         self.again = again
         self.explain = explain
         self.hold = hold
+    }
+
+    public subscript(_ key: ReactionSettingsKey) -> String { self[keyPath: path(for: key)] }
+
+    public func with(followUps value: Bool) -> Self {
+        var next: Self = self
+        next.followUps = value
+        return next
+    }
+
+    public func with(_ key: ReactionSettingsKey, after value: ReactionAfterRun) -> Self {
+        var next: Self = self
+        next[keyPath: path(for: key)] = value.rawValue
+        return next
+    }
+
+    private func path(for key: ReactionSettingsKey) -> WritableKeyPath<Self, String> {
+        switch key {
+        case .good: \.good
+        case .love: \.love
+        case .wrong: \.wrong
+        case .again: \.again
+        case .explain: \.explain
+        case .hold: \.hold
+        }
     }
 
     enum CodingKeys: String, CodingKey {

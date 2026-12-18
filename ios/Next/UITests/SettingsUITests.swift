@@ -11,6 +11,31 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
+    func testAnEditedReactionChoiceLastsAfterThePageReloads() {
+        let app: XCUIApplication = launch("settings-chat")
+        let choice: XCUIElement = app.segmentedControls["reactions.after.good"]
+        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        let followUp: XCUIElement = choice.buttons.element(boundBy: 0)
+        let feedback: XCUIElement = choice.buttons.element(boundBy: 1)
+        XCTAssertTrue(feedback.isSelected)
+        followUp.tap()
+        expectation(for: NSPredicate(format: "selected == true AND isEnabled == true"), evaluatedWith: followUp)
+        waitForExpectations(timeout: 5)
+
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        let chat: XCUIElement = app.buttons["settings.chat"]
+        for _ in 0..<6 where !chat.isHittable { app.swipeUp() }
+        XCTAssertTrue(chat.isHittable)
+        chat.tap()
+        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        XCTAssertTrue(followUp.isSelected, "the choice from a fresh read, not the optimistic tap")
+        app.switches["reactions.followUps"].tap()
+        expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: followUp)
+        waitForExpectations(timeout: 5)
+    }
+
     /// Takes a confirmation away without choosing. iOS 26 shows one as a popover on its row with no Cancel button, and a
     /// tap outside dismisses it.
     private func dismissConfirmation(_ app: XCUIApplication) {
