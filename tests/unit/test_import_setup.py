@@ -20,7 +20,7 @@ from dotagent.core.paths import added_servers_path
 from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import AddedServer
 from dotagent.importers import ImportInto, apply_import, inspect_import, render_import
-from dotagent.importers.json5 import Json5Error, loads
+from dotagent.importers.json5 import Json5Error, _parse_number, _scan_digits, _scan_exponent, _scan_fraction, loads
 from dotagent.importers.read import (
     _already_planned,
     _build_server,
@@ -557,27 +557,63 @@ def test_server_helpers_cover_entries_endpoints_oauth_warnings_and_config_refusa
     assert refused_plan.refusal == "Dot cannot keep it as it is written"
 
 
+def test_json5_number_helpers_scan_and_parse_numbers() -> None:
+    assert _scan_digits("123,4", 0) == 3
+    assert _scan_fraction("12.34e5", 2) == 5
+    assert _scan_fraction("12,3", 2) == 2
+    assert _scan_exponent("12.34e-5,", 5) == 8
+    assert _scan_exponent("12.34E+5", 5) == 8
+    assert _scan_exponent("12.34,", 5) == 5
+    assert _parse_number("42") == 42 and isinstance(_parse_number("42"), int)
+    assert _parse_number("-0") == 0 and isinstance(_parse_number("-0"), int)
+    assert _parse_number("1.5") == 1.5 and isinstance(_parse_number("1.5"), float)
+    assert _parse_number("1e2") == 100.0 and isinstance(_parse_number("1e2"), float)
+    for bad_digits, pos in (("", 0), ("abc", 0), ("-1", 0)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_digits(bad_digits, pos)
+    for bad_fraction, pos in (("1.", 1), ("1.a", 1)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_fraction(bad_fraction, pos)
+    for bad_exponent, pos in (("1e", 1), ("1e+", 1), ("1E-x", 1)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_exponent(bad_exponent, pos)
+    assert loads("{a: -0, b: 12, c: -3.25, d: 1e+2, e: 2.5E-1,}") == {
+        "a": 0,
+        "b": 12,
+        "c": -3.25,
+        "d": 100.0,
+        "e": 0.25,
+    }
+    for malformed in ("{a: -}", "{a: 1.}", "{a: 1e}", "{a: 1e+}", "{a: 1e-x}"):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            loads(malformed)
+
+
 def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    (tmp_path / "case-probe").write_text("", encoding="utf-8")
+    case_insensitive = (tmp_path / "CASE-PROBE").exists()
     home = tmp_path / "home"
     workspace = home / ".openclaw" / "workspace"
     workspace.mkdir(parents=True)
+    primary = workspace / "MEMORY.md"
     legacy = workspace / "memory.md"
     legacy.write_text("legacy note\n", encoding="utf-8")
     identity = workspace / "IDENTITY.md"
     identity.write_text("identity note\n", encoding="utf-8")
     broken_soul = workspace / "SOUL.md"
     broken_soul.symlink_to(tmp_path / "missing.md")
+    # The listing names the spelling the disk holds (item 3390), on either kind of disk.
     assert _workspace_note_files(workspace) == (
         (legacy, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
-    primary = workspace / "MEMORY.md"
     primary.write_text("primary note\n", encoding="utf-8")
+    # A case-insensitive disk writes MEMORY.md into the legacy file, which keeps its spelling.
     assert _workspace_note_files(workspace) == (
-        (primary, "memory"),
+        (legacy if case_insensitive else primary, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
@@ -616,3 +652,31 @@ def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_err
         encoding="utf-8",
     )
     assert _openclaw_note_files(home) == ((), None)
+
+
+def test_the_memory_note_keeps_the_spelling_the_disk_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # On a case-insensitive disk a probe for MEMORY.md answers for a lone legacy
+    # memory.md, so the listing decides which spelling is named; the probes are
+    # only the fallback when the listing cannot be read.
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    legacy = workspace / "memory.md"
+    legacy.write_text("legacy note\n", encoding="utf-8")
+    real_iterdir = Path.iterdir
+
+    def fail_workspace(self: Path):
+        if self == workspace:
+            raise PermissionError("blocked")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", fail_workspace)
+    # Without the listing only the probes answer: a case-insensitive disk answers the MEMORY.md probe.
+    probed = workspace / "MEMORY.md" if (workspace / "MEMORY.md").exists() else legacy
+    assert _workspace_note_files(workspace) == ((probed, "memory"),)
+    monkeypatch.undo()
+    assert _workspace_note_files(workspace) == ((legacy, "memory"),)
+    legacy.rename(workspace / "Memory.md")
+    if not (workspace / "MEMORY.md").exists():
+        # A case-sensitive disk holds no MEMORY.md here, and no other spelling
+        # is read; a case-insensitive one answers the probe, as before.
+        assert _workspace_note_files(workspace) == ()

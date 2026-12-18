@@ -208,95 +208,180 @@ def _schedule_view(
     )
 
 
-def rules_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    store: Store = ctx.runtime.store
+async def _tell_rules_changed(ctx: ServerContext) -> None:
+    """Tell the pages that a rule was added, switched or deleted, so they read the rules again."""
+    await ctx.runtime.bus.emit(SYSTEM_RUN_ID, RULES_CHANGED_EVENT, {}, False)
 
-    async def tell_rules_changed() -> None:
-        await ctx.runtime.bus.emit(SYSTEM_RUN_ID, RULES_CHANGED_EVENT, {}, False)
+
+async def _list_rules(store: Store) -> list[RuleView]:
+    """Every rule, as the Rules page shows them."""
+    return rule_views(await store.list_rules())
+
+
+async def _add_rule(ctx: ServerContext, request: RuleRequest, http: Request) -> RuleRecord:
+    """Add a rule; one that lets steps through unasked is added on the Mac, not from a phone."""
+    store: Store = ctx.runtime.store
+    if request.behavior in _WIDENING:
+        refuse_from_a_phone(http.scope, "add a rule that lets steps through unasked")
+    rule: RuleRecord = await store.add_rule(
+        request.behavior, request.tool_glob, _checked_pattern(request.match_regex), request.description
+    )
+    await _tell_rules_changed(ctx)
+    return rule
+
+
+async def _rules_usage(store: Store, query: RulesUsageQuery) -> RulesUsage:
+    """How each enabled rule was used on the steps of the last days, with today's rules (item 473)."""
+    return await rules_usage(store, await store.list_rules(), query.days, time.time())
+
+
+async def _preview_rule(store: Store, request: RulePreviewRequest) -> RulePreview:
+    """What a rule would have done on the steps of the last days (item 469), before it is added."""
+    existing: list[RuleRecord] = await store.list_rules()
+    candidate: RuleRecord = candidate_rule(
+        request.behavior, request.tool_glob, _checked_pattern(request.match_regex), existing
+    )
+    return await preview_rule(store, candidate, existing, request.days, time.time())
+
+
+async def _draft_rule(ctx: ServerContext, request: RuleDraftRequest) -> DraftedRule:
+    """A rule drafted by the main model from the owner's words, checked against the tools Dot has."""
+    drafter: RuleDrafter = rule_drafter_for(
+        ctx.runtime.router,
+        ctx.runtime.main_model.current(),
+        ctx.runtime.config.agent.model_call_timeout_s,
+        f"rules:{int(time.time())}",
+    )
+    tools: tuple[ToolBrief, ...] = tuple(
+        ToolBrief(name=name, description=entry.spec.description)
+        for name, entry in sorted(ctx.runtime.registry.tools.items())
+    )
+    drafted: DraftedRule = await drafter(RuleWordsRequest(sentence=request.sentence, tools=tools))
+    _checked_pattern(drafted.match_regex)
+    return drafted
+
+
+async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
+    """Switch a rule on or off; a switch that widens what runs do unasked is made on the Mac."""
+    store: Store = ctx.runtime.store
+    rule: RuleRecord = await _rule(store, rule_id)
+    # Switching on a rule that lets steps through, or off one that asks, widens what runs do unasked; so does
+    # switching off an allow rule above a preapproved one (item 981).
+    if request.enabled == (rule.behavior in _WIDENING) or (
+        not request.enabled and uncovers_preapproved(rule, await store.list_rules())
+    ):
+        refuse_from_a_phone(http.scope, "switch a rule so that steps go through unasked")
+    await store.set_rule_enabled(rule_id, request.enabled)
+    await _tell_rules_changed(ctx)
+    return await _rule(store, rule_id)
+
+
+async def _move_rule(ctx: ServerContext, rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
+    """Move a rule one place up or down the order the policy reads the rules in (item 449)."""
+    store: Store = ctx.runtime.store
+    # Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do.
+    refuse_from_a_phone(http.scope, "change the order of the rules")
+    await store.move_rule(rule_id, -1 if request.direction == "up" else 1)
+    await _tell_rules_changed(ctx)
+    return rule_views(await store.list_rules())
+
+
+async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleRecord:
+    """Delete a rule; deleting one that asks, or one shielding a preapproved rule, is done on the Mac."""
+    store: Store = ctx.runtime.store
+    rule: RuleRecord = await _rule(store, rule_id)
+    if rule.behavior not in _WIDENING:
+        refuse_from_a_phone(http.scope, "delete a rule that asks")
+    if uncovers_preapproved(rule, await store.list_rules()):
+        refuse_from_a_phone(http.scope, "delete an allow rule that a preapproved rule after it would stand in for")
+    await store.delete_rule(rule_id)
+    await _tell_rules_changed(ctx)
+    return rule
+
+
+def _add_list_rules(router: APIRouter, ctx: ServerContext) -> None:
+    """Register listing the rules."""
 
     @router.get("/rules")
     async def list_rules() -> list[RuleView]:
-        return rule_views(await store.list_rules())
+        return await _list_rules(ctx.runtime.store)
+
+
+def _add_add_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register adding a rule."""
 
     @router.post("/rules", status_code=201)
     async def add_rule(request: RuleRequest, http: Request) -> RuleRecord:
-        if request.behavior in _WIDENING:
-            refuse_from_a_phone(http.scope, "add a rule that lets steps through unasked")
-        rule: RuleRecord = await store.add_rule(
-            request.behavior, request.tool_glob, _checked_pattern(request.match_regex), request.description
-        )
-        await tell_rules_changed()
-        return rule
+        return await _add_rule(ctx, request, http)
+
+
+def _add_rules_usage(router: APIRouter, ctx: ServerContext) -> None:
+    """Register reading how the rules were used."""
 
     @router.get("/rules/usage")
     async def usage(query: Annotated[RulesUsageQuery, Query()]) -> RulesUsage:
         """How each enabled rule was used on the steps of the last days, with today's rules (item 473): nothing is
         written."""
-        return await rules_usage(store, await store.list_rules(), query.days, time.time())
+        return await _rules_usage(ctx.runtime.store, query)
+
+
+def _add_preview_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register previewing a rule before it is added."""
 
     @router.post("/rules/preview")
     async def preview(request: RulePreviewRequest) -> RulePreview:
         """What a rule would have done on the steps of the last days (item 469), before it is added: nothing is written
         and nothing decided."""
-        existing: list[RuleRecord] = await store.list_rules()
-        candidate: RuleRecord = candidate_rule(
-            request.behavior, request.tool_glob, _checked_pattern(request.match_regex), existing
-        )
-        return await preview_rule(store, candidate, existing, request.days, time.time())
+        return await _preview_rule(ctx.runtime.store, request)
+
+
+def _add_draft_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register drafting a rule from the owner's words."""
 
     @router.post("/rules/draft")
     async def draft_rule(request: RuleDraftRequest) -> DraftedRule:
         """A rule drafted by the main model from the owner's words, checked against the tools Dot has, with the
         sentence it reads back as for its description; nothing is kept until the owner adds it. Words that make no
         rule are answered 422 with the model's reason."""
-        drafter: RuleDrafter = rule_drafter_for(
-            ctx.runtime.router,
-            ctx.runtime.main_model.current(),
-            ctx.runtime.config.agent.model_call_timeout_s,
-            f"rules:{int(time.time())}",
-        )
-        tools: tuple[ToolBrief, ...] = tuple(
-            ToolBrief(name=name, description=entry.spec.description)
-            for name, entry in sorted(ctx.runtime.registry.tools.items())
-        )
-        drafted: DraftedRule = await drafter(RuleWordsRequest(sentence=request.sentence, tools=tools))
-        _checked_pattern(drafted.match_regex)
-        return drafted
+        return await _draft_rule(ctx, request)
+
+
+def _add_set_rule_enabled(router: APIRouter, ctx: ServerContext) -> None:
+    """Register switching a rule on or off."""
 
     @router.patch("/rules/{rule_id}")
     async def set_rule_enabled(rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
-        rule: RuleRecord = await _rule(store, rule_id)
-        # Switching on a rule that lets steps through, or off one that asks, widens what runs do unasked; so does
-        # switching off an allow rule above a preapproved one (item 981).
-        if request.enabled == (rule.behavior in _WIDENING) or (
-            not request.enabled and uncovers_preapproved(rule, await store.list_rules())
-        ):
-            refuse_from_a_phone(http.scope, "switch a rule so that steps go through unasked")
-        await store.set_rule_enabled(rule_id, request.enabled)
-        await tell_rules_changed()
-        return await _rule(store, rule_id)
+        return await _set_rule_enabled(ctx, rule_id, request, http)
+
+
+def _add_move_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register moving a rule in the order."""
 
     @router.post("/rules/{rule_id}/move")
     async def move_rule(rule_id: str, request: RuleMoveRequest, http: Request) -> list[RuleView]:
         """Move a rule one place up or down the order the policy reads the rules in (item 449); 422 past either end.
         Not from a phone (item 678): a rule that lets steps through moved above one that asks widens what runs do."""
-        refuse_from_a_phone(http.scope, "change the order of the rules")
-        await store.move_rule(rule_id, -1 if request.direction == "up" else 1)
-        await tell_rules_changed()
-        return rule_views(await store.list_rules())
+        return await _move_rule(ctx, rule_id, request, http)
+
+
+def _add_delete_rule(router: APIRouter, ctx: ServerContext) -> None:
+    """Register deleting a rule."""
 
     @router.delete("/rules/{rule_id}")
     async def delete_rule(rule_id: str, http: Request) -> RuleRecord:
-        rule: RuleRecord = await _rule(store, rule_id)
-        if rule.behavior not in _WIDENING:
-            refuse_from_a_phone(http.scope, "delete a rule that asks")
-        if uncovers_preapproved(rule, await store.list_rules()):
-            refuse_from_a_phone(http.scope, "delete an allow rule that a preapproved rule after it would stand in for")
-        await store.delete_rule(rule_id)
-        await tell_rules_changed()
-        return rule
+        return await _delete_rule(ctx, rule_id, http)
 
+
+def rules_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    _add_list_rules(router, ctx)
+    _add_add_rule(router, ctx)
+    _add_rules_usage(router, ctx)
+    _add_preview_rule(router, ctx)
+    _add_draft_rule(router, ctx)
+    _add_set_rule_enabled(router, ctx)
+    _add_move_rule(router, ctx)
+    _add_delete_rule(router, ctx)
     return router
 
 
@@ -538,80 +623,216 @@ async def thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadA
     ]
 
 
-def schedules_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    store: Store = ctx.runtime.store
-    config: SchedulerConfig = ctx.runtime.config.scheduler
-    zone: ZoneInfo = ctx.runtime.schedule_zone
+async def _agents_by_id(store: Store) -> dict[str, AgentRecord]:
+    """The agents by their id."""
+    return {agent.id: agent for agent in await store.list_agents()}
 
-    async def agents_by_id() -> dict[str, AgentRecord]:
-        return {agent.id: agent for agent in await store.list_agents()}
 
-    async def view_of(record: ScheduleRecord) -> ScheduleView:
-        return _schedule_view(
+async def _view_of(store: Store, zone: ZoneInfo, record: ScheduleRecord) -> ScheduleView:
+    """A schedule as the panel shows it."""
+    return _schedule_view(
+        record,
+        await schedule_zone(record.options, zone),
+        await _agents_by_id(store),
+        (await read_state(store)).schedule_id,
+        await last_command_result(store, record),
+    )
+
+
+async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
+    """Every schedule as the panel shows it, switched-on ones first and soonest first."""
+    agents: dict[str, AgentRecord] = await _agents_by_id(store)
+    brief_id: str | None = (await read_state(store)).schedule_id
+    return [
+        _schedule_view(
             record,
             await schedule_zone(record.options, zone),
-            await agents_by_id(),
-            (await read_state(store)).schedule_id,
+            agents,
+            brief_id,
             await last_command_result(store, record),
         )
+        for record in sorted(await store.list_schedules(), key=schedule_order)
+    ]
 
+
+async def _list_thread_automations(ctx: ServerContext, thread_id: str) -> list[ThreadAutomation]:
+    """The schedules of the chat; 404 for no chat."""
+    await ctx.runtime.store.get_thread(thread_id)
+    return await thread_automations(ctx, thread_id)
+
+
+async def _schedules_results(ctx: ServerContext, query: UsageQuery) -> tuple[RoutineResults, ...]:
+    """What each schedule's recent runs came to beside what they cost."""
+    book: PriceBook | None = ctx.runtime.prices.book
+    since: float = local_day_start(time.time(), query.days - 1)
+    return await routine_results(ctx.runtime.store, book, tier_sizes(book), since)
+
+
+async def _watch_idle_schedule(store: Store, config: SchedulerConfig, zone: ZoneInfo, schedule_id: str) -> ScheduleView:
+    """Take the watch offer for the schedule; 409 when there is no offer now."""
+    offer: IdleSuggestion | None = await idle_suggestion(store, schedule_id)
+    if offer is None:
+        raise RunConflict(
+            "there is no offer to watch a source for this schedule now: it watches one, runs a check, was changed"
+            " or the offer was dismissed",
+            {"schedule_id": schedule_id},
+        )
+    record: ScheduleRecord = await store.get_schedule(schedule_id)
+    plan: ScheduleRequest = edited_plan(record, watch_sources(offer.sources), record.options.precheck)
+    edited: ScheduleRecord = await edit_schedule(store, config, zone, schedule_id, plan, record.enabled, time.time())
+    await taken(store, schedule_id)
+    return await _view_of(store, zone, edited)
+
+
+def _create_plan(request: ScheduleCreateRequest) -> ScheduleRequest:
+    """The plan a create request asks for."""
+    command: ScheduleCommand | None = request.command
+    return ScheduleRequest(
+        name=request.name,
+        goal=request.goal if command is None else command_goal(command),
+        cron=request.cron,
+        at=request.at,
+        mode=request.mode,
+        options=ScheduleOptions(
+            model=request.model,
+            effort=request.effort,
+            speed=request.speed,
+            approvals=request.approvals,
+            goal_mode=request.goal_mode,
+            timezone=request.timezone,
+            history_runs=request.history_runs,
+            same_chat=request.same_chat,
+            stop_after_failures=request.stop_after_failures,
+            notify=request.notify,
+            agent_id=request.agent_id,
+            precheck=request.precheck,
+            watch=watch_sources(request.watch),
+            command=command,
+            # The owner wrote the goal (item 2611).
+            made_by_run=None,
+        ),
+    )
+
+
+async def _add_schedule(
+    store: Store, config: SchedulerConfig, zone: ZoneInfo, request: ScheduleCreateRequest
+) -> ScheduleView:
+    plan: ScheduleRequest = _create_plan(request)
+    if not request.enabled:
+        return await _view_of(store, zone, await create_schedule_off(store, config, zone, plan, time.time()))
+    return await _view_of(store, zone, await create_schedule(store, config, zone, plan, time.time(), None))
+
+
+def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> ScheduleRequest:
+    """The plan an update request asks for, keeping what it leaves out."""
+    kept: ScheduleOptions = current.options
+    # A change that does not name the agent keeps the schedule's (item 462): only an explicit null makes it Dot's.
+    agent_id: str | None = request.agent_id if "agent_id" in request.model_fields_set else kept.agent_id
+    # Its check likewise (item 1855): left out it stays, null removes it.
+    precheck: str | None = request.precheck if "precheck" in request.model_fields_set else kept.precheck
+    # Its watched sources likewise (item 2138): left out they stay, an empty list removes them.
+    watch: tuple[str, ...] = watch_sources(request.watch) if "watch" in request.model_fields_set else kept.watch
+    # Its command likewise (item 2323): left out it stays, as a client from before it sends none, null removes it;
+    # a command schedule's goal is what its command runs, whatever goal a client sends.
+    command: ScheduleCommand | None = request.command if "command" in request.model_fields_set else kept.command
+    # Its run choices likewise (item 3407): the phone's edit sheet sends none of these five, and saving a name there
+    # must not reset them to the configured ones; a field sent as null clears it, as the web form sends.
+    sent: set[str] = request.model_fields_set
+    goal: str = request.goal if command is None else command_goal(command)
+    return ScheduleRequest(
+        name=request.name,
+        goal=goal,
+        cron=request.cron,
+        at=request.at,
+        mode=request.mode,
+        options=ScheduleOptions(
+            model=request.model,
+            effort=request.effort,
+            speed=request.speed if "speed" in sent else kept.speed,
+            approvals=request.approvals,
+            goal_mode=request.goal_mode,
+            timezone=request.timezone,
+            history_runs=request.history_runs if "history_runs" in sent else kept.history_runs,
+            same_chat=request.same_chat if "same_chat" in sent else kept.same_chat,
+            stop_after_failures=request.stop_after_failures
+            if "stop_after_failures" in sent
+            else kept.stop_after_failures,
+            notify=request.notify if "notify" in sent else kept.notify,
+            agent_id=agent_id,
+            # The form has no field for them: a taught task's skill stays with its schedule (item 666).
+            skills=kept.skills,
+            # Nor for where its goal came from: one a run made after reading a page stays so (the review of
+            # 2026-11-01); a schedule the owner makes anew is theirs.
+            from_outside=kept.from_outside,
+            precheck=precheck,
+            watch=watch,
+            command=command,
+            # A goal the owner wrote anew is theirs; one the form sends back as it was keeps who wrote it, so that
+            # saving a run's schedule for its time or its notices never makes its goal the owner's words (item
+            # 2611).
+            made_by_run=kept.made_by_run if goal == current.goal else None,
+        ),
+    )
+
+
+async def _change_schedule(
+    store: Store, config: SchedulerConfig, zone: ZoneInfo, schedule_id: str, request: ScheduleUpdateRequest
+) -> ScheduleView:
+    current: ScheduleRecord = await store.get_schedule(schedule_id)
+    if command_unreadable(current) and "command" not in request.model_fields_set:
+        # Kept as it reads, it would be a goal's schedule whose goal names a command a model then runs (item 2323).
+        raise InvalidValueError(
+            "this schedule's command cannot be read: send a new command, or null to make it a goal's; "
+            "it stays switched off until it is switched on",
+            {"schedule_id": schedule_id},
+        )
+    plan: ScheduleRequest = _update_plan(current, request)
+    # Left out, on or off stays as it is now, not as a form saw it when it opened (item 723).
+    enabled: bool = (await store.get_schedule(schedule_id)).enabled if request.enabled is None else request.enabled
+    edited: ScheduleRecord = await edit_schedule(store, config, zone, schedule_id, plan, enabled, time.time())
+    return await _view_of(store, zone, edited)
+
+
+async def _run_schedule_now(ctx: ServerContext, schedule_id: str) -> RunRecord:
+    """Start a run of the schedule now, by hand; 409 when schedules are not running."""
+    if ctx.scheduler is None:
+        raise RunConflict("Schedules are not running right now, so this one cannot start", {"schedule_id": schedule_id})
+    return await ctx.scheduler.fire_by_hand(schedule_id, time.time())
+
+
+async def _list_firings(store: Store, schedule_id: str, query: FiringsQuery) -> list[ScheduleFiring]:
+    """The schedule's last firings, newest first."""
+    await store.get_schedule(schedule_id)
+    return await store.schedule_firings(schedule_id, SCHEDULE_SOURCE, query.limit)
+
+
+def _register_schedule_read_and_offer_routes(
+    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig, zone: ZoneInfo
+) -> None:
     @router.get("/schedules")
     async def list_schedules() -> list[ScheduleView]:
-        agents: dict[str, AgentRecord] = await agents_by_id()
-        brief_id: str | None = (await read_state(store)).schedule_id
-        return [
-            _schedule_view(
-                record,
-                await schedule_zone(record.options, zone),
-                agents,
-                brief_id,
-                await last_command_result(store, record),
-            )
-            for record in sorted(await store.list_schedules(), key=schedule_order)
-        ]
+        """Every schedule, switched-on ones first and soonest first."""
+        return await _list_schedules(store, zone)
 
     @router.get("/threads/{thread_id}/automations")
     async def list_thread_automations(thread_id: str) -> list[ThreadAutomation]:
-        """The schedules of the chat (item 1333), the side panel's Automations: those whose chat it is, its own loop
-        among them (``loop``), switched-on ones first and soonest first; 404 for no chat. Switching one on or off and
-        running it now are the schedule's own routes below, and what they change is read at the next firing."""
-        await store.get_thread(thread_id)
-        return await thread_automations(ctx, thread_id)
+        """The schedules of the chat (item 1333), the side panel's Automations; 404 for no chat."""
+        return await _list_thread_automations(ctx, thread_id)
 
     @router.get("/schedules/results")
     async def schedules_results(query: Annotated[UsageQuery, Query()]) -> tuple[RoutineResults, ...]:
-        """What each schedule's runs of the last ``days`` local days came to beside what they cost (item 2139): how
-        many ended and how many of them ended done, their tokens and dollars, and the firings its watched sources kept
-        quiet (item 2138) with the tokens those saved at its runs' mean."""
-        book: PriceBook | None = ctx.runtime.prices.book
-        since: float = local_day_start(time.time(), query.days - 1)
-        return await routine_results(store, book, tier_sizes(book), since)
+        """What each schedule's runs of the last ``days`` local days came to beside what they cost (item 2139)."""
+        return await _schedules_results(ctx, query)
 
     @router.get("/schedule-offers")
     async def idle_schedules() -> tuple[IdleSuggestion, ...]:
-        """The schedules whose runs keep finding nothing new, each with the watched sources offered to run it only when
-        that changed (item 2362); nothing is changed until the owner takes one."""
+        """The schedules whose runs keep finding nothing new, with the sources offered to watch (item 2362)."""
         return await idle_suggestions(store)
 
     @router.post("/schedule-offers/{schedule_id}/watch")
     async def watch_idle_schedule(schedule_id: str) -> ScheduleView:
-        """Take the offer of item 2362: the schedule watches the sources offered, everything else of it kept, as the
-        edit's "Run only when something changed" sets it; 409 when there is no offer for it now."""
-        offer: IdleSuggestion | None = await idle_suggestion(store, schedule_id)
-        if offer is None:
-            raise RunConflict(
-                "there is no offer to watch a source for this schedule now: it watches one, runs a check, was changed"
-                " or the offer was dismissed",
-                {"schedule_id": schedule_id},
-            )
-        record: ScheduleRecord = await store.get_schedule(schedule_id)
-        plan: ScheduleRequest = edited_plan(record, watch_sources(offer.sources), record.options.precheck)
-        edited: ScheduleRecord = await edit_schedule(
-            store, config, zone, schedule_id, plan, record.enabled, time.time()
-        )
-        await taken(store, schedule_id)
-        return await view_of(edited)
+        """Take the offer of item 2362: the schedule watches the sources offered; 409 when there is no offer now."""
+        return await _watch_idle_schedule(store, config, zone, schedule_id)
 
     @router.post("/schedule-offers/{schedule_id}/dismiss", status_code=204)
     async def dismiss_idle_schedule(schedule_id: str) -> None:
@@ -620,124 +841,54 @@ def schedules_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/schedules/{schedule_id}")
     async def get_schedule(schedule_id: str) -> ScheduleView:
-        return await view_of(await store.get_schedule(schedule_id))
+        """One schedule by its id."""
+        return await _view_of(store, zone, await store.get_schedule(schedule_id))
 
+
+def _register_schedule_change_routes(
+    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig, zone: ZoneInfo
+) -> None:
     @router.post("/schedules", status_code=201)
     async def add_schedule(request: ScheduleCreateRequest) -> ScheduleView:
-        command: ScheduleCommand | None = request.command
-        plan: ScheduleRequest = ScheduleRequest(
-            name=request.name,
-            goal=request.goal if command is None else command_goal(command),
-            cron=request.cron,
-            at=request.at,
-            mode=request.mode,
-            options=ScheduleOptions(
-                model=request.model,
-                effort=request.effort,
-                speed=request.speed,
-                approvals=request.approvals,
-                goal_mode=request.goal_mode,
-                timezone=request.timezone,
-                history_runs=request.history_runs,
-                same_chat=request.same_chat,
-                stop_after_failures=request.stop_after_failures,
-                notify=request.notify,
-                agent_id=request.agent_id,
-                precheck=request.precheck,
-                watch=watch_sources(request.watch),
-                command=command,
-                # The owner wrote the goal (item 2611).
-                made_by_run=None,
-            ),
-        )
-        if not request.enabled:
-            return await view_of(await create_schedule_off(store, config, zone, plan, time.time()))
-        return await view_of(await create_schedule(store, config, zone, plan, time.time(), None))
+        """Make a schedule from the form's plan, switched on unless the form says off."""
+        return await _add_schedule(store, config, zone, request)
 
     @router.patch("/schedules/{schedule_id}")
     async def change_schedule(schedule_id: str, request: ScheduleUpdateRequest) -> ScheduleView:
-        current: ScheduleRecord = await store.get_schedule(schedule_id)
-        kept: ScheduleOptions = current.options
-        if command_unreadable(current) and "command" not in request.model_fields_set:
-            # Kept as it reads, it would be a goal's schedule whose goal names a command a model then runs (item 2323).
-            raise InvalidValueError(
-                "this schedule's command cannot be read: send a new command, or null to make it a goal's; "
-                "it stays switched off until it is switched on",
-                {"schedule_id": schedule_id},
-            )
-        # A change that does not name the agent keeps the schedule's (item 462): only an explicit null makes it Dot's.
-        agent_id: str | None = request.agent_id if "agent_id" in request.model_fields_set else kept.agent_id
-        # Its check likewise (item 1855): left out it stays, null removes it.
-        precheck: str | None = request.precheck if "precheck" in request.model_fields_set else kept.precheck
-        # Its watched sources likewise (item 2138): left out they stay, an empty list removes them.
-        watch: tuple[str, ...] = watch_sources(request.watch) if "watch" in request.model_fields_set else kept.watch
-        # Its command likewise (item 2323): left out it stays, as a client from before it sends none, null removes it;
-        # a command schedule's goal is what its command runs, whatever goal a client sends.
-        command: ScheduleCommand | None = request.command if "command" in request.model_fields_set else kept.command
-        goal: str = request.goal if command is None else command_goal(command)
-        plan: ScheduleRequest = ScheduleRequest(
-            name=request.name,
-            goal=goal,
-            cron=request.cron,
-            at=request.at,
-            mode=request.mode,
-            options=ScheduleOptions(
-                model=request.model,
-                effort=request.effort,
-                speed=request.speed,
-                approvals=request.approvals,
-                goal_mode=request.goal_mode,
-                timezone=request.timezone,
-                history_runs=request.history_runs,
-                same_chat=request.same_chat,
-                stop_after_failures=request.stop_after_failures,
-                notify=request.notify,
-                agent_id=agent_id,
-                # The form has no field for them: a taught task's skill stays with its schedule (item 666).
-                skills=kept.skills,
-                # Nor for where its goal came from: one a run made after reading a page stays so (the review of
-                # 2026-11-01); a schedule the owner makes anew is theirs.
-                from_outside=kept.from_outside,
-                precheck=precheck,
-                watch=watch,
-                command=command,
-                # A goal the owner wrote anew is theirs; one the form sends back as it was keeps who wrote it, so that
-                # saving a run's schedule for its time or its notices never makes its goal the owner's words (item
-                # 2611).
-                made_by_run=kept.made_by_run if goal == current.goal else None,
-            ),
-        )
-        # Left out, on or off stays as it is now, not as a form saw it when it opened (item 723).
-        enabled: bool = (await store.get_schedule(schedule_id)).enabled if request.enabled is None else request.enabled
-        edited: ScheduleRecord = await edit_schedule(store, config, zone, schedule_id, plan, enabled, time.time())
-        return await view_of(edited)
+        """Change a schedule from the form's plan; fields left out keep what the schedule has."""
+        return await _change_schedule(store, config, zone, schedule_id, request)
 
     @router.post("/schedules/{schedule_id}/enable")
     async def switch_on_schedule(schedule_id: str) -> ScheduleView:
-        return await view_of(await enable_schedule(store, config, zone, schedule_id, time.time()))
+        """Switch a schedule on."""
+        return await _view_of(store, zone, await enable_schedule(store, config, zone, schedule_id, time.time()))
 
     @router.post("/schedules/{schedule_id}/disable")
     async def switch_off_schedule(schedule_id: str) -> ScheduleView:
-        return await view_of(await disable_schedule(store, schedule_id))
+        """Switch a schedule off."""
+        return await _view_of(store, zone, await disable_schedule(store, schedule_id))
 
     @router.delete("/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: str) -> ScheduleView:
-        return await view_of(await remove_schedule(store, schedule_id))
+        """Delete a schedule."""
+        return await _view_of(store, zone, await remove_schedule(store, schedule_id))
 
     @router.post("/schedules/{schedule_id}/run", status_code=201)
     async def run_schedule_now(schedule_id: str) -> RunRecord:
-        """Start a run of the schedule now, by hand (item 455): 409 while the emergency stop is engaged, while one of
-        its runs is at work, and in a daemon that runs no scheduler; its next time and its switch stay as they are."""
-        if ctx.scheduler is None:
-            raise RunConflict(
-                "Schedules are not running right now, so this one cannot start", {"schedule_id": schedule_id}
-            )
-        return await ctx.scheduler.fire_by_hand(schedule_id, time.time())
+        """Start a run of the schedule now, by hand (item 455); its next time and switch stay as they are."""
+        return await _run_schedule_now(ctx, schedule_id)
 
     @router.get("/schedules/{schedule_id}/firings")
     async def list_firings(schedule_id: str, query: Annotated[FiringsQuery, Query()]) -> list[ScheduleFiring]:
-        """The schedule's last firings, at its time and by hand, newest first, one at work among them (item 455)."""
-        await store.get_schedule(schedule_id)
-        return await store.schedule_firings(schedule_id, SCHEDULE_SOURCE, query.limit)
+        """The schedule's last firings, at its time and by hand, newest first (item 455)."""
+        return await _list_firings(store, schedule_id, query)
 
+
+def schedules_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    store: Store = ctx.runtime.store
+    config: SchedulerConfig = ctx.runtime.config.scheduler
+    zone: ZoneInfo = ctx.runtime.schedule_zone
+    _register_schedule_read_and_offer_routes(router, ctx, store, config, zone)
+    _register_schedule_change_routes(router, ctx, store, config, zone)
     return router

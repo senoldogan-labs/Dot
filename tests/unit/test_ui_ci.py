@@ -317,6 +317,15 @@ def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
             assert "self-hosted" not in str(job.get("runs-on")), name
 
 
+def test_no_workflow_asks_for_the_main_runner_while_its_eval_check_fails_there() -> None:
+    """Item 3410: main's macOS part of the gate failed `dotx eval check` on Dot's own Mac (run 50166701110) while it
+    passes on GitHub's runner, so no job asks for `dot-mac-main` until that is understood."""
+    for workflow in _WORKFLOWS.glob("*.yml"):
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs", {})
+        for name, job in jobs.items():
+            assert "dot-mac-main" not in str(job.get("runs-on")), f"{workflow.name}: {name}"
+
+
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:
     concurrency = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["concurrency"]
     assert "github.ref" in concurrency["group"]
