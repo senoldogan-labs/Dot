@@ -1329,12 +1329,11 @@ class WorkOrderAnswer(FrozenModel):
 
 
 class WorkOrderView(FrozenModel):
-    """A work order as the Agents page lists it (item 907): the record, the name of the agent that has it ("" when that
-    agent is gone) and the title of the objective it serves (``None`` for none)."""
+    """A work order as the Agents page lists it (item 907): the record and the name of the agent that has it ("" when
+    that agent is gone)."""
 
     order: WorkOrderRecord
     agent_name: str
-    objective_title: str | None
 
 
 class TeamMessage(FrozenModel):

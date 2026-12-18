@@ -928,7 +928,7 @@ function mountList(root, ctx) {
       }
     },
   });
-  // Unscheduled (item 2850): Dot's list and the objectives, each with who wrote it, read-only.
+  // Unscheduled (item 2850): Dot's list, each thing with who wrote it, read-only.
   const unscheduled = mountUnscheduled();
   // The agenda (item 2859): the coming week's runs of every enabled schedule, by day, read-only.
   const agenda = mountAgenda();

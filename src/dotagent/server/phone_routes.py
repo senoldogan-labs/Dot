@@ -178,7 +178,6 @@ GET /api/memories/waiting
 GET /api/memories/{memory_id}
 GET /api/models
 GET /api/models/ollama/pulls
-GET /api/objectives
 GET /api/outbox/receipt
 GET /api/palette
 GET /api/payments/keys
