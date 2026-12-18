@@ -2252,13 +2252,13 @@
         }
       }
     },
-    "A watcher is changed on your Mac: Settings › Scheduled tasks.": {
+    "A watcher is changed in Activity › Watchers.": {
       "comment": "Standing orders: where a watcher is changed",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İzleyici Mac'inizde değiştirilir: Ayarlar › Zamanlanmış görevler."
+            "value": "İzleyici Etkinlik › İzleyiciler'de değiştirilir."
           }
         }
       }
@@ -2325,6 +2325,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erişim"
+          }
+        }
+      }
+    },
+    "Account": {
+      "comment": "Watcher form: the account it looks in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap"
           }
         }
       }
@@ -7229,13 +7240,13 @@
         }
       }
     },
-    "Dot tells you on your phone and in the chat Watchers. Their choices are changed on your Mac.": {
-      "comment": "Watchers: how Dot tells, and where they are changed",
+    "Dot tells you when a mail, an event or a GitHub notification you care about comes.": {
+      "comment": "Watchers: what one does",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sana telefonunda ve Watchers sohbetinde haber verir. Seçenekleri Mac'inde değiştirilir."
+            "value": "Önem verdiğin bir posta, etkinlik ya da GitHub bildirimi geldiğinde Dot sana haber verir."
           }
         }
       }
@@ -9202,6 +9213,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub"
+          }
+        }
+      }
+    },
+    "GitHub is not connected on your Mac.": {
+      "comment": "Watcher form: a GitHub watcher needs the connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub Mac'inde bağlı değil."
           }
         }
       }
@@ -12753,6 +12775,17 @@
         }
       }
     },
+    "New watcher": {
+      "comment": "Title of the new watcher sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni izleyici"
+          }
+        }
+      }
+    },
     "New · %@": {
       "comment": "Inspector: a file the task made; the argument is its folder",
       "localizations": {
@@ -12866,6 +12899,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hayır"
+          }
+        }
+      }
+    },
+    "No account is signed in on your Mac.": {
+      "comment": "Watcher form: a mail or calendar watcher needs an account",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde oturum açılmış bir hesap yok."
           }
         }
       }
@@ -14417,17 +14461,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde"
-          }
-        }
-      }
-    },
-    "On your Mac, Settings › Scheduled tasks › Watchers makes one: Dot then tells you when a mail, an event or a GitHub notification you care about comes.": {
-      "comment": "Watchers: where one is made",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde Ayarlar › Zamanlanmış görevler › İzleyiciler bir tane oluşturur: sonra Dot, önemsediğin bir e-posta, etkinlik ya da GitHub bildirimi geldiğinde sana haber verir."
           }
         }
       }
@@ -24399,6 +24432,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevlerin kim olduğun hakkında kaydettikleri, en yenisi önce. Dot'un okuduğu bir sayfadan kaydedilen not, doğru olduğunu söyleyene kadar görevlere verilmez."
+          }
+        }
+      }
+    },
+    "What you want to hear of": {
+      "comment": "Watcher form: the owner's words for what it tells of",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelerden haber almak istersin"
           }
         }
       }

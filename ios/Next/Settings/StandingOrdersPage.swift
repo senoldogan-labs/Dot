@@ -69,13 +69,13 @@ func standingOrderLine(_ order: StandingOrder, now: Date, locale: Locale) -> Str
     return parts.joined(separator: " · ")
 }
 
-/// Whether the phone has an editor for the kind: a schedule, a loop, the brief and the check-in are schedules of
-/// Settings › Scheduled tasks, which switch on the row too; a watcher and a hook are changed on the Mac (pure).
+/// Whether this page's row opens an editor for the kind: a schedule, a loop, the brief and the check-in are schedules
+/// of Settings › Scheduled tasks, which switch on the row too; a watcher is changed in Activity (item 3443, pure).
 func standingEditsOnPhone(_ kind: String) -> Bool { ["schedule", "loop", "brief", "checkin"].contains(kind) }
 
 /// Settings › Standing orders: everything Dot was told to do later or when something happens, read-only, as the web's
 /// list at the top of Scheduled tasks. A schedule's switch is its own enable and disable; its row opens Scheduled tasks,
-/// where it is edited. A watcher is changed on the Mac (a hook is not listed for a phone's key).
+/// where it is edited. A watcher is changed in Activity › Watchers (a hook is not listed for a phone's key).
 struct StandingOrdersPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[StandingOrder]> = .loading
@@ -98,7 +98,7 @@ struct StandingOrdersPage: View {
                     GroupedSection(
                         header: nil,
                         footer: String(localized: "What Dot does later or when something happens. Pause one here.", comment: "Standing orders: what the list is")
-                            + (orders.contains { !standingEditsOnPhone($0.kind) } ? " " + String(localized: "A watcher is changed on your Mac: Settings › Scheduled tasks.", comment: "Standing orders: where a watcher is changed") : "")
+                            + (orders.contains { !standingEditsOnPhone($0.kind) } ? " " + String(localized: "A watcher is changed in Activity › Watchers.", comment: "Standing orders: where a watcher is changed") : "")
                     ) {
                         ForEach(orders) { order in row(order) }
                     }
