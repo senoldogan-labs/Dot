@@ -432,8 +432,10 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    or one of your agents, or into one of your eight most recent chats (the list Dot Next keeps, read again from the Mac
    when it answers). The message is kept first in Dot Next's app group (`v2/share-inbox/`), then sent at once with the
    phone's key (`POST /api/runs`, or `POST /api/threads/{id}/queue` for a chat, its pictures through the attachment
-   upload) under a key of its own; when your Mac does not answer, the sheet says so and Dot Next sends it from its
-   outbox once it reaches the Mac, as any message you type there, with the same key, so it starts once. A refusal
+   upload) under a key of its own. If the sheet never got as far as sending, Dot Next sends it once connected, even
+   days later. If an answer was lost, Dot Next retries with the original key for up to 23 hours from the sheet's
+   attempt. After that it keeps the words and files and shows delivery as uncertain. Check your chat first; choose
+   **Try again** only to send a new copy. Older saved shares use the time the sheet kept them. A refusal
    (the key no longer taken, a message too long) is said in the sheet, and nothing is kept.
 
 On a phone Dot works as an iPhone app does (item 1079): a menu (a chat's "…", a row's "…") is a sheet from the foot
