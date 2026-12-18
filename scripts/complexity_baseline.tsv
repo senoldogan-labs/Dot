@@ -20,14 +20,12 @@ src/dotagent/codemode/tool.py::_headline	11
 src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
-src/dotagent/importers/json5.py::_Reader._number	11
 src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/llm/antigravity.py::build_request_body	12
 src/dotagent/llm/router.py::ModelRouter._create	11
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
-src/dotagent/opencode/run.py::_Follow.seen	16
 src/dotagent/opencode/run.py::_Follow.tool	14
 src/dotagent/policy/shell.py::_applescript_findings	11
 src/dotagent/policy/shell.py::_assess_git	12
