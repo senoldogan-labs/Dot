@@ -215,16 +215,6 @@ func activitySymbol(_ row: ActivityRow) -> String {
     }
 }
 
-/// The run a row opens: its own, or the one its link names; `nil` for a row that opens no chat (a schedule
-/// due).
-func runOpened(by row: ActivityRow) -> String? {
-    if let run = row.runId { return run }
-    let prefix: String = "#/runs/"
-    guard row.href.hasPrefix(prefix) else { return nil }
-    let run: String = String(row.href.dropFirst(prefix.count))
-    return run.isEmpty ? nil : run
-}
-
 /// A draft's title: its subject, else the first line of its words.
 func draftTitle(_ draft: DraftView) -> String {
     if !draft.subject.isEmpty { return draft.subject }

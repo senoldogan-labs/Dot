@@ -178,6 +178,17 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     /// if its first sending went through unseen, so it is the owner's to send again.
     public static let keyKept: Double = 23 * 3600
 
+    func isExpired(at now: Double) -> Bool { isMessage && (now < createdAt || now - createdAt > Self.keyKept) }
+
+    /// A possibly accepted key outside the phone's safety margin is the owner's decision. No clock or I/O here.
+    @discardableResult
+    mutating func holdIfExpired(at now: Double) -> Bool {
+        guard attempts > 0, isExpired(at: now) else { return false }
+        phase = .failed
+        failure = .tooOld
+        return true
+    }
+
     /// The same steer, for the run `run` it went into (item 2441: the chat's run at work when the daemon took it, which may
     /// be newer than the one the phone saw); any other item as it is.
     func steering(_ run: String) -> OutboxItem {
