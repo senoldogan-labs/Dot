@@ -28,9 +28,8 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
-from dotagent.store.models import AgentRecord, EventRecord, RunRecord, WorkOrderRecord
+from dotagent.store.models import AgentRecord, EventRecord, ObjectiveNote, ObjectiveWorkflow, RunRecord, WorkOrderRecord
 from dotagent.tools.meta import FINISH_TOOL
-from dotagent.tools.objectives import OBJECTIVE_ADD_TOOL, OBJECTIVE_UPDATE_TOOL, OBJECTIVES_TOOL
 from dotagent.tools.office import READ_AGENT_CHAT_TOOL, goal_tainted
 from dotagent.tools.shell import read_login_env
 from dotagent.tools.waits import WAIT_UNTIL_TOOL
@@ -647,46 +646,32 @@ async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_t
             await close_runtime(runtime)
 
 
-async def test_the_objectives_are_dots_alone_and_the_page_lists_them(
+async def test_a_stored_objective_stays_listed_and_the_removed_tools_refuse(
     login_env: dict[str, str],
 ) -> None:
-    """The objective tools are Dot's own: a run of an agent is not offered them (its call is refused as an unknown
-    tool), while Dot's run writes one down, adds progress and lists them."""
+    """Item 3244: the objective tools are gone, so a run calling one is refused and writes nothing; an objective
+    already stored stays, and the page still lists it."""
     config: AppConfig = eval_config(load_default_config())
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
         manager: RunManager = RunManager(runtime)
         try:
-            owner: AgentRecord = await runtime.store.create_agent(
-                "Planner", "Plans", "", None, None, (), None, None, ""
+            kept = await runtime.store.add_objective(
+                "Grow the newsletter", "More readers help the owner", "Subscribers a week", ObjectiveWorkflow(), False
             )
-            await runtime.store.create_agent(
-                "Bug Finder", "Finds why a thing fails", "", None, None, (), None, None, ""
+            await runtime.store.update_objective(
+                kept.id, None, ObjectiveNote(at=time.time(), text="Sent the first issue.", tainted=False), None
             )
-            objective_args = {
-                "title": "Grow the newsletter",
-                "why": "More readers help the owner",
-                "measure": "Subscribers a week",
-            }
 
             def lead(request: ChatRequest) -> ScriptedTurn:
-                first: str = _first_user(request)
-                if first.startswith("Planner's turn"):
-                    if not any(message.role == "tool" for message in request.messages):
-                        return _turn(ScriptedCall(tool=OBJECTIVE_ADD_TOOL, arguments=objective_args))
-                    return _finish("Tried.")
-                if not _results(request, OBJECTIVE_ADD_TOOL):
-                    return _turn(ScriptedCall(tool=OBJECTIVE_ADD_TOOL, arguments=objective_args))
-                if not _results(request, OBJECTIVE_UPDATE_TOOL):
+                if not _results(request, "objective_add"):
                     return _turn(
                         ScriptedCall(
-                            tool=OBJECTIVE_UPDATE_TOOL,
-                            arguments={"objective": "Grow the newsletter", "progress": "Sent the first issue."},
+                            tool="objective_add",
+                            arguments={"title": "Another", "why": "Because", "measure": "Somehow"},
                         )
                     )
-                if not _results(request, OBJECTIVES_TOOL):
-                    return _turn(ScriptedCall(tool=OBJECTIVES_TOOL, arguments={}))
-                return _finish("Written down.")
+                return _finish("Refused.")
 
             await runtime.router.register(_PROVIDER, _Staff(lead))
             context: ServerContext = ServerContext(
@@ -704,19 +689,14 @@ async def test_the_objectives_are_dots_alone_and_the_page_lists_them(
                 base_url="http://127.0.0.1:8765",
                 headers={"Authorization": f"Bearer {TOKEN}"},
             ) as http:
-                agents_run = await http.post("/api/runs", json={"goal": "Planner's turn", "agent_id": owner.id})
-                assert agents_run.status_code in (200, 201), agents_run.text
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    await manager.wait(agents_run.json()["id"])
-                # Nothing was written by an agent's run: the tool is not one of its tools.
-                assert await runtime.store.list_objectives(("active",), 10) == []
                 started: RunRecord = await _started(manager, "Write down the owner's goal.")
                 async with asyncio.timeout(_TIME_LIMIT_S):
                     ended: RunRecord = await manager.wait(started.id)
-                assert (ended.status, ended.result) == ("done", "Written down.")
-                kept = await runtime.store.list_objectives(("active",), 10)
-                assert [(each.title, each.tainted) for each in kept] == [("Grow the newsletter", False)]
-                assert [note.text for note in kept[0].notes] == ["Sent the first issue."]
+                assert (ended.status, ended.result) == ("done", "Refused.")
+                # The removed tool wrote nothing; the stored objective and its progress stand.
+                stored = await runtime.store.list_objectives(("active",), 10)
+                assert [(each.title, each.tainted) for each in stored] == [("Grow the newsletter", False)]
+                assert [note.text for note in stored[0].notes] == ["Sent the first issue."]
                 listed = await http.get("/api/objectives")
                 assert listed.status_code == 200 and [each["title"] for each in listed.json()] == [
                     "Grow the newsletter"
