@@ -324,7 +324,8 @@ class ChannelRouter:
                     mode_audit=mode_audit,
                 )
             except RunConflict:
-                # A run started on the chat since the newest one was read (the owner typed in its page): queued.
+                # A run started on the chat since the newest one was read (the owner typed in its page), or Dot is
+                # restarting (item 3439, a RestartingError): queued, and marked under the fence for the next start.
                 log.info("channel_message_queued_after_a_race", channel=channel_id)
             else:
                 log.info("channel_message_started_a_run", channel=channel_id, run_id=run.id, chars=len(text))
