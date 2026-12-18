@@ -58,6 +58,7 @@ from dotagent.claude_code.run import (
     tools_not_listed,
     write_mcp_config,
 )
+from dotagent.claude_code.session import window_refused
 from dotagent.claude_code.stream import (
     MEASURED_BUILT_INS,
     SEARCH_TOOL,
@@ -92,7 +93,6 @@ from dotagent.llm.router import ModelRef, offers_fast_mode
 from dotagent.llm.types import Effort, ImageData, Message, ToolSpec, user_message
 from dotagent.opencode.bridge import Door, new_door
 from dotagent.opencode.run import meanwhile
-from dotagent.repair.claude import window_refused
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
 from dotagent.tools.shell import build_shell_tool

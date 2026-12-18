@@ -1831,6 +1831,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
@@ -2945,3 +2946,18 @@ TR["Built in"] = "Yerleşik"
 TR["Web research"] = "Web araştırması"
 TR["Comes with Dot: searches the web, reads pages and maps sites."] = "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
 TR["Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search."] = "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

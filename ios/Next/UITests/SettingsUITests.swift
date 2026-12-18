@@ -457,6 +457,18 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForNonExistence(timeout: 5), "the dismissed offer is gone")
     }
 
+    func testScheduleDefaultsReadFailureIsVisibleInTheEditSheet() {
+        let app: XCUIApplication = launch("settings-schedule-defaults-read-failure")
+        let failed: XCUIElement = app.staticTexts["That did not work: Could not read the schedule defaults."]
+        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        let history: XCUIElement = app.descendants(matching: .any)["schedule.historyRuns"].firstMatch
+        for _ in 0..<4 where !history.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(history.exists)
+        let unknown = "Use Mac setting (value unavailable)"
+        XCTAssertTrue(history.label.contains(unknown) || (history.value as? String) == unknown, history.debugDescription)
+    }
+
     /// G1(a): a new schedule is made from the phone (+, its name and goal, Add) and lands in the list; a schedule's menu
     /// opens its history, whose run opens its chat.
     func testAScheduleIsMadeAndItsHistoryOpensARunsChat() {
