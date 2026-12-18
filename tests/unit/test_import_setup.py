@@ -604,15 +604,16 @@ def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_err
     identity.write_text("identity note\n", encoding="utf-8")
     broken_soul = workspace / "SOUL.md"
     broken_soul.symlink_to(tmp_path / "missing.md")
-    expected_memory = primary if case_insensitive else legacy
+    # The listing names the spelling the disk holds (item 3390), on either kind of disk.
     assert _workspace_note_files(workspace) == (
-        (expected_memory, "memory"),
+        (legacy, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
     primary.write_text("primary note\n", encoding="utf-8")
+    # A case-insensitive disk writes MEMORY.md into the legacy file, which keeps its spelling.
     assert _workspace_note_files(workspace) == (
-        (primary, "memory"),
+        (legacy if case_insensitive else primary, "memory"),
         (broken_soul, "instructions"),
         (identity, "instructions"),
     )
@@ -651,3 +652,31 @@ def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_err
         encoding="utf-8",
     )
     assert _openclaw_note_files(home) == ((), None)
+
+
+def test_the_memory_note_keeps_the_spelling_the_disk_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # On a case-insensitive disk a probe for MEMORY.md answers for a lone legacy
+    # memory.md, so the listing decides which spelling is named; the probes are
+    # only the fallback when the listing cannot be read.
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    legacy = workspace / "memory.md"
+    legacy.write_text("legacy note\n", encoding="utf-8")
+    real_iterdir = Path.iterdir
+
+    def fail_workspace(self: Path):
+        if self == workspace:
+            raise PermissionError("blocked")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", fail_workspace)
+    # Without the listing only the probes answer: a case-insensitive disk answers the MEMORY.md probe.
+    probed = workspace / "MEMORY.md" if (workspace / "MEMORY.md").exists() else legacy
+    assert _workspace_note_files(workspace) == ((probed, "memory"),)
+    monkeypatch.undo()
+    assert _workspace_note_files(workspace) == ((legacy, "memory"),)
+    legacy.rename(workspace / "Memory.md")
+    if not (workspace / "MEMORY.md").exists():
+        # A case-sensitive disk holds no MEMORY.md here, and no other spelling
+        # is read; a case-insensitive one answers the probe, as before.
+        assert _workspace_note_files(workspace) == ()

@@ -146,6 +146,7 @@ GET /api/diagnostics/programs
 GET /api/diagnostics/speed
 GET /api/diagnostics/stalls
 GET /api/doctor
+GET /api/doctor/full
 GET /api/drafts
 GET /api/drafts/{draft_id}
 GET /api/failsafe
@@ -177,7 +178,6 @@ GET /api/memories/waiting
 GET /api/memories/{memory_id}
 GET /api/models
 GET /api/models/ollama/pulls
-GET /api/objectives
 GET /api/outbox/receipt
 GET /api/palette
 GET /api/payments/keys
@@ -313,6 +313,7 @@ POST /api/channels/progress
 POST /api/connections/{app_id}
 POST /api/desktop/permissions
 POST /api/desktop/permissions/open
+POST /api/doctor/full
 POST /api/drafts/{draft_id}/discard
 POST /api/drafts/{draft_id}/send
 POST /api/failsafe
