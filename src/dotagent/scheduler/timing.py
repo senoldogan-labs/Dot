@@ -17,7 +17,9 @@ _CRON_FIELDS: int = 5
 _GAP_SAMPLE: int = 600
 _LOCALTIME: str = "/etc/localtime"
 _TZ: str = "TZ"
-_ZONEINFO_MARK: str = "zoneinfo/"
+# The zone databases macOS keeps: the one in use and the stock second one a fresh Mac's link may point into
+# (item 3451). A target under either names its zone by what follows the database's folder.
+_ZONEINFO_MARKS: tuple[str, ...] = ("/zoneinfo.default/", "/zoneinfo/")
 _STAMP_FORMAT: str = "%a %Y-%m-%d %H:%M"
 
 
@@ -36,13 +38,17 @@ def _system_zone_name() -> str:
     named: str = os.environ.get(_TZ, "")
     if named != "":
         return named
-    target: str = os.path.realpath(_LOCALTIME)
-    _, mark, name = target.partition(_ZONEINFO_MARK)
-    if mark == "" or name == "":
-        raise ConfigError(
-            "cannot tell the time zone of this Mac; set [scheduler] timezone or TZ", {"localtime": target}
-        )
-    return name
+    return _zone_name_from_target(os.path.realpath(_LOCALTIME))
+
+
+def _zone_name_from_target(target: str) -> str:
+    """The zone a resolved ``/etc/localtime`` target names: what follows its zone database's folder, in either
+    database macOS keeps (item 3451). A target in neither is refused, never read as a fallback zone."""
+    for mark in _ZONEINFO_MARKS:
+        _, found, name = target.partition(mark)
+        if found != "" and name != "":
+            return name
+    raise ConfigError("cannot tell the time zone of this Mac; set [scheduler] timezone or TZ", {"localtime": target})
 
 
 def named_zone(name: str) -> ZoneInfo:
