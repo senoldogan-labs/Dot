@@ -23,7 +23,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import config_path
 from dotagent.secrets import optional_secret
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import PHONE_STATE
+from dotagent.server.guard import PHONE_STATE, mac_only_context
 from dotagent.server.views import TalkOpen, TalkReport, TalkSwitch, TalkTicketView, TalkView
 from dotagent.voice.talk_bridge import TalkBridge
 from dotagent.voice.talk_chat import TalkChat
@@ -85,7 +85,10 @@ async def _switch_talk(
     http: Request,
 ) -> TalkView:
     if isinstance(getattr(http.state, PHONE_STATE, None), str):
-        raise PhoneRefused("Talk to Dot is switched on on your Mac, in Settings › General › Voice", {"phone": True})
+        raise PhoneRefused(
+            "Talk to Dot is switched on on your Mac, in Settings › General › Voice",
+            mac_only_context("Settings › General › Voice"),
+        )
     await asyncio.to_thread(set_voice_live, config_path(), request.live)
     state["live"] = request.live
     log.info("talk_switched", on=request.live)
