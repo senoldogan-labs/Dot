@@ -144,21 +144,29 @@ jobs:
         run: swift test
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The gate's DotLook step and desktop/build-workspace.sh name it too.
+        run: swift test --build-system swiftbuild
 
   build:
     needs: [select]
     if: ${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}
+    # GitHub's runner (item 3448), as the test parts: with the builds on Dot's two Macs as well, 102 jobs queued there
+    # at 10:00 against 21 on GitHub's five. Dot's Macs keep the gate's `engine` job, the desktop checks and the smoke
+    # tests.
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dot's own Mac has one Xcode (26.5), already selected; its job user has no sudo.
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: XcodeGen
-        run: brew install xcodegen && (cd ios && xcodegen generate)
+        # Dot's own Mac has a pinned XcodeGen and no brew.
+        run: (command -v xcodegen >/dev/null || brew install xcodegen) && (cd ios && xcodegen generate)
       # Signed ad hoc (`-`): the simulator then gives the app its app group and Keychain group, as on the owner's Mac.
       - name: Build DotNext and its tests
         run: |
@@ -193,7 +201,14 @@ jobs:
       || (github.event_name == 'pull_request' && needs.select.outputs.parts != '0')) }}
     # After `engine` too, so that `engine` never runs beside two parts: two macOS runners at most.
     needs: [select, build, engine]
-    runs-on: macos-26
+    # Split between the two (items 3448 and 3455): with every part on Dot's two Macs, one job at a time with a reset
+    # between jobs, about 100 short jobs queued behind them; with every part on GitHub's runner, 146 macOS jobs queued
+    # there while Dot's Macs sat idle. A pull request of this repository runs its three short parts on Dot's Mac, the
+    # long ones on GitHub's runner; a fork's, and every other event's, keeps GitHub's runner.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["controls","rows","chat-detail"]'), matrix.part) &&
+      fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
     # names them in that order (scripts/ui_ci.py IOS_PARTS). With two slots this leaves shorter parts to fill the gaps
@@ -208,7 +223,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dot's own Mac has one Xcode (26.5), already selected; its job user has no sudo.
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

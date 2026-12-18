@@ -1,7 +1,7 @@
 """The page the browser is sent back to after a sign-in (``/oauth/callback``, item 437): the sign-in card of
 ``offline.html`` (Dot's wordmark, the title with a disc that says how it went, the account or service the sign-in was
 for with its mark, and what the provider said), in light or dark as the system is. The page asks the server for nothing
-but its faces: it carries the sheets of the interface in its one style, which the policy of
+but its faces: it carries its own stylesheet in one style, which the policy of
 :func:`~dotagent.server.guard.callback_headers` lets apply by its hash, and its pictures as ``data:`` addresses. A
 sign-in may open in Dot's own Chrome, whose guard refuses every other file of the interface (item 448), and the page is
 drawn there as anywhere, in the system's faces. It has no script and no link into the interface, which that Chrome
@@ -20,6 +20,7 @@ from pydantic import model_validator
 from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import WAIT_S, CameBack
 from dotagent.oauth.providers import PROVIDERS, Provider, ProviderId
+from dotagent.server.shared_assets import ASSET_DIR, FAVICON, MARKS
 
 # How the sign-in came out: the owner signed in to an account, Dot has the yes of an MCP server (the code is traded for
 # its tokens after the page), the owner said no, the way back came after WAIT_S, a refusal, or a state nobody waits for.
@@ -27,21 +28,16 @@ type Outcome = Literal["signed_in", "back", "declined", "expired", "failed", "un
 # The disc of the title: a tick, a cross, or a plain mark for what is neither done nor a fault.
 type Tone = Literal["ok", "bad", "neutral"]
 
-_STATIC: Path = Path(__file__).resolve().parent / "static"
-# The sheets of the interface, in the order its pages link them.
-_SHEETS: tuple[str, ...] = ("css/app.css", "css/themes.css")
-# The tab's icon: the app icon (item 2970), a PNG.
-_FAVICON: str = "icons/favicon-64.png"
+_STYLESHEET: Path = Path(__file__).resolve().with_name("callback.css")
 _SVG: str = "image/svg+xml"
 _PNG: str = "image/png"
-_MARKS: str = "icons/plugins"
-# The marks of the providers, files of ``static/icons/plugins`` (the Accounts card's, accounts.js).
+# The same provider marks the Accounts card shows.
 PROVIDER_MARKS: dict[ProviderId, str] = {"google": "google-icon.svg", "microsoft": "microsoft-icon.svg"}
 _STATUS_OK: int = 200
 _STATUS_REFUSED: int = 400
 # The wordmark of ``offline.html`` and ``index.html`` (tests/unit/test_callback_page.py keeps it the same), with the
 # mark's gradients in it (item 642, tests/unit/test_mark.py keeps them those of every copy): the ball's black, the
-# eyes' white and the light on the ball, at nought since item 1081, which app.css's .mark-disc, .mark-eye and
+# eyes' white and the light on the ball, at nought since item 1081, which callback.css's .mark-disc, .mark-eye and
 # .mark-shine take.
 WORDMARK: str = (
     '<svg class="wordmark" viewBox="-104 -184 600 288" role="img" aria-label="Dot"><defs>'
@@ -70,8 +66,7 @@ _THEME_COLOURS: tuple[tuple[str, str], ...] = (("#f8f7f4", "light"), ("#1b1a18",
 
 
 class PageStyle(FrozenModel):
-    """The one style of the page, the sheets of the interface one after the other, and the source of the content
-    security policy that lets it apply: its hash."""
+    """The page stylesheet and its content security policy source: the hash that lets it apply."""
 
     text: str
     source: str
@@ -79,25 +74,25 @@ class PageStyle(FrozenModel):
 
 @cache
 def page_style() -> PageStyle:
-    """The sheets as they are in the package, read once. A sheet that would end the style element is refused."""
-    text: str = "\n".join((_STATIC / sheet).read_text(encoding="utf-8") for sheet in _SHEETS)
+    """The callback stylesheet as it is in the package, read once. It must not end the style element."""
+    text: str = _STYLESHEET.read_text(encoding="utf-8")
     if "</style" in text.lower():
-        raise ValueError("a sheet of the interface holds '</style', which would end the page's style")
+        raise ValueError("the callback stylesheet holds '</style', which would end the page's style")
     digest: str = base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
     return PageStyle(text=text, source=f"'sha256-{digest}'")
 
 
 @cache
 def _picture(relative: str, media: str) -> str:
-    """A picture of ``static`` (of the media type ``media``) as a ``data:`` address, which the page shows without
+    """A packaged asset (of the media type ``media``) as a ``data:`` address, which the page shows without
     asking the server for it."""
-    body: bytes = (_STATIC / relative).read_bytes()
+    body: bytes = (ASSET_DIR / relative).read_bytes()
     return f"data:{media};base64,{base64.b64encode(body).decode('ascii')}"
 
 
 class Subject(FrozenModel):
     """The account or the service the sign-in was for: its name, a line under it (the account's address, the service's
-    host), and the file of its mark in ``static/icons/plugins`` (None: its tile shows its initial)."""
+    host), and the file of its mark in the server's logo assets (None: its tile shows its initial)."""
 
     name: str
     detail: str | None
@@ -106,7 +101,7 @@ class Subject(FrozenModel):
     @model_validator(mode="after")
     def _a_mark_is_a_file_name(self) -> Self:
         if self.mark is not None and (Path(self.mark).name != self.mark or not self.mark.endswith(".svg")):
-            raise ValueError(f"a mark is the name of an SVG file of {_MARKS}: {self.mark!r}")
+            raise ValueError(f"a mark is the name of an SVG file of {MARKS}: {self.mark!r}")
         return self
 
 
@@ -205,7 +200,7 @@ def _mark_of(subject: Subject) -> str:
     inside: str = (
         _escaped(subject.name[:1])
         if subject.mark is None
-        else f'<img src="{_picture(f"{_MARKS}/{subject.mark}", _SVG)}" alt="" width="24" height="24">'
+        else f'<img src="{_picture(f"{MARKS}/{subject.mark}", _SVG)}" alt="" width="24" height="24">'
     )
     return f'<span class="callback-mark" aria-hidden="true">{inside}</span>'
 
@@ -235,7 +230,7 @@ def render(callback: Callback) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         '<meta name="color-scheme" content="light dark">\n<meta name="referrer" content="no-referrer">\n'
         f"{themes}\n<title>{title} - Dot</title>\n"
-        f'<link rel="icon" href="{_picture(_FAVICON, _PNG)}" type="image/png">\n'
+        f'<link rel="icon" href="{_picture(FAVICON, _PNG)}" type="image/png">\n'
         f"<style>{page_style().text}</style>\n"
         '</head>\n<body>\n<main class="signin"><div class="card"><div class="stack">\n'
         f'<div class="signin-mark">{WORDMARK}</div>\n'

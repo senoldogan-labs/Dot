@@ -5,6 +5,7 @@ stood in for, as they are someone else's module: a replay is read by the calls i
 """
 
 import asyncio
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,8 +13,16 @@ from typing import Any, cast
 
 import pytest
 
-from dotagent.browser.site_action_store import audit_of, site_actions_dir, write_next
-from dotagent.browser.site_actions import Draft, SiteAction, TrailEntry, action_of, trail_entry
+from dotagent.browser.site_action_store import site_actions_dir, write_next
+from dotagent.browser.site_actions import (
+    Draft,
+    Locator,
+    SiteAction,
+    TrailEntry,
+    action_of,
+    healed,
+    trail_entry,
+)
 from dotagent.browser.site_trail import PeekedLines, SiteTrail
 from dotagent.browser.snapshot import SnapshotLine, parse_snapshot
 from dotagent.browser.types import Step
@@ -22,8 +31,15 @@ from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.core.outcomes import StepTally
 from dotagent.core.types import JsonObject
-from dotagent.tools.base import PreparedCall, RegisteredTool
-from dotagent.tools.browser_actions import build_browser_action_tools
+from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
+from dotagent.tools.browser_actions import (
+    _Fix,
+    _fix_locator,
+    _moved_text,
+    _replayed_result,
+    _unhealed_result,
+    build_browser_action_tools,
+)
 from dotagent.tools.context import ToolContext
 
 _ROWS: str = """- main:
@@ -181,7 +197,9 @@ async def test_a_replay_takes_a_batch_as_through_only_when_the_tally_counts_ever
     assert [name for name, _ in nested.calls] == ["browser_snapshot", "browser_act"], nested.calls
     assert result.is_error
     assert "failed at batch 1" in result.text
-    assert [line.event for line in audit_of(site_actions_dir(), "127.0.0.1", "open-twice")] == ["failed"]
+    audit_path = site_actions_dir() / "127.0.0.1" / "open-twice" / "audit.jsonl"
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(raw)["event"] for raw in lines if raw.strip()] == ["failed"]
 
 
 async def test_a_replay_refuses_a_saved_batch_the_batch_cap_would_cut_before_it_sends_anything(
@@ -234,3 +252,49 @@ async def test_a_save_refuses_a_step_whose_name_a_locator_could_not_keep_and_wri
     with pytest.raises(ToolInputError, match="longer than the 200 characters"):
         await prepared.run(_ctx(browser, tmp_path))
     assert not list(site_actions_dir().rglob("v*.json"))
+
+
+def test_replay_pure_helpers_check_fix_roles_tab_paths_and_untrusted_results() -> None:
+    lines: tuple[SnapshotLine, ...] = _lines(_ROWS + '\n    - link "Elsewhere" [ref=e20]')
+    whole: PeekedLines = PeekedLines(url=_START, lines=lines, partial=False)
+    partial: PeekedLines = PeekedLines(url=_START, lines=lines, partial=True)
+    entry: TrailEntry = trail_entry(
+        [Step(action="click", ref="e13"), Step(action="press", key="Enter")],
+        lines,
+        (_START, _AFTER),
+        (),
+        frozenset(),
+    )
+    action: SiteAction = action_of([entry], _draft("open-row"), 1)
+    batch = action.batches[0]
+
+    assert _fix_locator(batch, whole, None) is None
+    fixed_loc = _fix_locator(batch, whole, _Fix(0, "e14"))
+    assert isinstance(fixed_loc, Locator) and fixed_loc.role == "button"
+    for bad_peek, bad_fix, role in (
+        (partial, _Fix(0, "e14"), "button"),
+        (whole, _Fix(0, "e20"), "button"),
+        (whole, _Fix(0, "e99"), "button"),
+        (whole, _Fix(1, "e14"), "none"),
+    ):
+        refused = _fix_locator(batch, bad_peek, bad_fix)
+        assert isinstance(refused, ToolResult) and refused.is_error
+        assert f"acts on ({role})" in refused.text
+
+    assert _moved_text("http://127.0.0.1:8123/rows/done?ok=1", "/rows/done", "ok") is None
+    assert _moved_text("", "/", "ok") is None
+    assert _moved_text("http://127.0.0.1:8123/login", "/rows/done", "act out") == (
+        "the tab is at /login, not /rows/done as the batch leaves it.\n\nact out"
+    )
+
+    unhealed: ToolResult = _unhealed_result(action, 0, "weighed as destructive", "act out")
+    assert unhealed.is_error and unhealed.untrusted
+    assert "stopped after batch 1: weighed as destructive" in unhealed.text
+    assert unhealed.text.endswith("\n\nact out")
+
+    next_version: SiteAction = healed(action, 0, 0, fixed_loc, (), "run_2", 2.0)
+    done: ToolResult = _replayed_result(action, 0, 1.5, next_version, "final page")
+    assert not done.is_error and done.untrusted
+    assert "batches 1 to 1 went through in 1.5 s." in done.text
+    assert "version 2 now" in done.text and "version 1 is kept" in done.text
+    assert done.text.endswith("\n\nfinal page")

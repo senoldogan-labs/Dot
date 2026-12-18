@@ -23,15 +23,25 @@ from dotagent import scopes as dot_scopes
 from dotagent.config import ReconAuthority, ReconConfig, ReconScope, load_default_config
 from dotagent.core.errors import WebError
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
+from dotagent.tools import recon as dot_recon
 from dotagent.tools.context import ToolContext
 from dotagent.tools.recon import (
     ReconArgs,
     Target,
+    TlsCheck,
     TlsInfo,
+    _audit_findings,
     _covers,
+    _edge_headers,
+    _generator_technology,
     _http,
+    _marked_technology,
     _read_certificate,
     _run,
+    _scope_footer,
+    _server_headers,
+    _shopify_headers,
+    _split_addresses,
     _tls,
     header_findings,
     open_ports,
@@ -425,3 +435,75 @@ async def test_a_broken_scopes_file_stops_the_port_scan_and_leaves_the_passive_a
     assert not passive.is_error
     assert "Scope: unknown" in passive.text
     assert str(broken) in passive.text
+
+
+def test_the_pure_helpers_split_addresses_cap_findings_and_format_the_scope_line() -> None:
+    mixed = ("93.184.216.34", "2001:db8::1", "198.51.100.2", "2001:db8::2")
+    assert _split_addresses(mixed) == (("93.184.216.34", "198.51.100.2"), ("2001:db8::1", "2001:db8::2"))
+    now = datetime(2026, 10, 28, tzinfo=UTC)
+    deduped = _audit_findings("http", {}, TlsCheck(info=None, error="none"), ((22, "SSH 9.0"), (22, "SSH 9.0")), now)
+    assert deduped == ("Port 22 (ssh) names its version: SSH 9.0",)
+    headers = {"server": "nginx/1.18.0", "x-powered-by": "PHP/7.4"}
+    bad_tls = TlsInfo(
+        subject="other.test",
+        issuer="self",
+        not_after=now - timedelta(days=1),
+        names=("other.test",),
+        verified=False,
+        covers=False,
+    )
+    ports = ((3306, ""), (6379, ""), (27017, ""))
+    capped = _audit_findings("https", headers, TlsCheck(info=bad_tls, error=""), ports, now)
+    assert len(capped) == dot_recon._MAX_FINDINGS
+    assert "Port 3306 (mysql)" in capped[-1]
+    assert not any("6379" in finding for finding in capped)
+    owned_and_scoped = ReconConfig(
+        owned_hosts=("acme.com",),
+        scopes=(
+            ReconScope(program="HackerOne · Acme", hosts=("acme.com", "beta.com"), note="5 req/s"),
+            ReconScope(program="Bugcrowd · Gamma", hosts=("gamma.com",)),
+        ),
+    )
+    assert _scope_footer("acme.com", owned_and_scoped) == ""
+    assert _scope_footer("api.beta.com", owned_and_scoped) == "\n\nScope: HackerOne · Acme — 5 req/s"
+    assert _scope_footer("gamma.com", owned_and_scoped) == "\n\nScope: Bugcrowd · Gamma"
+    assert _scope_footer("elsewhere.test", owned_and_scoped) == ""
+
+
+def test_the_technology_helpers_read_headers_marks_and_cap_duplicates() -> None:
+    edge_host = "edge" * 10
+    via_value = f"1.1 {edge_host}.example.net, 1.1 second-proxy"
+    server_headers = {
+        "server": "Apache/2.4.58 (Unix)",
+        "x-powered-by": "Express, Next.js",
+        "via": via_value,
+    }
+    assert _server_headers({}) == ()
+    assert _server_headers(server_headers) == ("Apache", "Express", f"via {via_value[:30]}")
+    assert _edge_headers({}) == ()
+    edge = {"cf-ray": "1", "x-vercel-id": "2", "x-amz-cf-id": "3"}
+    assert _edge_headers(edge) == ("Cloudflare", "Vercel", "AWS")
+    assert _edge_headers({"x-amz-request-id": "req-1"}) == ("AWS",)
+    assert _generator_technology("<html></html>") == ()
+    meta = '<meta name="generator" content="  Ghost 5.80  ">'
+    assert _generator_technology(meta) == ("Ghost 5.80",)
+    cookies = {"set-cookie": "laravel_session=1; PHPSESSID=2"}
+    body = '<div ng-app="shop"><script src="https://cdn.shopify.com/s.js"></script></div>'
+    assert _marked_technology(cookies, body) == ("Shopify", "Angular", "Laravel", "PHP")
+    assert _shopify_headers({}) == ()
+    assert _shopify_headers({"x-shopify-stage": "production"}) == ("Shopify",)
+    assert _shopify_headers({"x-shopid": "42"}) == ("Shopify",)
+    many = server_headers | edge | cookies | {"x-shopid": "42"}
+    stacked = technology(many, f"{meta}{body}")
+    assert len(stacked) == dot_recon._MAX_TECH
+    assert stacked == (
+        "Apache",
+        "Express",
+        f"via {via_value[:30]}",
+        "Cloudflare",
+        "Vercel",
+        "AWS",
+        "Ghost 5.80",
+        "Shopify",
+    )
+    assert technology({"x-shopid": "42"}, body) == ("Shopify", "Angular")

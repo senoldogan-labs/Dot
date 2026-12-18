@@ -1,7 +1,7 @@
-"""The switch of the typed judge (item 255), on a daemon served by a real server whose TypeSafe key is not set: the API
-says the judge is off and its key unset, refuses to switch it on without the service, writes "none" into the config
-file when asked, and the doctor's row follows the switch; the Keys page in Chrome shows the switch on the row of
-TypeSafe's key, off and disabled, wide and on a phone, light and dark. Before, the judge was chosen by the config file
+"""The switch of the typed judge (items 255 and 3191), on a daemon served by a real server whose Google key is not
+set: the API says the judge is off and its key unset, refuses to switch it on without the service, writes "none" into
+the config file when asked, and the doctor's row follows the switch; the Keys page in Chrome has no judge row or switch
+(the switch lives on the phone), wide and on a phone, light and dark. Before, the judge was chosen by the config file
 alone, read at start.
 
 No network and no model service is used.
@@ -82,7 +82,7 @@ async def _daemon(login_env: dict[str, str]) -> AsyncIterator[tuple[Runtime, str
 
 
 @pytest.mark.browser
-async def test_the_judge_is_switched_through_the_api_and_shown_on_the_keys_page(
+async def test_the_judge_is_switched_through_the_api_and_not_shown_on_the_keys_page(
     login_env: dict[str, str], tmp_path: Path
 ) -> None:
     with scratch_home() as home, eval_environment(home, {}):
@@ -94,9 +94,9 @@ async def test_the_judge_is_switched_through_the_api_and_shown_on_the_keys_page(
                 assert (off["provider"], off["key_set"]) == ("none", False)
                 assert off["key_name"] == runtime.config.judge.api_key_env
                 # Without the service (no key when the daemon started) the judge cannot be switched on.
-                refused: httpx.Response = await client.put("/judge", json={"provider": "typesafe"})
+                refused: httpx.Response = await client.put("/judge", json={"provider": "gemini"})
                 assert refused.status_code >= 400 and runtime.judge.provider == "none"
-                assert "TYPESAFE_API_KEY" in refused.text
+                assert "GOOGLE_API_KEY" in refused.text
                 # Switching it off is written into the config file, and the doctor reads the switch.
                 still = (await client.put("/judge", json={"provider": "none"})).json()
                 assert still["provider"] == "none"
@@ -115,15 +115,12 @@ async def test_the_judge_is_switched_through_the_api_and_shown_on_the_keys_page(
                         )
                         await page.goto(ui_url(host, port, TOKEN))
                         await page.goto(f"{address}/#/settings/keys")
-                        row: Locator = page.locator(".provider-item").filter(has_text="TypeSafe")
+                        assert await page.locator(".provider-item").filter(has_text="TypeSafe").count() == 0
+                        assert await page.get_by_role("switch", name="Extra checker (Gemini)").count() == 0
+                        row: Locator = page.locator(".provider-item").filter(has_text="Google")
                         await row.click()
-                        switch: Locator = page.get_by_role("switch", name="Extra checker (TypeSafe)")
-                        await switch.wait_for()
-                        assert await switch.get_attribute("aria-checked") == "false"
-                        assert await switch.is_disabled()
-                        assert "TypeSafe" in (await row.locator(".provider-name").text_content() or "")
+                        assert "Google" in (await row.locator(".provider-name").text_content() or "")
                         assert await row.evaluate("(row) => row.getBoundingClientRect().right <= window.innerWidth")
-                        await switch.scroll_into_view_if_needed()
                         await page.screenshot(path=tmp_path / f"judge-switch-{width}-{scheme}.png")
                         await page.close()
                 finally:

@@ -363,3 +363,15 @@ def test_a_workbooks_formula_order_is_not_counted_as_xml_it_reads(monkeypatch: p
     assert office.office_content("workbook", package, 100).kind == "workbook"
     with pytest.raises(InvalidValueError, match=r"XML parts .* in all"):
         office.office_content("workbook", _with_part(_saved(workbook), "xl/comments1.xml", order), 100)
+
+
+def test_a_bounded_stream_and_part_bounds_apply_their_limits_directly() -> None:
+    exact: io.BytesIO = io.BytesIO(b"x" * office._CHUNK_BYTES)
+    assert office._read_bounded_stream(exact, office._CHUNK_BYTES) == office._CHUNK_BYTES
+    over: io.BytesIO = io.BytesIO(b"x" * (office._CHUNK_BYTES * 3))
+    assert office._read_bounded_stream(over, office._CHUNK_BYTES) is None
+    assert over.tell() == office._CHUNK_BYTES * 2
+    rels: str = "xl/worksheets/_rels/sheet1.xml.rels"
+    assert office._part_bounds("workbook", "xl/worksheets/sheet1.xml", 100) == (office._MAX_PART_BYTES, 0)
+    assert office._part_bounds("workbook", rels, 100) == (office._MAX_XML_PART_BYTES, 100)
+    assert office._part_bounds("document", "xl/worksheets/sheet1.xml", 100) == (office._MAX_XML_PART_BYTES, 100)

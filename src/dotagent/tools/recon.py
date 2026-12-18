@@ -27,7 +27,7 @@ from cryptography.x509.oid import NameOID
 from pydantic import Field
 
 from dotagent import scopes
-from dotagent.config import ReconAuthority
+from dotagent.config import AppConfig, ReconAuthority, ReconConfig
 from dotagent.core.errors import DotError, ToolInputError, WebError
 from dotagent.core.text import truncate_tail
 from dotagent.phone.ports import phone_ports
@@ -248,8 +248,8 @@ def _header(headers: Mapping[str, str], name: str) -> str:
     return headers.get(name.lower(), "")
 
 
-def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
-    """The stack the headers and the body name, each once, at most :data:`_MAX_TECH` of them."""
+def _server_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """The server, stack and proxy names in ``headers``, each trimmed to its first part."""
     found: list[str] = []
     server: str = _header(headers, "server")
     if server:
@@ -260,20 +260,55 @@ def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
     via: str = _header(headers, "via")
     if via:
         found.append(f"via {via.split(',')[0].strip()[:30]}")
+    return tuple(found)
+
+
+def _edge_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """The edge and cloud networks whose request headers appear in ``headers``."""
+    found: list[str] = []
     if _header(headers, "cf-ray"):
         found.append("Cloudflare")
     if _header(headers, "x-vercel-id"):
         found.append("Vercel")
     if _header(headers, "x-amz-cf-id") or _header(headers, "x-amz-request-id"):
         found.append("AWS")
+    return tuple(found)
+
+
+def _generator_technology(body: str) -> tuple[str, ...]:
+    """The generator meta tag's content in ``body``, when one is present."""
     generator: re.Match[str] | None = _GENERATOR.search(body)
-    if generator is not None:
-        found.append(generator.group(1).strip()[:60])
+    if generator is None:
+        return ()
+    return (generator.group(1).strip()[:60],)
+
+
+def _marked_technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
+    """The stacks whose markers appear in ``body`` or in ``headers``."""
+    header_text: str = " ".join(headers.values())
+    found: list[str] = []
     for pattern, name in _TECH_MARKS:
-        if pattern.search(body) or pattern.search(" ".join(headers.values())):
+        if pattern.search(body) or pattern.search(header_text):
             found.append(name)
+    return tuple(found)
+
+
+def _shopify_headers(headers: Mapping[str, str]) -> tuple[str, ...]:
+    """``("Shopify",)`` when ``headers`` carries a Shopify header, or ``()``."""
     if _header(headers, "x-shopify-stage") or _header(headers, "x-shopid"):
-        found.append("Shopify")
+        return ("Shopify",)
+    return ()
+
+
+def technology(headers: Mapping[str, str], body: str) -> tuple[str, ...]:
+    """The stack the headers and the body name, each once, at most :data:`_MAX_TECH` of them."""
+    found: tuple[str, ...] = (
+        *_server_headers(headers),
+        *_edge_headers(headers),
+        *_generator_technology(body),
+        *_marked_technology(headers, body),
+        *_shopify_headers(headers),
+    )
     return tuple(dict.fromkeys(found))[:_MAX_TECH]
 
 
@@ -620,80 +655,128 @@ def _classify(args: ReconArgs, ctx: ToolContext) -> ActionInfo:
     )
 
 
-async def _run(args: ReconArgs, ctx: ToolContext) -> ToolResult:
+def _checked_target(raw_target: str, config: AppConfig) -> Target | ToolResult:
+    """The target ``raw_target`` names after the address check, or the failure result."""
     try:
-        checked, _flags = checked_address(args.target, ctx.runtime.config)
+        checked, _flags = checked_address(raw_target, config)
     except ToolInputError as exc:
         return fail(exc.message)
     parsed: Target | str = parse_target(checked)
     if isinstance(parsed, str):
         return fail(parsed)
-    target: Target = parsed
-    if args.depth == "ports":
-        try:
-            allowed: ReconAuthority | None = scopes.authorising(target.host, ctx.runtime.config.recon)
-        except scopes.ScopesFileError as exc:
-            return fail(
-                f"{exc.message} The port scan waits for a scope that can be read; the passive audit still runs."
-            )
-        if allowed is None:
-            return refuse(_refusal(target.host), clears_on="scope_add")
-    allow_private: bool = ctx.runtime.config.web.allow_private_hosts
+    return parsed
+
+
+def _port_scan_refusal(host: str, config: ReconConfig) -> ToolResult | None:
+    """The failure or refusal when ``host`` may not be scanned for ports, or ``None`` when it may."""
     try:
-        resolved: tuple[str, ...] = await checked_addresses(
-            target.host,
-            target.port,
-            allow_private_hosts=allow_private,
-            phone_ports=phone_ports(ctx.runtime.config.phone.wda_urls),
-        )
-    except WebError as exc:
-        return fail(exc.message)
-    now: datetime = datetime.now(UTC)
-    addresses: tuple[tuple[str, ...], tuple[str, ...]] = (
+        allowed: ReconAuthority | None = scopes.authorising(host, config)
+    except scopes.ScopesFileError as exc:
+        return fail(f"{exc.message} The port scan waits for a scope that can be read; the passive audit still runs.")
+    if allowed is None:
+        return refuse(_refusal(host), clears_on="scope_add")
+    return None
+
+
+def _split_addresses(resolved: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The IPv4 and IPv6 addresses in ``resolved``, each in their resolved order."""
+    return (
         tuple(address for address in resolved if ":" not in address),
         tuple(address for address in resolved if ":" in address),
     )
+
+
+async def _collect_probes(
+    web: WebClient,
+    target: Target,
+    resolved: Sequence[str],
+    *,
+    scan_ports: bool,
+) -> tuple[HttpAnswer | str, TlsCheck, tuple[tuple[int, str], ...] | None]:
+    """Read the HTTP answer, the TLS certificate and, when ``scan_ports`` is set, the answering common ports."""
     tls_port: int = target.port if urlsplit(target.url).scheme == "https" else 443
-    http_task = asyncio.create_task(_http(ctx.runtime.web, target))
+    http_task = asyncio.create_task(_http(web, target))
     tls_task = asyncio.create_task(_tls(resolved, target.host, tls_port))
-    ports_task = asyncio.create_task(open_ports(resolved, tuple(_PORTS))) if args.depth == "ports" else None
+    ports_task = asyncio.create_task(open_ports(resolved, tuple(_PORTS))) if scan_ports else None
     http_result: HttpAnswer | str = await http_task
     tls_result: TlsCheck = await tls_task
     ports: tuple[tuple[int, str], ...] | None = None
     if ports_task is not None:
         ports = await ports_task
+    return http_result, tls_result, ports
 
-    body: str = ""
-    headers: dict[str, str] = {}
-    scheme: str = urlsplit(target.url).scheme
-    title: str = ""
-    if isinstance(http_result, HttpAnswer):
-        document: FetchedDocument = http_result.document
-        scheme = http_result.scheme
-        headers = {name.lower(): value for name, value in document.headers}
-        try:
-            body = decode_body(document.body, document.charset)
-        except WebError:
-            # A charset the site names but Python does not know costs the page's words, not the header findings.
-            body = ""
-        title = page_title(body)
+
+def _http_surface(target: Target, http_result: HttpAnswer | str) -> tuple[str, dict[str, str], str, tuple[str, ...]]:
+    """The answered scheme, lower-cased headers, page title and named stack from ``http_result``."""
+    if isinstance(http_result, str):
+        return urlsplit(target.url).scheme, {}, "", ()
+    document: FetchedDocument = http_result.document
+    headers: dict[str, str] = {name.lower(): value for name, value in document.headers}
+    try:
+        body: str = decode_body(document.body, document.charset)
+    except WebError:
+        # A charset the site names but Python does not know costs the page's words, not the header findings.
+        body = ""
+    title: str = page_title(body)
     tech: tuple[str, ...] = technology(headers, body) if headers or body else ()
+    return http_result.scheme, headers, title, tech
+
+
+def _audit_findings(
+    scheme: str,
+    headers: Mapping[str, str],
+    tls_result: TlsCheck,
+    ports: Sequence[tuple[int, str]] | None,
+    now: datetime,
+) -> tuple[str, ...]:
+    """The unique header, certificate and port findings for one audit, capped at :data:`_MAX_FINDINGS`."""
     findings: list[str] = [*header_findings(scheme, headers)] if headers else []
     if tls_result.info is not None:
         findings.extend(tls_findings(tls_result.info, now))
     if ports is not None:
         findings.extend(_port_findings(ports))
-    unique: tuple[str, ...] = tuple(dict.fromkeys(findings))[:_MAX_FINDINGS]
-    report: str = _render(target, http_result, tls_result, addresses, tech, title, unique, ports, now)
+    return tuple(dict.fromkeys(findings))[:_MAX_FINDINGS]
+
+
+def _scope_footer(host: str, config: ReconConfig) -> str:
+    """The trailing ``Scope:`` paragraph for ``host``, or an empty string when no program scope applies."""
     try:
-        authority: ReconAuthority | None = scopes.authorising(target.host, ctx.runtime.config.recon)
+        authority: ReconAuthority | None = scopes.authorising(host, config)
     except scopes.ScopesFileError as exc:
         # The passive audit reads any public site; a broken scope file costs only the report's Scope line.
-        report = f"{report}\n\nScope: unknown — {exc.message}"
-    else:
-        if authority is not None and authority.program is not None:
-            report = f"{report}\n\nScope: {authority.program}{f' — {authority.note}' if authority.note else ''}"
-    return mark_untrusted(ok(truncate_tail(report, ctx.output_chars)))
+        return f"\n\nScope: unknown — {exc.message}"
+    if authority is None or authority.program is None:
+        return ""
+    note: str = f" — {authority.note}" if authority.note else ""
+    return f"\n\nScope: {authority.program}{note}"
+
+
+async def _run(args: ReconArgs, ctx: ToolContext) -> ToolResult:
+    checked: Target | ToolResult = _checked_target(args.target, ctx.runtime.config)
+    if isinstance(checked, ToolResult):
+        return checked
+    scan_ports: bool = args.depth == "ports"
+    if scan_ports:
+        refusal: ToolResult | None = _port_scan_refusal(checked.host, ctx.runtime.config.recon)
+        if refusal is not None:
+            return refusal
+    try:
+        resolved: tuple[str, ...] = await checked_addresses(
+            checked.host,
+            checked.port,
+            allow_private_hosts=ctx.runtime.config.web.allow_private_hosts,
+            phone_ports=phone_ports(ctx.runtime.config.phone.wda_urls),
+        )
+    except WebError as exc:
+        return fail(exc.message)
+    now: datetime = datetime.now(UTC)
+    http_result, tls_result, ports = await _collect_probes(ctx.runtime.web, checked, resolved, scan_ports=scan_ports)
+    scheme, headers, title, tech = _http_surface(checked, http_result)
+    findings: tuple[str, ...] = _audit_findings(scheme, headers, tls_result, ports, now)
+    addresses: tuple[tuple[str, ...], tuple[str, ...]] = _split_addresses(resolved)
+    report: str = _render(checked, http_result, tls_result, addresses, tech, title, findings, ports, now)
+    footer: str = _scope_footer(checked.host, ctx.runtime.config.recon)
+    return mark_untrusted(ok(truncate_tail(f"{report}{footer}", ctx.output_chars)))
 
 
 def build_recon_tool() -> RegisteredTool:

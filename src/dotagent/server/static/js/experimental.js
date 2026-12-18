@@ -24,11 +24,11 @@ export function isExperimentalConnector(service) {
 // `phone_calendar_events` and `phone_location` are proven (with gaps), so they wear no badge.
 const EXPERIMENTAL_TOOLS = new Set([
   "add_proof", "browser_captcha", "browser_extension_load", "code_fetch", "generate_image", "mcp_resource",
-  "recon", "search_flights", "security_scan", "show_cards", "show_page", "skill", "skill_save",
+  "recon", "security_scan", "show_cards", "show_page", "skill", "skill_save",
   "phone_status", "phone_snapshot", "phone_screenshot", "phone_act", "phone_contacts_search",
 ]);
 
 /** Whether the tool belongs to a feature still unproven in docs/maturity.md. @param {string} tool */
 export function isExperimentalTool(tool) {
-  return EXPERIMENTAL_TOOLS.has(tool) || /^(objective|safari|theme)_/.test(tool);
+  return EXPERIMENTAL_TOOLS.has(tool) || /^(safari|theme)_/.test(tool);
 }

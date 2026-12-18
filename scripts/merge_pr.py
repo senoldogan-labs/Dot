@@ -27,7 +27,13 @@ this script (a fork's is never this automation's).
 Markdown no test reads does not count as a shared file (item 1863). Nearly every pull request writes
 `roadmap/INDEX.md` and a page under `docs/`, so each merge sent every other pull request back to run its 20 to 30
 minutes of checks again. `roadmap/INDEX.md` never counts: the gate's item-records check fails a stale one, and the rows
-two pull requests add at the same place conflict, which makes the second unmergeable rather than wrong. Any other
+two pull requests add at the same place conflict, which makes the second unmergeable rather than wrong. The two
+ratchets' baselines, `scripts/complexity_baseline.tsv` and `scripts/function_size_baseline.json`, never count either
+(item 3254): on 2026-12-17, 30 of 54 open pull requests edited the first, each at the lines of its own functions, and
+every merge sent the other 29 back to run their checks again, macOS included (33 updates against 17 merges that
+morning). Two edits at the same place conflict, and `gh pr merge` refuses the second; two that merge cleanly leave a
+baseline that still holds, and `main`'s push runs both ratchets on the merge, so a bad combination shows at once. The
+prompt surface's fixtures, `tool_budget.json` and `docs/limits.md` still count. Any other
 Markdown file counts when a test names it: its file name, quoted, in a file under `tests/` of `main` or of the pull
 request's head (`tests/unit/test_css_tokens.py` reads `docs/daemon.md` as `"daemon.md"`), so a test added tomorrow
 counts without a list to keep. The items' records (`roadmap/<n>.md`, `changes/<n>.md`, which a test may name by number)
@@ -76,6 +82,10 @@ A successful workflow is not evidence that a selected job ran (item 3089). The s
 jobs in the gate and the selected iPhone build and test parts must have their own successful conclusions. A smoke
 run can legitimately select zero files on its hosted impact map; if the smoke job did not run, only that result
 from its own succeeded selector suffices for a change that can reach the suite.
+
+Before the merge deletes the head branch, every open pull request based on that branch is moved to `main`
+(item 3274): a branch deleted through the API closes the pull requests based on it instead of retargeting them, so
+a stacked pull request that cannot be moved refuses the merge.
 
 Usage: uv run python scripts/merge_pr.py <number> <rebase|squash>
 Exit 0: merged. Exit 2: brought up to main, run it again once its checks pass. Exit 1: it cannot be merged as it stands.
@@ -168,10 +178,17 @@ def asks_the_tests(path: str) -> bool:
     )
 
 
+NEVER_SHARED: frozenset[str] = frozenset(
+    {"roadmap/INDEX.md", "scripts/complexity_baseline.tsv", "scripts/function_size_baseline.json"}
+)
+"""Files that never send a pull request back to main (items 1863 and 3254): the roadmap's index and the two ratchets'
+baselines, which most pull requests edit at their own lines."""
+
+
 def counts(path: str, named_by_a_test: bool) -> bool:
     """Whether ``main`` changing ``path`` under the pull request sends it back to run its checks on main: every file
-    but `roadmap/INDEX.md` and Markdown no test names (``named_by_a_test``, read only for :func:`asks_the_tests`)."""
-    if path == "roadmap/INDEX.md":
+    but :data:`NEVER_SHARED` and Markdown no test names (``named_by_a_test``, read only for :func:`asks_the_tests`)."""
+    if path in NEVER_SHARED:
         return False
     return named_by_a_test if asks_the_tests(path) else True
 
@@ -277,9 +294,11 @@ def _job_result(jobs: list[NativeJob], name: str) -> str:
 
 def _zero_smoke_selection(log: str) -> bool:
     # The selector reads the hosted impact map, which may pick unit tests only.
-    # A selector-only draft does not print this decision.
+    # A selector-only draft does not print this decision. Since item 3199 a pull request's selector counts only the
+    # files with a macOS-only test, and says so after the count.
     decision: re.Pattern[str] = re.compile(
         r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?smoke on macOS: (0 files|[1-9]\d* files|every file)"
+        r"(?: with a macOS-only test)?"
     )
     decisions: list[str] = [match[1] for line in log.splitlines() if (match := decision.fullmatch(line.strip()))]
     return decisions == ["0 files"]
@@ -549,9 +568,11 @@ def _body(raw: str) -> str:
     return body if isinstance(body, str) else ""
 
 
-def _state_head_author(raw: str) -> tuple[str, str, str]:
-    """The state, the head and the opener's login of a pull request, as `gh pr view --json
-    headRefOid,state,author` says them. A missing opener is an empty login, which :func:`opened_by_us` refuses."""
+def _state_head_author(raw: str) -> tuple[str, str, str, str]:
+    """The state, the head, the head branch and the opener's login of a pull request, as `gh pr view --json
+    headRefOid,headRefName,state,author` says them. A missing opener is an empty login, which
+    :func:`opened_by_us` refuses; a missing head branch is empty, which refuses the merge itself, as the pull
+    requests stacked on it cannot be found."""
     view: object = json.loads(raw)
     if not isinstance(view, dict):
         raise MergeRefused(f"gh pr view gave no object: {raw[:400]}")
@@ -559,9 +580,56 @@ def _state_head_author(raw: str) -> tuple[str, str, str]:
     head: object = view.get("headRefOid")
     if not isinstance(state, str) or not isinstance(head, str) or not head:
         raise MergeRefused(f"gh pr view gave no state or head: {raw[:400]}")
+    branch: object = view.get("headRefName")
     author: object = view.get("author")
     login: object = author.get("login") if isinstance(author, dict) else ""
-    return state, head, login if isinstance(login, str) else ""
+    return state, head, branch if isinstance(branch, str) else "", login if isinstance(login, str) else ""
+
+
+def stacked_numbers(raw: str) -> list[int]:
+    """The numbers of the open pull requests `gh pr list --json number` gave, in number order, each once."""
+    listed: object = json.loads(raw)
+    if not isinstance(listed, list):
+        raise MergeRefused(f"gh pr list gave no list: {raw[:400]}")
+    numbers: set[int] = set()
+    for item in listed:
+        number: object = item.get("number") if isinstance(item, dict) else None
+        if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+            raise MergeRefused(f"gh pr list gave a pull request with no number: {raw[:400]}")
+        numbers.add(number)
+    return sorted(numbers)
+
+
+def retarget_commands(numbers: list[int]) -> list[list[str]]:
+    """The commands that move each stacked pull request in ``numbers`` to `main`, in the order given."""
+    return [["gh", "pr", "edit", str(number), "--base", "main"] for number in numbers]
+
+
+def _move_stacked_to_main(number: int, branch: str) -> None:
+    """Move every open pull request based on ``branch`` to `main`, before merging ``number`` deletes the branch
+    and closes them (item 3274). One that cannot be moved refuses the merge, naming it."""
+    if not branch:
+        raise MergeRefused(
+            f"pull request {number} gave no head branch, so the pull requests stacked on it cannot be moved to "
+            "main before it is deleted: not merged"
+        )
+    try:
+        listed: str = _run(["gh", "pr", "list", "--base", branch, "--state", "open", "--json", "number"])
+        numbers: list[int] = stacked_numbers(listed)
+    except MergeRefused as unread:
+        raise MergeRefused(
+            f"the open pull requests based on {branch} could not be read, so pull request {number} is not "
+            f"merged: {unread}"
+        ) from unread
+    for stacked, command in zip(numbers, retarget_commands(numbers), strict=True):
+        try:
+            _run(command)
+        except MergeRefused as refused:
+            raise MergeRefused(
+                f"stacked pull request {stacked} could not be moved to main, so pull request {number} is not "
+                f"merged: {refused}"
+            ) from refused
+        print(f"moved stacked pull request {stacked} from {branch} to main")
 
 
 def _actor() -> str:
@@ -593,8 +661,8 @@ def merge(number: int, method: str) -> int:
 
     A pull request opened by anyone but the account this automation acts as is left alone: no update of its branch
     and no merge."""
-    view: str = _run(["gh", "pr", "view", str(number), "--json", "headRefOid,state,author,body"])
-    state, head, login = _state_head_author(view)
+    view: str = _run(["gh", "pr", "view", str(number), "--json", "headRefOid,headRefName,state,author,body"])
+    state, head, branch, login = _state_head_author(view)
     expected: str = _actor()
     if not opened_by_us(login, expected):
         who: str = login or "an unknown actor"
@@ -645,6 +713,7 @@ def merge(number: int, method: str) -> int:
         print(f"main changed {', '.join(shared)} since the checks of {head} began: brought up to main; merge again "
               "once its checks pass")  # fmt: skip
         return 2
+    _move_stacked_to_main(number, branch)
     _run(["gh", "pr", "merge", str(number), f"--{method}", "--delete-branch", "--match-head-commit", head])
     print(f"merged pull request {number} at {head} ({method})")
     return 0

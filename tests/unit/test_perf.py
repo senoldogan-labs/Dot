@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dotagent.agent.reaction_words import HOLD_EVENT as AGENT_HOLD_EVENT
 from dotagent.cli_perf import render_table
+from dotagent.store import perf
 from dotagent.store.perf import (
     HOLD_EVENT,
     START_READS_EVENT,
@@ -139,3 +140,16 @@ def test_the_reader_takes_the_window_from_the_store_and_reads_it_only(tmp_path: 
     assert table.runs == 1
     assert _row(table, "start", "start → first model call").max == 2.0
     assert _row(table, "start_read", "notes").p50 == 0.4
+
+
+def test_tool_result_and_call_helpers_cover_fallbacks_and_incomplete_events() -> None:
+    fallback: PerfEvent = _event("run_c", 20.0, "tool_result").model_copy(update={"tool": "shell", "seconds": 1.4})
+    assert perf._tool_result_samples(fallback) == (perf.PerfSample(stage="tool", name="shell", seconds=1.4),)
+    assert perf._tool_result_samples(_event("run_c", 20.0, "tool_result")) == ()
+    no_seconds: PerfEvent = _event("run_c", 25.0, "model_call").model_copy(update={"purpose": "step", "model": "m:x"})
+    state: perf._RunState = perf._RunState(started=10.0)
+    assert perf._call_event(state, no_seconds) == (state, ())
+    side_before_tool: PerfEvent = _call("run_c", 30.0, "goal_check", 2.5, None, None)
+    next_state, recorded = perf._call_event(state, side_before_tool)
+    assert next_state == state
+    assert recorded == (perf.PerfSample(stage="model", name="m:x · goal_check", seconds=2.5),)

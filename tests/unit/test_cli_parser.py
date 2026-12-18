@@ -1,8 +1,11 @@
 """The flags of ``dotx run`` and ``dotx prune`` as the parser takes and describes them (item 558)."""
 
+import argparse
+import hashlib
+
 import pytest
 
-from dotagent.cli import build_parser, parse_command
+from dotagent.cli import _action_arguments, _models_arguments, build_parser, parse_command
 from dotagent.cli_commands import (
     EvalAblateCommand,
     EvalFromRunCommand,
@@ -67,3 +70,47 @@ def test_the_help_of_prune_names_everything_that_apply_deletes(capsys: pytest.Ca
     said: str = " ".join(capsys.readouterr().out.split())
     for part in ("events", "retention_days", "screenshot", "undo_keep_days", "no longer be taken back", "free space"):
         assert part in said, part
+
+
+def test_models_arguments_folds_profile_and_provider_without_mutating() -> None:
+    profile_raw: dict[str, object] = {"name": "models", "models_action": "profile", "model": "openai:gpt-5.5"}
+    assert _models_arguments(profile_raw) == {"name": "models-profile", "model": "openai:gpt-5.5"}
+    assert profile_raw == {"name": "models", "models_action": "profile", "model": "openai:gpt-5.5"}
+
+    provider_raw: dict[str, object] = {"name": "models", "models_action": "openai"}
+    assert _models_arguments(provider_raw) == {"name": "models", "provider": "openai"}
+    assert provider_raw == {"name": "models", "models_action": "openai"}
+
+    other_raw: dict[str, object] = {"name": "doctor", "models_action": None}
+    assert _models_arguments(other_raw) == {"name": "doctor"}
+    assert other_raw == {"name": "doctor", "models_action": None}
+
+
+def test_every_command_help_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3121: the command builders keep every parser's ``--help`` text byte-identical to the parser before the
+    split."""
+    monkeypatch.setenv("COLUMNS", "80")
+    texts: list[str] = []
+
+    def collect(parser: argparse.ArgumentParser, path: str) -> None:
+        texts.append(f"{path}\n{parser.format_help()}")
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, child in action.choices.items():
+                    collect(child, f"{path} {name}".strip())
+
+    collect(build_parser(), "")
+    assert len(texts) == 120
+    assert hashlib.sha256("\n".join(texts).encode()).hexdigest() == (
+        "9a09ec25bb6ec2290ef09177bd48e0d0a0cc298d020197ff03db070f2ef94f75"
+    )
+
+
+def test_action_arguments_folds_family_actions_and_drops_action_keys_without_mutating() -> None:
+    raw: dict[str, object] = {"name": "auth", "auth_action": "set", "replay_action": None, "key": "OPENAI_API_KEY"}
+    assert _action_arguments(raw) == {"name": "auth-set", "key": "OPENAI_API_KEY"}
+    assert raw == {"name": "auth", "auth_action": "set", "replay_action": None, "key": "OPENAI_API_KEY"}
+
+    plain: dict[str, object] = {"name": "doctor", "auth_action": None, "autonomy_action": None}
+    assert _action_arguments(plain) == {"name": "doctor"}
+    assert plain == {"name": "doctor", "auth_action": None, "autonomy_action": None}

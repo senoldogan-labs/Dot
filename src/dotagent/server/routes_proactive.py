@@ -82,50 +82,81 @@ async def _hooks_shown(http: Request) -> tuple[Hook, ...]:
     return await list_hooks(hooks_path())
 
 
-def proactive_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
+def _moded(ctx: ServerContext, view: InitiativeView) -> InitiativeView:
+    """``view`` with the approval mode Dot's own runs start in (item 756), the hours they wait (item 826) and the
+    tokens of a costly try (item 916), for the card to say."""
+    config = ctx.runtime.config.initiative
+    return view.model_copy(
+        update={
+            "approvals": config.approvals,
+            "peak_hours_utc": config.peak_hours_utc,
+            "costly_tokens": config.retry_under_tokens,
+        }
+    )
 
-    def moded(view: InitiativeView) -> InitiativeView:
-        """``view`` with the approval mode Dot's own runs start in (item 756), the hours they wait (item 826) and the
-        tokens of a costly try (item 916), for the card to say."""
-        config = ctx.runtime.config.initiative
-        return view.model_copy(
-            update={
-                "approvals": config.approvals,
-                "peak_hours_utc": config.peak_hours_utc,
-                "costly_tokens": config.retry_under_tokens,
-            }
-        )
 
+async def _get_initiative(ctx: ServerContext) -> InitiativeView:
+    """Dot's own initiative (item 715): whether it works on its own list while the Mac is idle, when it last looked
+    for work, and the list: what is being done and to do, then what was done or let go in the last two weeks; and
+    whether macOS says how long the Mac has been idle (``idle_readable``), which it needs to start anything."""
+    view: InitiativeView = await initiative_view(ctx.runtime.store)
+    readable: bool = await asyncio.to_thread(idle_seconds) is not None
+    return _moded(ctx, view).model_copy(update={"idle_readable": readable})
+
+
+async def _watcher_options(ctx: ServerContext) -> WatcherOptions:
+    """What the form of a watcher offers: the accounts signed in, whether GitHub's token is kept, the minutes each
+    kind starts with and the limits."""
+    accounts: list[Account] = await ctx.runtime.accounts.accounts()
+    token: str | None = await asyncio.to_thread(optional_secret, GITHUB_TOKEN_NAME)
+    return WatcherOptions(
+        accounts=tuple(AccountChoice(provider=account.provider, address=account.address) for account in accounts),
+        github=token is not None,
+        minutes=dict(DEFAULT_MINUTES),
+        tells_per_hour=ctx.runtime.config.watchers.tells_per_hour,
+        runs_per_hour=ctx.runtime.config.watchers.runs_per_hour,
+        looking=ctx.runtime.config.watchers.enabled,
+    )
+
+
+async def _check_watcher_now(ctx: ServerContext, watcher_id: str) -> TryResult:
+    """Check now: one look at once, whatever the watcher's own time, which tells what is new as any look does (the
+    first look of a watcher tells nothing). A look that fails is not an error of this call: it answers with the
+    failure in ``outcome.error``, which the row says too. 404 for no watcher; 409 for one switched off, while the
+    watchers are off in the configuration and while the emergency stop is engaged."""
+    outcome: LookOutcome = await try_now(ctx.runtime, ctx.manager, watcher_id)
+    record: WatcherRecord = await get_watcher(ctx.runtime.store, watcher_id)
+    return TryResult(outcome=outcome, watcher=watcher_view(record, time.time()))
+
+
+def _register_initiative(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/initiative")
     async def get_initiative() -> InitiativeView:
-        """Dot's own initiative (item 715): whether it works on its own list while the Mac is idle, when it last looked
-        for work, and the list: what is being done and to do, then what was done or let go in the last two weeks; and
-        whether macOS says how long the Mac has been idle (``idle_readable``), which it needs to start anything."""
-        view: InitiativeView = await initiative_view(ctx.runtime.store)
-        readable: bool = await asyncio.to_thread(idle_seconds) is not None
-        return moded(view).model_copy(update={"idle_readable": readable})
+        """Dot's own initiative (item 715): its list, and whether the Mac's idle time is readable."""
+        return await _get_initiative(ctx)
 
     @router.put("/initiative")
     async def put_initiative(request: InitiativeRequest) -> InitiativeView:
         """Switch Dot's own initiative on or off; a run of it under way goes on until its end or a stop."""
-        return moded(await set_initiative(ctx.runtime.store, request.enabled))
+        return _moded(ctx, await set_initiative(ctx.runtime.store, request.enabled))
 
     @router.post("/initiative/todos", status_code=201)
     async def post_todo(request: TodoRequest) -> InitiativeView:
         """Put a thing of the owner's on Dot's list; 422 when it is on it, or was done or let go in the last 30 days."""
-        return moded(await owners_todo(ctx.runtime.store, request))
+        return _moded(ctx, await owners_todo(ctx.runtime.store, request))
 
     @router.post("/initiative/todos/{todo_id}/drop")
     async def drop_todo(todo_id: str) -> InitiativeView:
         """Take a thing to do off the list (404 for none); a thing being done is left to its run."""
-        return moded(await let_go(ctx.runtime.store, todo_id))
+        return _moded(ctx, await let_go(ctx.runtime.store, todo_id))
 
     @router.post("/initiative/todos/{todo_id}/again")
     async def again_todo(todo_id: str) -> InitiativeView:
         """Put a thing that was let go back on the list, its tries counted from none."""
-        return moded(await take_up_again(ctx.runtime.store, todo_id))
+        return _moded(ctx, await take_up_again(ctx.runtime.store, todo_id))
 
+
+def _register_brief_and_checkin(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/brief")
     async def get_brief() -> BriefView:
         """The morning brief as its card shows it: whether it is on, its time and days, the owner's own lines, and
@@ -151,6 +182,8 @@ def proactive_router(ctx: ServerContext) -> APIRouter:
         scheduler (``research``, read-only; its notice is always); 422 for what the scheduler refuses."""
         return await set_checkin(ctx.runtime, request, time.time())
 
+
+def _register_watchers(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/watchers")
     async def list_all_watchers() -> list[WatcherView]:
         """The watchers, in the order they were made, each with how its looks go."""
@@ -159,18 +192,8 @@ def proactive_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/watchers/options")
     async def watcher_options() -> WatcherOptions:
-        """What the form of a watcher offers: the accounts signed in, whether GitHub's token is kept, the minutes each
-        kind starts with and the limits."""
-        accounts: list[Account] = await ctx.runtime.accounts.accounts()
-        token: str | None = await asyncio.to_thread(optional_secret, GITHUB_TOKEN_NAME)
-        return WatcherOptions(
-            accounts=tuple(AccountChoice(provider=account.provider, address=account.address) for account in accounts),
-            github=token is not None,
-            minutes=dict(DEFAULT_MINUTES),
-            tells_per_hour=ctx.runtime.config.watchers.tells_per_hour,
-            runs_per_hour=ctx.runtime.config.watchers.runs_per_hour,
-            looking=ctx.runtime.config.watchers.enabled,
-        )
+        """What the form of a watcher offers: the accounts signed in, the minutes and the limits."""
+        return await _watcher_options(ctx)
 
     @router.post("/watchers", status_code=201)
     async def add_a_watcher(request: WatcherRequest) -> WatcherView:
@@ -194,14 +217,15 @@ def proactive_router(ctx: ServerContext) -> APIRouter:
 
     @router.post("/watchers/{watcher_id}/try")
     async def check_a_watcher_now(watcher_id: str) -> TryResult:
-        """Check now: one look at once, whatever the watcher's own time, which tells what is new as any look does (the
-        first look of a watcher tells nothing). A look that fails is not an error of this call: it answers with the
-        failure in ``outcome.error``, which the row says too. 404 for no watcher; 409 for one switched off, while the
-        watchers are off in the configuration and while the emergency stop is engaged."""
-        outcome: LookOutcome = await try_now(ctx.runtime, ctx.manager, watcher_id)
-        record: WatcherRecord = await get_watcher(ctx.runtime.store, watcher_id)
-        return TryResult(outcome=outcome, watcher=watcher_view(record, time.time()))
+        """Check now: one look at once, answering with the outcome and the watcher's row."""
+        return await _check_watcher_now(ctx, watcher_id)
 
+
+def proactive_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    _register_initiative(router, ctx)
+    _register_brief_and_checkin(router, ctx)
+    _register_watchers(router, ctx)
     return router
 
 

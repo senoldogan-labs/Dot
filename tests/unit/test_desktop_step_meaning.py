@@ -29,3 +29,48 @@ def test_a_key_step_with_its_key_as_text_presses_that_key() -> None:
     assert (step.action, step.key, step.text) == ("key", "escape", None)
     with pytest.raises(ValidationError, match="key needs a key"):
         Step.model_validate({"action": "key"})
+
+
+def test_required_target_inputs_and_drag_endpoints() -> None:
+    with pytest.raises(ValidationError, match="click needs a ref or both x and y"):
+        Step.model_validate({"action": "click", "x": 10})
+    with pytest.raises(ValidationError, match="press needs a ref"):
+        Step.model_validate({"action": "press"})
+    # set_value checks its required ref before its required text, so the first error is unchanged.
+    with pytest.raises(ValidationError, match="set_value needs a ref"):
+        Step.model_validate({"action": "set_value"})
+    with pytest.raises(ValidationError, match="set_value needs text"):
+        Step.model_validate({"action": "set_value", "ref": "a1"})
+    with pytest.raises(ValidationError, match="scroll needs a direction"):
+        Step.model_validate({"action": "scroll"})
+    with pytest.raises(ValidationError, match="drag needs a start ref or x and y"):
+        Step.model_validate({"action": "drag", "to_ref": "a2"})
+    with pytest.raises(ValidationError, match="drag needs an end to_ref or to_x and to_y"):
+        Step.model_validate({"action": "drag", "ref": "a1", "to_x": 10})
+    with pytest.raises(ValidationError, match="menu needs a path"):
+        Step.model_validate({"action": "menu", "path": []})
+    with pytest.raises(ValidationError, match="wait needs seconds"):
+        Step.model_validate({"action": "wait"})
+
+
+def test_unused_fields_are_listed_in_order() -> None:
+    with pytest.raises(
+        ValidationError,
+        match=r"wait does not use text, key, modifiers, to_\*, direction, amount, path, ref/x/y",
+    ):
+        Step.model_validate(
+            {
+                "action": "wait",
+                "seconds": 1,
+                "ref": "a1",
+                "text": "hi",
+                "key": "return",
+                "modifiers": ["cmd"],
+                "to_ref": "a2",
+                "direction": "down",
+                "amount": 100,
+                "path": ["File"],
+            }
+        )
+    with pytest.raises(ValidationError, match="key does not use seconds, ref/x/y"):
+        Step.model_validate({"action": "key", "key": "return", "seconds": 1, "ref": "a1"})

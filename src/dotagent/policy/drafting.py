@@ -144,69 +144,92 @@ def _tools_text(tool_glob: str, fitting: Sequence[str]) -> str:
     return f"{tool_glob} ({len(fitting)} {'tool' if len(fitting) == 1 else 'tools'})"
 
 
-def rule_from_draft(draft: RuleDraft, tools: frozenset[str]) -> DraftedRule:
-    """The rule ``draft`` makes for a Dot that has ``tools``. A draft whose tool fits none of them, that gives commands
-    for another tool than the shell or together with mentions, that lets Dot run a command that is not one plain
-    command, that lets Dot act on words in a tool that is or includes the shell or the AppleScript tool, or whose
-    command or mention holds no word to match on, is refused with what is wrong with it. What the draft says in
-    ``problem`` is the caller's to read first."""
-    fitting: list[str] = sorted(name for name in tools if fnmatch.fnmatchcase(name, draft.tool))
+def _fitting_tools(tool_glob: str, tools: frozenset[str]) -> list[str]:
+    fitting: list[str] = sorted(name for name in tools if fnmatch.fnmatchcase(name, tool_glob))
     if not fitting:
-        raise InvalidValueError("the tool fits none of Dot's tools", {"tool": draft.tool})
-    if draft.commands and draft.mentions:
+        raise InvalidValueError("the tool fits none of Dot's tools", {"tool": tool_glob})
+    return fitting
+
+
+def _check_parts(tool_glob: str, commands: Sequence[str], mentions: Sequence[str]) -> None:
+    if commands and mentions:
         raise InvalidValueError(
             "a rule names commands or mentions, not both",
-            {"commands": ", ".join(draft.commands), "mentions": ", ".join(draft.mentions)},
+            {"commands": ", ".join(commands), "mentions": ", ".join(mentions)},
         )
-    if draft.commands and draft.tool != SHELL_TOOL:
-        raise InvalidValueError(f"only a rule for the {SHELL_TOOL} tool names commands", {"tool": draft.tool})
-    for part in (*draft.commands, *draft.mentions):
+    if commands and tool_glob != SHELL_TOOL:
+        raise InvalidValueError(f"only a rule for the {SHELL_TOOL} tool names commands", {"tool": tool_glob})
+    for part in (*commands, *mentions):
         if _HAS_WORD.search(part) is None:
             raise InvalidValueError("a command or a mention needs a word to match on", {"part": part})
-    letting: bool = draft.answer in _LETTING
-    if letting and draft.mentions and fnmatch.fnmatchcase(SHELL_TOOL, draft.tool):
+
+
+def _check_letting(tool_glob: str, commands: Sequence[str], mentions: Sequence[str]) -> None:
+    if mentions and fnmatch.fnmatchcase(SHELL_TOOL, tool_glob):
         # A word fits anywhere in a command line, so a rule that lets Dot act on a word would let the command with
         # anything chained to it through as well; for the shell it is the command that is named, and it fits alone
         # (item 561).
         raise InvalidValueError(
             f"a rule that lets Dot act and covers the {SHELL_TOOL} tool names commands, not words: a word fits "
             "anywhere in a command line, one with more chained to it too",
-            {"tool": draft.tool, "mentions": ", ".join(draft.mentions)},
+            {"tool": tool_glob, "mentions": ", ".join(mentions)},
         )
-    if letting and draft.mentions and fnmatch.fnmatchcase(APPLE_SCRIPT_TOOL, draft.tool):
+    if mentions and fnmatch.fnmatchcase(APPLE_SCRIPT_TOOL, tool_glob):
         # The same for the AppleScript tool, which runs shell lines through ``do shell script``: a word fits anywhere
         # in a script, one that runs a command outside the workspace too. It has no form for commands (review of 561).
         raise InvalidValueError(
             f"a rule that lets Dot act and covers the {APPLE_SCRIPT_TOOL} tool names no words: a word fits anywhere in "
             "a script, one that runs a shell line with do shell script too",
-            {"tool": draft.tool, "mentions": ", ".join(draft.mentions)},
+            {"tool": tool_glob, "mentions": ", ".join(mentions)},
         )
-    if letting:
-        for command in draft.commands:
-            if not _UNPLAIN.isdisjoint(command):
-                raise InvalidValueError(
-                    "a command that a rule lets Dot run is one plain command, without ; & | ` $ < > ( ) or a line "
-                    "break",
-                    {"command": command},
-                )
-    pattern: str
-    scope: str
+    for command in commands:
+        if not _UNPLAIN.isdisjoint(command):
+            raise InvalidValueError(
+                "a command that a rule lets Dot run is one plain command, without ; & | ` $ < > ( ) or a line break",
+                {"command": command},
+            )
+
+
+def _match_regex(draft: RuleDraft, *, letting: bool) -> str:
     if draft.commands and letting:
-        pattern = command_pattern(draft.commands)
-        scope = f"{_either(draft.commands)} run alone in the shell, with plain arguments (after a cd at most)"
-    elif draft.commands:
-        pattern = mention_pattern(draft.commands)
-        scope = f"any shell command that mentions {_either(draft.commands)}"
-    elif draft.mentions:
-        pattern = mention_pattern(draft.mentions)
-        scope = f"any use of {_tools_text(draft.tool, fitting)} that mentions {_either(draft.mentions)}"
-    else:
-        pattern = ""
-        scope = f"every use of {_tools_text(draft.tool, fitting)}"
-    sentence: str = f"For {scope}: {_ANSWER_TEXT[draft.answer]}."
+        return command_pattern(draft.commands)
+    if draft.commands:
+        return mention_pattern(draft.commands)
+    if draft.mentions:
+        return mention_pattern(draft.mentions)
+    return ""
+
+
+def _scope(draft: RuleDraft, fitting: Sequence[str], *, letting: bool) -> str:
+    if draft.commands and letting:
+        return f"{_either(draft.commands)} run alone in the shell, with plain arguments (after a cd at most)"
+    if draft.commands:
+        return f"any shell command that mentions {_either(draft.commands)}"
+    if draft.mentions:
+        return f"any use of {_tools_text(draft.tool, fitting)} that mentions {_either(draft.mentions)}"
+    return f"every use of {_tools_text(draft.tool, fitting)}"
+
+
+def _description(scope: str, answer: Behavior) -> str:
+    sentence: str = f"For {scope}: {_ANSWER_TEXT[answer]}."
+    return sentence if len(sentence) <= _DESCRIPTION_CHARS else f"{sentence[: _DESCRIPTION_CHARS - 1]}…"
+
+
+def rule_from_draft(draft: RuleDraft, tools: frozenset[str]) -> DraftedRule:
+    """The rule ``draft`` makes for a Dot that has ``tools``. A draft whose tool fits none of them, that gives commands
+    for another tool than the shell or together with mentions, that lets Dot run a command that is not one plain
+    command, that lets Dot act on words in a tool that is or includes the shell or the AppleScript tool, or whose
+    command or mention holds no word to match on, is refused with what is wrong with it. What the draft says in
+    ``problem`` is the caller's to read first."""
+    fitting: list[str] = _fitting_tools(draft.tool, tools)
+    _check_parts(draft.tool, draft.commands, draft.mentions)
+    letting: bool = draft.answer in _LETTING
+    if letting:
+        _check_letting(draft.tool, draft.commands, draft.mentions)
+    scope: str = _scope(draft, fitting, letting=letting)
     return DraftedRule(
         behavior=draft.answer,
         tool_glob=draft.tool,
-        match_regex=pattern,
-        description=sentence if len(sentence) <= _DESCRIPTION_CHARS else f"{sentence[: _DESCRIPTION_CHARS - 1]}…",
+        match_regex=_match_regex(draft, letting=letting),
+        description=_description(scope, draft.answer),
     )

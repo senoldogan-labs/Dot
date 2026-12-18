@@ -25,7 +25,7 @@ from dotagent.core.types import FrozenModel
 KEYCHAIN_SERVICE: str = "dot-agent"
 # The end of a key that may be shown so the owner can tell two keys apart; a shorter key shows nothing of itself.
 _SECURITY: str = "/usr/bin/security"
-_KEYCHAIN_TIMEOUT_S: float = 15.0
+KEYCHAIN_TIMEOUT_S: float = 15.0
 # What ``security find-generic-password`` exits with when there is nothing to find: the low byte of the status it got,
 # errSecItemNotFound (-25300), errSecNoDefaultKeychain (-25307) and errSecNoSuchKeychain (-25294). Any other exit is a
 # Keychain that would not answer: errSecInteractionNotAllowed (36, locked, with nobody to ask), a prompt the owner
@@ -213,7 +213,7 @@ def _from_keychain(name: str) -> str | None:
             [_SECURITY, "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", name, "-w"],
             capture_output=True,
             text=True,
-            timeout=_KEYCHAIN_TIMEOUT_S,
+            timeout=KEYCHAIN_TIMEOUT_S,
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
@@ -221,7 +221,7 @@ def _from_keychain(name: str) -> str | None:
             "the macOS Keychain did not answer",
             {
                 "name": name,
-                "timeout_s": _KEYCHAIN_TIMEOUT_S,
+                "timeout_s": KEYCHAIN_TIMEOUT_S,
                 "hint": (
                     "unlock the login keychain or answer its prompt, or keep the key in the env file (dotx auth set)"
                 ),

@@ -130,6 +130,12 @@ START_AT_ONCE: frozenset[str] = frozenset({"background"})
 START_CHECK_S: float = 5.0
 # What APNs answers a push it took.
 _APNS_OK: int = 200
+# How long an end APNs did not take waits before it goes again (item 3246). Until APNs takes the end, or says its token
+# is gone, the activity stays stored: a forgotten one was never ended and stood "Working" on the phone for hours.
+END_RETRY_S: float = 30.0
+# The answers of APNs after which a push may go through when sent again: an old provider token, too many pushes, and
+# its own fault.
+_TRIED_AGAIN: frozenset[int] = frozenset({403, 429, 500, 503})
 
 
 def approval_answerable(event: EventRecord) -> str | None:
@@ -187,6 +193,56 @@ def apns_message(event: EventRecord, message: PushMessage) -> PushMessage:
     """``message`` as APNs may carry it: a message Dot wrote to the owner has a title of its own words, which Apple
     would read, so it goes as :data:`TOLD_TITLE`; every other title is one of Dot's fixed ones."""
     return message.model_copy(update={"title": TOLD_TITLE}) if event.kind == OWNER_TOLD_EVENT else message
+
+
+class ApprovalAlert(FrozenModel):
+    """A lock-screen approval alert's APNs payload and push-settings group."""
+
+    payload: JsonObject
+    group: PushGroup | None
+
+
+class RowChange(FrozenModel):
+    """How an event changes the Live Activity row of a watched run."""
+
+    status: LiveStatus
+    doing: LiveNow
+    ended_at: float | None
+
+
+def system_alert(event: EventRecord) -> PushMessage | None:
+    """The alert a system event (:data:`SYSTEM_RUN_ID`) sends over APNs, or ``None`` when it sends none."""
+    notice: PushMessage | None = notice_message(event)
+    return apns_message(event, notice) if notice is not None else None
+
+
+def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert | PushMessage | None:
+    """What alert ``event`` sends for ``run`` on ``topic``, or ``None`` when ``event`` sends no alert."""
+    message: PushMessage | None = push_message(event, run) if event.kind in PUSH_KINDS else None
+    if message is None:
+        return None
+    answerable: str | None = approval_answerable(event)
+    if answerable is not None and topic != DOT_NEXT_TOPIC:
+        payload: JsonObject = approval_payload(message.title, message.route, answerable)
+        return ApprovalAlert(payload=payload, group=message_group(event.kind, message))
+    return message
+
+
+def row_change(event: EventRecord, run: RunRecord, now: float) -> RowChange | None:
+    """The change ``event`` makes to ``run``'s Live Activity row, or ``None`` when the row stays as it is."""
+    if event.kind == "run_started":
+        return RowChange(status="working", doing=THINKING, ended_at=None)
+    if event.kind in (*_WAITS, "approval_decided"):
+        if run.status not in WORKING_STATUSES:
+            # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
+            return None
+        if event.kind in _WAITS:
+            return RowChange(status="waiting", doing=WAITING, ended_at=None)
+        return RowChange(status="working", doing=WORKING, ended_at=None)
+    if event.kind == "run_finished":
+        ended, last = _ENDED.get(str(event.data.get("status", run.status)), _ENDED_ELSE)
+        return RowChange(status=ended, doing=last, ended_at=now)
+    return None
 
 
 _PREVIEW_OUTCOMES: dict[str, Outcome] = {
@@ -263,6 +319,8 @@ class ApnsWatch:
         self._started: dict[str, tuple[float, frozenset[str]]] = {}
         # When the rows at work were last read for a start.
         self._start_checked_at: float = 0.0
+        # When an end failed that goes again after :data:`END_RETRY_S`, while one did (item 3246).
+        self._end_failed_at: float | None = None
 
     async def _forget_if_gone(self, device: ApnsDevice, reply: ApnsReply) -> None:
         if gone(reply):
@@ -381,10 +439,12 @@ class ApnsWatch:
     async def _tell(self, priority: PushPriority, now: float) -> None:
         """Tell every phone's activity the rows as they stand: an update where the app gave the activity's token, and
         the end once no row is left, but to one opened less than :data:`OPEN_WAIT_S` ago, which :meth:`flush` ends then
-        if no row came. A phone whose app opened none is told nothing (item 1096)."""
+        if no row came. A phone whose app opened none is told nothing (item 1096). An end that did not go through goes
+        again (:meth:`_end`, item 3246)."""
         fleet: FleetState = fleet_state(self._rows)
         self._told_at = now
         self._due = False
+        self._end_failed_at = None
         activities: dict[str, LiveActivity] = {
             activity.phone_id: activity for activity in await self._store.live_activities_of(FLEET_ID)
         }
@@ -398,23 +458,42 @@ class ApnsWatch:
                 await self._store.delete_live_activity(FLEET_ID, device.phone_id)
                 activity = None
             if self._sender.topic == DOT_NEXT_TOPIC and activity is not None and state.rows and state.active == 0:
-                await self._send(device, activity.token, _AT_ONCE, live_end_payload(state, now))
-                await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+                await self._end(device, activity.token, state, now)
             elif not state.rows:
                 if activity is not None and now - activity.created_at < OPEN_WAIT_S:
                     opened: float = activity.created_at
                     self._empty_at = opened if self._empty_at is None else min(self._empty_at, opened)
                 elif activity is not None:
-                    await self._send(device, activity.token, _AT_ONCE, live_end_payload(state, now))
-                    await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+                    await self._end(device, activity.token, state, now)
             elif activity is not None:
-                await self._send(device, activity.token, priority, live_update_payload(state, now))
+                reply: ApnsReply | None = await self._send(
+                    device, activity.token, priority, live_update_payload(state, now)
+                )
+                if reply is not None and gone(reply):
+                    await self._store.delete_live_activity(FLEET_ID, device.phone_id)
 
-    async def _send(self, device: ApnsDevice, token: str, priority: PushPriority, payload: JsonObject) -> None:
+    async def _end(self, device: ApnsDevice, token: str, state: FleetState, now: float) -> None:
+        """End ``device``'s activity, and forget it unless the end may go through when sent again (item 3246): no answer
+        or one of :data:`_TRIED_AGAIN` keeps it stored, and :meth:`flush` sends the end again after
+        :data:`END_RETRY_S`, until :data:`ACTIVITY_LIFE_S` says iOS has ended it."""
+        reply: ApnsReply | None = await self._send(device, token, _AT_ONCE, live_end_payload(state, now))
+        if reply is None or reply.status in _TRIED_AGAIN:
+            self._end_failed_at = now
+            return
+        await self._store.delete_live_activity(FLEET_ID, device.phone_id)
+
+    async def _send(
+        self, device: ApnsDevice, token: str, priority: PushPriority, payload: JsonObject
+    ) -> ApnsReply | None:
+        """Send a push to an activity; what APNs answered, or ``None`` when it could not be reached."""
         try:
-            await self._sender.send(device.environment, token, "liveactivity", priority, payload)
+            reply: ApnsReply = await self._sender.send(device.environment, token, "liveactivity", priority, payload)
         except DotError as error:
             log.warning("apns_live_update_failed", phone=device.phone_id, error=error.message)
+            return None
+        if reply.status != _APNS_OK:
+            log.warning("apns_live_push_refused", phone=device.phone_id, status=reply.status, reason=reply.reason)
+        return reply
 
     async def _start_where_none_shows(self, now: float) -> None:
         """Start the Live Activity by push (item 1425, iOS 17.2 and later) on every phone whose app gave its
@@ -469,63 +548,62 @@ class ApnsWatch:
             else:
                 log.warning("apns_live_start_refused", phone=device.phone_id, status=reply.status, reason=reply.reason)
 
+    async def _on_live_registered(self, now: float) -> None:
+        # The app opens the activity as the run it starts is made, and its token may come before the run's start:
+        # an activity of no row yet waits for it (:data:`OPEN_WAIT_S`). Initialize any new working row before
+        # DotNext considers ending a newly registered card that still has rows from earlier runs.
+        if self._sender.topic == DOT_NEXT_TOPIC:
+            await self.settle(now)
+        else:
+            await self._tell(_AT_ONCE, now)
+
+    async def _on_system_event(self, event: EventRecord) -> None:
+        notice: PushMessage | None = system_alert(event)
+        if notice is not None:
+            await self.alert(notice, event.kind)
+
+    async def _alert_for_run(self, event: EventRecord, run: RunRecord) -> None:
+        alert: ApprovalAlert | PushMessage | None = run_alert(event, run, self._sender.topic)
+        if isinstance(alert, ApprovalAlert):
+            await self._alert(alert.payload, alert.group, None)
+        elif alert is not None:
+            await self.alert(alert, event.kind, run=run)
+
+    def _track_unwatched(self, event: EventRecord, run_id: str) -> None:
+        # Known as no row's while it works, so that its steps are passed over without a read.
+        if event.kind == "run_finished":
+            self._others.discard(run_id)
+        else:
+            self._others.add(run_id)
+
+    async def _update_run_row(self, event: EventRecord, run: RunRecord, now: float) -> None:
+        if not follows_live(run):
+            self._track_unwatched(event, run.id)
+            return
+        change: RowChange | None = row_change(event, run, now)
+        if change is None:
+            return
+        if event.kind == "run_finished":
+            self._others.discard(run.id)
+        await self._row(run, change.status, change.doing, change.ended_at)
+        await self._tell(_AT_ONCE, now)
+        if event.kind == "run_started":
+            await self._start_where_none_shows(now)
+
     async def on_event(self, event: EventRecord, now: float) -> None:
         """Send what ``event`` says: an alert as Web Push would, and the change of the run's row."""
         if event.kind == LIVE_REGISTERED_EVENT:
-            # The app opens the activity as the run it starts is made, and its token may come before the run's start:
-            # an activity of no row yet waits for it (:data:`OPEN_WAIT_S`). Initialize any new working row before
-            # DotNext considers ending a newly registered card that still has rows from earlier runs.
-            if self._sender.topic == DOT_NEXT_TOPIC:
-                await self.settle(now)
-            else:
-                await self._tell(_AT_ONCE, now)
+            await self._on_live_registered(now)
             return
         if event.run_id == SYSTEM_RUN_ID:
-            notice: PushMessage | None = notice_message(event)
-            if notice is not None:
-                await self.alert(apns_message(event, notice), event.kind)
+            await self._on_system_event(event)
             return
         if event.kind in PROGRESS_KINDS:
             await self.progress(event, now)
             return
         run: RunRecord = await self._store.get_run(event.run_id)
-        message: PushMessage | None = push_message(event, run) if event.kind in PUSH_KINDS else None
-        answerable: str | None = approval_answerable(event)
-        if message is not None and answerable is not None and self._sender.topic != DOT_NEXT_TOPIC:
-            await self._alert(
-                approval_payload(message.title, message.route, answerable),
-                message_group(event.kind, message),
-                None,
-            )
-        elif message is not None:
-            await self.alert(message, event.kind, run=run)
-        if not follows_live(run):
-            # Known as no row's while it works, so that its steps are passed over without a read.
-            if event.kind == "run_finished":
-                self._others.discard(run.id)
-            else:
-                self._others.add(run.id)
-            return
-        if event.kind == "run_started":
-            await self._row(run, "working", THINKING, None)
-        elif event.kind in (*_WAITS, "approval_decided") and run.status not in WORKING_STATUSES:
-            # An answer to a question a run left, or to a step it held, comes after it ended: its row stays as it ended.
-            return
-        elif event.kind in _WAITS:
-            await self._row(run, "waiting", WAITING, None)
-        elif event.kind == "approval_decided":
-            await self._row(run, "working", WORKING, None)
-        elif event.kind == "run_finished":
-            self._others.discard(run.id)
-            ended: LiveStatus
-            last: LiveNow
-            ended, last = _ENDED.get(str(event.data.get("status", run.status)), _ENDED_ELSE)
-            await self._row(run, ended, last, now)
-        else:
-            return
-        await self._tell(_AT_ONCE, now)
-        if event.kind == "run_started":
-            await self._start_where_none_shows(now)
+        await self._alert_for_run(event, run)
+        await self._update_run_row(event, run, now)
 
     async def progress(self, event: EventRecord, now: float) -> None:
         """A step of a run: what it does now (:func:`live_now`) goes to the activity at once when its last push is
@@ -585,9 +663,10 @@ class ApnsWatch:
         waited: bool = self._empty_at is not None and now - self._empty_at >= OPEN_WAIT_S
         if waited:
             self._empty_at = None
+        end_again: bool = self._end_failed_at is not None and now - self._end_failed_at >= END_RETRY_S
         if gone_rows or waited or (self._due and now - self._told_at >= PROGRESS_EVERY_S):
             await self._tell(_WHEN_IT_SUITS, now)
-        elif ended_rows:
+        elif ended_rows or end_again:
             await self._tell(_AT_ONCE, now)
         if self._rows and now - self._start_checked_at >= START_CHECK_S:
             await self._start_where_none_shows(now)
