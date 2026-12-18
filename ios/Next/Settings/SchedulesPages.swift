@@ -420,6 +420,79 @@ func approvalWords(_ mode: String?) -> String {
     return ApprovalChoice(rawValue: mode)?.title ?? mode
 }
 
+/// The four run choices a firing takes (items 3412 and 3436), shared by the edit and new-schedule sheets: earlier
+/// tasks it knows, its chat, notifications and switching off after failures. Every row starts where the sheet put it
+/// (a new schedule: Default); Default names the configured choice from `GET /api/status` and leaves the key out, or
+/// clears it on an edit. `saved` carries a custom count already on the schedule into the presets; `idPrefix` is
+/// `schedule` on the edit sheet and `scheduleNew` on the new one.
+struct ScheduleRunChoicesSection: View {
+    @Binding var choices: ScheduleRunChoices
+    let defaults: ScheduleRunChoices
+    let saved: ScheduleRunChoices
+    let idPrefix: String
+
+    var body: some View {
+        GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
+            runChoice(
+                String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "\(idPrefix).historyRuns",
+                selection: $choices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: saved.historyRuns), fallback: defaults.historyRuns
+            ) { count in
+                switch count {
+                case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
+                case 1: String(localized: "The last task", comment: "Schedule edit: carries the most recent task into a firing")
+                default: String(localized: "The last \(count) tasks", comment: "Schedule edit: number of earlier tasks a firing knows")
+                }
+            }
+            runChoice(
+                String(localized: "Chat", comment: "Settings row: chat preferences"), id: "\(idPrefix).sameChat",
+                selection: $choices.sameChat, values: [false, true], fallback: defaults.sameChat
+            ) { same in
+                same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
+                    : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
+            }
+            runChoice(
+                String(localized: "Notifications", comment: "Settings row"), id: "\(idPrefix).notify",
+                selection: $choices.notify, values: ["always", "problems", "never"], fallback: defaults.notify
+            ) { level in
+                switch level {
+                case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
+                case "problems": String(localized: "Only when it fails or needs me", comment: "Schedule edit: notifies only for problems")
+                case "never": String(localized: "Never notify", comment: "Schedule edit: does not notify about a firing")
+                default: level
+                }
+            }
+            runChoice(
+                String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "\(idPrefix).stopAfterFailures",
+                selection: $choices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: saved.stopAfterFailures), fallback: defaults.stopAfterFailures
+            ) { count in
+                count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
+                    : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
+            }
+        }
+    }
+
+    /// The web's presets include any custom count already saved on this schedule.
+    private func runCounts(_ presets: [Int], saved: Int?) -> [Int] {
+        Set(presets + (saved.map { [$0] } ?? [])).sorted()
+    }
+
+    private func runChoice<Value: Hashable>(
+        _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
+    ) -> some View {
+        let defaultLabel: String = if let fallback {
+            String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
+        } else {
+            String(localized: "Default", comment: "Schedule edit: use the configured choice when its value is not available")
+        }
+        return Picker(title, selection: selection) {
+            Text(defaultLabel).tag(nil as Value?)
+            ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
+        }
+        .pickerRow()
+        .accessibilityIdentifier(id)
+    }
+}
+
 /// Edits a schedule's goal, approvals and run choices. Its rhythm and agent stay as they are.
 struct ScheduleEditSheet: View {
     let schedule: ScheduleView
@@ -480,7 +553,7 @@ struct ScheduleEditSheet: View {
                             .accessibilityIdentifier("schedule.watch")
                     }
                 }
-                if editable { runChoicesSection }
+                if editable { ScheduleRunChoicesSection(choices: $runChoices, defaults: scheduleDefaults, saved: schedule.record.options.runChoices, idPrefix: "schedule") }
                 if let results {
                     GroupedSection(
                         header: String(localized: "Last 7 days", comment: "Usage: the days shown"),
@@ -522,68 +595,6 @@ struct ScheduleEditSheet: View {
             let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
             scheduleDefaults = status?.scheduleDefaults ?? ScheduleRunChoices()
         }
-    }
-
-    private var runChoicesSection: some View {
-        let options: ScheduleOptions = schedule.record.options
-        return GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
-            runChoice(
-                String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "schedule.historyRuns",
-                selection: $runChoices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: options.historyRuns), fallback: scheduleDefaults.historyRuns
-            ) { count in
-                switch count {
-                case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
-                case 1: String(localized: "The last task", comment: "Schedule edit: carries the most recent task into a firing")
-                default: String(localized: "The last \(count) tasks", comment: "Schedule edit: number of earlier tasks a firing knows")
-                }
-            }
-            runChoice(
-                String(localized: "Chat", comment: "Settings row: chat preferences"), id: "schedule.sameChat",
-                selection: $runChoices.sameChat, values: [false, true], fallback: scheduleDefaults.sameChat
-            ) { same in
-                same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
-                    : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
-            }
-            runChoice(
-                String(localized: "Notifications", comment: "Settings row"), id: "schedule.notify",
-                selection: $runChoices.notify, values: ["always", "problems", "never"], fallback: scheduleDefaults.notify
-            ) { level in
-                switch level {
-                case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
-                case "problems": String(localized: "Only when it fails or needs me", comment: "Schedule edit: notifies only for problems")
-                case "never": String(localized: "Never notify", comment: "Schedule edit: does not notify about a firing")
-                default: level
-                }
-            }
-            runChoice(
-                String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "schedule.stopAfterFailures",
-                selection: $runChoices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: options.stopAfterFailures), fallback: scheduleDefaults.stopAfterFailures
-            ) { count in
-                count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
-                    : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
-            }
-        }
-    }
-
-    /// The web's presets include any custom count already saved on this schedule.
-    private func runCounts(_ presets: [Int], saved: Int?) -> [Int] {
-        Set(presets + (saved.map { [$0] } ?? [])).sorted()
-    }
-
-    private func runChoice<Value: Hashable>(
-        _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
-    ) -> some View {
-        let defaultLabel: String = if let fallback {
-            String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
-        } else {
-            String(localized: "Default", comment: "Schedule edit: use the configured choice when its value is not available")
-        }
-        return Picker(title, selection: selection) {
-            Text(defaultLabel).tag(nil as Value?)
-            ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
-        }
-        .pickerRow()
-        .accessibilityIdentifier(id)
     }
 
     /// When it runs, in words, under what it does.

@@ -47,8 +47,17 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
     public let approvals: String?
     public let goalMode: Bool?
     public let agentId: String?
+    /// The four run choices (item 3436); each left `nil` is left out, and the daemon applies the configured choice.
+    /// `false` and `0` are choices of their own and are sent.
+    public let historyRuns: Int?
+    public let sameChat: Bool?
+    public let stopAfterFailures: Int?
+    public let notify: String?
 
-    public init(name: String, goal: String, rhythm: ScheduleRhythm, zone: TimeZone, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, agentId: String?) {
+    public init(
+        name: String, goal: String, rhythm: ScheduleRhythm, zone: TimeZone, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, agentId: String?,
+        runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    ) {
         self.name = name
         self.goal = goal
         self.cron = rhythm.cron
@@ -59,12 +68,20 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
         self.approvals = approvals
         self.goalMode = goalMode
         self.agentId = agentId
+        self.historyRuns = runChoices.historyRuns
+        self.sameChat = runChoices.sameChat
+        self.stopAfterFailures = runChoices.stopAfterFailures
+        self.notify = runChoices.notify
     }
 
     enum CodingKeys: String, CodingKey {
         case name, goal, cron, at, mode, model, effort, approvals
         case goalMode = "goal_mode"
         case agentId = "agent_id"
+        case historyRuns = "history_runs"
+        case sameChat = "same_chat"
+        case stopAfterFailures = "stop_after_failures"
+        case notify
     }
 }
 
