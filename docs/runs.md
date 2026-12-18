@@ -476,7 +476,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (`store/endings.py`), so a page or the phone says why a run did not end done without reading it out of the answer
   (item 2236). A result the run wrote itself, its report, is its answer and stands whole; the words the daemon wrote
   for the end itself (a fault inside Dot, a stall, a limit, a stop, a restart, a run that never started) stand once, in
-  the line that says the run failed, as on the web (`errors.js`).
+  the line that says the run failed, as on the web (`errors.js`). The run as a page, the phone and the API read it
+  also carries `failure_reason`: why it failed, in one stable line derived from its status, its result and its
+  `end_reason` (`store/endings.py::failure_reason`, item 3250), and `null` for a run not shown failed, one only the
+  goal check's own trouble ended among them (item 2981).
 - A goal that names an outcome instead of a task (grow, earn, reach, as many as possible, find a way) is held to the
   outcome in task and research runs: the model is told to record measurable targets in its plan before it acts, to
   measure after each round and change its approach when a round brought nothing, and to call `finish` only once the
