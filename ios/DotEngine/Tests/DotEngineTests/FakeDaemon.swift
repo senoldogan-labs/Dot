@@ -83,6 +83,36 @@ final class FakeDaemon: @unchecked Sendable {
     }
     private var holdingUploads: Bool = false
 
+    /// Requests whose path ends with one of these stay open, unanswered, until `releaseParked()` (a request cancelled
+    /// meanwhile never hears the answer): an answer that comes late, after the phone moved on.
+    func parkRequests(endingIn suffixes: Set<String>) { lock.withLock { parking = suffixes } }
+    private var parking: Set<String> = []
+    private var parked: [@Sendable () -> Void] = []
+
+    /// How many requests are parked now.
+    var parkedCount: Int { lock.withLock { parked.count } }
+
+    /// Parks `respond` and says so when the path is one that is parked.
+    fileprivate func park(path: String, _ respond: @escaping @Sendable () -> Void) -> Bool {
+        lock.withLock {
+            guard parking.contains(where: { path.hasSuffix($0) }) else { return false }
+            parked.append(respond)
+            return true
+        }
+    }
+
+    /// Answers every parked request, and parks no more.
+    func releaseParked() {
+        let waiting: [@Sendable () -> Void] = lock.withLock {
+            defer {
+                parked = []
+                parking = []
+            }
+            return parked
+        }
+        for respond in waiting { respond() }
+    }
+
     /// The daemon from before item 1686: the sync calls answer 404.
     var old: Bool = false
 
@@ -975,25 +1005,29 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
         let query: [String: String] = asked
         let body: Data? = readBody()
         if (method == "POST" && url.path == "/api/attachments") || (method == "PUT" && url.path == "/api/attachments/stream"), found.holdUploads { return }
-        DispatchQueue.global().async { [self] in
-            let reply: FakeDaemon.Reply =
-                found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
-                ?? found.reply(method: method, path: url.path, query: query, body: body)
-            if isStopped { return }
-            if reply.lost {
-                client?.urlProtocol(self, didFailWithError: URLError(found.offline ? .notConnectedToInternet : .networkConnectionLost))
-                return
+        let respond: @Sendable () -> Void = { [self] in
+            DispatchQueue.global().async { [self] in
+                let reply: FakeDaemon.Reply =
+                    found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
+                    ?? found.reply(method: method, path: url.path, query: query, body: body)
+                if isStopped { return }
+                if reply.lost {
+                    client?.urlProtocol(self, didFailWithError: URLError(found.offline ? .notConnectedToInternet : .networkConnectionLost))
+                    return
+                }
+                if reply.stream {
+                    open(url: url, query: query, on: found)
+                    return
+                }
+                let response: HTTPURLResponse = HTTPURLResponse(
+                    url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: reply.body)
+                client?.urlProtocolDidFinishLoading(self)
             }
-            if reply.stream {
-                open(url: url, query: query, on: found)
-                return
-            }
-            let response: HTTPURLResponse = HTTPURLResponse(
-                url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: reply.body)
-            client?.urlProtocolDidFinishLoading(self)
         }
+        if found.park(path: url.path, respond) { return }
+        respond()
     }
 
     private var isStopped: Bool { state.withLock { stopped } }

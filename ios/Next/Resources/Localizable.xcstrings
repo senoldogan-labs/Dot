@@ -7769,6 +7769,17 @@
         }
       }
     },
+    "Edit could not read or copy every attachment. The message is still under Not sent.": {
+      "comment": "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı ekler okunamadı veya kopyalanamadı. Mesaj hâlâ Gönderilemedi bölümünde."
+          }
+        }
+      }
+    },
     "Edit draft": {
       "comment": "Title of the draft editor",
       "localizations": {
