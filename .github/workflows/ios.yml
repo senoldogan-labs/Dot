@@ -200,11 +200,10 @@ jobs:
       || (github.event_name == 'pull_request' && needs.select.outputs.parts != '0')) }}
     # After `engine` too, so that `engine` never runs beside two parts: two macOS runners at most.
     needs: [select, build, engine]
-    # This repository's own pull requests run on Dot's own Mac (item 3445), as the gate's `engine` job (item 3442):
-    # GitHub's macOS runners gave one job at a time. A fork's, the night's and a manual run keep GitHub's runner.
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
+    # GitHub's runner (item 3448): the parts take 8 to 14 minutes each, and on Dot's two Macs, one job at a time with a
+    # reset between jobs, they queued about 100 short jobs behind them while GitHub ran five macOS jobs again. The
+    # short jobs (`build`, the gate's `engine` and desktop checks, the smoke tests) stay on Dot's Mac.
+    runs-on: macos-26
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
     # names them in that order (scripts/ui_ci.py IOS_PARTS). With two slots this leaves shorter parts to fill the gaps

@@ -113,10 +113,17 @@ def test_the_iphone_jobs_of_a_pull_request_run_on_dots_own_mac_without_sudo_or_b
     (one Xcode, already selected) and XcodeGen is the pinned one the Mac's setup installs. The night's run, the manual
     one and the end-to-end job keep GitHub's runner."""
     jobs = _workflow()["jobs"]
+    assert " ".join(str(jobs["build"]["runs-on"]).split()) == _ON_DOTS_MAC
     for name in ("build", "tests"):
-        assert " ".join(str(jobs[name]["runs-on"]).split()) == _ON_DOTS_MAC, name
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'", name
     xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
     assert xcodegen["run"].startswith("(command -v xcodegen >/dev/null || brew install xcodegen)")
     assert jobs["e2e"]["runs-on"] == "macos-26"
+
+
+def test_the_long_iphone_test_parts_stay_on_githubs_runner() -> None:
+    """Item 3448: the test parts take 8 to 14 minutes each; on Dot's two Macs (one job at a time, a reset between
+    jobs) they held about 100 short jobs back on 2026-12-18 while GitHub ran five macOS jobs again, so they run on
+    GitHub's runner and Dot's Macs keep the short jobs."""
+    assert _workflow()["jobs"]["tests"]["runs-on"] == "macos-26"
