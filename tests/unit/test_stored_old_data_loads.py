@@ -29,7 +29,6 @@ from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.team_review import TeamReviewState
 from dotagent.browser.extensions import ExtensionRecord
 from dotagent.browser.job_replay import JobRecording
-from dotagent.browser.site_action_store import AuditLine
 from dotagent.browser.site_actions import SiteAction
 from dotagent.channels.handles import ImessageState
 from dotagent.channels.imessage import SentLog, SentPictures
@@ -92,7 +91,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "AddedServers": AddedServers,
     "AgentLook": AgentLook,
     "AttachedFile": AttachedFile,
-    "AuditLine": AuditLine,
     "Book": Book,
     "BriefState": BriefState,
     "ChatChoices": ChatChoices,
