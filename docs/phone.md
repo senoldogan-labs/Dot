@@ -752,7 +752,9 @@ daemon makes a new token, every browser and phone signs in or pairs again (`dotx
 the desktop app reads the new one from the file. `tailscale serve reset` stops presenting Dot on the tailnet, and taking
 the name out of `[server] reach`, then restarting the daemon, stops it answering to that name.
 
-In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection and the number of paired
+In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection, **Setup checks** (any failing or
+warning rows from `GET /api/doctor`, when they were checked, and **Recheck**, or an all-pass or unreachable state;
+these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
 **Disconnect this iPhone** asks first, then forgets the pairing on that iPhone; to revoke its key on the server, use
 **Remove** on the Mac. The old web Phone address opens the same Devices page.

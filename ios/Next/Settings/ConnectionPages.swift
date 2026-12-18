@@ -99,12 +99,37 @@ func diagnosisReport(_ run: DiagnosisRun, host: String, appVersion: String, syst
     ] + hops).joined(separator: "\n")
 }
 
+/// One read of `GET /api/doctor` on the Mac, with when the phone received it.
+struct QuickDoctorRun: Sendable {
+    let checks: [SystemCheck]
+    let at: Date
+}
+
+/// The quick-doctor rows that need a look (pure): required failures first, then optional warnings; passing checks
+/// (`ok == true`) are left out.
+func quickDoctorFailures(_ checks: [SystemCheck]) -> [SystemCheck] {
+    checks.filter { !$0.ok && $0.required } + checks.filter { !$0.ok && !$0.required }
+}
+
+/// When the Mac's quick setup checks were read, in the chosen clock format and `locale` (pure).
+func quickDoctorCheckedWords(_ at: Date, format: TimestampFormat, locale: Locale) -> String {
+    let time: String = clockWords(at, format: format, locale: locale)
+    return String(
+        localized: "Checked at \(time)", bundle: wordsBundle(locale), locale: locale,
+        comment: "This Mac: when the quick setup checks ran; the argument is the time")
+}
+
 /// Settings › Devices: this Mac and iPhone, the proof of the key, the hop-by-hop diagnosis with Copy
-/// diagnostics, and this phone's key.
+/// diagnostics, the Mac's quick setup checks, and this phone's key.
 struct MacPage: View {
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.locale) private var locale: Locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @AppStorage(PrefKey.timestampFormat) private var timestampFormatRaw: String = TimestampFormat.system.rawValue
     @State private var run: DiagnosisRun?
     @State private var diagnosing: Bool = false
+    @State private var doctor: Loadable<QuickDoctorRun> = .loading
+    @State private var recheckingDoctor: Bool = false
     @State private var setup: Loadable<PhoneSetupView> = .loading
     @State private var health: HealthView?
     @State private var devices: Loadable<AccessView> = .loading
@@ -158,6 +183,7 @@ struct MacPage: View {
                 }
             }
             diagnosisSection
+            quickDoctorSection
             if case .loaded(let phone) = setup {
                 GroupedSection(
                     header: String(localized: "Tailscale on the Mac", comment: "This Mac section: the Mac's tailnet"),
@@ -182,6 +208,9 @@ struct MacPage: View {
             devices = await model.read { api throws(DaemonRequestError) in try await api.access() }
         }
         .task {
+            await loadDoctor(announce: false)
+        }
+        .task {
             await diagnoseNow()
             setup = await model.read { api throws(DaemonRequestError) in try await api.phoneSetup() }
             health = await model.read { api throws(DaemonRequestError) in try await api.health() }.value
@@ -199,6 +228,13 @@ struct MacPage: View {
     }
 
     private var host: String { model.host?.name ?? model.settingsAPI?.host.name ?? "—" }
+
+    private var timestampFormat: TimestampFormat { TimestampFormat(rawValue: timestampFormatRaw) ?? .system }
+
+    private var isDoctorLoading: Bool {
+        if case .loading = doctor { return true }
+        return false
+    }
 
     private var proofWords: String {
         switch run?.probe.proof {
@@ -241,6 +277,88 @@ struct MacPage: View {
                 .disabled(run == nil)
     }
 
+    @ViewBuilder private var quickDoctorSection: some View {
+        GroupedSection(
+            header: String(localized: "Setup checks", comment: "This Mac section: the Mac's quick setup checks"),
+            footer: String(localized: "Runs Dot's quick checks on your Mac. For the full browser launch check, run dotx doctor on your Mac.", comment: "This Mac: what the quick setup checks cover and where the full check runs")
+        ) {
+            switch doctor {
+            case .loading:
+                ListRow(systemImage: nil, title: String(localized: "Checking setup on your Mac…", comment: "This Mac: the quick setup checks are running"), description: nil, accessory: .none)
+                    .accessibilityIdentifier("devices.doctor.loading")
+            case .failed(.unreachable):
+                ListRow(
+                    systemImage: "wifi.slash",
+                    title: String(localized: "Can't check setup while your Mac is unreachable", comment: "This Mac: quick setup checks cannot run because the Mac did not answer"),
+                    description: String(localized: "Connect to your Mac above, then tap Recheck.", comment: "This Mac: what to do when quick setup checks cannot reach the Mac"),
+                    accessory: .none)
+                    .accessibilityIdentifier("devices.doctor.unreachable")
+            case .failed(let failure):
+                ListRow(
+                    systemImage: "exclamationmark.triangle",
+                    title: failureWords(failure, macPlace: String(localized: "Settings › System", comment: "Where on the Mac: the System page")),
+                    description: nil, accessory: .none)
+                    .accessibilityIdentifier("devices.doctor.failure")
+            case .loaded(let doctorRun):
+                let issues: [SystemCheck] = quickDoctorFailures(doctorRun.checks)
+                if issues.isEmpty {
+                    ListRow(systemImage: "checkmark.circle", title: String(localized: "All quick checks passed", comment: "This Mac: every quick setup check on the Mac passed"), description: nil, accessory: .none)
+                        .accessibilityIdentifier("devices.doctor.allPassed")
+                } else {
+                    ForEach(Array(issues.enumerated()), id: \.offset) { _, check in doctorRow(check) }
+                }
+                Text(quickDoctorCheckedWords(doctorRun.at, format: timestampFormat, locale: locale))
+                    .textRole(.footnote)
+                    .foregroundStyle(Tone.secondary)
+                    .tabularNumbers()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.groupedGutter)
+                    .padding(.top, Space.xs)
+                    .accessibilityIdentifier("devices.doctor.checkedAt")
+            }
+            HStack(spacing: Space.s) {
+                Button(String(localized: "Recheck", comment: "This Mac: runs the quick setup checks again"), systemImage: "arrow.clockwise") {
+                    Task { await loadDoctor(announce: true) }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(recheckingDoctor || isDoctorLoading)
+                .accessibilityIdentifier("devices.doctor.recheck")
+                Spacer(minLength: 0)
+            }
+            .padding(Space.groupedGutter)
+        }
+    }
+
+    private func doctorRow(_ check: SystemCheck) -> some View {
+        let symbol: String = check.required ? "xmark.circle.fill" : "exclamationmark.circle.fill"
+        let tone: Color = check.required ? Tone.failure : Tone.warn
+        let status: String = check.required
+            ? String(localized: "Failing", comment: "Health checks: a required check failed")
+            : String(localized: "Warning", comment: "This Mac: an optional setup check warned")
+        return HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Symbol(name: symbol, context: .feedback).foregroundStyle(tone).frame(minWidth: Metric.iconSlot)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Text(verbatim: check.name).textRole(.body).foregroundStyle(Tone.text)
+                    Text(status).textRole(.footnote).fontWeight(.medium).foregroundStyle(tone)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Text(verbatim: check.name).textRole(.body).foregroundStyle(Tone.text)
+                        Spacer(minLength: Space.xs)
+                        Text(status).textRole(.footnote).fontWeight(.medium).foregroundStyle(tone)
+                    }
+                }
+                Text(verbatim: check.detail).textRole(.footnote).foregroundStyle(Tone.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Space.groupedGutter)
+        .padding(.vertical, Space.s)
+        .frame(minHeight: Metric.rowWithDescription)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("devices.doctor.row.\(check.name)")
+    }
+
     private func hopRow(_ hop: DiagnosisHop, _ result: HopResult) -> some View {
         let (symbol, tone, words): (String, Color, String?) =
             switch result {
@@ -271,6 +389,32 @@ struct MacPage: View {
         case .failure(let box): awakeProblem = box.failure
         }
         switchingAwake = false
+    }
+
+    private func loadDoctor(announce: Bool) async {
+        guard !recheckingDoctor else { return }
+        recheckingDoctor = true
+        let systemPlace: String = String(localized: "Settings › System", comment: "Where on the Mac: the System page")
+        switch await model.read({ api throws(DaemonRequestError) in try await api.systemChecks() }) {
+        case .loaded(let checks):
+            doctor = .loaded(QuickDoctorRun(checks: checks, at: .now))
+            if announce {
+                toast = ToastMessage(
+                    id: UUID(),
+                    text: String(localized: "Setup rechecked", comment: "Toast: the Mac's quick setup checks ran again"),
+                    systemImage: "checkmark.circle", actionTitle: nil)
+            }
+        case .failed(let failure):
+            doctor = .failed(failure)
+            if announce {
+                toast = ToastMessage(
+                    id: UUID(), text: failureWords(failure, macPlace: systemPlace),
+                    systemImage: "exclamationmark.triangle", actionTitle: nil)
+            }
+        case .loading:
+            doctor = .loading
+        }
+        recheckingDoctor = false
     }
 
     private func diagnoseNow() async {

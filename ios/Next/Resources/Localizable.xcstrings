@@ -2747,6 +2747,17 @@
         }
       }
     },
+    "All quick checks passed": {
+      "comment": "This Mac: every quick setup check on the Mac passed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm hızlı denetimler geçti"
+          }
+        }
+      }
+    },
     "Allow": {
       "comment": "Ask dock: allows this step once\nHandover sheet: hands the phone over after Face ID",
       "localizations": {
@@ -4102,6 +4113,17 @@
         }
       }
     },
+    "Can't check setup while your Mac is unreachable": {
+      "comment": "This Mac: quick setup checks cannot run because the Mac did not answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inize ulaşılamazken kurulum denetlenemiyor"
+          }
+        }
+      }
+    },
     "Can't reach your Mac": {
       "comment": "Connect apps: no answer from the Mac and nothing to show\nEmpty chat when offline with nothing saved",
       "localizations": {
@@ -4575,6 +4597,17 @@
         }
       }
     },
+    "Checked at %@": {
+      "comment": "This Mac: when the quick setup checks ran; the argument is the time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ saatinde denetlendi"
+          }
+        }
+      }
+    },
     "Checked at %@ · trace %@": {
       "comment": "This Mac: when the diagnosis ran and its trace id",
       "localizations": {
@@ -4604,6 +4637,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notlarına bakıyor"
+          }
+        }
+      }
+    },
+    "Checking setup on your Mac…": {
+      "comment": "This Mac: the quick setup checks are running",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inizdeki kurulum denetleniyor…"
           }
         }
       }
@@ -5077,6 +5121,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uygulamaları bağla"
+          }
+        }
+      }
+    },
+    "Connect to your Mac above, then tap Recheck.": {
+      "comment": "This Mac: what to do when quick setup checks cannot reach the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yukarıdan Mac'inize bağlanın, ardından Tekrar denetle'ye dokunun."
           }
         }
       }
@@ -16894,6 +16949,17 @@
         }
       }
     },
+    "Recheck": {
+      "comment": "This Mac: runs the quick setup checks again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrar denetle"
+          }
+        }
+      }
+    },
     "Recipients, separated by commas": {
       "comment": "Draft editor: the recipients field",
       "localizations": {
@@ -17759,6 +17825,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Düzeltmeyle birim testlerini yeniden çalıştırıyor"
+          }
+        }
+      }
+    },
+    "Runs Dot's quick checks on your Mac. For the full browser launch check, run dotx doctor on your Mac.": {
+      "comment": "This Mac: what the quick setup checks cover and where the full check runs",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inizde Dot'un hızlı denetimlerini çalıştırır. Tarayıcı başlatma dahil tam denetim için Mac'inizde dotx doctor komutunu çalıştırın."
           }
         }
       }
@@ -19046,6 +19123,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaldırılanlar"
+          }
+        }
+      }
+    },
+    "Setup checks": {
+      "comment": "This Mac section: the Mac's quick setup checks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum denetimleri"
+          }
+        }
+      }
+    },
+    "Setup rechecked": {
+      "comment": "Toast: the Mac's quick setup checks ran again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum yeniden denetlendi"
           }
         }
       }
@@ -23937,6 +24036,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onayını bekliyor"
+          }
+        }
+      }
+    },
+    "Warning": {
+      "comment": "This Mac: an optional setup check warned",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarı"
           }
         }
       }

@@ -1,6 +1,7 @@
 #if DEBUG
     import DotEngine
     import Foundation
+    import Synchronization
 
     /// Settings' fixtures (debug builds only): a daemon served from memory through a `URLProtocol`, so the pages read
     /// it with the real `DaemonAPI` and the real decoding (the contract's JSON), for the screenshot harness and the UI
@@ -11,6 +12,7 @@
         case access = "settings-access"
         case search = "settings-search"
         case connection = "settings-mac"
+        case connectionDoctor = "settings-mac-doctor"
         case diagnosis = "settings-diagnosis"
         case notifications = "settings-notifications"
         case profile = "settings-profile"
@@ -66,6 +68,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
+            case .connectionDoctor: .doctorFailures
             case .agentsOrdersReadFailure: .ordersReadFailure
             case .agentsOrdersWriteFailure: .ordersWriteFailure
             default: .normal
@@ -77,7 +80,7 @@
             switch self {
             case .root, .search, .stopped: nil
             case .access, .vaultMany: .access
-            case .connection, .diagnosis, .offline, .keyRefused, .keyRefusedLate: .mac
+            case .connection, .connectionDoctor, .diagnosis, .offline, .keyRefused, .keyRefusedLate: .mac
             case .notifications: .notifications
             case .profile: .profile
             case .general: .general
@@ -124,6 +127,7 @@
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
+            FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -144,6 +148,7 @@
         case unreachable
         case keyRefused
         case stopped
+        case doctorFailures
         case ordersReadFailure
         case ordersWriteFailure
         /// A read of a page never ends: its answer trickles a space every two seconds, so it never times out either (the
@@ -154,6 +159,7 @@
     /// Serves the fixture daemon. Every answer is the JSON the daemon's routes give (`server/views.py`).
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
+        static let firstDoctorRead = Mutex(true)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
@@ -390,6 +396,12 @@
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
             case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
             case ("GET", "/api/doctor"):
+                if behaviour == .doctorFailures, Self.firstDoctorRead.withLock({ first in
+                    defer { first = false }
+                    return first
+                }) {
+                    return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."},{"name":"backups","ok":false,"required":false,"detail":"No backup yet."},{"name":"main","ok":false,"required":true,"detail":"Main model key is missing."}]"#)
+                }
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
             case ("GET", "/api/diagnostics/logs"):
