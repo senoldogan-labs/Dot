@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from dotagent.claude_code.session import LimitWindow, limit_of
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
-from dotagent.repair.claude import LimitWindow, limit_of
 
 type BlockKind = Literal["text", "thinking", "tool"]
 
