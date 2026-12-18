@@ -28,7 +28,6 @@ src/dotagent/llm/antigravity.py::build_request_body	12
 src/dotagent/llm/router.py::ModelRouter._create	11
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
-src/dotagent/opencode/run.py::_Follow.seen	16
 src/dotagent/opencode/run.py::_Follow.tool	14
 src/dotagent/policy/shell.py::_applescript_findings	11
 src/dotagent/policy/shell.py::_assess_git	12

@@ -966,6 +966,19 @@ three tries, no answer while the link is up after five. If the link drops, the o
 The outbox keeps a video as a file of its own beside its record, so a message waiting for the link does not hold it in memory. After cancellation, tap **Try again** to retry the message; a transfer that was cut leaves no part of the file on the Mac. On the Mac, choose **+ › Add files** in the web composer
 or drop the video onto it. Dot keeps uploaded videos in the run's workspace, where `watch_video` can open them.
 
+On the iPhone, **Edit** under a message that was *Not sent* claims it in one step (a second tap gets nothing, and **Try
+again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of
+an older build alike) back in the composer, and lets the message leave the outbox only once the composer has them. It is
+all or nothing: a file that cannot be read or copied leaves the composer untouched and the message whole under *Not
+sent*, with a notice, so that half of it is never in the composer and the whole of it queued (item 3075). `/loop` leaves
+the draft and its files in the composer until its first message is kept: a loop that is not made leaves them as they are,
+and after a loop that was made while its first send could not be kept, the same command sends again and makes no second
+loop, also after the owner left the chat and came back (the app model remembers it; closing the app forgets it, and the
+composer's text changing away from the command forgets it too). When the connection or the model is replaced, the old
+outbox is cancelled and waited for before the new one reads the file (`Outbox.quiesce`, which refuses a `start()` while
+it waits), so a late answer cannot write an older picture of the file over a newer message; what was on the wire goes
+again under its own key, which the Mac answers once.
+
 ## DotNext push and Live Activities
 
 **Experimental (Deneysel)**, as Dot Next itself is until it passes its parity list on the owner's iPhone

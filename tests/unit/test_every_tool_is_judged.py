@@ -1093,17 +1093,6 @@ READS: tuple[Read, ...] = (
     _r("todo_add", {"title": "Call the client", "why": "the owner asked"}, _OWN_STATE),
     _r("todo_drop", {"title": "Call the client", "reason": "done already"}, _OWN_STATE),
     _r(
-        "objective_add",
-        {"title": "Grow the list", "why": "income", "measure": "ten leads a week", "record": "@dot/skills/o.md"},
-        "stores the name of a record file; what is written there is judged by its path",
-    ),
-    _r(
-        "objective_update",
-        {"objective": "Grow the list", "progress": "three leads", "record": "@dot/skills/o.md"},
-        "stores the name of a record file; what is written there is judged by its path",
-    ),
-    _r("objectives", {}, _OBSERVES),
-    _r(
         "scope_add",
         {"program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": "https://hackerone.com/acme"},
         "registers a scope Dot's scans keep to; flagged persistence, and refused when only text Dot wrote names it",
@@ -1240,7 +1229,7 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
         REGISTRY.tools
     )
     assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
-    assert len(REGISTRY.tools) >= 120
+    assert len(REGISTRY.tools) >= 117
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

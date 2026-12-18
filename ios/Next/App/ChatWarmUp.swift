@@ -22,6 +22,7 @@ struct ChatWarmUp: View {
             if let model {
                 NavigationStack { ChatScreen(thread: WarmChat.thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
                     .environment(model)
+                    .environment(\.botChat, WarmChat.header)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,6 +95,12 @@ struct ChatWarmUp: View {
 /// a table, code and a quote, a run that failed).
 enum WarmChat {
     static let thread: String = "thr_warm_up"
+
+    /// A real chat with Dot draws the bot toolbar and its mascot. A plain chat leaves their first
+    /// layout and font work for the owner's first tap. The hidden header has no live actions.
+    @MainActor static let header: BotChat = BotChat(
+        record: AppModel.fallbackDot, team: nil, unread: [], drawsBack: false, back: {}, showUnread: { _ in },
+        openProfile: {}, menu: { _ in }, freshOffer: nil)
 
     /// The chat in the warm-up's stages: no row (the screen and its composer), the first run's message and answer, the
     /// whole chat.
