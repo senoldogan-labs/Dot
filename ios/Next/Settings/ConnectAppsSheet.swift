@@ -631,7 +631,7 @@ func sectionTitle(_ id: String) -> String {
 // The services listed as unproven in docs/maturity.md, also marked in the web's experimental.js.
 private let experimentalConnectors: Set<String> = [
     "google-ads", "google-analytics", "google-search-console",
-    "canva", "higgsfield", "datadog", "plaid", "railway", "otter", "ahrefs",
+    "railway", "otter", "ahrefs",
 ]
 
 /// One service: its logo, name and one line, and its pill.

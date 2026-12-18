@@ -313,10 +313,9 @@ async def test_connectors_shows_where_each_service_stands_and_takes_its_step(
                 slack: Locator = _tile(page, "slack")
                 await expect(slack.locator(".badge")).to_have_text("Not signed in")
                 await expect(slack.get_by_role("button")).to_have_count(0)
-                # A service Dot cannot reach is not listed (item 542); Vercel, untried until item 535, signs in now, and
-                # Canva since item 2461.
+                # A service Dot cannot reach or no longer lists is absent (items 542 and 3417); Vercel signs in.
                 await expect(_tile(page, "asana")).to_have_count(0)
-                await expect(_tile(page, "canva").locator(".chip")).to_have_text("Sign in")
+                await expect(_tile(page, "canva")).to_have_count(0)
                 await expect(_tile(page, "vercel").locator(".chip")).to_have_text("Sign in")
                 await expect(_tile(page, "linear").locator(".chip")).to_have_text("Sign in")
                 await expect(_tile(page, "linear").get_by_role("button", name="Connect Linear")).to_be_visible()

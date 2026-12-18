@@ -23,8 +23,8 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 
 **Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
-every row below that says unproven: proof checks, custom providers, the ten added connectors
-(Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid, Railway, Otter.ai, Ahrefs), `mcp_resource`,
+every row below that says unproven: proof checks, custom providers, the six added connectors
+(Google Ads, Analytics 4 and Search Console, Railway, Otter.ai, Ahrefs), `mcp_resource`,
 loading a browser extension, Safari read and act, the Cua background driver,
 webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
@@ -83,10 +83,6 @@ content of a run is copied here, only counts and dates.
 | Google Ads connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Analytics 4 connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Google Search Console connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Canva connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Higgsfield connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Datadog connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Plaid Dashboard connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Railway connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Otter.ai connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Ahrefs connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |

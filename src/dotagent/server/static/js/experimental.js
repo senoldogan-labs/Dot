@@ -12,7 +12,7 @@ export function experimentalBadge() {
 
 const EXPERIMENTAL_CONNECTORS = new Set([
   "google-ads", "google-analytics", "google-search-console",
-  "canva", "higgsfield", "datadog", "plaid", "railway", "otter", "ahrefs",
+  "railway", "otter", "ahrefs",
 ]);
 
 /** Whether this service is listed as unproven in docs/maturity.md. @param {string} service */
