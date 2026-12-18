@@ -52,7 +52,7 @@ from dotagent.updates.plan import (
     update_argv,
 )
 from dotagent.updates.registries import crate_newest, npm_scripts, npm_tag, pypi_newest
-from dotagent.updates.state import PinnedPackage, ProgramRecord, UpdatesState
+from dotagent.updates.state import PinnedPackage, ProgramRecord, UpdatesState, read_state, state_path
 
 log = get_logger(__name__)
 
@@ -293,6 +293,13 @@ async def check_all(
             )
         )
     return UpdatesState(checked_at=now, programs=records, pinned=await _pinned_packages(client))
+
+
+async def check_now(config: AppConfig, env: Mapping[str, str], client: httpx.AsyncClient) -> UpdatesState:
+    """The fresh check ``dotx updates`` and ``POST /api/updates/check`` make (item 3406): every program and pin
+    read now, carrying over what the stored state recorded; nothing is installed and nothing is written."""
+    before: UpdatesState | None = await asyncio.to_thread(read_state, state_path())
+    return await check_all(config, env, client, before, time.time())
 
 
 async def _sound(program: Program, path: Path, env: Mapping[str, str], version: str) -> str:
