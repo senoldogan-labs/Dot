@@ -44,7 +44,7 @@ src/dotagent/server/routes_agents.py::agents_router	29
 src/dotagent/server/routes_data.py::rules_router	14
 src/dotagent/server/routes_mcp.py::mcp_router	72
 src/dotagent/server/routes_phone_lease.py::phone_lease_router	14
-src/dotagent/server/routes_system.py::system_router	54
+src/dotagent/server/routes_system.py::system_router	43
 src/dotagent/server/routes_teach.py::teach_router	15
 src/dotagent/server/routes_vault.py::vault_router	13
 src/dotagent/server/routes_voice.py::voice_router	12
