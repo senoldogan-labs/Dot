@@ -1,7 +1,7 @@
-"""What a fresh start keeps, carries and resets (item 3248): the classification, with nothing calling it yet.
+"""What a fresh start keeps, carries and resets (item 3248): the classification the command reads.
 
 The safety core is item 3196 (:mod:`dotagent.fresh_start_core`); the ``dotx fresh-start`` wiring is item
-3249, so main never holds a half-safe command. The rule: the owner's keys, accounts, pairings, configuration,
+3249, so no fresh start is half-safe. The rule: the owner's keys, accounts, pairings, configuration,
 programs and own skills stay untouched; the vault, the phones' push registrations and the owner's settings
 are carried into a new, empty store; everything Dot learned or lived in is reset. A name, table or key not
 known here is ``unknown``: such a path is kept and named in the plan, such a key is not carried, and the

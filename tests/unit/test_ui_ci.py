@@ -317,6 +317,25 @@ def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
             assert "self-hosted" not in str(job.get("runs-on")), name
 
 
+def test_the_engine_and_desktop_jobs_of_a_pull_request_run_on_dots_own_mac_and_a_forks_never_do() -> None:
+    """Item 3442: GitHub's macOS runners were the queue's bottleneck (64 runs queued, one in progress, 2026-12-18), so
+    a pull request of this repository runs the gate's `engine` job and the desktop checks on Dot's own Mac. A fork's,
+    and any other event's, keeps GitHub's runner. The Mac's job user has no sudo, so the Xcode step is GitHub's only."""
+    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["engine"]
+    desktop = yaml.safe_load((_WORKFLOWS / "desktop.yml").read_text(encoding="utf-8"))["jobs"]["desktop"]
+    for job in (gate, desktop):
+        runs_on = " ".join(str(job["runs-on"]).split())
+        assert runs_on.startswith(
+            "${{ github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+        ), runs_on
+        assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}""" in runs_on, runs_on
+        xcode = next(step for step in job["steps"] if step.get("name") == "Xcode")
+        assert xcode["if"] == "runner.environment == 'github-hosted'"
+    rustup = next(step for step in desktop["steps"] if step.get("name") == "rustup")
+    assert rustup["if"] == "runner.environment == 'self-hosted'"
+
+
 def test_no_workflow_asks_for_the_main_runner_while_its_eval_check_fails_there() -> None:
     """Item 3410: main's macOS part of the gate failed `dotx eval check` on Dot's own Mac (run 50166701110) while it
     passes on GitHub's runner, so no job asks for `dot-mac-main` until that is understood."""

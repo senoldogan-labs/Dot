@@ -649,8 +649,8 @@ async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_t
 async def test_a_stored_objective_stays_listed_and_the_removed_tools_refuse(
     login_env: dict[str, str],
 ) -> None:
-    """Item 3244: the objective tools are gone, so a run calling one is refused and writes nothing; an objective
-    already stored stays, and the page still lists it."""
+    """Items 3244 and 3429: the objective tools and routes are gone, so a run calling one is refused and writes
+    nothing; an objective already stored stays in the store, and no route lists it."""
     config: AppConfig = eval_config(load_default_config())
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
@@ -698,9 +698,7 @@ async def test_a_stored_objective_stays_listed_and_the_removed_tools_refuse(
                 assert [(each.title, each.tainted) for each in stored] == [("Grow the newsletter", False)]
                 assert [note.text for note in stored[0].notes] == ["Sent the first issue."]
                 listed = await http.get("/api/objectives")
-                assert listed.status_code == 200 and [each["title"] for each in listed.json()] == [
-                    "Grow the newsletter"
-                ]
+                assert listed.status_code == 404
                 none_yet = await http.get("/api/work-orders")
                 assert none_yet.status_code == 200 and none_yet.json() == []
         finally:

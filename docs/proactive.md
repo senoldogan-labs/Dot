@@ -141,14 +141,13 @@ brief's or check-in's card, the Watchers panel, Settings › Hooks. Nothing is m
 ## Unscheduled
 
 **Unscheduled** (item 2850) is the section under the top of Scheduled tasks for what Dot keeps for you that no time or
-event starts: the things on Dot's own list that are to do or being done, and your active objectives. It is read-only: no
-trigger can be added from it, and nothing is made, changed or deleted. Each row has its title, why, where it stands
-(**Doing now**, **To do** or **Active**), which list it is on (**Dot's list** or **Objective**) and who wrote it:
+event starts: the things on Dot's own list that are to do or being done. It is read-only: no trigger can be added from
+it, and nothing is made, changed or deleted. Each row has its title, why, where it stands (**Doing now** or **To do**),
+which list it is on (**Dot's list**) and who wrote it:
 
-- **You wrote it**: a thing you put on Dot's list yourself, or an objective of a task that had read only what you wrote;
+- **You wrote it**: a thing you put on Dot's list yourself;
 - **Dot wrote it**: a thing a task or Dot's own search for work put on its list (even a task you asked for: only the
-  card's own box marks a thing as yours), or an objective of a task that had read content others can write (a page, a
-  mail, an issue), which is Dot's note and not your wish.
+  card's own box marks a thing as yours).
 
 `GET /api/standing-orders/unscheduled` answers it, behind the same token as the rest. Dot's list is changed on its own
 card ([On its own](#on-its-own)).
@@ -414,8 +413,7 @@ The look for work and the morning brief read the active objectives, each with ho
 progress and the work orders that serve it (see [Work orders](agents-and-campaigns.md#work-orders)), and the orders
 waiting for review or for you; the look is told to prefer work that moves an objective forward, and the brief says how
 they stand. What a run wrote after it read content third parties can author (a page, a mail) is marked: it is Dot's note
-and not your wish, and the look and the brief count it and do not quote it. The Agents page shows the active
-objectives at the top of its **Work orders** part, read only.
+and not your wish, and the look and the brief count it and do not quote it.
 
 **Continuing work** (item 1227). An objective that is continuing work (a client pipeline, a weekly report) also says
 how it is done, each part optional: `sources` (where its facts come from), `rules` (what its decisions follow),
@@ -489,7 +487,6 @@ it.
 (`[initiative] retry_under_tokens`, item 916), and `todos`, what is being done and to do, then what was done or let go in the last two weeks, each with `id`, `title`, `why`, `source` (`owner` or `run`), `status`, `attempts`, `run_id`, `note` and `updated_at` |
 | `PUT /api/initiative` | switch it: `{"enabled": true}`; a run of it under way goes on until its end or a stop |
 | `POST /api/initiative/todos` | put a thing of yours on the list, 201: `{"title", "why"}`; 422 when it is on it, or was done or let go in the last 30 days |
-| `GET /api/objectives` | Dot's objectives (item 908): the active ones, then those done or dropped, each with `id`, `title`, `why`, `measure`, `status`, `notes` (`at`, `text`, `tainted`), `tainted` and the times |
-| `GET /api/work-orders` | the work orders (item 907, [Work orders](agents-and-campaigns.md#work-orders)): the open ones first, each as `order` (its record), `agent_name` and `objective_title` |
+| `GET /api/work-orders` | the work orders (item 907, [Work orders](agents-and-campaigns.md#work-orders)): the open ones first, each as `order` (its record) and `agent_name` |
 | `POST /api/initiative/todos/{id}/drop`, `.../again` | take a thing to do off the list; put one that was let go back, its tries from none (404 for none) |
 | `PUT /api/brief` | set it: `{"enabled": true, "time": "08:00", "days": "every" \| "weekdays", "lines": [...]}`; 422 for a time that is not `HH:MM`, a line over 300 characters, more than 20 lines, and what the scheduler refuses (too many schedules switched on) |
