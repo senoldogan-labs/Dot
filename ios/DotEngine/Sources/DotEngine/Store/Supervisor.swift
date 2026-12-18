@@ -90,7 +90,8 @@ public actor Supervisor {
         await outbox.start()
     }
 
-    /// Ends every stream and the outbox's sending (the key was forgotten, the app is torn down).
+    /// Ends every stream and the outbox's sending, returning once the outbox is quiet (the key was forgotten, the app is
+    /// torn down, the connection or the model is replaced).
     public func stop() async {
         for task in loops.values { task.cancel() }
         for task in readers.values { task.cancel() }
@@ -100,7 +101,9 @@ public actor Supervisor {
         beats = [:]
         watchers = []
         await phoneAsks?.stop()
-        await outbox.suspend()
+        // Not `suspend`: the engine that replaces this one reads the outbox's file next, so what is on the wire is
+        // cancelled and waited for, and no late answer writes a whole older picture of the file over a newer entry.
+        await outbox.quiesce()
     }
 
     /// Opens a chat: its picture from the cache, its stream and its view.
