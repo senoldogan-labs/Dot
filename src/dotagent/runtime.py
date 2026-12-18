@@ -43,7 +43,6 @@ from dotagent.core.paths import (
     ensure_layout,
     env_file_path,
     failsafe_path,
-    hooks_path,
     log_dir,
     mcp_sign_ins_dir,
     meetings_profile_dir,
@@ -385,8 +384,9 @@ def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:
 
 def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
     """What the agent must neither read nor change: secrets and the lock of their file, the paired phones' keys' hashes
-    (item 670: a row written there would be a key the guard takes), the hooks' file and its lock (its secrets sign a
-    call that starts work), what signing in to an MCP server
+    (item 670: a row written there would be a key the guard takes), the file the removed webhook routines kept
+    their secrets in and its lock (item 3260: it stays on disk unused until the owner deletes it by hand, and its
+    secrets stay sealed meanwhile), what signing in to an MCP server
     gave Dot (its tokens), the browser profiles (Dot's own, the Chrome of the user, and the one an older Dot made
     for its meetings, where Dot's own Google account may still be signed in: Dot no longer reads it, so it stays
     sealed until the owner deletes it, item 2712), the settings that decide what it
@@ -412,8 +412,8 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         phones_path(),
         # What proves a payment's yes (item 2339): a key written there would answer payments.
         payment_keys_path(),
-        hooks_path(),
-        hooks_path().with_name(f"{hooks_path().name}.lock"),
+        dot_home() / "hooks.json",
+        dot_home() / "hooks.json.lock",
         vapid_path(),
         mcp_sign_ins_dir(),
         browser_profile_dir(),

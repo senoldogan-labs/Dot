@@ -207,19 +207,6 @@ async def test_a_task_a_passing_model_error_ended_is_tried_once(login_env: dict[
         assert len(await _schedule_runs(runtime, schedule)) == 2
 
 
-async def test_a_hook_run_is_not_retried_without_its_opening(login_env: dict[str, str]) -> None:
-    broke = ProviderTransportError("the connection was reset", {"model": SCRIPTED_MODEL})
-    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], broke)) as (runtime, manager, sched):
-        schedule: ScheduleRecord = await _schedule(runtime)
-        run: RunRecord = await sched.fire_by_hook(schedule.id, time.time(), "nightly", "the hook's fenced fields")
-        assert (await _wait_ended(runtime, manager, sched, run.id)).status == "failed"
-        assert (await retries_stored(runtime.store)).pending == {}
-        status: str = (await runtime.store.get_schedule(schedule.id)).last_status
-        assert status.startswith("not tried again:") and "came from outside" in status
-        await sched.tick(time.time() + RETRY_AFTER_S + 1)
-        assert [record.id for record in await _schedule_runs(runtime, schedule)] == [run.id]
-
-
 async def test_a_task_that_sent_a_message_is_never_tried_and_the_owner_is_told(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [])) as (runtime, _, sched):
         sent: EventRecord = EventRecord(

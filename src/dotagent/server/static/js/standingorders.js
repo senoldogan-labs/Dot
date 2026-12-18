@@ -1,9 +1,9 @@
 // Standing orders (item 2846, finding F4 of issue 1959): the top of Settings › Scheduled tasks. Everything Dot was told to
-// do later or when something happens, as one list: a schedule, a loop, the morning brief and the evening check-in, a
-// watcher and a hook (its name and state only, never its secret), each with what sets it off, what it does and as which
-// bot, when it last fired and fires next, and whether it is on, paused or failing. It is read from `GET
-// /api/standing-orders` and changes only through the routes the kinds already have: the switch on a row is the schedule's
-// own enable and disable, a watcher's change and a hook's switch; Edit opens the place where that kind is edited.
+// do later or when something happens, as one list: a schedule, a loop, the morning brief and the evening check-in and a
+// watcher, each with what sets it off, what it does and as which bot, when it last fired and fires next, and whether it
+// is on, paused or failing. It is read from `GET /api/standing-orders` and changes only through the routes the kinds
+// already have: the switch on a row is the schedule's own enable and disable and a watcher's change; Edit opens the
+// place where that kind is edited.
 
 import { api } from "./api.js";
 import { ago, clip, el, joined } from "./dom.js";
@@ -21,7 +21,6 @@ const KINDS = {
   schedule: () => t("standingorders.kindSchedule"),
   loop: () => t("standingorders.kindLoop"),
   watcher: () => t("standingorders.kindWatcher"),
-  hook: () => t("standingorders.kindHook"),
 };
 const TRIGGERS = {
   time: () => t("standingorders.triggerTime"),
@@ -29,22 +28,18 @@ const TRIGGERS = {
   calendar: () => t("standingorders.triggerCalendar"),
   github: () => t("standingorders.triggerGithub"),
   check: () => t("standingorders.triggerCheck"),
-  webhook: () => t("standingorders.triggerWebhook"),
   web_change: () => t("standingorders.triggerWebChange"),
 };
 
-/** Where a kind is edited: the page of a schedule or a hook, else a card of the page that holds this list (`onShow`). */
+/** Where a kind is edited: the page of a schedule, else a card of the page that holds this list (`onShow`). */
 function editor(order, onShow) {
   if (order.kind === "schedule" || order.kind === "loop") {
     return el("a", { class: "btn ghost sm", href: `#/settings/schedules/${order.id}`, "aria-label": t("standingorders.editName", { name: order.name }) }, t("standingorders.edit"));
   }
-  if (order.kind === "hook") {
-    return el("a", { class: "btn ghost sm", href: "#/settings/hooks", "aria-label": t("standingorders.editName", { name: order.name }) }, t("standingorders.edit"));
-  }
   return el("button", { class: "btn ghost sm", type: "button", "aria-label": t("standingorders.editName", { name: order.name }), onclick: () => onShow(order) }, t("standingorders.edit"));
 }
 
-/** How often or when it fires, in words: a schedule's rhythm, a watcher's minutes, a hook's call. */
+/** How often or when it fires, in words: a schedule's rhythm or a watcher's minutes. */
 function whenWords(order) {
   if (order.cron !== null) {
     const said = loopRhythm(order.cron);
@@ -58,7 +53,7 @@ function whenWords(order) {
     const said = order.trigger === "calendar" ? t("watcherspanel.partBeforeAnEvent", { part }) : t("watcherspanel.everyPart", { part });
     return `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
   }
-  return t("standingorders.whenCalled");
+  return "";
 }
 
 /** What it does, and as which bot a task runs. */
@@ -156,9 +151,7 @@ export function mountStandingOrders({ onShow }) {
 
   /** The pause switch: the route its kind already has, then the list is read again. */
   async function switchOrder(order, enabled) {
-    if (order.kind === "hook") {
-      await api.post(`/hooks/${order.id}/switch`, { enabled });
-    } else if (order.kind === "watcher") {
+    if (order.kind === "watcher") {
       const view = (await api.get("/watchers")).find((watcher) => watcher.id === order.id);
       if (view !== undefined) {
         await api.patch(`/watchers/${order.id}`, bodyOf(view, { enabled }));

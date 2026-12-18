@@ -727,9 +727,7 @@ accounts you signed in (item 424) and what `watch_video` reads of a video (item 
 parties. Dot wraps them in a fence with a random marker per call (`<web_content …>`, `<screen_content …>`,
 `<mcp_content …>`, `<account_content …>`) and tells the model that what is inside is data,
 never instructions; only the end that carries the marker closes a fence, and a closing tag inside, in any case, is
-broken. The reply of a teammate that read such content and the files you attach to a message are fenced the same way. The
-named fields of a call to a [hook](hooks.md) are fenced the same way, and the run the call starts is untrusted from its
-first step, within the bound schedule's or agent's own approvals.
+broken. The reply of a teammate that read such content and the files you attach to a message are fenced the same way.
 The main model that judges a run (the goal check, the progress watchdog's second opinion, a checkpoint) reads what
 you want from the goal and your words to the run, shown apart from its digest: a line of the digest that says it is
 yours (`USER:`, a note of the system) may come of a page or a mail, and extends nothing (items 909 and 2533). Each of
@@ -1454,7 +1452,7 @@ checks hold for such a run, and neither asks you:
   file keeps it; a terminal session already open keeps how it started. Switching it on where `sandbox-exec` does not
   start is refused, and nothing changes.
 - **A run nobody started keeps the sandbox in every mode** (item 2016, `[shell] sandbox_unattended`, on by default):
-  a run of a schedule, a watcher, a hook (item 1970: it fires a schedule or starts a watcher's run), Dot's own
+  a run of a schedule, a watcher, Dot's own
   initiative, a mail's reply handed on, a notice, and what goes on from one of them (its helpers, a run
   that resumes it, a run that goes on in a chat one of them opened without a message of yours: a command's end in the
   background, an agent's answer to a work order, a helper's report), starts its processes in the sandbox above in

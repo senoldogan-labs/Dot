@@ -1,7 +1,6 @@
 """Standing orders (item 2846) in a real browser, wide and on a phone, against a real server: the top of Settings ›
-Scheduled tasks lists a schedule, a watcher and a hook with what sets each off and what it does; the pause switch of a
-row is its kind's own switch; Edit goes where its kind is edited; nothing runs past the screen's edge; and neither the
-page nor `GET /api/standing-orders` ever holds the hook's secret."""
+Scheduled tasks lists a schedule and a watcher with what sets each off and what it does; the pause switch of a row is
+its kind's own switch; Edit goes where its kind is edited; and nothing runs past the screen's edge."""
 
 import asyncio
 import time
@@ -17,9 +16,6 @@ from playwright.async_api import Browser, BrowserContext, Locator, Page, async_p
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
-from dotagent.core.paths import hooks_path
-from dotagent.hooks.admin import MadeHook, add_hook
-from dotagent.hooks.model import HookDraft
 from dotagent.proactive.watchers import WatcherRequest, add_watcher
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
@@ -38,11 +34,10 @@ _OVERFLOW: str = "() => document.documentElement.scrollWidth - document.document
 
 
 class Served:
-    def __init__(self, address: str, runtime: Runtime, schedule: ScheduleRecord, hook: MadeHook) -> None:
+    def __init__(self, address: str, runtime: Runtime, schedule: ScheduleRecord) -> None:
         self.address: str = address
         self.runtime: Runtime = runtime
         self.schedule: ScheduleRecord = schedule
-        self.hook: MadeHook = hook
 
     @property
     def port(self) -> int:
@@ -75,12 +70,6 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
         WatcherRequest(name="Landlord", kind="mail", account="me@example.com", words="the landlord", minutes=5),
         now,
     )
-    hook: MadeHook = await add_hook(
-        runtime.store,
-        hooks_path(),
-        HookDraft(name="Builds", binding="schedule", target_id=schedule.id, template="", fields=(), per_minute=10),
-        now,
-    )
     manager: RunManager = RunManager(runtime)
     stopping: asyncio.Event = asyncio.Event()
     listener = bind_listener("127.0.0.1", 0)
@@ -101,7 +90,7 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
         assert not serving.done(), "the server stopped while starting"
         await asyncio.sleep(0.05)
     try:
-        yield Served(f"http://127.0.0.1:{port}", runtime, schedule, hook)
+        yield Served(f"http://127.0.0.1:{port}", runtime, schedule)
     finally:
         server.should_exit = True
         stopping.set()
@@ -134,26 +123,22 @@ async def _opened(browser: Browser, served: Served, width: int, scheme: Literal[
     return page
 
 
-async def test_the_list_shows_each_order_pauses_it_and_never_holds_a_secret(browser: Browser, served: Served) -> None:
+async def test_the_list_shows_each_order_and_pauses_it(browser: Browser, served: Served) -> None:
     for width, scheme in _SHOTS:
         page: Page = await _opened(browser, served, width, scheme)
         section: Locator = page.locator("[data-standing-orders]")
         await expect(section.get_by_role("heading", name="Standing orders")).to_be_visible()
         rows: Locator = section.locator(".set-row")
-        await expect(rows).to_have_count(3)
+        await expect(rows).to_have_count(2)
         digest: Locator = rows.filter(has_text="Weekday digest")
         await expect(digest).to_contain_text("On a time")
         await expect(digest).to_contain_text("Starts a task")
         await expect(digest).to_contain_text("Has not fired yet")
         await expect(rows.filter(has_text="Landlord")).to_contain_text("When mail comes")
         await expect(rows.filter(has_text="Landlord")).to_contain_text("Tells you")
-        await expect(rows.filter(has_text="Builds")).to_contain_text("When a service calls")
         # Edit goes where the kind is edited.
         await expect(digest.get_by_role("link", name="Edit Weekday digest")).to_have_attribute(
             "href", f"#/settings/schedules/{served.schedule.id}"
-        )
-        await expect(rows.filter(has_text="Builds").get_by_role("link", name="Edit Builds")).to_have_attribute(
-            "href", "#/settings/hooks"
         )
         over: object = await page.evaluate(_OVERFLOW)
         assert isinstance(over, int | float) and over <= _OVER_PX, f"{width}: {over} px past the screen's edge"
@@ -169,10 +154,8 @@ async def test_the_list_shows_each_order_pauses_it_and_never_holds_a_secret(brow
             "aria-checked", "true"
         )
         assert (await served.runtime.store.get_schedule(served.schedule.id)).enabled
-        assert served.hook.secret not in await page.content()
         await page.context.close()
     async with httpx.AsyncClient(base_url=served.address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         answer: httpx.Response = await client.get("/api/standing-orders")
     assert answer.status_code == 200
-    assert [row["kind"] for row in answer.json()] == ["schedule", "watcher", "hook"]
-    assert served.hook.secret not in answer.text
+    assert [row["kind"] for row in answer.json()] == ["schedule", "watcher"]

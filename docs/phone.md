@@ -99,8 +99,8 @@ paired, what keeps it from working) with **Check now** (`POST /api/channels/imes
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into
 Dot, which the Mac's own token alone opens (item 670), so the phone shows them read only. **This Mac** (Access ›
 Devices) switches **Keep
-the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a pairing code, removing a phone and the
-hooks stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
+the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a pairing code and removing a phone
+stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
 are off; an engine's menu moves it, turns it on or off and tries one search, and a search API's key is saved or
 removed, write-only as AI services' keys are.
 **Memory** starts with the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
@@ -499,7 +499,7 @@ On a phone the settings open on one sheet (item 995, the owner's ask of 2026-11-
 of seven sections, items 330 and 845), which Settings at the foot of the sidebar leads to (item 1328; before, your initials at the top of the home): Access
 (item 2623), General, Appearance and Snapshots, then the groups Agents (Agents, Web search, Scheduled tasks;
 the sidebar has no Schedules icon, so its page is a row here), Connections (Connect apps,
-AI services, Channels, Hooks), Maintenance (System, Problems, Diagnostics, Speed; the web sheet only, the app has no Problems page since item 3001) and About (Open source licences), and under them the first
+AI services, Channels), Maintenance (System, Problems, Diagnostics, Speed; the web sheet only, the app has no Problems page since item 3001) and About (Open source licences), and under them the first
 steps while one is left (item 996: over the rows they came late and pushed a row from under a finger). The pages Access
 holds (Rules, Memory, Vault, Plugins, Phone and Browser, item 2649) are opened from Access's rows; the sheet's search
 shows each as a row while it matches, and a phone's Back from one opened by its address leads to Access.
@@ -666,8 +666,8 @@ the code is for pairing a phone, which it takes too): Settings ›
 Phone, on the Mac or in Safari where Dot is open with the Mac's own key, shows one with **Show code**, eight characters
 in two groups (Crockford's base32, typed in any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before, and five wrong tries use a code up. The app trades it for a key of the
-phone's own (`POST /api/phone/pair`, one of the routes that take no token, beside the health check, the proof and a signed
-call to a [hook](hooks.md); the Host and Origin checks hold for it as for any other; item 670): `phone.<id>.<secret>`, which the daemon keeps nowhere: it
+phone's own (`POST /api/phone/pair`, one of the routes that take no token, beside the health check and the proof;
+the Host and Origin checks hold for it as for any other; item 670): `phone.<id>.<secret>`, which the daemon keeps nowhere: it
 keeps the key's SHA-256, the phone's name (iPhone, iPad, Android phone, read from its browser), and when it was paired
 and last used, in `<home>/phones.json`, readable by you only. The phone proves the daemon with its key as with any token
 (the proof is keyed with the key's hash, the one thing the daemon holds of it): before the first request of a connection

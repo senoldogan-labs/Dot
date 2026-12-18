@@ -180,7 +180,6 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 - [Browser and computer use](browser-and-computer-use.md)
 - [Memory and schedules](memory-and-schedules.md)
 - [Dot comes to you](proactive.md): the morning brief and the watchers
-- [Hooks](hooks.md): a signed call from a service starts a schedule or an agent
 - [Bots](agents-and-campaigns.md)
 - [Watching videos](video.md): a video file or a link, seen in frames and heard in a transcript, for any model
 - [Making pictures](image-generation.md): a logo, diagram or card drawn by Dot's browser, or a photo from Google's picture model

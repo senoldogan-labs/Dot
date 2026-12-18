@@ -100,9 +100,9 @@ def test_every_command_help_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> Non
                     collect(child, f"{path} {name}".strip())
 
     collect(build_parser(), "")
-    assert len(texts) == 120
+    assert len(texts) == 115
     assert hashlib.sha256("\n".join(texts).encode()).hexdigest() == (
-        "c4ee2947e2ee64121af8c3a00128b15d045875dec1408c54d4c75f85d80200d5"
+        "61fd8af896ff6994f72498dbb60b98b895cae7c87ca3e59c1f875b9bb9aabab2"
     )
 
 

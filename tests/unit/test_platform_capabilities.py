@@ -69,7 +69,6 @@ def test_capabilities_router_behind_local_guard_on_any_platform(tmp_path: Path) 
         token=token,
         port=8765,
         reach=frozenset(),
-        hook_hosts=frozenset(),
         phones=PairedPhones.load(tmp_path / "phones.json"),
     )
 

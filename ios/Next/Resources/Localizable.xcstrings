@@ -9906,17 +9906,6 @@
         }
       }
     },
-    "Hook": {
-      "comment": "Standing orders: the kind of a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanca"
-          }
-        }
-      }
-    },
     "How Dot asks": {
       "comment": "Access row: the approval mode and free mode",
       "localizations": {
@@ -24487,28 +24476,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sayfa değişince"
-          }
-        }
-      }
-    },
-    "When a service calls": {
-      "comment": "Standing orders: it starts when a service calls a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir hizmet çağırınca"
-          }
-        }
-      }
-    },
-    "When called": {
-      "comment": "Standing orders: a hook fires when it is called",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çağrıldığında"
           }
         }
       }

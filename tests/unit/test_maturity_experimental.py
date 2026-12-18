@@ -87,9 +87,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "Safari read and act (item 1959)": Place(
         "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
     ),
-    "Webhook routines (`POST /api/hooks/<id>`, item 1970)": Place(
-        "docs/hooks.md", "src/dotagent/server/static/js/views/hooks.js"
-    ),
     "One-time codes from Mail and Messages (`code_fetch`)": Place("docs/safety.md", _TOOLS_SCREEN),
     "Recon (`recon`)": Place("docs/recon.md", _TOOLS_SCREEN),
     "Security scan (`security_scan`)": Place("docs/security.md", _TOOLS_SCREEN),

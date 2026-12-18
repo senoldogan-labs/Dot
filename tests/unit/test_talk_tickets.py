@@ -126,9 +126,7 @@ async def test_a_held_phone_opens_no_talk_socket_and_a_hold_ends_an_open_one(tmp
     def held(phone_id: str) -> bool:
         return holding["on"]
 
-    guard: LocalGuard = LocalGuard(
-        app, token="talk-token", port=PORT, reach=frozenset(), hook_hosts=frozenset(), phones=phones, held=held
-    )
+    guard: LocalGuard = LocalGuard(app, token="talk-token", port=PORT, reach=frozenset(), phones=phones, held=held)
     scope: Scope = {
         "type": "websocket",
         "path": TALK_SOCKET_PATH,

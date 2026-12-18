@@ -31,7 +31,6 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI
     # The factory wires the real routes but no case here reaches a runtime service.
     runtime = MagicMock()
     runtime.config.server.reach = ()
-    runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
     ctx: ServerContext = ServerContext(
@@ -102,14 +101,6 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert old.status_code == 403 and old.json()["code"] == "mac_only"
         assert old.json()["where"] == "Settings › Devices"
         assert client.patch("/api/phone/phones", headers=phone).json() == old.json()
-        hooks = client.post("/api/hooks/preview", headers=phone).json()
-        assert hooks["message"] == old.json()["message"] and hooks["code"] == "mac_only"
-        assert hooks["where"] == "your Mac"
-        # A hook call retains its own authentication, not the phone's refusal for managing hooks.
-        unsigned = client.post("/api/hooks/0123456789ab", headers=phone, json={})
-        anonymous = client.post("/api/hooks/0123456789ab", json={})
-        assert unsigned.status_code == anonymous.status_code
-        assert unsigned.json() == anonymous.json() != old.json()
         # Handler-only checks keep their particular words/contexts and do not conceal invalid inputs.
         talk = client.put("/api/voice/talk", headers=phone, json={"live": True})
         assert talk.status_code == 403 and talk.json()["code"] == "mac_only"
@@ -129,11 +120,11 @@ async def test_every_mac_at_guard_route_refuses_a_phone_key_in_the_mac_only_shap
 ) -> None:
     app, phone = await _app(tmp_path, monkeypatch)
     guarded = sorted(key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.MAC_AT_GUARD)
-    assert len(guarded) == 13
+    assert len(guarded) == 7
     with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
         for key in guarded:
             method, _, template = key.partition(" ")
-            path = template.replace("{phone_id}", "phone-1").replace("{hook_id}", "0123456789ab")
+            path = template.replace("{phone_id}", "phone-1")
             refused = client.request(method, path, headers=phone, json={})
             assert refused.status_code == 403, (key, refused.status_code, refused.text)
             body = refused.json()

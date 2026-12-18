@@ -11,7 +11,6 @@ func standingKindWords(_ kind: String) -> String {
     case "schedule": String(localized: "Schedule", comment: "Standing orders: the kind of a schedule")
     case "loop": String(localized: "Loop", comment: "Background work kind: a repeating message of the chat")
     case "watcher": String(localized: "Watcher", comment: "Standing orders: the kind of a watcher")
-    case "hook": String(localized: "Hook", comment: "Standing orders: the kind of a hook")
     default: kind
     }
 }
@@ -24,7 +23,6 @@ func standingTriggerWords(_ trigger: String) -> String {
     case "calendar": String(localized: "Before an event", comment: "Standing orders: it starts before a calendar event")
     case "github": String(localized: "On GitHub news", comment: "Standing orders: it starts on a GitHub notification")
     case "check": String(localized: "When your check says so", comment: "Standing orders: it starts when the owner's check script says to wake")
-    case "webhook": String(localized: "When a service calls", comment: "Standing orders: it starts when a service calls a hook")
     case "web_change": String(localized: "When a page changes", comment: "Standing orders: it starts when a watched page changes")
     default: trigger
     }
@@ -37,8 +35,8 @@ func standingActionWords(_ order: StandingOrder) -> String {
     return String(localized: "Starts a task as \(bot)", comment: "Standing orders: it starts a task as a bot; the argument is the bot's name")
 }
 
-/// When or how often it fires, in words: a schedule's rhythm (the cron as it stands when it has no words), a watcher's
-/// minutes, a hook's call (pure).
+/// When or how often it fires, in words: a schedule's rhythm (the cron as it stands when it has no words) or a
+/// watcher's minutes (pure).
 func standingWhenWords(_ order: StandingOrder, locale: Locale) -> String {
     if let cron = order.cron { return rhythmWords(cron: cron, runAt: nil, locale: locale) ?? cron }
     if let runAt = order.runAt { return rhythmWords(cron: nil, runAt: runAt, locale: locale) ?? "" }
@@ -47,7 +45,7 @@ func standingWhenWords(_ order: StandingOrder, locale: Locale) -> String {
             ? String(localized: "\(minutes) minutes before an event", comment: "Watcher: how long before an event a calendar watcher tells")
             : String(localized: "Every \(minutes) minutes", comment: "Schedule rhythm")
     }
-    return String(localized: "When called", comment: "Standing orders: a hook fires when it is called")
+    return ""
 }
 
 /// The second line of a row: when, what it does, last and next firing, and paused or failing with why (pure).
@@ -70,12 +68,12 @@ func standingOrderLine(_ order: StandingOrder, now: Date, locale: Locale) -> Str
 }
 
 /// Whether the phone has an editor for the kind: a schedule, a loop, the brief and the check-in are schedules of
-/// Settings › Scheduled tasks, which switch on the row too; a watcher and a hook are changed on the Mac (pure).
+/// Settings › Scheduled tasks, which switch on the row too; a watcher is changed on the Mac (pure).
 func standingEditsOnPhone(_ kind: String) -> Bool { ["schedule", "loop", "brief", "checkin"].contains(kind) }
 
 /// Settings › Standing orders: everything Dot was told to do later or when something happens, read-only, as the web's
 /// list at the top of Scheduled tasks. A schedule's switch is its own enable and disable; its row opens Scheduled tasks,
-/// where it is edited. A watcher is changed on the Mac (a hook is not listed for a phone's key).
+/// where it is edited. A watcher is changed on the Mac.
 struct StandingOrdersPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[StandingOrder]> = .loading

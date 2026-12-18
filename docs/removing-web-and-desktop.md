@@ -33,8 +33,7 @@ From item 3122's inventory, the gaps that block removal, in the order they must 
 3. **Stop everything (P0).** The phone can show or release an engaged stop but has no native engage
    action; per-run Stop is not Stop All. An independent owner-local stop path stays until the phone can
    engage it.
-4. **Daily journeys (P1).** The all-handoffs team screen has no dedicated phone counterpart; hooks have
-   no phone list or editor; the Problems/repair screen has no phone destination; queue steering differs
+4. **Daily journeys (P1).** The all-handoffs team screen has no dedicated phone counterpart; the Problems/repair screen has no phone destination; queue steering differs
    (the phone's send-now stops the current task where the Mac steers it); bot and group profile editing
    is partial (name and look, advanced fields carried through); scheduled-task and plugin forms are
    partial. Each of these is either built on the phone, kept as a deliberate local path in the Pair app
@@ -115,8 +114,8 @@ command line in its own slice before it goes:
 - The page mount itself (`/` and the static assets) and the controls gallery behind `/controls`
   (`routes_gallery.py`, `gallery.py`), which the phone reaches only in debug builds.
 - The web appearance surface (`routes_themes.py`) once theme generation no longer reads it (gap 6).
-- Hooks (`routes_hooks.py`) and repair (`routes_repair.py`) only if gap 4 decides those workflows retire
-  rather than move; if they move to the phone, the routes stay and gain phone callers.
+- Repair (`routes_repair.py`) only if gap 4 decides that workflow retires rather than moves; if it moves to the
+  phone, the routes stay and gain phone callers.
 - `routes_desktop_app.py` (login item and menu settings) shrinks to whatever the Pair app still needs;
   the phone already reads part of it, so it is trimmed, not deleted whole.
 - Everything else — runs, threads, agents, teams, schedules, memories, keys, providers, channels,

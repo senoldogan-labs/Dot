@@ -171,7 +171,7 @@ or free run deny something it allowed is a regression too.
   review of 2026-12-01, whose highs and mediums the owner said to fix): an extension's service worker could reach
   WebDriverAgent's ports past the browser's guards and drive the phone without its handover.
 - **A run nobody started keeps the sandbox in yolo and free mode** (item 2016, the owner's word of 2026-11-27,
-  `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, a hook, Dot's own
+  `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, Dot's own
   initiative and what goes on from them (`SwitchedSandbox.for_run`, `policy/sandbox.py`; which run it is,
   `unattended_origin` in `agent/manager.py`) can neither read nor change Dot's own files and `[policy] sealed_paths`,
   nor what Dot loads and runs, nor hand work to launchd, Shortcuts or Launch Services, nor reach the clipboard,

@@ -70,7 +70,6 @@ _TABS: tuple[str, ...] = (
     "connectors",
     "keys",
     "channels",
-    "hooks",
     "system",
     "repair",
     "diagnostics",

@@ -52,18 +52,17 @@ final class StandingOrdersTests: XCTestCase {
         XCTAssertTrue(failing.hasSuffix(word("Failing") + " · failed"), failing)
     }
 
-    func testAWatchersAndAHooksWhen() {
+    func testAWatchersWhen() {
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
         XCTAssertEqual(standingWhenWords(order(kind: "watcher", trigger: "mail", cron: nil, minutes: 5), locale: english), word("Every \(5) minutes"))
         XCTAssertEqual(standingWhenWords(order(kind: "watcher", trigger: "calendar", cron: nil, minutes: 15), locale: english), word("\(15) minutes before an event"))
-        XCTAssertEqual(standingWhenWords(order(kind: "hook", trigger: "webhook", cron: nil), locale: english), word("When called"))
         XCTAssertEqual(standingWhenWords(order(cron: "0 9 1 * *"), locale: english), "0 9 1 * *", "a cron with no words stands as it is")
     }
 
     func testEveryTriggerAndKindHasItsOwnWordsAndOnlySchedulesEditOnThePhone() {
-        let triggers: [String] = ["time", "mail", "calendar", "github", "check", "webhook", "web_change"]
-        let kinds: [String] = ["schedule", "loop", "brief", "checkin", "watcher", "hook"]
+        let triggers: [String] = ["time", "mail", "calendar", "github", "check", "web_change"]
+        let kinds: [String] = ["schedule", "loop", "brief", "checkin", "watcher"]
         XCTAssertEqual(Set(triggers.map(standingTriggerWords)).count, triggers.count)
         XCTAssertEqual(Set(kinds.map(standingKindWords)).count, kinds.count)
         XCTAssertTrue((triggers.map(standingTriggerWords) + kinds.map(standingKindWords)).allSatisfy { !$0.contains("_") && $0 != $0.lowercased() })

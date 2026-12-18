@@ -43,10 +43,6 @@ port = 8765
 # `tailscale serve --bg 8765` gives https://<mac>.<tailnet>.ts.net, and that name goes here. The daemon itself stays on
 # the loopback address.
 reach = []
-# Host names that reach the hooks alone (POST /api/hooks/<id>, docs/hooks.md), for a tunnel you open to the internet,
-# such as Tailscale Funnel on its own port: "<mac>.<tailnet>.ts.net:8443". Every other address refuses them. Empty: the
-# hooks answer on this Mac and the reach names above only.
-hook_hosts = []
 # Whether the daemon keeps the Mac awake while it charges (caffeinate -s, item 271), so that a phone reaches it from
 # away; Settings › Devices switches it. A closed lid still puts a MacBook to sleep.
 keep_awake = false
@@ -681,7 +677,7 @@ terminal_idle_s = 1800.0
 # start without it whatever this says.
 # Settings › Rules switches it while the daemon runs, from the next command on, and writes it here.
 sandbox = true
-# The processes of a run nobody started (a schedule's, a watcher's, a hook's, a run of Dot's own initiative, and what
+# The processes of a run nobody started (a schedule's, a watcher's, a run of Dot's own initiative, and what
 # goes on from one of them) start in that sandbox in every mode, yolo and free mode included, whatever sandbox says
 # (item 2016). It seals Dot's own files and nothing else of the task's reach, and asks nothing. false has them follow
 # sandbox and yolo as the owner's runs do.
@@ -922,7 +918,7 @@ language = "en"
 name = "Dot"
 owner = ""
 # Developer mode (item 3020): off, Settings, a chat's details and its settings show only what an ordinary owner uses;
-# on, they also show the technical controls (System, Problems, Diagnostics, Speed, Hooks, a run's cost and model, the
+# on, they also show the technical controls (System, Problems, Diagnostics, Speed, a run's cost and model, the
 # chat's mode, goal mode, plan first, reasoning and fast mode). Settings › General switches it, on the web and the phone.
 developer_mode = false
 

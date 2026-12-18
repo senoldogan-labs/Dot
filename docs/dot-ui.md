@@ -16,7 +16,7 @@ assistant and not a coding tool. It is one setting of the daemon, `[assistant] d
 `GET` and `PUT /api/assistant`, so the web and Dot Next always agree (`developer.js` keeps the browser's copy, and
 `AppModel.developerMode` the phone's). While it is off:
 
-- the settings list no Problems, Diagnostics, Speed or Hooks (`DEVELOPER_TABS` in `settingstabs.js`; an address of one
+- the settings list no Problems, Diagnostics or Speed (`DEVELOPER_TABS` in `settingstabs.js`; an address of one
   still opens it), and the System page keeps the emergency stop, the permissions and going on after a restart but not
   the tiles, the health checks or the daemon's facts; on Dot Next, Settings has no Health and version, and Maintenance
   keeps the updates, Dot app, Snapshots and the licences but not the versions, Diagnostics, Speed or this phone's
@@ -169,7 +169,6 @@ Smoke tests of the shell: `tests/smoke/test_side_working.py`, `test_working_rows
 | AI services | `keys.js` | The model providers and the judge's service. |
 | AI services | `customProvider.js` | The form that adds or changes a custom provider (item 1949). |
 | Channels | `channels.js` | The owner's messaging apps as ways to reach Dot. |
-| Hooks | `hooks.js` | Addresses a service calls, signed, to start a scheduled task or a bot ([Hooks](hooks.md)). |
 | Phone | `phone.js` | Dot on a phone through Tailscale, a step at a time. |
 | Access | `access.js` | What Dot can reach, in three groups of rows with each one's state in words or the step left; the iPhone's rows as the phone last told the Mac (item 2623, [Access](phone.md#access-what-dot-can-reach-items-2622-and-2623)). |
 | Vault | `vault.js` | Logins, cards and contact details Dot may type into pages. |

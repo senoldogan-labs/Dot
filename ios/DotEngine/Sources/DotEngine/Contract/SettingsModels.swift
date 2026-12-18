@@ -293,7 +293,7 @@ public struct PushSettings: Codable, Sendable, Hashable {
 }
 
 /// `GET /api/standing-orders` (item 2848): something Dot was told to do later or when something happens, as a row: a
-/// schedule, a loop, the morning brief, the evening check-in, a watcher or a hook (never one for a phone's key). `ref` is
+/// schedule, a loop, the morning brief, the evening check-in or a watcher. `ref` is
 /// the id of its record in its own list; `kind`, `trigger`, `action` and `state` are the daemon's words (`schedule`,
 /// `web_change`, `tell` or `run`, `on`, `paused` or `failing`). Read-only.
 public struct StandingOrder: Codable, Sendable, Hashable, Identifiable {

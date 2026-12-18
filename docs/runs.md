@@ -374,7 +374,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   the answer, or to finish again with the same answer if it names them on purpose. The check makes no model call. It
   is off by default until evals show that it helps. The side panel's Set up lists each send-back as a correction.
 - **Done needs the record (item 2096).** A run that ends by `finish` (task and research runs, top-level or a helper's,
-  the owner's, a schedule's, an initiative's, a hook's, on Dot's own loop and on your Claude plan) ends done only when
+  the owner's, a schedule's, an initiative's, on Dot's own loop and on your Claude plan) ends done only when
   the record of its calls, never its own words, shows that each act it made held. Three kinds of act are proved only by
   a later look, each by the kind the policy gave the call and only when it succeeded:
   - a file a tool wrote or edited whose result does not say it read the file back (`write_file` and `edit_file` do,

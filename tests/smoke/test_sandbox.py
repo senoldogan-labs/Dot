@@ -242,7 +242,7 @@ async def _unattended(runtime: Runtime, approvals: ApprovalMode) -> ToolContext:
 async def test_a_run_nobody_started_keeps_the_sandbox_in_every_mode_whatever_the_owners_switch_says(
     runtime: Runtime, approvals: ApprovalMode
 ) -> None:
-    """Item 2016: a run of a schedule, a watcher, a hook or Dot's own initiative starts its processes in the sandbox in
+    """Item 2016: a run of a schedule, a watcher or Dot's own initiative starts its processes in the sandbox in
     yolo too, and with the owner's [shell] sandbox switched off; a run the owner started in yolo does not."""
     script: Path = workspace_dir() / "peek.py"
     await asyncio.to_thread(script.write_text, f"print(open({str(token_path())!r}).read())\n", encoding="utf-8")

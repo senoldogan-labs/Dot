@@ -450,7 +450,7 @@ a watched source cannot stand for: every tool but those, the browser's reads and
 chat, a connected server's tool, a helper or a bot it handed work to, a tool added later, and a sign-in, a click, a form
 or a script in a page (a page worked that way is often one the run is signed in to, which a watched source reads without
 the session, as a form that never changes). A call counts as it was made, one the policy refused too. A run started by
-hand or by a hook is not written, nor one whose schedule was deleted while it worked. Once at least four of the last six
+hand is not written, nor one whose schedule was deleted while it worked. Once at least four of the last six
 found nothing new, Settings › Scheduled tasks shows, above the list, on the web and on the phone alike: "This routine
 found nothing new in 5 of its last 6 tasks; run it only when something changes?", with what it would watch and two
 buttons. It watches `mail` when every one of the six read mail and nothing else outside, or the pages they opened when
@@ -495,7 +495,7 @@ one; left out of a `PATCH` it stays, `null` makes the schedule a goal's again (s
 A schedule held by an agent whose tools do not include `shell` cannot hold a command: `schedule_create` refuses it, and
 a firing of one made before ends failed without running it ("this schedule's agent may not run commands"), by the
 same bound that keeps the shell from that agent's own runs. A command the store cannot read switches its schedule off
-(its status says why, it shows no next time and never fires, nor by **Run now** or its hook, which answer 409), and a
+(its status says why, it shows no next time and never fires, nor by **Run now**, which answers 409), and a
 `PATCH` of it must send `command`: a new one, or `null` with a goal; the scheduler switches it off in the store, and after repair it stays off until you switch it on.
 
 **A reply goes to the chat it belongs to** (item 926). When a run sends a message for you (a mail's Send, a mail
@@ -626,7 +626,7 @@ earlier runs.
   not it went through), a work order or a task handed to another bot, a call the cut left unfinished that may have
   been one (or that cannot be told), or a helper's call without a result. A try is never tried again either, nor a
   task the plan's limit stopped without saying when it resets or for longer than 12 hours. A task whose first message
-  came from outside, such as a hook call or a precheck's output, is also left alone, since a new firing would lose that
+  came from outside, such as a precheck's output, is also left alone, since a new firing would lose that
   input. Each of those is told to you (a notification whose tap opens the task, whatever the schedule's level of
   notices), and the schedule says
   `not tried again: …`; so is a try that could not start, one that Dot was off for longer than `catch_up_s` past its

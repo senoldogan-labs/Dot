@@ -78,7 +78,6 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
 | AI services — settingstabs.js:31, views/settings.js:33 | Exists: Settings/KeysPages.swift:144,173; SettingsRoot.swift:234–235. |
 | Devices / internal id phone — settingstabs.js:32,53, views/settings.js:45 | Partial by design: Settings/ConnectionPages.swift:104,146–156 displays count/disconnects this phone locally; listing and revoking paired phones remains Mac-only. SettingsRoot.swift:102 and AccessPage.swift:59 both link it. |
 | Channels — settingstabs.js:33, views/settings.js:46 | Exists core UI: Settings/ChannelsPage.swift:9–22,68. |
-| Hooks — settingstabs.js:34,71,91, views/hooks.js:32 | Missing dedicated list/editor: Settings/StandingOrdersPage.swift:14,27 recognizes hook vocabulary, :73–79 explicitly says hooks are not listed for phone key. No route in Settings/SettingsRoot.swift:206–245. Web nav developer-only, URL still works. |
 | System — settingstabs.js:35, views/system.js:1882–1933 | Partial / split: Settings/SystemPages.swift:23 and MaintenancePage.swift:79–120 (restart/diagnostics/programs); web-specific macOS permissions UI views/system.js:637–740 not represented by phone access permissions at AccessPage.swift:114–154. |
 | Problems / repair — settingstabs.js:36,91, views/repair.js:94 | Missing standalone Problems/Repair: SettingsRoot.swift:206–245 no destination; MaintenancePage.swift:109–120 diagnostics/speed/snapshots/licences, DiagnosticsPage.swift:7 not a Problems page. Web developer nav only (URL stays). |
 | Diagnostics — settingstabs.js:37,91, views/settings.js:58 | Exists: Settings/DiagnosticsPage.swift:7 under developer MaintenancePage.swift:110–112. |
@@ -89,7 +88,7 @@ Historical Models, Skills and Self-improvement/Harness are absent from both regi
 Skill URLs redirect to Plugins (main.js:64); unknown settings fall back to General and `/settings/agents/:id` opens
 `/agents/:id` (views/settings.js:190–202). This does not remove all model selectors, native Usage or Skills elsewhere
 (N/Settings/SettingsRoot.swift:92,111,232,238). There are 17 top-level rows, four Access children (memory, rules,
-vault, browser), and Plugins under Connect apps. Hooks, repair, diagnostics and speed hide from normal navigation
+vault, browser), and Plugins under Connect apps. Repair, diagnostics and speed hide from normal navigation
 and search, not direct addresses (settingstabs.js:89–96). System stays. Native Access also links Devices and Plugins.
 
 ### Scheduled tasks, field by field (item 3407)
@@ -279,7 +278,7 @@ Source census: 397 explicit default assignments in P/defaults.toml, cross-checke
 | Group | P/defaults.toml lines | Exact keys |
 |---|---:|---|
 | (root) | 24 | mcp |
-| server | 40–49 | host, port, hook_hosts |
+| server | 40–49 | host, port |
 | daemon | 58–59 | keep_awake, keep_awake_after_s |
 | store | 65–79 | retention_days, backup_every_hours, backup_dir, backup_keep_hourly, backup_keep_days, min_free_gb |
 | models | 91–104 | search, effort, helpers, standby, helper_cooldown_s |
@@ -355,7 +354,7 @@ The independent phone sweep searched 309 non-test Swift files, then read 86 pinn
 | Send, attachments and journal | N/App/ChatScreen.swift:820–862,926–981,1026 and N/Components/ChatGallery.swift:241–320 cover keyboard/voice-assisted chat and file actions. N/App/RunInspector.swift:269–301 enables undo only when the journal entry is ready. Library in a profile points at the latest chat (N/App/Profile.swift:105–117), not a whole-Mac file manager. |
 | Browser, Mac watch and sign-in | N/App/Profile.swift:178–202 and N/Watch/RunLive.swift:488–534: watch the Mac, or take control of an active live browser, not general remote desktop input. N/Settings/BrowserSettingsPage.swift:64–114 still finishes browser sign-in on Mac. |
 | Accounts and safety | N/Settings/ConnectAppsSheet.swift:452–469,517–525,542–569 supports catalogue authorization, disconnect and tighter read-only limits; no native custom server address in catalogue flow. N/Settings/RulesPages.swift:96–124 does not loosen sandbox/checker; N/Settings/VaultPages.swift:70–74,162–185 edits without revealing existing secrets. |
-| Schedules and watchers | N/Settings/SchedulesPages.swift:236–261,384–403 supports schedules; :446,524–533 leaves some command/chat editing Mac-bound. N/Settings/StandingOrdersPage.swift:73–101 does not enumerate hooks; N/Activity/InitiativePage.swift:198–244 can toggle watchers, not fully configure them. |
+| Schedules and watchers | N/Settings/SchedulesPages.swift:236–261,384–403 supports schedules; :446,524–533 leaves some command/chat editing Mac-bound. N/Activity/InitiativePage.swift:198–244 can toggle watchers, not fully configure them. |
 | No general web fallback | N/Settings/WebSettingsPage.swift:14,46 has no reachable caller in the Swift scan. Shown actions resolve native SettingsSheet (N/Components/ShownActionCard.swift:106–117). Replace stale “on your Mac” guidance where the destination will go away (N/Settings/SettingsKit.swift:134–139; N/Activity/ActivityHome.swift:70). |
 
 Existing starting points for fixture checks, not run: `ios/DotEngine/Tests/DotEngineTests/{HomeRow,RunOpening,UnreadLanes}Tests.swift`
