@@ -43,9 +43,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # The open acts of a run sent back to look at them (item 2096), masked as a call's own event masks its action.
     "agent/loop.py:emit_evidence_reminder": (True,),
     # The bot instructions writer (item 2150): what the writer model is asked is masked before it leaves the Mac.
-    "server/routes_agents.py:agents_router.write_agent_instructions": (True,),
+    "server/routes_agents.py:_written_instructions": (True,),
     # The ready-made bots that fit a need (item 2684): the owner's sentence is masked before the main model is shown it.
-    "server/routes_agents.py:agents_router.match_need": (True,),
+    "server/routes_agents.py:_matched_templates": (True,),
     # The reply of a run's step, streamed masked (its start asks for the first list in ``start_reads``).
     "agent/loop.py:run_agent": (True,),
     "agent/manager.py:RunManager._record_end": (True,),
@@ -66,7 +66,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "mcp/masking.py:masked_error": (True,),
     "mcp/masking.py:masked_mcp_result": (True,),
     "mcp/masking.py:masked_mcp_text": (True,),
-    "opencode/run.py:_Follow.seen": (True,),
+    "opencode/run.py:_Follow._step_started": (True,),
     "opencode/run.py:_Follow.tool": (True,),
     "opencode/run.py:_Follow.step_ended": (True,),
     "claude_code/run.py:_Follow.reply": (True,),
@@ -79,7 +79,7 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "claude_code/renew.py:seed_parts": (True,),
     "server/diagnostics.py:read_tail": (True,),
     "terminal/session.py:_loggable": (True,),
-    "server/routes_runs.py:runs_router.run_changes_view": (True,),
+    "server/routes_runs.py:_run_changes_view": (True,),
     # The prompt preview (item 3192): every section is shown with the values Dot holds masked, and the token with them.
     "server/routes_prompt.py:_preview": (True,),
     # What goes to the owner's phone.
@@ -139,9 +139,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "agent/reactions.py:_holds_a_secret": (False,),
     # An agent is exported only if its words hold none; the file has the values masked.
     "server/routes_agents.py:agents_router.export_agent": (False,),
-    "server/routes_agents.py:agents_router.use_template": (False,),
+    "server/routes_agents.py:_used_template": (False,),
     # A template imported from pasted words or an address (item 2287) is refused when its words hold a secret.
-    "server/routes_agents.py:agents_router.import_template": (False,),
+    "server/routes_agents.py:_imported_template": (False,),
     # The prompt of a run on the Claude plan or OpenCode (items 1055, 1691 and 1695), as Dot's own loop builds it: the
     # owner's lines, a line that holds a value the gate refuses by left out.
     "agent/handover.py:prompt_facts": (False,),

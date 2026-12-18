@@ -3,6 +3,7 @@ found between every two characters; an iPhone's photo (HEIC), which read_file co
 write_file made private where any program makes it with the usual permission bits."""
 
 import base64
+import errno
 import io
 import os
 import stat
@@ -124,3 +125,68 @@ def test_a_new_file_gets_the_usual_permission_bits_and_a_file_that_was_there_kee
     assert stat.S_IMODE(made.stat().st_mode) == 0o666 & ~_umask()
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     assert sorted(entry.name for entry in made.parent.iterdir()) == ["index.html"]
+
+
+def test_walk_pure_helpers_classify_open_errors_order_skip_and_cap_entries(tmp_path: Path) -> None:
+    target: Path = tmp_path / "notes"
+    no_file: OSError = FileNotFoundError(errno.ENOENT, "No such file", str(target))
+    missing: ToolExecutionError = files._list_open_error(target, no_file, root_is_link=False, parent_is_link=False)
+    assert (missing.message, missing.context) == ("path does not exist", {"path": str(target)})
+    loop: OSError = OSError(errno.ELOOP, "Too many levels of symbolic links")
+    moved: ToolExecutionError = files._list_open_error(target, loop, root_is_link=False, parent_is_link=True)
+    assert "is a link now" in moved.message and moved.context["path"] == str(target)
+    not_dir_err: OSError = NotADirectoryError(errno.ENOTDIR, "Not a directory")
+    not_dir: ToolExecutionError = files._list_open_error(target, not_dir_err, root_is_link=False, parent_is_link=False)
+    assert not_dir.message == "path is not a directory"
+    denied_err: OSError = PermissionError(errno.EACCES, "Permission denied")
+    denied: ToolExecutionError = files._list_open_error(target, denied_err, root_is_link=False, parent_is_link=False)
+    assert denied.message == "a folder on the path cannot be opened: Permission denied"
+    assert not files._needs_parent_link_check(denied_err)
+    assert files._needs_parent_link_check(loop)
+    items: list[tuple[bool, str]] = [(False, "zeta.txt"), (True, "Beta"), (False, "Alpha.txt"), (True, "alpha")]
+    ordered: list[str] = [name for _, name in sorted(items, key=lambda item: files._entry_order(item[0], item[1]))]
+    assert ordered == ["alpha", "Beta", "Alpha.txt", "zeta.txt"]
+    assert files._can_descend("src", 0, 2)
+    assert not files._can_descend("src", 1, 2)
+    assert not files._can_descend(".git", 0, 4)
+    assert files._unreadable_line(2, "Permission denied") == "    [unreadable: Permission denied]"
+    assert files._capped_listing(["a.txt  (1 B)"], 2) == ["a.txt  (1 B)"]
+    assert files._capped_listing(["a/", "b/"], 2) == ["a/", "b/", "[listing capped at 2 entries]"]
+
+
+def test_search_files_pure_helpers_build_args_format_matches_and_classify_errors(tmp_path: Path) -> None:
+    target: Path = tmp_path / "src"
+    plain: files.SearchFilesArgs = files.SearchFilesArgs(pattern="needle")
+    assert files._search_rg_arguments(plain, target) == [
+        "--line-number",
+        "--no-heading",
+        "--color",
+        "never",
+        "--max-columns",
+        "300",
+        "-e",
+        "needle",
+        "--",
+        str(target),
+    ]
+    filtered: files.SearchFilesArgs = files.SearchFilesArgs(pattern="needle", glob="*.py", ignore_case=True)
+    assert files._search_rg_arguments(filtered, target)[5:9] == ["300", "-i", "-g", "*.py"]
+    assert files._search_matches_text(["a.py:1:needle"], capped=False, unread=None) == "a.py:1:needle"
+    capped_text: str = files._search_matches_text(["a.py:1:needle"], capped=True, unread=None)
+    assert capped_text == "a.py:1:needle" + files._cut_note("matches")
+    unread_item: list[str] = [f"{target}/secret: Permission denied (os error 13)"]
+    empty_unread: str = files._search_matches_text(["   "], capped=False, unread=unread_item)
+    assert empty_unread.startswith("No matches.\n[Not read, so not in this answer (1):\n")
+    matched_unread: str = files._search_matches_text(["a.py:1:needle"], capped=False, unread=unread_item)
+    assert matched_unread.startswith("a.py:1:needle\n[Not read, so not in this answer (1):\n")
+    missing_stderr: str = f"rg: {target}: No such file or directory (os error 2)\n"
+    missing_err: Exception = files._search_rg_error(2, missing_stderr, "needle", target)
+    assert isinstance(missing_err, ToolExecutionError)
+    assert (missing_err.message, missing_err.context) == ("path does not exist", {"path": str(target)})
+    syntax_err: Exception = files._search_rg_error(2, "rg: regex parse error:\nerror: unclosed group\n", "(", target)
+    assert isinstance(syntax_err, ToolInputError) and "unclosed group" in syntax_err.message
+    literal_stderr: str = 'rg: the literal "\\n" is not allowed in a regex\n'
+    literal_err: Exception = files._search_rg_error(2, literal_stderr, "\\n", target)
+    assert isinstance(literal_err, ToolInputError) and "not allowed in a regex" in literal_err.message
+    failed_err: Exception = files._search_rg_error(2, "rg: unexpected failure\n", "needle", target)
+    assert isinstance(failed_err, ToolExecutionError) and failed_err.message == "ripgrep failed"

@@ -8,7 +8,6 @@ import {
   completing,
   composerCommand,
   dotCommands,
-  EMPTY_CATALOG,
   messagePicks,
   PICKER_LIMIT,
   pickerCatalog,
@@ -43,6 +42,7 @@ const SOURCES = {
   changes: { files: [{ path: "~/site/ci.yml", added: 3, removed: 1 }] },
 };
 const CATALOG = pickerCatalog(SOURCES, "thr_here", (ts) => `at ${ts}`);
+const EMPTY_CATALOG = { skills: [], prompts: [], agents: [], teams: [], chats: [], accounts: [], apps: [], files: [] };
 
 /** The kinds and row names of the sections for `text` typed with the caret at its end. */
 function shown(text) {

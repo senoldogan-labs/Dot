@@ -25,9 +25,17 @@ _DECLARATIONS: dict[PhoneAccess, str] = {
     PhoneAccess.PUBLIC: """
 GET /api/health
 GET /api/proof
+GET /fonts/GeistMono-Variable.woff2
+GET /fonts/InterVariable.woff2
+GET /icons/favicon-64.png
+GET /icons/plugins/{name}.svg
 GET /looks/{drawing}/{name}
 GET /oauth/callback
 GET /pages/{page_id}
+HEAD /fonts/GeistMono-Variable.woff2
+HEAD /fonts/InterVariable.woff2
+HEAD /icons/favicon-64.png
+HEAD /icons/plugins/{name}.svg
 MOUNT / ui
 MOUNT /voice/static voice
 POST /api/phone/pair
@@ -134,6 +142,7 @@ GET /api/browser/chrome-import
 GET /api/capabilities
 GET /api/channels
 GET /api/checkin
+GET /api/completion
 GET /api/connections
 GET /api/desktop-app
 GET /api/desktop/permissions
@@ -146,6 +155,7 @@ GET /api/diagnostics/programs
 GET /api/diagnostics/speed
 GET /api/diagnostics/stalls
 GET /api/doctor
+GET /api/doctor/full
 GET /api/drafts
 GET /api/drafts/{draft_id}
 GET /api/failsafe
@@ -177,7 +187,6 @@ GET /api/memories/waiting
 GET /api/memories/{memory_id}
 GET /api/models
 GET /api/models/ollama/pulls
-GET /api/objectives
 GET /api/outbox/receipt
 GET /api/palette
 GET /api/payments/keys
@@ -234,6 +243,9 @@ GET /api/standing-orders/agenda
 GET /api/standing-orders/unscheduled
 GET /api/status
 GET /api/stream
+GET /api/system/backups
+GET /api/system/restart/when-idle
+GET /api/system/service
 GET /api/system/stats
 GET /api/teach/{thread_id}
 GET /api/teach/{thread_id}/screencast
@@ -260,6 +272,7 @@ GET /api/threads/{thread_id}/tasks
 GET /api/threads/{thread_id}/terminals
 GET /api/threads/{thread_id}/view
 GET /api/tools
+GET /api/updates
 GET /api/usage
 GET /api/vault
 GET /api/vault/items
@@ -311,6 +324,7 @@ POST /api/channels/progress
 POST /api/connections/{app_id}
 POST /api/desktop/permissions
 POST /api/desktop/permissions/open
+POST /api/doctor/full
 POST /api/drafts/{draft_id}/discard
 POST /api/drafts/{draft_id}/send
 POST /api/failsafe
@@ -395,6 +409,7 @@ POST /api/skills/learned/{name}/wake
 POST /api/snapshots/claim
 POST /api/snapshots/settings
 POST /api/system/restart
+POST /api/system/restart/when-idle
 POST /api/teach
 POST /api/teach/{thread_id}/draft
 POST /api/teach/{thread_id}/repeat
@@ -415,6 +430,7 @@ POST /api/threads/{thread_id}/queue
 POST /api/threads/{thread_id}/queue/resume
 POST /api/threads/{thread_id}/send-result
 POST /api/threads/{thread_id}/stop
+POST /api/updates/check
 POST /api/vault/card-photo
 POST /api/vault/items
 POST /api/vault/items/import

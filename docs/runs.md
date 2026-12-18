@@ -27,7 +27,10 @@ run does is still what you asked.
 and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
 The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
 `/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
-they grant no permissions. If the file contains invalid text, preview returns 422 and runs omit it. Replace it or reset.
+they grant no permissions. The same routes accept `owner_persona`, `owner_style` and `owner_workflow` as additional
+preferences, not replacements for built-in guidance. The limit is 20,000 Unicode characters per key and 40,000 total.
+Use `editable` for edit access; `safety` labels protected rule sections. Invalid saved text returns 422 naming the
+section; runs omit that text while keeping valid siblings. Replace or reset the invalid preference.
 
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
@@ -325,7 +328,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
   the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `safari`, `schedule`,
-  `terminal`, `drafts`, `mcp_resources`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `travel`, `judge`, `codes`, and `mcp__<server>` for
+  `terminal`, `drafts`, `mcp_resources`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
   their tools, at most 16 of a group: in a bigger group, those that share the most words with the run's goal first. A
@@ -471,7 +474,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (`store/endings.py`), so a page or the phone says why a run did not end done without reading it out of the answer
   (item 2236). A result the run wrote itself, its report, is its answer and stands whole; the words the daemon wrote
   for the end itself (a fault inside Dot, a stall, a limit, a stop, a restart, a run that never started) stand once, in
-  the line that says the run failed, as on the web (`errors.js`).
+  the line that says the run failed, as on the web (`errors.js`). The run as a page, the phone and the API read it
+  also carries `failure_reason`: why it failed, in one stable line derived from its status, its result and its
+  `end_reason` (`store/endings.py::failure_reason`, item 3250), and `null` for a run not shown failed, one only the
+  goal check's own trouble ended among them (item 2981).
 - A goal that names an outcome instead of a task (grow, earn, reach, as many as possible, find a way) is held to the
   outcome in task and research runs: the model is told to record measurable targets in its plan before it acts, to
   measure after each round and change its approach when a round brought nothing, and to call `finish` only once the
@@ -631,7 +637,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
   the scheduler starts it once more as a new run of the schedule, unless it sent something out (item 1206, see
   [Schedules](memory-and-schedules.md)); that run's page shows a line saying it is a try, with the way to the run it
-  tries again. A queue held because the daemon crashed stays held while that
+  tries again. A run of yours that a passing error of the model service ended (a provider error, a timeout) is
+  tried once more on its own at once, as a resumed run, when it had made no tool call with a side effect (nothing
+  written, sent, paid, posted or deleted, no work handed to a helper, no question asked) and left no call without
+  a result, so nothing it already did is done twice; the try is not tried again, a run that did any of those waits
+  for you, and so does every other end (a lasting error, the plan's limit, a stall, a limit, the goal check's no).
+  `[agent] resume = "off"` leaves that run to you too (item 3251). A queue held because the daemon crashed stays held while that
   resumed run works, and opens when the resumed run ends done; a queue held because a run failed stays held until you
   resume it. So does the queue of a chat whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
@@ -1088,21 +1099,19 @@ message that reaches the run too late to be read get none.
 | Code            | `code_run` (item 1501): Python the model writes, which calls its tools as functions in a sandbox and prints what it needs ([Code mode](code-mode.md)); a shell line to the policy |
 | Terminal        | `terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`                                                |
 | Waits           | `wait_until` (item 887, in the core since item 2262): a wait in code for a check, an address or a file             |
-| Web             | `web_search`, `web_fetch` (item 2773: one tool with a `mode`: `text`, `crawl` or `fields`, which were `web_fetch`, `web_crawl` and `web_extract`); `judge_items` (tool group `judge`, offered once TypeSafe's key is saved): a list ranked by one question asked of every item |
-| Travel          | `search_flights` (items 2145–2146): [on-demand Kiwi.com flight quotes](extending.md#flight-quotes-in-chat) |
-| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), `browser_extension_load`, `browser_extension_list` and `browser_extension_remove` (item 2322), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
+| Web             | `web_search`, `web_fetch` (item 2773: one tool with a `mode`: `text`, `crawl` or `fields`, which were `web_fetch`, `web_crawl` and `web_extract`); `judge_items` (tool group `judge`, offered once the Google key is saved): a list ranked by one question asked of every item |
+| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
 | Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Vault and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
 | Video           | `watch_video` (item 1212, tool group `video`): a video file or a link, as frames with their moments and a transcript by the minute ([Watching videos](video.md)) |
-| Pictures        | `generate_image` (item 1969, tool group `images`): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
-| Proof           | `add_proof` (item 1853, tool group `proof`): a command that must exit 0 before the run counts as done ([Autonomy](autonomy.md)) |
+| Pictures        | `generate_image` (item 1969, tool group `images`; a plugin, off by default until `[image_generation] enabled = true`, item 3259): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |
 | Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write`, and the pages of the owner's own Safari: `safari_open`, `safari_read`, `safari_act` (item 1959, [Browser and computer use](browser-and-computer-use.md#the-owners-own-safari)) |
-| Phone           | while `[phone] enabled` (item 1196): `phone_status`, whether the owner's iPhone answers over WebDriverAgent and is locked ([Dot and your iPhone](phone-control.md)) |
+| Phone           | off (item 3331): `[phone]` is ignored, so a run is offered none of the WebDriverAgent tools (`phone_status`, `phone_snapshot`, `phone_screenshot`, `phone_act`) ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
-| Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821), `objective_add`, `objective_update`, `objectives` (the owner's objectives, item 908; Dot's own runs only, tool group `todos`) |
+| Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821) |
 | Orchestration   | `delegate`, `consult`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key on a card, item 857), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
 | Office          | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |

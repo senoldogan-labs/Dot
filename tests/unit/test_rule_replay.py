@@ -16,6 +16,9 @@ from dotagent.server.rule_replay import (
     CANDIDATE_ID,
     Tally,
     UsageTally,
+    _deciding_rule,
+    _fitting_rules,
+    _ordered_enabled_rules,
     candidate_rule,
     preview_of,
     tally_steps,
@@ -338,3 +341,39 @@ def test_a_hand_off_tried_after_a_rule_that_fits_decides_its_steps() -> None:
     used: dict[str, RuleUsage] = _used([*allowing, _rule(2, "handoff", "shell", r"\bpush\b", "Pushes are mine")], steps)
     assert (used["rul_2"].decides, used["rul_1"].decides) == (1, 0)
     assert [(shadow.rule_id, shadow.steps) for shadow in used["rul_1"].shadowed_by] == [("rul_2", 1)]
+
+
+def test_ordered_enabled_rules_sorts_by_position_and_numbers_disabled_rules() -> None:
+    disabled: RuleRecord = _rule(1, "ask", "shell", r"\bgit\b", "Off").model_copy(update={"enabled": False})
+    second: RuleRecord = _rule(2, "allow", "shell", r"\bgit\b", "Allow")
+    third: RuleRecord = _rule(3, "handoff", "shell", r"\bpush\b", "Handoff")
+    enabled, numbers = _ordered_enabled_rules([third, disabled, second])
+    assert [rule.id for rule in enabled] == ["rul_2", "rul_3"]
+    assert numbers == {"rul_1": 1, "rul_2": 2, "rul_3": 3}
+
+
+def test_deciding_rule_prefers_first_handoff_else_first_fit() -> None:
+    first_allow: RuleRecord = _rule(1, "allow", "shell", r"\bgit\b", "Allow")
+    second_ask: RuleRecord = _rule(2, "ask", "shell", r"\bgit\b", "Ask")
+    first_handoff: RuleRecord = _rule(3, "handoff", "shell", r"\bpush\b", "First handoff")
+    second_handoff: RuleRecord = _rule(4, "handoff", "shell", r"\bgit\b", "Second handoff")
+    assert _deciding_rule([first_allow, second_ask]).id == "rul_1"
+    assert _deciding_rule([first_allow, first_handoff, second_handoff]).id == "rul_3"
+
+
+def test_fitting_rules_matches_in_order_and_numbers_broken_rule_across_disabled() -> None:
+    disabled: RuleRecord = _rule(1, "allow", "shell", r"\bgit\b", "Off").model_copy(update={"enabled": False})
+    good: RuleRecord = _rule(2, "allow", "shell", r"\bgit\b", "Allow")
+    broken: RuleRecord = _rule(3, "ask", "shell", r"[unclosed", "Broken")
+    step: StepRow = _step(1, _PUSH, None, False, False)
+    action: ActionInfo = ActionInfo(
+        tool="shell", kind="shell", risk="medium", summary=_PUSH, target="git push", flags=()
+    )
+    enabled, numbers = _ordered_enabled_rules([disabled, good])
+    assert _fitting_rules(action, step, enabled, numbers) == ((good,), None)
+    miss: ActionInfo = ActionInfo(tool="shell", kind="shell", risk="medium", summary="Run: ls", target="ls", flags=())
+    assert _fitting_rules(miss, step, enabled, numbers) == ((), None)
+    enabled_broken, numbers_broken = _ordered_enabled_rules([disabled, good, broken])
+    fitting, problem = _fitting_rules(action, step, enabled_broken, numbers_broken)
+    assert fitting == ()
+    assert problem is not None and "rule #3" in problem and "An earlier rule fits this step first" in problem

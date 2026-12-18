@@ -1831,6 +1831,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
@@ -2081,6 +2082,13 @@ TR.update({"Model: %@": "Model: %@"})
 
 # New chat as a pushed chat (item 1916).
 TR.update({"The message could not be saved on this phone. Try again.": "Mesaj bu telefona kaydedilemedi. Tekrar dene."})
+
+# Edit under a refused message that cannot be brought back whole (item 3075).
+TR.update(
+    {
+        "Edit could not read or copy every attachment. The message is still under Not sent.": "Bazı ekler okunamadı veya kopyalanamadı. Mesaj hâlâ Gönderilemedi bölümünde."
+    }
+)
 
 # Links and files under an answer (backlog LF1).
 TR.update(
@@ -2935,3 +2943,19 @@ TR["Lucide"] = "Lucide"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

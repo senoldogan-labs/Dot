@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from dotagent.claude_code.session import LimitWindow, limit_of
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
-from dotagent.repair.claude import LimitWindow, limit_of
 
 type BlockKind = Literal["text", "thinking", "tool"]
 
@@ -197,48 +197,58 @@ def _servers(value: object) -> tuple[McpServer, ...]:
     )
 
 
+def _step_began(message: object) -> StepBegan:
+    usage: object = message.get("usage") if isinstance(message, dict) else None
+    tokens: dict[str, object] = usage if isinstance(usage, dict) else {}
+    cached: int = _int(tokens.get("cache_read_input_tokens"))
+    read: int = _int(tokens.get("input_tokens")) + _int(tokens.get("cache_creation_input_tokens")) + cached
+    return StepBegan(input_tokens=read, cached_tokens=cached)
+
+
+def _block_began(index: object, block: object) -> BlockBegan | None:
+    if not isinstance(block, dict):
+        return None
+    at: int = _int(index)
+    match block.get("type"):
+        case "text":
+            return BlockBegan(index=at, kind="text", tool="")
+        case "thinking" | "redacted_thinking":
+            return BlockBegan(index=at, kind="thinking", tool="")
+        case "tool_use" | "server_tool_use":
+            return BlockBegan(index=at, kind="tool", tool=_str(block.get("name")))
+    return None
+
+
+def _block_delta(index: object, delta: object) -> Delta | None:
+    if not isinstance(delta, dict):
+        return None
+    at: int = _int(index)
+    match delta.get("type"):
+        case "text_delta":
+            return Delta(index=at, kind="text", text=_str(delta.get("text")))
+        case "thinking_delta":
+            return Delta(index=at, kind="thinking", text=_str(delta.get("thinking")))
+    return None
+
+
+def _step_finished(delta: object, usage: object) -> StepFinished:
+    stop: str = _str(delta.get("stop_reason")) if isinstance(delta, dict) else ""
+    tokens: int = _int(usage.get("output_tokens")) if isinstance(usage, dict) else 0
+    return StepFinished(stop_reason=stop, output_tokens=tokens)
+
+
 def _stream_event(event: dict[str, object]) -> ClaudeEvent | None:
-    kind: object = event.get("type")
-    if kind == "message_start":
-        message: object = event.get("message")
-        usage: object = message.get("usage") if isinstance(message, dict) else None
-        tokens: dict[str, object] = usage if isinstance(usage, dict) else {}
-        cached: int = _int(tokens.get("cache_read_input_tokens"))
-        read: int = _int(tokens.get("input_tokens")) + _int(tokens.get("cache_creation_input_tokens")) + cached
-        return StepBegan(input_tokens=read, cached_tokens=cached)
-    if kind == "content_block_start":
-        block: object = event.get("content_block")
-        if not isinstance(block, dict):
-            return None
-        index: int = _int(event.get("index"))
-        match block.get("type"):
-            case "text":
-                return BlockBegan(index=index, kind="text", tool="")
-            case "thinking" | "redacted_thinking":
-                return BlockBegan(index=index, kind="thinking", tool="")
-            case "tool_use" | "server_tool_use":
-                return BlockBegan(index=index, kind="tool", tool=_str(block.get("name")))
-        return None
-    if kind == "content_block_delta":
-        delta: object = event.get("delta")
-        if not isinstance(delta, dict):
-            return None
-        index = _int(event.get("index"))
-        match delta.get("type"):
-            case "text_delta":
-                return Delta(index=index, kind="text", text=_str(delta.get("text")))
-            case "thinking_delta":
-                return Delta(index=index, kind="thinking", text=_str(delta.get("thinking")))
-        return None
-    if kind == "message_delta":
-        said: object = event.get("delta")
-        usage = event.get("usage")
-        stop: str = _str(said.get("stop_reason")) if isinstance(said, dict) else ""
-        return StepFinished(
-            stop_reason=stop, output_tokens=_int(usage.get("output_tokens")) if isinstance(usage, dict) else 0
-        )
-    if kind == "message_stop":
-        return StepClosed()
+    match event.get("type"):
+        case "message_start":
+            return _step_began(event.get("message"))
+        case "content_block_start":
+            return _block_began(event.get("index"), event.get("content_block"))
+        case "content_block_delta":
+            return _block_delta(event.get("index"), event.get("delta"))
+        case "message_delta":
+            return _step_finished(event.get("delta"), event.get("usage"))
+        case "message_stop":
+            return StepClosed()
     return None
 
 

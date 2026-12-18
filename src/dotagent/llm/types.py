@@ -63,20 +63,13 @@ def answers_single_question(provider: str) -> bool:
     return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
 
 
-def runs_dots_tools(provider: str) -> bool:
-    """Whether a run on a model of ``provider`` has Dot's tools: a model Dot's own loop drives, or one of the owner's
-    Claude plan, whose door gives every tool of that loop (item 1063); not one of Zen's free models, whose OpenCode
-    agent gets a part of them. The look for work, a run that keeps Dot's list and reads the owner's mail, needs them."""
-    return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
-
-
 # The name of a custom provider (``[providers.custom.<name>]``, docs/models.md): the prefix of its model references, in
 # lower case, from a letter, up to 32 letters, digits, ``_`` and ``-``; never a built-in provider's name nor
 # :data:`RESERVED_PROVIDER_NAMES`.
 CUSTOM_PROVIDER_NAME: re.Pattern[str] = re.compile(r"[a-z][a-z0-9_-]{0,31}")
-# Names a custom provider cannot take beside the built-in ones: the typed judge's service, whose key is listed with the
-# providers' (``config.JUDGE_SERVICE``).
-RESERVED_PROVIDER_NAMES: frozenset[str] = frozenset({"typesafe"})
+# Names a custom provider cannot take beside the built-in ones; none since item 3191, when the typed judge came to
+# share the google provider's key and stopped being a service of its own in the key list.
+RESERVED_PROVIDER_NAMES: frozenset[str] = frozenset()
 
 
 def custom_provider_name(name: str) -> bool:

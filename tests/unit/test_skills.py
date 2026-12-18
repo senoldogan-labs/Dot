@@ -26,6 +26,7 @@ from dotagent.skills.catalog import (
     BUILTIN_SKILLS,
     BUILTIN_SOURCE,
     SkillRoot,
+    _place_skill,
     load_catalog,
     plugin_skill_name,
     skill_roots,
@@ -35,7 +36,7 @@ from dotagent.skills.discover import find_skill_files
 from dotagent.skills.icons import ICON_NAMES, skill_icon
 from dotagent.skills.office import CLOUD_STORAGE, OFFICE_APPS, ONEDRIVE_APP, app_version, onedrive_folders
 from dotagent.skills.parse import cut_description, parse_others_skill, parse_skill
-from dotagent.skills.types import PYTHON_MARK, Skill
+from dotagent.skills.types import PYTHON_MARK, Skill, SkillProblem
 from dotagent.tools.skill import fence_skill, with_python
 
 REAL_WORLD: str = """---
@@ -793,3 +794,44 @@ def test_a_skill_file_is_parsed_once_while_it_stays_and_again_once_it_changes(tm
     (folder / "SKILL.md").unlink()
     assert load_catalog(roots).skills == ()
     assert all(path != str(folder / "SKILL.md") for path, _ in _READ)
+
+
+def test_place_skill_reports_a_plugin_clash_when_its_renamed_name_is_also_taken(tmp_path: Path) -> None:
+    """A plugin skill whose name and ``<plugin>-<skill>`` fallback are both already taken is left out as shadowed."""
+    first: Skill = Skill(
+        name="code-review",
+        description="First.",
+        root=tmp_path / "home" / "code-review",
+        body="A.",
+        source="home",
+        icon="x",
+    )
+    taken: Skill = Skill(
+        name="eng-code-review",
+        description="Existing renamed.",
+        root=tmp_path / "home" / "eng-code-review",
+        body="B.",
+        source="home",
+        icon="x",
+    )
+    incoming: Skill = Skill(
+        name="code-review",
+        description="Plugin review.",
+        root=tmp_path / "eng" / "code-review",
+        body="C.",
+        source="plugin eng",
+        icon="x",
+    )
+    root: SkillRoot = SkillRoot(path=tmp_path / "eng", source="plugin eng", plugin="eng")
+    file: Path = incoming.root / "SKILL.md"
+    known: dict[str, Skill] = {first.name: first, taken.name: taken}
+    problem: SkillProblem = SkillProblem(
+        path=file,
+        reason=f"another skill is already called code-review: {first.root}",
+        shadowed=True,
+    )
+    assert _place_skill(incoming, file, root, known) == problem
+    renamed: Skill = incoming.model_copy(update={"name": "eng-code-review"})
+    assert _place_skill(incoming, file, root, {first.name: first}) == renamed
+    assert _place_skill(incoming, file, root, {}) is incoming
+    assert _place_skill(first, file, root, {first.name: first}) is None

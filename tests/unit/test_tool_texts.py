@@ -11,7 +11,15 @@ from dotagent.tools.registry import ToolRegistry, build_registry
 
 _DEFAULT: AppConfig = load_default_config()
 REGISTRY: ToolRegistry = build_registry(
-    _tool_groups(_DEFAULT.model_copy(update={"desktop": _DEFAULT.desktop.model_copy(update={"enabled": True})}), True)
+    _tool_groups(
+        _DEFAULT.model_copy(
+            update={
+                "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
+                "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
+            }
+        ),
+        True,
+    )
 )
 _BY_ID: re.Pattern[str] = re.compile(r"\bby (its|their) ids?\b")
 

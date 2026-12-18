@@ -71,6 +71,7 @@ _NOTE_CAP: int = 256 * 1024
 _SKILL_FILE_CAP: int = 1024 * 1024
 _ENV_CAP: int = 1024 * 1024
 _SOURCES: frozenset[str] = frozenset(_LABELS)
+_OPENCLAW_INSTRUCTION_NOTES: tuple[str, ...] = ("USER.md", "SOUL.md", "AGENTS.md", "IDENTITY.md")
 
 
 @dataclass(frozen=True)
@@ -482,6 +483,36 @@ def _source_env(kind: ImportSource, home: Path, problems: list[ImportProblem]) -
     return {}
 
 
+@dataclass(frozen=True)
+class _Endpoint:
+    """The command or URL a server entry names, and the program or host it reaches."""
+
+    command: str | None
+    url: str | None
+    reaches: str
+
+    @property
+    def runs_command(self) -> bool:
+        return self.command is not None
+
+
+@dataclass(frozen=True)
+class _PreparedServer:
+    """The validated fields, lifted secrets and warnings of one imported MCP server."""
+
+    args: tuple[str, ...]
+    allow: tuple[str, ...]
+    env: dict[str, str]
+    headers: dict[str, str]
+    transport: Literal["sse"] | None
+    oauth: bool
+    owner_client: McpOwnerClient | None
+    enabled: bool
+    warnings: tuple[str, ...]
+    secrets: tuple[PlannedSecret, ...]
+    held: tuple[HeldSecret, ...]
+
+
 def _one_server(
     raw_name: str,
     entry: object,
@@ -493,111 +524,146 @@ def _one_server(
     secrets: list[PlannedSecret],
     problems: list[ImportProblem],
 ) -> None:
+    checked: tuple[str, dict[str, object]] | ImportProblem = _server_entry(raw_name, entry)
+    if isinstance(checked, ImportProblem):
+        problems.append(checked)
+        return
+    dot, mapping = checked
+    endpoint: _Endpoint | PlannedServer = _endpoint(dot, mapping)
+    if isinstance(endpoint, PlannedServer):
+        planned.append(endpoint)
+        return
+    if dot in taken:
+        planned.append(_already_planned(dot, endpoint))
+        return
+    prepared, next_used = _prepare_server(dot, endpoint, mapping, source_env, frozenset(used_env))
+    used_env.update(next_used)
+    if isinstance(prepared, PlannedServer):
+        planned.append(prepared)
+        return
+    secrets.extend(prepared.secrets)
+    taken.add(dot)
+    server_plan, server_write = _build_server(dot, endpoint, prepared)
+    planned.append(server_plan)
+    if server_write is not None:
+        writes.append(server_write)
+
+
+def _server_entry(raw_name: str, entry: object) -> tuple[str, dict[str, object]] | ImportProblem:
     shown: str = _safe(raw_name)
     dot: str | None = dot_server_name(raw_name)
     if dot is None:
-        problems.append(
-            ImportProblem(
-                path=shown,
-                reason="its name does not fit Dot's rule for server names",
-            )
-        )
-        return
+        return ImportProblem(path=shown, reason="its name does not fit Dot's rule for server names")
     if not isinstance(entry, dict):
-        problems.append(ImportProblem(path=dot, reason="cannot be read as it is written"))
-        return
+        return ImportProblem(path=dot, reason="cannot be read as it is written")
+    return dot, {key: value for key, value in entry.items() if isinstance(key, str)}
+
+
+def _endpoint(dot: str, entry: dict[str, object]) -> _Endpoint | PlannedServer:
     command, url, refusal = _ends(entry)
     if refusal is not None:
-        planned.append(_refused(dot, refusal, command is not None))
-        return
-    runs_command: bool = command is not None
-    reaches: str
+        return _refused(dot, refusal, command is not None)
     if command is not None:
         program: str | None = _program(command)
         if program is None:
-            planned.append(_refused(dot, "its command is not a program Dot can name", True))
-            return
-        reaches = program
-    else:
-        assert url is not None
-        host: str | None = _host(url)
-        if host is None:
-            planned.append(_refused(dot, "its URL names no host", False))
-            return
-        reaches = host
-    if dot in taken:
-        planned.append(
-            PlannedServer(
-                name=dot,
-                reaches=reaches,
-                runs_command=runs_command,
-                enabled=not runs_command,
-                already=True,
-                refusal=None,
-            )
-        )
-        return
+            return _refused(dot, "its command is not a program Dot can name", True)
+        return _Endpoint(command=command, url=url, reaches=program)
+    assert url is not None
+    host: str | None = _host(url)
+    if host is None:
+        return _refused(dot, "its URL names no host", False)
+    return _Endpoint(command=None, url=url, reaches=host)
+
+
+def _already_planned(dot: str, endpoint: _Endpoint) -> PlannedServer:
+    return PlannedServer(
+        name=dot,
+        reaches=endpoint.reaches,
+        runs_command=endpoint.runs_command,
+        enabled=not endpoint.runs_command,
+        already=True,
+        refusal=None,
+    )
+
+
+def _prepare_server(
+    dot: str,
+    endpoint: _Endpoint,
+    entry: dict[str, object],
+    source_env: dict[str, str],
+    used_env: frozenset[str],
+) -> tuple[_PreparedServer | PlannedServer, frozenset[str]]:
     args, arg_refusal = _args(entry.get("args"))
     if arg_refusal is not None:
-        planned.append(_refused(dot, arg_refusal, runs_command))
-        return
+        return _refused(dot, arg_refusal, endpoint.runs_command), used_env
     warnings: list[str] = []
     allow, allow_warning = _allow(entry)
     if allow_warning is not None:
         warnings.append(allow_warning)
+    used_names: set[str] = set(used_env)
     held: list[HeldSecret] = []
-    env, env_secrets, env_refusal = _lift_map(dot, entry.get("env"), source_env, used_env, held, headers=False)
+    env, env_secrets, env_refusal = _lift_map(dot, entry.get("env"), source_env, used_names, held, headers=False)
     if env_refusal is not None:
-        planned.append(_refused(dot, env_refusal, runs_command))
-        return
+        return _refused(dot, env_refusal, endpoint.runs_command), frozenset(used_names)
     headers, header_secrets, header_refusal = _lift_map(
-        dot, entry.get("headers"), source_env, used_env, held, headers=True
+        dot, entry.get("headers"), source_env, used_names, held, headers=True
     )
     if header_refusal is not None:
-        planned.append(_refused(dot, header_refusal, runs_command))
-        return
-    enabled: bool = False if runs_command else entry.get("enabled") is not False
+        return _refused(dot, header_refusal, endpoint.runs_command), frozenset(used_names)
+    enabled: bool = False if endpoint.runs_command else entry.get("enabled") is not False
     before_oauth: int = len(held)
-    oauth, owner_client, oauth_secrets, oauth_warning = _oauth(dot, entry, source_env, used_env, held, url is not None)
+    oauth, owner_client, oauth_secrets, oauth_warning = _oauth(
+        dot, entry, source_env, used_names, held, endpoint.url is not None
+    )
     if oauth_warning is not None:
         # The sign-in client is not kept, so none of its secrets is written either.
         del held[before_oauth:]
         warnings.append(oauth_warning)
-    secrets.extend(env_secrets)
-    secrets.extend(header_secrets)
-    secrets.extend(oauth_secrets)
-    taken.add(dot)
+    prepared = _PreparedServer(
+        args=tuple(args),
+        allow=tuple(allow),
+        env=env,
+        headers=headers,
+        transport="sse" if _transport(entry) == "sse" else None,
+        oauth=oauth,
+        owner_client=owner_client,
+        enabled=enabled,
+        warnings=tuple(warnings),
+        secrets=(*env_secrets, *header_secrets, *oauth_secrets),
+        held=tuple(held),
+    )
+    return prepared, frozenset(used_names)
+
+
+def _build_server(dot: str, endpoint: _Endpoint, prepared: _PreparedServer) -> tuple[PlannedServer, ServerWrite | None]:
     try:
         config = McpServerConfig(
             name=dot,
-            command=command,
-            args=args,
-            env=env,
-            url=url,
-            headers=headers,
-            transport="sse" if _transport(entry) == "sse" else None,
-            oauth=oauth,
-            owner_client=owner_client,
-            allow=allow,
-            enabled=enabled,
+            command=endpoint.command,
+            args=list(prepared.args),
+            env=prepared.env,
+            url=endpoint.url,
+            headers=prepared.headers,
+            transport=prepared.transport,
+            oauth=prepared.oauth,
+            owner_client=prepared.owner_client,
+            allow=list(prepared.allow),
+            enabled=prepared.enabled,
         )
     except ValueError:
         # McpServerConfig refuses a server that names both ways, or a value it cannot keep. The message can quote
         # a field; it is not shown.
-        planned.append(_refused(dot, "Dot cannot keep it as it is written", runs_command))
-        return
-    planned.append(
-        PlannedServer(
-            name=dot,
-            reaches=reaches,
-            runs_command=runs_command,
-            enabled=enabled,
-            already=False,
-            refusal=None,
-            warnings=tuple(warnings),
-        )
+        return _refused(dot, "Dot cannot keep it as it is written", endpoint.runs_command), None
+    planned = PlannedServer(
+        name=dot,
+        reaches=endpoint.reaches,
+        runs_command=endpoint.runs_command,
+        enabled=prepared.enabled,
+        already=False,
+        refusal=None,
+        warnings=prepared.warnings,
     )
-    writes.append(ServerWrite(config=config, held=tuple(held)))
+    return planned, ServerWrite(config=config, held=prepared.held)
 
 
 def _refused(name: str, refusal: str, runs_command: bool) -> PlannedServer:
@@ -900,36 +966,66 @@ def _note_files(kind: ImportSource, home: Path, problems: list[ImportProblem]) -
             (home / ".hermes" / "memories" / "MEMORY.md", "memory"),
             (home / ".hermes" / "memories" / "USER.md", "instructions"),
         )
+    files, problem = _openclaw_note_files(home)
+    if problem is not None:
+        problems.append(problem)
+    return files
+
+
+def _openclaw_note_files(home: Path) -> tuple[tuple[tuple[Path, str], ...], ImportProblem | None]:
     loaded, _problem = _mapping(home, home / ".openclaw" / "openclaw.json", "json")
     # A problem reading the config is already recorded while the skill roots were read.
     workspace, _outside = _openclaw_workspace(home, loaded)
     if workspace is None or not _inside(home, workspace):
-        return ()
+        return (), None
     # Every name that is there is listed, a link or a pipe too: :func:`_chunks` names why it is not read.
+    root_notes: tuple[tuple[Path, str], ...] = _workspace_note_files(workspace)
+    daily_notes, problem = _daily_memory_files(home, workspace / "memory")
+    return (*root_notes, *daily_notes), problem
+
+
+def _memory_note(workspace: Path) -> Path | None:
+    # The directory listing names the spelling the disk holds. Probing alone cannot: on a
+    # case-insensitive disk ``MEMORY.md`` is present when only the legacy ``memory.md`` is
+    # there, so the plan would name a spelling the owner does not have. The probes stay as
+    # the fallback for a listing that cannot be read and for another case spelling, which
+    # only a case-insensitive disk answers to.
+    try:
+        names: set[str] = {child.name for child in workspace.iterdir()}
+    except OSError:
+        names = set()
+    for name in ("MEMORY.md", "memory.md"):
+        if name in names:
+            return workspace / name
+    for name in ("MEMORY.md", "memory.md"):
+        if _present(workspace / name):
+            return workspace / name
+    return None
+
+
+def _workspace_note_files(workspace: Path) -> tuple[tuple[Path, str], ...]:
     files: list[tuple[Path, str]] = []
-    memory = workspace / "MEMORY.md"
-    legacy = workspace / "memory.md"
-    if _present(memory):
+    memory: Path | None = _memory_note(workspace)
+    if memory is not None:
         files.append((memory, "memory"))
-    elif _present(legacy):
-        files.append((legacy, "memory"))
-    for name in ("USER.md", "SOUL.md", "AGENTS.md", "IDENTITY.md"):
-        path = workspace / name
+    for name in _OPENCLAW_INSTRUCTION_NOTES:
+        path: Path = workspace / name
         if _present(path):
             files.append((path, "instructions"))
-    daily = workspace / "memory"
-    if daily.is_dir() and not daily.is_symlink() and _inside(home, daily):
-        try:
-            children = sorted(daily.iterdir())
-        except OSError as error:
-            problems.append(
-                ImportProblem(path=_relative(home, daily), reason=f"cannot be read ({type(error).__name__})")
-            )
-            children = []
-        for child in children:
-            if child.suffix == ".md" and not child.name.startswith("."):
-                files.append((child, "memory"))
     return tuple(files)
+
+
+def _daily_memory_files(home: Path, daily: Path) -> tuple[tuple[tuple[Path, str], ...], ImportProblem | None]:
+    if not daily.is_dir() or daily.is_symlink() or not _inside(home, daily):
+        return (), None
+    try:
+        children: list[Path] = sorted(daily.iterdir())
+    except OSError as error:
+        return (), ImportProblem(path=_relative(home, daily), reason=f"cannot be read ({type(error).__name__})")
+    notes: tuple[tuple[Path, str], ...] = tuple(
+        (child, "memory") for child in children if child.suffix == ".md" and not child.name.startswith(".")
+    )
+    return notes, None
 
 
 def _present(path: Path) -> bool:
