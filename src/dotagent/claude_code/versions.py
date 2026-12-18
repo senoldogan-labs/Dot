@@ -26,7 +26,7 @@ type Support = Literal["supported", "graceful", "broken", "unknown"]
 type Version = tuple[int, int, int]
 
 _VERSION: re.Pattern[str] = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-_VERSION_TIMEOUT_S: float = 15.0
+VERSION_TIMEOUT_S: float = 15.0
 
 
 class VersionRange(FrozenModel):
@@ -133,7 +133,7 @@ async def claude_version(program: Path, env: Mapping[str, str]) -> str:
         log.warning("claude_version_not_read", program=str(program), error=str(error))
         return ""
     try:
-        async with asyncio.timeout(_VERSION_TIMEOUT_S):
+        async with asyncio.timeout(VERSION_TIMEOUT_S):
             out, _ = await process.communicate()
     except TimeoutError:
         with contextlib.suppress(ProcessLookupError, PermissionError):
