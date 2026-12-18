@@ -13475,13 +13475,13 @@
         }
       }
     },
-    "None yet: make one on your Mac": {
-      "comment": "Activity: no watcher; they are made on the Mac",
+    "None yet: add one in Watchers": {
+      "comment": "Activity: no watcher; one is added on the Watchers page",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Henüz yok: Mac'inde bir tane oluştur"
+            "value": "Henüz yok: İzleyiciler'den bir tane ekle"
           }
         }
       }
@@ -21431,6 +21431,17 @@
         }
       }
     },
+    "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": {
+      "comment": "Activity: where the brief's and the check-in's times are set, and where a watcher is set up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
+          }
+        }
+      }
+    },
     "The camera closed because something else took it. Tap Show Dot to try again.": {
       "comment": "Call screen: the camera was interrupted (another app, a call) while Show Dot was open",
       "localizations": {
@@ -22153,17 +22164,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ses değiştirilemedi: %@"
-          }
-        }
-      }
-    },
-    "Their times and choices are set on your Mac.": {
-      "comment": "Activity: where the brief's time and the watchers' choices are set",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saatleri ve seçenekleri Mac'inde ayarlanır."
           }
         }
       }

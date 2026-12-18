@@ -107,7 +107,11 @@ struct WatcherFormSheet: View {
             }
             .pickerStyle(.menu).textRole(.body).tint(Tone.secondary).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
             .accessibilityIdentifier("watcherForm.kind")
-            .onChange(of: kind) { _, new in if watcher == nil { minutes = options?.minutes[new] ?? minutes } }
+            .onChange(of: kind) { _, new in
+                if watcher == nil { minutes = options?.minutes[new] ?? minutes }
+                // A kind that looks in an account opens on the first one signed in, so the picker never shows blank.
+                if (new == "mail" || new == "calendar") && account.isEmpty { account = options?.accounts.first?.address ?? "" }
+            }
             if kind == "mail" || kind == "calendar" {
                 Picker(String(localized: "Account", comment: "Watcher form: the account it looks in"), selection: $account) {
                     ForEach(accountChoices, id: \.self) { address in Text(address).tag(address) }
@@ -170,10 +174,15 @@ struct WatcherFormSheet: View {
         options = read.value
         if options == nil { problem = read.failure }
         guard watcher == nil, let options else { return }
-        // A new watcher opens on the Mac's defaults for its kind and its first account; that opening is not a change.
-        if account.isEmpty { account = options.accounts.first?.address ?? "" }
-        minutes = options.minutes[kind] ?? minutes
-        opened = request
+        // A new watcher opens on the Mac's defaults for its kind and its first account; that opening is not a change,
+        // so only these two fields move into the baseline, never what the owner typed while the options loaded.
+        let baseAccount: String = opened.account.isEmpty ? options.accounts.first?.address ?? "" : opened.account
+        let baseMinutes: Int = options.minutes[opened.kind] ?? opened.minutes
+        if account == opened.account { account = baseAccount }
+        if minutes == opened.minutes { minutes = options.minutes[kind] ?? minutes }
+        opened = WatcherRequest(
+            name: opened.name, kind: opened.kind, enabled: opened.enabled, account: baseAccount, words: opened.words, minutes: baseMinutes,
+            action: opened.action, goal: opened.goal, check: opened.check)
     }
 
     private func commit() async {

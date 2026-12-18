@@ -1443,7 +1443,8 @@ first visit from any device marks it and shows nothing, so the card never pours 
 ### The Activity tab of Dot Next (item 1826)
 
 The iPhone app's Activity tab shows what the owner needs away from the Mac to watch, answer or direct Dot's own work;
-the setup of it (the brief's time, a watcher's choices, the model that looks for work) stays on the Mac. The tab shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
+the setup of it (the brief's time, the model that looks for work) stays on the Mac; a watcher is added and changed in
+Activity › Watchers (item 3443). The tab shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
 limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that agent's runs and rows alone (by the
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower

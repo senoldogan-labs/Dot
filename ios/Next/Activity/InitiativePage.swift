@@ -210,7 +210,8 @@ struct WatchersPage: View {
             WatcherFormSheet(watcher: nil) { request in
                 switch await model.write({ api throws(DaemonRequestError) in try await api.createWatcher(request) }) {
                 case .success(let made):
-                    state = .loaded((state.value ?? []) + [made])
+                    // A list never read (still loading, or failed) is read again rather than shown as the new one alone.
+                    if let all = state.value { state = .loaded(all + [made]) } else { await load() }
                     problem = nil
                     actions.say(made.enabled ? String(localized: "\(made.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(made.name) is off.", comment: "Watchers: one was switched off"), "eye")
                     return nil
