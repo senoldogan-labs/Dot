@@ -1,6 +1,7 @@
 """Unscheduled (item 2850) in a real browser, wide and on a phone, against a real server: the top of Settings ›
-Scheduled tasks lists Dot's list and the objectives, each with who wrote it, and nothing in it can be switched or
-given a trigger; a thing that is done is not listed; and nothing runs past the screen's edge."""
+Scheduled tasks lists Dot's list, each thing with who wrote it, and nothing in it can be switched or given a trigger;
+a thing that is done is not listed, and neither is an objective (item 3429); and nothing runs past the screen's
+edge."""
 
 import asyncio
 import time
@@ -52,7 +53,7 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
     runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
     now: float = time.time()
-    # Dot's list: one the owner wrote, one Dot did, one that is done (not listed); two objectives, one of a tainted run.
+    # Dot's list: one the owner wrote, one Dot did, one that is done (not listed); two objectives (not listed).
     for title, source in (("Book the dentist", OWNER_SOURCE), ("Tidy the downloads", "initiative")):
         made: TodoRecord | str = await add_todo(runtime.store, title, "It helps.", source, None, False)
         assert isinstance(made, TodoRecord)
@@ -122,13 +123,12 @@ async def test_the_section_lists_what_has_no_trigger_with_who_wrote_it_and_chang
         section: Locator = page.locator("[data-unscheduled]")
         await expect(section.get_by_role("heading", name="Unscheduled")).to_be_visible()
         rows: Locator = section.locator(".set-row")
-        await expect(rows).to_have_count(4)
+        await expect(rows).to_have_count(2)
         await expect(rows.filter(has_text="Book the dentist")).to_contain_text("You wrote it")
         await expect(rows.filter(has_text="Book the dentist")).to_contain_text("Dot's list")
         await expect(rows.filter(has_text="Tidy the downloads")).to_contain_text("Dot wrote it")
-        await expect(rows.filter(has_text="Learn Finnish")).to_contain_text("You wrote it")
-        await expect(rows.filter(has_text="Learn Finnish")).to_contain_text("Objective")
-        await expect(rows.filter(has_text="Watch the lease")).to_contain_text("Dot wrote it")
+        await expect(section.get_by_text("Learn Finnish")).to_have_count(0)
+        await expect(section.get_by_text("Watch the lease")).to_have_count(0)
         await expect(section.get_by_text("Old thing")).to_have_count(0)
         # Read-only: nothing on a row switches, edits or links.
         await expect(section.get_by_role("switch")).to_have_count(0)
@@ -139,9 +139,4 @@ async def test_the_section_lists_what_has_no_trigger_with_who_wrote_it_and_chang
     async with httpx.AsyncClient(base_url=served.address, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         answer: httpx.Response = await client.get("/api/standing-orders/unscheduled")
     assert answer.status_code == 200
-    assert [(row["kind"], row["written_by"]) for row in answer.json()] == [
-        ("todo", "owner"),
-        ("todo", "dot"),
-        ("objective", "owner"),
-        ("objective", "dot"),
-    ]
+    assert [(row["kind"], row["written_by"]) for row in answer.json()] == [("todo", "owner"), ("todo", "dot")]
