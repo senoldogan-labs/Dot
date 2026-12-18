@@ -120,3 +120,19 @@ def test_an_unreadable_folder_is_a_typed_reason_not_a_500(tmp_path: Path, monkey
     assert body["copies"] == []
     assert "PermissionError" in body["problem"]
     assert str(tmp_path) not in answered.text
+
+
+def test_a_backups_path_that_is_a_file_is_typed_not_none(tmp_path: Path) -> None:
+    """Item 3440: a regular file where the copies' folder should be answers ``unreadable`` with what is wrong, not
+    ``none``; the path itself is never sent to the phone."""
+    folder: Path = tmp_path / "backups"
+    folder.write_text("not a folder", encoding="utf-8")
+    answered = _client(folder).get("/api/system/backups")
+    assert answered.status_code == 200
+    body = answered.json()
+    assert body["state"] == "unreadable"
+    assert body["last_made_at"] is None
+    assert body["kept"] is None
+    assert body["copies"] == []
+    assert "not a folder" in body["problem"]
+    assert str(tmp_path) not in answered.text
