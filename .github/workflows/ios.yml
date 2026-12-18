@@ -144,7 +144,9 @@ jobs:
         run: swift test
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The gate's DotLook step and desktop/build-workspace.sh name it too.
+        run: swift test --build-system swiftbuild
 
   build:
     needs: [select]

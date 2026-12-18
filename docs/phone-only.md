@@ -112,14 +112,12 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 | `agent_id` | create + edit | create; edit leaves it out and the engine keeps the agent | edit cannot change the agent |
 | `watch` | create + edit, repeating only | edit only (repeating, non-command, sent when changed); create sends none | create cannot set watched sources |
 | `enabled` | edit switch, sent only when touched | list toggle (`enable`/`disable`); create always on | none for switching; no create-switched-off |
-| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | neither sheet sends them, and `ScheduleOptions` does not decode them | phone half: decode, show and send them; until then an edit leaves them out and the engine keeps them (item 3407; before it, a phone edit reset all four, and `speed`, to the configured choices) |
+| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create sends none | create cannot set them (the engine's configured choices apply) |
 | `speed` | no control; the form resends the schedule's own | not decoded, not sent | none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web |
 | `precheck` | create + edit, repeating non-command only | not decoded, not sent; an edit leaves it out and the engine keeps it | phone half: decode and offer it, or name it deliberately Mac-only |
 | `command` (`command`, `cwd`, `timeout_s`) | edit of a command schedule (a new one is a goal's) | edit shows it read-only with its last result; an edit leaves it out and the engine keeps it | phone half or deliberately Mac-only: the engine accepts it from a phone key today, so this is a screen and safety decision, not an engine refusal |
 
-`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three. The configured
-choices a `null` takes (`schedule_history_runs` and kin in `GET /api/status`) are likewise not decoded by the
-phone, so a phone control for the four run choices also needs those defaults to label its Default row.
+`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three.
 
 ## Sidebar actions
 
@@ -409,7 +407,10 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
    Verify interrupted sends and web-only drafts before removing a route or storage reader.
 5. **Move shared resources before deleting the SPA.** Phone theme generation now owns its inputs in
    `ios/Next/scripts/themes/` (item 3404); its generator needs no web files and the share extension uses the same palette
-   (`ios/project.yml:199–203`); app icon/logo sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py:15,30–38`).
-   Account callbacks inline their own stylesheet; keep the fonts and logo files they still use (item 3392).
+   (`ios/project.yml:199–203`). Account callbacks inline their own stylesheet (item 3392). The default favicon,
+   service SVGs and the callback's two font files now live in `src/dotagent/server/assets/` (item 3400).
+   Both the callback and iPhone logo sync use those packaged assets. Their existing URLs, including
+   `/icons/plugins/<name>` and the two `/fonts/*.woff2` addresses, stay available without the web index.
+   Preserve the accompanying font and logo notices before later deleting their current copies under `static/`.
    Shown pages have an independent route (`src/dotagent/server/routes_pages.py:316–323`). Preserve `#/runs` decoding for old links and payloads
    (`ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+Push.swift:102`, `N/Activity/ActivityWords.swift:220`), even if the SPA shell disappears.

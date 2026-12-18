@@ -1,15 +1,17 @@
 #!/bin/bash
 # The release bundle is universal. A development shell only needs its own architecture.
+# Swift Build, named rather than left to the Xcode's default: it compiles DotLook's icon catalog, which the older
+# native build system only copies, leaving the icons unloadable.
 set -euo pipefail
 cd "$(dirname "$0")"
 case "$1" in
   debug)
-    swift build --product DotWorkspace
-    binary=$(swift build --show-bin-path)
+    swift build --build-system swiftbuild --product DotWorkspace
+    binary=$(swift build --build-system swiftbuild --show-bin-path)
     ;;
   release)
-    swift build -c release --arch arm64 --arch x86_64 --product DotWorkspace
-    binary=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+    swift build --build-system swiftbuild -c release --arch arm64 --arch x86_64 --product DotWorkspace
+    binary=$(swift build --build-system swiftbuild -c release --arch arm64 --arch x86_64 --show-bin-path)
     archs=" $(lipo -archs "$binary/libDotWorkspace.dylib") "
     if [[ "$archs" != *" arm64 "* || "$archs" != *" x86_64 "* ]]; then
       echo "libDotWorkspace.dylib is not universal: it has$archs" >&2

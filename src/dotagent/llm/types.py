@@ -63,13 +63,6 @@ def answers_single_question(provider: str) -> bool:
     return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
 
 
-def runs_dots_tools(provider: str) -> bool:
-    """Whether a run on a model of ``provider`` has Dot's tools: a model Dot's own loop drives, or one of the owner's
-    Claude plan, whose door gives every tool of that loop (item 1063); not one of Zen's free models, whose OpenCode
-    agent gets a part of them. The look for work, a run that keeps Dot's list and reads the owner's mail, needs them."""
-    return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
-
-
 # The name of a custom provider (``[providers.custom.<name>]``, docs/models.md): the prefix of its model references, in
 # lower case, from a letter, up to 32 letters, digits, ``_`` and ``-``; never a built-in provider's name nor
 # :data:`RESERVED_PROVIDER_NAMES`.
