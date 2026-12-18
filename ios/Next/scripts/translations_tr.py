@@ -1831,6 +1831,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",

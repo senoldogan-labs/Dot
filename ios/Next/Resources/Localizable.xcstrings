@@ -5732,7 +5732,7 @@
       }
     },
     "Default": {
-      "comment": "Browser: the default profile\nChat settings: the badge of the daemon's main model\nNew schedule: the model or level left to the Mac\nSchedule edit: use the configured choice when its value is not available",
+      "comment": "Browser: the default profile\nChat settings: the badge of the daemon's main model\nNew schedule: the model or level left to the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23534,6 +23534,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kullan"
+          }
+        }
+      }
+    },
+    "Use Mac setting (value unavailable)": {
+      "comment": "Schedule edit: inherit the Mac's setting without claiming to know its value",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ayarını kullan (değer alınamadı)"
           }
         }
       }

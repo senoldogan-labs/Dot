@@ -435,7 +435,7 @@ struct ScheduleEditSheet: View {
     /// Its watched sources (item 2138), one a line.
     @State private var watch: String = ""
     @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
-    @State private var scheduleDefaults: ScheduleRunChoices = ScheduleRunChoices()
+    @State private var scheduleStatus: Loadable<StatusView> = .loading
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
@@ -444,6 +444,11 @@ struct ScheduleEditSheet: View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Edit scheduled task", comment: "Title of the schedule edit sheet")) {
                 if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
+                if case .failed(let failure) = scheduleStatus {
+                    FailureBanner(
+                        failure: failure, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"),
+                        retry: { Task { await readScheduleDefaults() } })
+                }
                 if !editable {
                     Notice(tone: .info, message: String(localized: "A chat schedule is edited on your Mac.", comment: "Schedule edit: a chat-mode schedule cannot be edited here"), dismiss: nil)
                 }
@@ -517,19 +522,21 @@ struct ScheduleEditSheet: View {
             watch = (schedule.record.options.watch ?? []).joined(separator: "\n")
             runChoices = schedule.record.options.runChoices
         }
-        .task {
-            guard editable else { return }
-            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
-            scheduleDefaults = status?.scheduleDefaults ?? ScheduleRunChoices()
-        }
+        .task { if editable { await readScheduleDefaults() } }
+    }
+
+    private func readScheduleDefaults() async {
+        scheduleStatus = .loading
+        scheduleStatus = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }
     }
 
     private var runChoicesSection: some View {
         let options: ScheduleOptions = schedule.record.options
+        let defaults: ScheduleRunChoices? = scheduleStatus.value?.scheduleDefaults
         return GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
             runChoice(
                 String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "schedule.historyRuns",
-                selection: $runChoices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: options.historyRuns), fallback: scheduleDefaults.historyRuns
+                selection: $runChoices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: options.historyRuns), fallback: defaults?.historyRuns
             ) { count in
                 switch count {
                 case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
@@ -539,14 +546,14 @@ struct ScheduleEditSheet: View {
             }
             runChoice(
                 String(localized: "Chat", comment: "Settings row: chat preferences"), id: "schedule.sameChat",
-                selection: $runChoices.sameChat, values: [false, true], fallback: scheduleDefaults.sameChat
+                selection: $runChoices.sameChat, values: [false, true], fallback: defaults?.sameChat
             ) { same in
                 same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
                     : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
             }
             runChoice(
                 String(localized: "Notifications", comment: "Settings row"), id: "schedule.notify",
-                selection: $runChoices.notify, values: ["always", "problems", "never"], fallback: scheduleDefaults.notify
+                selection: $runChoices.notify, values: ["always", "problems", "never"], fallback: defaults?.notify
             ) { level in
                 switch level {
                 case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
@@ -557,7 +564,7 @@ struct ScheduleEditSheet: View {
             }
             runChoice(
                 String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "schedule.stopAfterFailures",
-                selection: $runChoices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: options.stopAfterFailures), fallback: scheduleDefaults.stopAfterFailures
+                selection: $runChoices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: options.stopAfterFailures), fallback: defaults?.stopAfterFailures
             ) { count in
                 count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
                     : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
@@ -576,7 +583,7 @@ struct ScheduleEditSheet: View {
         let defaultLabel: String = if let fallback {
             String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
         } else {
-            String(localized: "Default", comment: "Schedule edit: use the configured choice when its value is not available")
+            String(localized: "Use Mac setting (value unavailable)", comment: "Schedule edit: inherit the Mac's setting without claiming to know its value")
         }
         return Picker(title, selection: selection) {
             Text(defaultLabel).tag(nil as Value?)
