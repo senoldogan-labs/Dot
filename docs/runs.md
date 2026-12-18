@@ -474,7 +474,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (`store/endings.py`), so a page or the phone says why a run did not end done without reading it out of the answer
   (item 2236). A result the run wrote itself, its report, is its answer and stands whole; the words the daemon wrote
   for the end itself (a fault inside Dot, a stall, a limit, a stop, a restart, a run that never started) stand once, in
-  the line that says the run failed, as on the web (`errors.js`).
+  the line that says the run failed, as on the web (`errors.js`). The run as a page, the phone and the API read it
+  also carries `failure_reason`: why it failed, in one stable line derived from its status, its result and its
+  `end_reason` (`store/endings.py::failure_reason`, item 3250), and `null` for a run not shown failed, one only the
+  goal check's own trouble ended among them (item 2981).
 - A goal that names an outcome instead of a task (grow, earn, reach, as many as possible, find a way) is held to the
   outcome in task and research runs: the model is told to record measurable targets in its plan before it acts, to
   measure after each round and change its approach when a round brought nothing, and to call `finish` only once the
@@ -1106,7 +1109,7 @@ message that reaches the run too late to be read get none.
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |
 | Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write`, and the pages of the owner's own Safari: `safari_open`, `safari_read`, `safari_act` (item 1959, [Browser and computer use](browser-and-computer-use.md#the-owners-own-safari)) |
-| Phone           | while `[phone] enabled` (item 1196): `phone_status`, whether the owner's iPhone answers over WebDriverAgent and is locked ([Dot and your iPhone](phone-control.md)) |
+| Phone           | off (item 3331): `[phone]` is ignored, so a run is offered none of the WebDriverAgent tools (`phone_status`, `phone_snapshot`, `phone_screenshot`, `phone_act`) ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821) |

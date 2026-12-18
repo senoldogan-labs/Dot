@@ -695,6 +695,9 @@ read keeps it from starting, and says so: a fault is never taken for no phones, 
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
+the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
+narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
 This does not change what an already-paired phone can do. A phone's key cannot make a
 sign-in code, nor see or remove the paired phones, nor switch the iMessage channel or pair or remove a number of it, so a phone that is
 taken cannot open another way in, nor close yours. Nor can it widen for good what runs do
@@ -1180,8 +1183,8 @@ each confirmed with Face ID (`POST /api/payments/passkeys/{id}/confirm`), and sh
 when. Only the first Face ID key ever is trusted on first use (item 2342): a later one, from a new device or after a
 change of Face ID, answers `"sent": "pending"` and waits; This Mac's page of a phone that approves payments lists it,
 and Face ID approves it there (`POST /api/payments/phone-keys/{id}/approve`, a signature over
-`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question and a change of `[phone] take` carry the
-same key's signature (`dot-handover:<ask id>`, `dot-take:<rule>:<second>`). See [Safety](safety.md).
+`dot-payment-key:<id>:<sha256 of the key>`). Allow on the handover's question carries the same key's signature
+(`dot-handover:<ask id>`); no handover is offered while `[phone]` is ignored (item 3331). See [Safety](safety.md).
 
 ### Dot's asks to the phone (item 2051)
 
