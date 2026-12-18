@@ -325,8 +325,10 @@ def test_the_engine_and_desktop_jobs_of_a_pull_request_run_on_dots_own_mac_and_a
     desktop = yaml.safe_load((_WORKFLOWS / "desktop.yml").read_text(encoding="utf-8"))["jobs"]["desktop"]
     for job in (gate, desktop):
         runs_on = " ".join(str(job["runs-on"]).split())
-        assert runs_on.startswith("${{ github.event_name == 'pull_request' && "
-                                  "github.event.pull_request.head.repo.full_name == github.repository && "), runs_on
+        assert runs_on.startswith(
+            "${{ github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+        ), runs_on
         assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}""" in runs_on, runs_on
         xcode = next(step for step in job["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'"
