@@ -575,6 +575,12 @@ class BackupListCommand(FrozenModel):
     name: Literal["backup-list"]
 
 
+class FreshStartCommand(FrozenModel):
+    name: Literal["fresh-start"]
+    yes: bool = False
+    undo: str | None = None
+
+
 class ScopeListCommand(FrozenModel):
     name: Literal["scope-list"]
 
@@ -654,6 +660,7 @@ type Command = Annotated[
     | PruneCommand
     | BackupNowCommand
     | BackupListCommand
+    | FreshStartCommand
     | ScopeListCommand
     | ScopeAddCommand
     | ScopeRemoveCommand
