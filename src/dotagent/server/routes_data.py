@@ -735,6 +735,9 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
     # Its command likewise (item 2323): left out it stays, as a client from before it sends none, null removes it;
     # a command schedule's goal is what its command runs, whatever goal a client sends.
     command: ScheduleCommand | None = request.command if "command" in request.model_fields_set else kept.command
+    # Its run choices likewise (item 3407): the phone's edit sheet sends none of these five, and saving a name there
+    # must not reset them to the configured ones; a field sent as null clears it, as the web form sends.
+    sent: set[str] = request.model_fields_set
     goal: str = request.goal if command is None else command_goal(command)
     return ScheduleRequest(
         name=request.name,
@@ -745,14 +748,16 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
         options=ScheduleOptions(
             model=request.model,
             effort=request.effort,
-            speed=request.speed,
+            speed=request.speed if "speed" in sent else kept.speed,
             approvals=request.approvals,
             goal_mode=request.goal_mode,
             timezone=request.timezone,
-            history_runs=request.history_runs,
-            same_chat=request.same_chat,
-            stop_after_failures=request.stop_after_failures,
-            notify=request.notify,
+            history_runs=request.history_runs if "history_runs" in sent else kept.history_runs,
+            same_chat=request.same_chat if "same_chat" in sent else kept.same_chat,
+            stop_after_failures=request.stop_after_failures
+            if "stop_after_failures" in sent
+            else kept.stop_after_failures,
+            notify=request.notify if "notify" in sent else kept.notify,
             agent_id=agent_id,
             # The form has no field for them: a taught task's skill stays with its schedule (item 666).
             skills=kept.skills,

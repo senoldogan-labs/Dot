@@ -1,0 +1,35 @@
+"""The prepare action saves no cache in a pull request's run. A cache saved there is scoped to that pull request, so
+no other run restores it; saving it cost every macOS smoke job on Dot's own Mac about 47 of its 180 seconds and kept
+the repository over its cache quota (found in dot-mac's job logs, 2026-12-17)."""
+
+from pathlib import Path
+
+import yaml
+
+_ACTION: Path = Path(__file__).resolve().parents[2] / ".github" / "actions" / "prepare" / "action.yml"
+_OUTSIDE_PRS: str = "github.event_name != 'pull_request'"
+
+
+def _steps() -> list[dict[str, object]]:
+    action: dict[str, dict[str, list[dict[str, object]]]] = yaml.safe_load(_ACTION.read_text(encoding="utf-8"))
+    return action["runs"]["steps"]
+
+
+def _uses(step: dict[str, object]) -> str:
+    return str(step.get("uses", "")).split("@")[0]
+
+
+def test_no_step_saves_a_cache_in_a_pull_request() -> None:
+    steps = _steps()
+    assert not [step for step in steps if _uses(step) == "actions/cache"], "use actions/cache/restore and /save"
+    saves = [step for step in steps if _uses(step) == "actions/cache/save"]
+    assert len(saves) == 2
+    for step in saves:
+        assert _OUTSIDE_PRS in str(step["if"]), step["name"]
+
+
+def test_setup_uv_saves_its_cache_only_outside_pull_requests() -> None:
+    (uv,) = [step for step in _steps() if _uses(step) == "astral-sh/setup-uv"]
+    options = uv["with"]
+    assert isinstance(options, dict)
+    assert options["save-cache"] == "${{ " + _OUTSIDE_PRS + " }}"
