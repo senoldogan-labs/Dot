@@ -18,7 +18,6 @@ src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/desktop/ax.py::snapshot	12
 src/dotagent/desktop/safety.py::assess_step	13
-src/dotagent/desktop/session.py::DesktopSession._run_steps	24
 src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/opencode/run.py::_Follow._follow	11
