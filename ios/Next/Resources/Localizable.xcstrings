@@ -11753,12 +11753,23 @@
       }
     },
     "Mark as read": {
-      "comment": "Away card: moves the moment on for every device\nHome: marks every chat of a bot read",
+      "comment": "Away card: moves the moment on for every device\nChat menu: marks this chat and its unread tasks read\nHome: marks every chat of a bot read",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Okundu say"
+          }
+        }
+      }
+    },
+    "Mark as unread": {
+      "comment": "Chat menu: marks this chat unread",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okunmadı olarak işaretle"
           }
         }
       }

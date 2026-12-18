@@ -10,17 +10,31 @@ final class UnreadLanesTests: XCTestCase {
         id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
         pausedAt: nil, refuses: nil)
 
-    private func row(_ id: String, source: String, updated: Double, unread: Bool, lanes: [String]?, asks: Int) -> ThreadRow {
+    private func row(_ id: String, source: String, updated: Double, unread: Bool, lanes: [String]?, asks: Int, status: String = "done") -> ThreadRow {
         ThreadRow(
             summary: ThreadSummary(
                 id: id, title: id, source: source, createdAt: updated, updatedAt: updated, pinnedAt: nil, runCount: 1, latestRunId: "r-\(id)",
-                latestStatus: "done", latestCreatedAt: updated, unread: unread, actorId: nil, lastMessage: "Done", lastRole: "assistant",
+                latestStatus: status, latestCreatedAt: updated, unread: unread, actorId: nil, lastMessage: "Done", lastRole: "assistant",
                 unreadTasks: lanes),
             revision: 1, asks: asks, helpers: 0, background: [])
     }
 
     private func dotBot(_ rows: [ThreadRow]) -> Bot {
         bots(agents: [], rows: rows, pinned: [], fallbackDot: dot, gone: [], teams: [])[0]
+    }
+
+    func testMenuUsesTheSameUnreadStateThatHomeCounts() {
+        func choice(_ unread: Bool, _ lanes: [String], _ status: String) -> ChatReadMark? {
+            chatReadMark(row("chat", source: "ui", updated: 1, unread: unread, lanes: lanes, asks: 0, status: status).summary)
+        }
+        XCTAssertEqual(choice(false, ["lane"], "running"), .read(["lane"]))
+        XCTAssertEqual(choice(true, ["lane"], "done"), .read(["lane", "chat"]))
+        for status in ["done", "failed", "cancelled"] {
+            XCTAssertEqual(choice(false, [], status), .unread("chat"))
+        }
+        for status in ["running", "queued", "blocked", "ending", "new-status"] {
+            XCTAssertNil(choice(false, [], status))
+        }
     }
 
     func testAnUnreadLaneMarksItsChatUntilTheLaneIsSeen() throws {

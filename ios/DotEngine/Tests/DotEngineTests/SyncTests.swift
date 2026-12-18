@@ -746,6 +746,34 @@ final class SeenTests: XCTestCase {
         XCTAssertEqual(seen["seen"]?.bool, true)
     }
 
+    func testMenuMarkUpdatesTheListAndAnOpenChatStaysUnreadUntilOpenedAgain() async throws {
+        await rig.supervisor.start()
+        await rig.supervisor.openChat("thr_1")
+        _ = try await snapshot(of: rig.store, "opening read the chat") { seenRow($0)?.summary.unread == false }
+        let path = "/api/threads/thr_1"
+        try await rig.supervisor.applyChatReadMark(.unread("thr_1"))
+        let unread = await rig.store.snapshot
+        XCTAssertEqual(seenRow(unread)?.summary.hasUnread, true)
+        let body = try XCTUnwrap(daemon.bodies("PATCH", path).last)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["seen": false])
+        await rig.supervisor.closeChat("thr_1")
+        await rig.supervisor.openChat("thr_1")
+        _ = try await snapshot(of: rig.store, "reopening reads the chat normally") { seenRow($0)?.summary.unread == false }
+        let reopened = try XCTUnwrap(daemon.bodies("PATCH", path).last)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: reopened), ["seen": true])
+    }
+
+    func testMenuMarksOnlyTheUnreadThreadsOnTheChosenRow() async throws {
+        daemon.addChat("thr_lane", title: "Its task")
+        try await rig.supervisor.applyChatReadMark(.read(["thr_lane", "thr_1"]))
+        for id in ["thr_lane", "thr_1"] {
+            let writes = daemon.bodies("PATCH", "/api/threads/\(id)")
+            XCTAssertEqual(writes.count, 1)
+            let body = try XCTUnwrap(writes.first)
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["seen": true])
+        }
+    }
+
     func testARunThatEndsWhileTheChatIsOpenIsSeenToo() async throws {
         await rig.supervisor.start()
         await rig.supervisor.openChat("thr_1")

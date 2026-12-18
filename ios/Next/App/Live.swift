@@ -183,6 +183,7 @@ struct ChatListView: View {
     @State private var selecting: Bool = false
     @State private var picked: Set<String> = []
     @State private var deletingPicked: Bool = false
+    @State private var marking: Set<String> = []
     /// What the daemon refused to delete, said once; a chat just hidden, with its Undo.
     @State private var toast: ToastMessage?
     /// The chat each Hidden toast brings back on its Undo (item 2465).
@@ -225,6 +226,9 @@ struct ChatListView: View {
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
         }
         .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope) }
+        .onChange(of: selection) { _, thread in
+            if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
+        }
         .onChange(of: model.refusedDeletes) { _, refused in
             guard let detail = refused.values.first else { return }
             // The Mac deletes the chats sent together all or none (item 1964): one at work keeps them all.
@@ -437,6 +441,36 @@ struct ChatListView: View {
         return lines.joined(separator: " ")
     }
 
+    @ViewBuilder private func readMark(_ row: ThreadRow) -> some View {
+        if let mark = chatReadMark(row.summary) {
+            switch mark {
+            case .read:
+                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), systemImage: "envelope.open") { markChat(row.summary.id, mark) }
+            case .unread:
+                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), systemImage: "envelope.badge") { markChat(row.summary.id, mark) }
+            }
+        }
+    }
+
+    private func markChat(_ id: String, _ mark: ChatReadMark) {
+        guard marking.insert(id).inserted else { return }
+        Task {
+            defer { marking.remove(id) }
+            let failure: SettingsFailure
+            if let engine = model.engine {
+                do throws(DaemonRequestError) {
+                    try await engine.supervisor.applyChatReadMark(mark)
+                    return
+                } catch {
+                    failure = settingsFailure(error)
+                }
+            } else {
+                failure = .unreachable
+            }
+            toast = ToastMessage(id: UUID(), text: failureWords(failure, macPlace: String(localized: "Chats", comment: "Title of the chat list")), systemImage: "exclamationmark.triangle", actionTitle: nil)
+        }
+    }
+
     /// A row, with its check in select mode (a tap checks it there and opens nothing).
     @ViewBuilder private func selectableRow(_ row: ThreadRow) -> some View {
         if selecting {
@@ -494,6 +528,7 @@ struct ChatListView: View {
                         }
                         .contextMenu {
                             if !selecting {
+                                readMark(row).disabled(marking.contains(row.summary.id))
                                 Button(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") {
                                     newTitle = row.summary.title
                                     renaming = row
