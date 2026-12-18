@@ -19,7 +19,7 @@ it (item 1400); the run's result says which tool and why. Each call of a tool of
 tool's own name). The door's secret is in a 0600 file of a private folder of the run, removed as it ends, never in the
 program's arguments, which ``ps`` shows every process of the owner.
 
-The program's environment is a session's (:func:`dotagent.repair.claude.worker_env`: no API key, so the plan
+The program's environment is a session's (:func:`dotagent.claude_code.session.worker_env`: no API key, so the plan
 is billed, no secret-named variable) without Dot's or git's own variables, with its updater, telemetry and error
 reports off. Dot never reads Claude Code's credentials.
 
@@ -150,6 +150,7 @@ from dotagent.claude_code.renew import (
     seeded,
     session_size,
 )
+from dotagent.claude_code.session import LimitWindow, window_refused
 from dotagent.claude_code.stream import (
     SEARCH_TOOL,
     BlockBegan,
@@ -213,7 +214,6 @@ from dotagent.llm.types import (
 from dotagent.opencode.bridge import Door, authorization, new_door
 from dotagent.opencode.run import meanwhile
 from dotagent.process_groups import forget_group, record_group
-from dotagent.repair.claude import LimitWindow, window_refused
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.secrets import known_secrets

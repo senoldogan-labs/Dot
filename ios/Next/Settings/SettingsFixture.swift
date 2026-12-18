@@ -20,6 +20,7 @@
         case voice = "settings-voice"
         case schedules = "settings-schedules"
         case scheduleEdit = "settings-schedule-edit"
+        case scheduleDefaultsReadFailure = "settings-schedule-defaults-read-failure"
         case rules = "settings-rules"
         case memory = "settings-memory"
         case memoryTrash = "settings-memory-trash"
@@ -66,6 +67,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
+            case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
             case .agentsOrdersWriteFailure: .ordersWriteFailure
             default: .normal
@@ -84,7 +86,7 @@
             case .appearance: .appearance
             case .chat: .chat
             case .voice: .voice
-            case .schedules, .scheduleEdit: .schedules
+            case .schedules, .scheduleEdit, .scheduleDefaultsReadFailure: .schedules
             case .rules: .rules
             case .memory: .memory
             case .memoryTrash: .memoryTrash
@@ -117,7 +119,8 @@
         }
 
         var start: SettingsStart {
-            SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "", editsFirstSchedule: self == .scheduleEdit, connectApps: connectAppsOpening)
+            SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
+                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening)
         }
 
         func api() -> DaemonAPI {
@@ -144,6 +147,7 @@
         case unreachable
         case keyRefused
         case stopped
+        case scheduleDefaultsReadFailure
         case ordersReadFailure
         case ordersWriteFailure
         /// A read of a page never ends: its answer trickles a space every two seconds, so it never times out either (the
@@ -227,7 +231,9 @@
             if behaviour == .keyRefused { return (401, #"{"message":"a valid bearer token is required","context":{}}"#) }
             let now: Double = Date().timeIntervalSince1970
             switch (method, path) {
-            case ("GET", "/api/status"): return (200, status(engaged: behaviour == .stopped))
+            case ("GET", "/api/status"):
+                if behaviour == .scheduleDefaultsReadFailure { return (503, #"{"message":"Could not read the schedule defaults.","context":{}}"#) }
+                return (200, status(engaged: behaviour == .stopped))
             case ("GET", "/api/failsafe"): return (200, #"{"engaged":\#(behaviour == .stopped),"cancelled_runs":[]}"#)
             case ("DELETE", "/api/failsafe"): return (200, #"{"engaged":false,"cancelled_runs":[]}"#)
             case ("GET", "/api/assistant"), ("PUT", "/api/assistant"):
