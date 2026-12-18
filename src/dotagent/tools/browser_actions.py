@@ -377,66 +377,169 @@ async def _heal(replay: _Replay, batch: int, fix: _Fix, locator: Locator, flags:
     return placed
 
 
+def _fix_locator(
+    batch: ActionBatch,
+    peeked: PeekedLines | None,
+    fix: _Fix | None,
+) -> Locator | ToolResult | None:
+    """The locator ``fix`` names on ``peeked`` when its role matches the step's, or the failure
+    before anything is sent."""
+    if fix is None:
+        return None
+    target: Locator | None = batch.steps[fix.step].target
+    lines = None if peeked is None or peeked.partial else peeked.lines
+    locator: Locator | None = None if lines is None else locator_at(lines, fix.ref)
+    if locator is None or target is None or locator.role != target.role:
+        role: str = "none" if target is None else target.role
+        return fail(
+            f"the fix {fix.ref} is not an element of the role step {fix.step + 1} acts on ({role}) "
+            "on the page as it is: nothing was sent. Give the ref of that element, or do the rest "
+            "with browser_act."
+        )
+    return locator
+
+
+def _moved_text(current_url: str, expected_path: str, answer: str) -> str | None:
+    """What a batch that left the tab off ``expected_path`` failed with, or ``None`` when it
+    stayed."""
+    actual: str = path_of(current_url)
+    if actual == expected_path:
+        return None
+    return f"the tab is at {actual}, not {expected_path} as the batch leaves it.\n\n{answer}"
+
+
+def _unhealed_result(action: SiteAction, batch: int, reason: str, answer: str) -> ToolResult:
+    """The result when a fixed batch went through and its healed version could not be written."""
+    return mark_untrusted(
+        fail(
+            f"The replay of {action.site}/{action.name} stopped after batch {batch + 1}: "
+            f"{reason}, and the batches after it were not replayed. Do the rest with browser_act "
+            f"if the owner's task needs it.\n\n{answer}"
+        )
+    )
+
+
+def _replayed_result(
+    action: SiteAction,
+    start: int,
+    seconds: float,
+    written: SiteAction | None,
+    last: str,
+) -> ToolResult:
+    """The result of a replay whose batches from ``start`` on all went through."""
+    healed_line: str = _written_line(action, written)
+    return mark_untrusted(
+        ok(
+            f"Replayed {action.site}/{action.name} v{action.version}: batches {start + 1} to "
+            f"{len(action.batches)} went through in {seconds:.1f} s.{healed_line} "
+            f"The page now:\n\n{last}"
+        )
+    )
+
+
+async def _resolve_batch(
+    replay: _Replay,
+    batch: int,
+    peeked: PeekedLines | None,
+    fix: _Fix | None,
+    written: SiteAction | None,
+) -> tuple[str | None, ...] | ToolResult:
+    """The refs of batch ``batch``'s elements on ``peeked``, reading the page once more when one is
+    missing, or the result that stops the replay before the batch."""
+    step_batch: ActionBatch = replay.action.batches[batch]
+    found: tuple[str | None, ...] | _Missed = _refs(step_batch, peeked, fix)
+    if not isinstance(found, _Missed):
+        return found
+    # The page may still have been drawing: read once more, as a model would, then stop.
+    again: NestedResult = await replay.nested.call(_SNAPSHOT, {})
+    if again.is_error:
+        return await _stopped_by(replay, again.refused, again.text, batch, written)
+    found = _refs(step_batch, replay.ctx.browser.peek_lines(replay.ctx.thread_id), fix)
+    if isinstance(found, _Missed):
+        return await _missed(replay, batch, found, again.text)
+    return found
+
+
+async def _send_batch(
+    replay: _Replay,
+    batch: int,
+    refs: tuple[str | None, ...],
+    written: SiteAction | None,
+) -> NestedResult | ToolResult:
+    """Send batch ``batch`` as a nested ``browser_act`` and check that every step went through on
+    the recorded path."""
+    step_batch: ActionBatch = replay.action.batches[batch]
+    result: NestedResult = await _act(replay, batch, refs)
+    if not replay_went_through(result, len(step_batch.steps)):
+        return await _stopped_by(replay, result.refused, result.text, batch, written)
+    now: str = replay.ctx.browser.current_url(replay.ctx.thread_id) or ""
+    moved: str | None = _moved_text(now, step_batch.url_path, result.text)
+    if moved is not None:
+        return await _stopped_by(replay, False, moved, batch, written)
+    return result
+
+
+async def _heal_batch(
+    replay: _Replay,
+    batch: int,
+    fix: _Fix | None,
+    locator: Locator | None,
+    result: NestedResult,
+    written: SiteAction | None,
+) -> SiteAction | ToolResult | None:
+    """Write the healed version when ``fix`` mended batch ``batch``, keeping ``written`` when the
+    batch had no fix, or return the failure when the healed version could not be written."""
+    if fix is None or locator is None:
+        return written
+    healing: SiteAction | str = await _heal(replay, batch, fix, locator, result.flags)
+    if isinstance(healing, str):
+        # The batch went; the batches after it wait, as the action was not mended.
+        seconds: float = time.monotonic() - replay.started
+        await _audit(replay.action, replay.ctx.run_id, "failed", batch + 1, seconds, healing)
+        return _unhealed_result(replay.action, batch, healing, result.text)
+    return healing
+
+
+async def _replay_batch(
+    replay: _Replay,
+    batch: int,
+    fix: _Fix | None,
+    written: SiteAction | None,
+) -> tuple[str, SiteAction | None] | ToolResult:
+    """Run batch ``batch`` of ``replay``, healing it when ``fix`` is given; return the page text
+    and the healed version so far, or the result that stopped the replay."""
+    peeked: PeekedLines | None = replay.ctx.browser.peek_lines(replay.ctx.thread_id)
+    locator = _fix_locator(replay.action.batches[batch], peeked, fix)
+    if isinstance(locator, ToolResult):
+        return locator
+    found = await _resolve_batch(replay, batch, peeked, fix, written)
+    if isinstance(found, ToolResult):
+        return found
+    sent = await _send_batch(replay, batch, found, written)
+    if isinstance(sent, ToolResult):
+        return sent
+    healed_version = await _heal_batch(replay, batch, fix, locator, sent, written)
+    if isinstance(healed_version, ToolResult):
+        return healed_version
+    return sent.text, healed_version
+
+
 async def _replay(replay: _Replay, start: int, fix: _Fix | None, page: str) -> ToolResult:
     """Batches ``start`` on of the action, each a nested ``browser_act``; ``fix`` stands for its step of batch
     ``start``."""
     action: SiteAction = replay.action
-    ctx: ToolContext = replay.ctx
     last: str = page
     written: SiteAction | None = None
     for batch in range(start, len(action.batches)):
         own_fix: _Fix | None = fix if batch == start else None
-        peeked: PeekedLines | None = ctx.browser.peek_lines(ctx.thread_id)
-        locator: Locator | None = None
-        if own_fix is not None:
-            target: Locator | None = action.batches[batch].steps[own_fix.step].target
-            locator = None if peeked is None or peeked.partial else locator_at(peeked.lines, own_fix.ref)
-            if locator is None or target is None or locator.role != target.role:
-                return fail(
-                    f"the fix {own_fix.ref} is not an element of the role step {own_fix.step + 1} acts on "
-                    f"({'none' if target is None else target.role}) on the page as it is: nothing was sent. Give "
-                    "the ref of that element, or do the rest with browser_act."
-                )
-        found: tuple[str | None, ...] | _Missed = _refs(action.batches[batch], peeked, own_fix)
-        if isinstance(found, _Missed):
-            # The page may still have been drawing: read once more, as a model would, then stop.
-            again: NestedResult = await replay.nested.call(_SNAPSHOT, {})
-            if again.is_error:
-                return await _stopped_by(replay, again.refused, again.text, batch, written)
-            last = again.text
-            found = _refs(action.batches[batch], ctx.browser.peek_lines(ctx.thread_id), own_fix)
-            if isinstance(found, _Missed):
-                return await _missed(replay, batch, found, last)
-        result: NestedResult = await _act(replay, batch, found)
-        if not replay_went_through(result, len(action.batches[batch].steps)):
-            return await _stopped_by(replay, result.refused, result.text, batch, written)
-        last = result.text
-        now: str = ctx.browser.current_url(ctx.thread_id) or ""
-        if path_of(now) != action.batches[batch].url_path:
-            moved: str = f"the tab is at {path_of(now)}, not {action.batches[batch].url_path} as the batch leaves it"
-            return await _stopped_by(replay, False, f"{moved}.\n\n{result.text}", batch, written)
-        if own_fix is not None and locator is not None:
-            healing: SiteAction | str = await _heal(replay, batch, own_fix, locator, result.flags)
-            if isinstance(healing, str):
-                # The batch went; the batches after it wait, as the action was not mended.
-                await _audit(action, ctx.run_id, "failed", batch + 1, time.monotonic() - replay.started, healing)
-                return mark_untrusted(
-                    fail(
-                        f"The replay of {action.site}/{action.name} stopped after batch {batch + 1}: {healing}, and "
-                        "the batches after it were not replayed. Do the rest with browser_act if the owner's task "
-                        f"needs it.\n\n{result.text}"
-                    )
-                )
-            written = healing
+        step_out = await _replay_batch(replay, batch, own_fix, written)
+        if isinstance(step_out, ToolResult):
+            return step_out
+        last, written = step_out
     seconds: float = time.monotonic() - replay.started
-    await _audit(written or action, ctx.run_id, "ran", 0, seconds, f"batches {start + 1} to {len(action.batches)}")
-    healed_line: str = _written_line(action, written)
-    return mark_untrusted(
-        ok(
-            f"Replayed {action.site}/{action.name} v{action.version}: batches {start + 1} to {len(action.batches)} "
-            f"went through in {seconds:.1f} s.{healed_line} The page now:\n\n{last}"
-        )
-    )
+    detail: str = f"batches {start + 1} to {len(action.batches)}"
+    await _audit(written or action, replay.ctx.run_id, "ran", 0, seconds, detail)
+    return _replayed_result(action, start, seconds, written, last)
 
 
 async def _start(args: RunArgs, ctx: ToolContext, nested: NestedCalls) -> ToolResult:

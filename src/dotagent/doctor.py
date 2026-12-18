@@ -23,9 +23,17 @@ from dotagent.agent.helpers import Roster, keyed_providers, roster_for, unavaila
 from dotagent.browser.attach import DebugEndpoint, read_debug_endpoint
 from dotagent.browser.channels import DEFAULT_CHANNEL, chrome_app, is_real_chrome, throwaway_channel
 from dotagent.browser.keychain import KeychainMode, read_keychain_mode
-from dotagent.browser.profile_lock import profile_holder_pid, started_by_dot
+from dotagent.browser.profile_lock import PS_TIMEOUT_S, profile_holder_pid, started_by_dot
 from dotagent.browser.profiles import profile_dir
-from dotagent.claude_code.versions import CLAUDE_VERSIONS, VersionVerdict, claude_version, parse_version, verdict_of
+from dotagent.claude_code.versions import (
+    CLAUDE_VERSIONS,
+    VERSION_TIMEOUT_S,
+    VersionVerdict,
+    claude_version,
+    parse_version,
+    verdict_of,
+)
+from dotagent.codemode.sandbox import PROBE_TIMEOUT_S as CODE_MODE_PROBE_TIMEOUT_S
 from dotagent.codemode.sandbox import Probe, code_mode_ready
 from dotagent.config import (
     AntigravityConfig,
@@ -82,7 +90,7 @@ from dotagent.phone.ports import phone_ports
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
 from dotagent.scheduler.timing import resolve_zone
-from dotagent.secrets import resolve_secret
+from dotagent.secrets import KEYCHAIN_TIMEOUT_S, resolve_secret
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.office import (
     CLOUD_STORAGE,
@@ -104,6 +112,8 @@ from dotagent.web.search import AnthropicRung, SearchChoice, search_ladder, sear
 from dotagent.web.types import SearchHit
 
 _PROBE_TIMEOUT_S: float = 5.0
+# Playwright's own default for a browser launch, named here so the full check's bound can hold it (item 3402).
+_BROWSER_LAUNCH_TIMEOUT_S: float = 30.0
 _XCODE_SELECT: str = "/usr/bin/xcode-select"
 _ERROR_CHARS: int = 300
 _PROBLEMS_SHOWN: int = 3
@@ -618,7 +628,9 @@ async def _check_browser_launch(config: AppConfig) -> CheckResult:
                     "not checked, so that no process of your Chrome starts; install Playwright's Chromium to check "
                     "it: uv run playwright install chromium",
                 )
-            browser = await playwright.chromium.launch(channel=channel, headless=True)
+            browser = await playwright.chromium.launch(
+                channel=channel, headless=True, timeout=_BROWSER_LAUNCH_TIMEOUT_S * 1000
+            )
             version: str = browser.version
             await browser.close()
     except PlaywrightError as exc:
@@ -1123,6 +1135,50 @@ async def run_checks(config: AppConfig) -> list[CheckResult]:
     machine: list[CheckResult] = await _machine_checks(config)
     launch: CheckResult = await _check_browser_launch(config)
     return [*machine, launch, *await _service_checks(config)]
+
+
+def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
+    """Every row of :func:`run_checks` that waits on something outside this process, with the time it may
+    take (item 3413): the check's own limit where it has one, else one probe's time as its allowance, as
+    item 3402 counted the provider rows. Rows that run one after another are each named; the MCP rows'
+    secret reads are gathered, so the Keychain's limit counts once for them, at its maximum. Rows that
+    only read this Mac (the updates rows read the daemon's state file and ask no registry) are not here.
+    A new waiting row belongs in this tuple, and the guard test names every awaited step of the run."""
+    # Loaded by the check that reads it, as the desktop's other modules are (item 1270).
+    from dotagent.desktop import cua
+
+    served_lists: int = 4 + len(config.providers.custom)
+    model_rows: int = 1 + len(config.models.helpers) + len(config.models.standby)
+    # The service checks read their keys one after another: the six providers', the judge's and each custom
+    # provider's that names a key variable; each read may wait the Keychain's whole limit.
+    key_reads: int = 7 + sum(1 for custom in config.providers.custom.values() if custom.api_key_env != "")
+    return (
+        ("code mode probe", CODE_MODE_PROBE_TIMEOUT_S),
+        # find_binary verifies the signature, reads its report and asks the manifest: three calls in turn,
+        # each with the driver's check limit.
+        ("desktop driver check", 3 * cua.CHECK_TIMEOUT_S),
+        # started_by_dot asks ps for the holder's parent and then its command: two calls in turn.
+        ("browser profile", 2 * PS_TIMEOUT_S),
+        ("mcp login shell", config.shell.login_env_timeout_s),
+        ("mcp secrets", KEYCHAIN_TIMEOUT_S),
+        ("browser launch", _BROWSER_LAUNCH_TIMEOUT_S),
+        *(("keychain key reads", KEYCHAIN_TIMEOUT_S) for _ in range(key_reads)),
+        ("ollama server", _PROBE_TIMEOUT_S),
+        *(("served list", _PROBE_TIMEOUT_S) for _ in range(served_lists)),
+        ("anthropic api", _PROBE_TIMEOUT_S),
+        ("opencode go api", _PROBE_TIMEOUT_S),
+        ("openrouter api", _PROBE_TIMEOUT_S),
+        ("claude code version", VERSION_TIMEOUT_S),
+        ("memory", _PROBE_TIMEOUT_S),
+        *(("model row", _PROBE_TIMEOUT_S) for _ in range(model_rows)),
+    )
+
+
+def full_check_timeout_s(config: AppConfig) -> float:
+    """How long one full check may take when the phone asks for it (item 3402): the waiting rows' own
+    limits added up (:func:`_waiting_limits`), not a new number, so a check in which every row stays
+    within its own limit is never answered ``timed_out`` (item 3413)."""
+    return sum(limit for _name, limit in _waiting_limits(config))
 
 
 async def run_quick_checks(config: AppConfig) -> list[CheckResult]:

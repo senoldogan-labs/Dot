@@ -1389,3 +1389,10 @@ max_minutes = 15
 auto = true
 time = "04:30"
 skip = []
+
+[image_generation]
+# Making pictures (docs/image-generation.md, items 1969 and 3259): whether runs are offered the generate_image tool,
+# which draws a picture (SVG or HTML, drawn by Dot's browser) or makes a photo on the GOOGLE_API_KEY already saved.
+# Off by default: no run is offered the tool and no prompt names it, until you set enabled = true here (read when the
+# daemon starts). Pictures already made still show in the chat and on the phone either way.
+enabled = false

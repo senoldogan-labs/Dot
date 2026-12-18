@@ -106,6 +106,7 @@ _FAMILIES: dict[str, str] = {
     "prune": "dotagent.cli_prune",
     "backup-now": "dotagent.cli_backup",
     "backup-list": "dotagent.cli_backup",
+    "fresh-start": "dotagent.cli_fresh_start",
     "scope-list": "dotagent.cli_scope",
     "scope-add": "dotagent.cli_scope",
     "scope-remove": "dotagent.cli_scope",
@@ -542,11 +543,18 @@ def _add_review_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
 
 
 def _add_backup_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``backup``: make or list the copies of Dot's database."""
+    """``backup`` and ``fresh-start``: make or list the copies of Dot's database, or start over (item 3249: its plan,
+    ``--yes`` and ``--undo``)."""
     backup = commands.add_parser("backup", help="the copies of Dot's database: make one now, or list them")
     backup_commands = backup.add_subparsers(dest="backup_action", required=True)
     backup_commands.add_parser("now", help="copy the database now into [store] backup_dir and thin the older copies")
     backup_commands.add_parser("list", help="list the copies kept, newest first")
+    fresh_start = commands.add_parser("fresh-start", help="start over: back the whole Dot home up beside itself, "
+        "then reset chats, memory and learned state, keeping keys, accounts, pairings and settings "
+        "(the daemon must be stopped)")  # fmt: skip
+    fresh_start.add_argument("--yes", action="store_true", help="do it (without it, only print the plan)")
+    fresh_start.add_argument("--undo", default=None, metavar="BACKUP",
+                             help="put a fresh-start backup back in place of the home")  # fmt: skip
 
 
 def _add_scope_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

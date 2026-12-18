@@ -80,7 +80,7 @@ from dotagent.server.chatcontext import ChatContext, chat_context
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import local_hosts
 from dotagent.server.routine_results import routine_results, usage_results
-from dotagent.server.sending import send_once
+from dotagent.server.sending import accepted_send_error, send_once
 from dotagent.server.stop_events import stop_channel
 from dotagent.server.stream import (
     UNREAD_BY_PAGES,
@@ -143,6 +143,7 @@ from dotagent.store.models import (
     RunRecord,
     ScheduleOptions,
     ScheduleRecord,
+    SentClaim,
     TeamRecord,
     ThreadRecord,
     chat_team,
@@ -354,6 +355,17 @@ async def _make_loop(
         )
 
 
+async def _after_run_admission(ctx: ServerContext, run: RunRecord, request: StartRunRequest) -> None:
+    stage = "auto"
+    try:
+        await _keep_auto(ctx, run, request.mode)
+        if request.retry_of is not None:
+            stage = "retry_event"
+            await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
+    except Exception as error:  # noqa: BLE001 - report the accepted id for any later write failure.
+        raise accepted_send_error("run", run.id, stage, error) from None
+
+
 async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: asyncio.Lock) -> RunRecord:
     """Start a run; with ``loop`` it also makes a loop of its chat (items 400 and 2071)."""
     store: Store = ctx.runtime.store
@@ -376,10 +388,10 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
     # The moment the message came in, for the cards it answers, and whether this sending started it: a message sent
     # again with its key started nothing and answers nothing new (items 2683 and 2697). Taken before the send.
     sent_at: float = time.time()
-    placed: bool = False
+    started: RunRecord | None = None
 
-    async def start() -> str:
-        nonlocal placed
+    async def start(claim: SentClaim | None) -> str:
+        nonlocal started
         if request.loop is not None:
             # The loop's schedule is asked of the scheduler before the run starts: what it would refuse (a rhythm a
             # loop cannot keep, a gap under min_interval_s, no room for one more) starts nothing.
@@ -402,6 +414,7 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 files,
                 picks,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
         elif request.agent_id is not None:
             agent: AgentRecord = await store.get_agent(request.agent_id)
@@ -420,6 +433,7 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 files,
                 picks,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
         else:
             run = await ctx.manager.start_picked(
@@ -439,18 +453,17 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 owner_words=message_words(request.goal, request.source),
                 proof=proof,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
-        placed = True
-        await _keep_auto(ctx, run, request.mode)
-        if request.retry_of is not None:
-            await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
+        started = run
         return run.id
 
     run_id: str = await send_once(store, "run", request.key, start)
     # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
     # retry start the message twice (item 2697). Only a source a person typed closes one: a code review's own run,
     # whose goal is the diff, or a spoken request answers no card (item 2697).
-    if placed:
+    if started is not None:
+        await _after_run_admission(ctx, started, request)
         await close_answered_cards(ctx.manager, request.thread_id, request.goal, sent_at, request.source)
     if request.loop is not None:
         await _make_loop(ctx, making_loops, run_id, request.loop, request.goal)
@@ -581,7 +594,7 @@ async def _steer_run(ctx: ServerContext, run_id: str, request: SteerRequest) -> 
     sent_at: float = time.time()
     placed: bool = False
 
-    async def steer() -> str:
+    async def steer(_claim: SentClaim | None) -> str:
         nonlocal placed
         ctx.manager.steer(run_id, request.text, files)
         placed = True
@@ -648,6 +661,154 @@ async def _start_loop(
     """A loop of the chat of the run (:func:`_make_loop`), from ``/loop`` in the box of a run; the page sends the
     message itself as a follow-up at once."""
     return await _make_loop(ctx, making_loops, run_id, request.every, request.text)
+
+
+async def _restart_run(ctx: ServerContext, run_id: str, request: RestartRequest) -> RunRecord:
+    """Start the task of a run that ended again, on the model the owner picked (item 1889)."""
+    store: Store = ctx.runtime.store
+    parse_model_ref(request.model)
+    old: RunRecord = await store.get_run(run_id)
+    if old.finished_at is None:
+        raise InvalidValueError("the run is still at work; stop it before restarting it", {"run_id": run_id})
+    if classify_ending(old.status, old.result, old.end_reason) != "model_refused":
+        raise InvalidValueError(
+            "only a run whose model declined its task is restarted on another model; send a message instead",
+            {"run_id": run_id, "status": old.status},
+        )
+    if request.model == old.model:
+        raise InvalidValueError(
+            f"{old.model} declined this task; pick another model to restart it on",
+            {"run_id": run_id, "model": request.model},
+        )
+    source, owner_words = await _restart_origin(ctx, old)
+    # The task starts again as the old run was set: its approvals (a yolo run stays yolo and asks nothing new), its
+    # goal mode, and its reasoning level and speed as near as the new model offers them.
+    ref = parse_model_ref(request.model)
+    info: ModelInfo = await ctx.runtime.router.model_info(ref)
+    effort: Effort | None = None if old.effort is None else effective_effort(info.efforts, old.effort)
+    run: RunRecord = await ctx.manager.start_picked(
+        old.goal,
+        old.mode,
+        request.model,
+        old.thread_id,
+        source,
+        None,
+        effort,
+        old.speed if offers_fast_mode(ref) else "standard",
+        None,
+        old.approvals,
+        None if old.mode == "chat" else old.goal_mode,
+        (),
+        NO_PICKS,
+        # The task starts again with what the old run carried of the owner's words, never its goal as their
+        # message: a schedule's or a continuation's goal is not theirs (item 2611).
+        owner_words=owner_words,
+    )
+    await ctx.runtime.bus.emit(
+        run_id, RESTARTED_ON_MODEL_EVENT, {"model": request.model, "run_id": run.id, "chosen_by": "owner"}, True
+    )
+    log.info("run_restarted_on_model", run_id=run_id, new_run_id=run.id, model=request.model)
+    return run
+
+
+async def _run_stuck(ctx: ServerContext, run_id: str, request: StuckRequest) -> StuckView:
+    """Tell the owner once of a run that worked ``quiet_s`` seconds with no event (item 925)."""
+    store: Store = ctx.runtime.store
+    run: RunRecord = await store.get_run(run_id)
+    if run.status != "running":
+        return StuckView(told=False)
+    minutes: int = max(1, round(request.quiet_s / 60))
+    goal: str = " ".join(run.goal.split())[:120]
+    await tell_owner(
+        ctx.runtime.bus,
+        "A task makes no progress",
+        f"{minutes} min with no step: {goal}",
+        f"#/runs/{run.id}",
+        "system",
+        "",
+    )
+    log.warning("run_stuck_told", run_id=run.id, quiet_s=request.quiet_s)
+    return StuckView(told=True)
+
+
+async def _end_run_wait(ctx: ServerContext, run_id: str) -> RunDetail:
+    """End the run's ``wait_until`` at work and tell the model to go on (item 2754)."""
+    store: Store = ctx.runtime.store
+    await store.get_run(run_id)
+    if ctx.runtime.waits.end(run_id) == 0:
+        raise RunConflict("the run is not waiting on a condition", {"run_id": run_id})
+    log.info("run_wait_ended", run_id=run_id)
+    return await run_detail(ctx, run_id)
+
+
+async def _decide_approval(ctx: ServerContext, approval_id: str, request: DecisionRequest) -> ApprovalRecord:
+    """Decide an approval or answer a question, and remember a permit when asked."""
+    store: Store = ctx.runtime.store
+    if request.approve and (await store.get_approval(approval_id)).severity == SECRET_SEVERITY:
+        raise InvalidValueError(
+            "a card that asks for a secret is answered with the secret, at /approvals/{id}/secret",
+            {"approval_id": approval_id},
+        )
+    if not (request.approve and request.remember):
+        return await ctx.manager.decide(
+            approval_id, request.approve, request.by, request.note, request.proof, request.allow_payment
+        )
+    record: ApprovalRecord = await store.get_approval(approval_id)
+    found: tuple[str, str] | None = await _rememberable(ctx, record)
+    if found is None:
+        # A run that no longer works here (the daemon started again while its card stood): the yes is stored, for
+        # this step alone.
+        return await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
+    chat, kind = found
+    decided: ApprovalRecord = await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
+    # Kept once the yes is stored, so that no step goes on a yes that was not (the pre-push review of item 866).
+    if decided.status == "approved":
+        await store.add_chat_permit(chat, kind, approval_id)
+        log.info("chat_permit_given", approval_id=approval_id, run_id=record.run_id, tool=record.tool)
+    return decided
+
+
+async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str, str] | None:
+    """The chat and the kind a "don't ask again" of the card ``record`` holds for (item 866), the refusal of a card
+    that may never hold (a step never remembered, a chat of Dot's initiative), or ``None`` for one whose run no
+    longer works here."""
+    store: Store = ctx.runtime.store
+    refused = InvalidValueError("this card cannot hold for the rest of the chat", {"approval_id": record.id})
+    flags: object = record.args.get("flags")
+    listed: list[str] = [str(flag) for flag in flags] if isinstance(flags, list) else []
+    step_kind: str = str(record.args.get("kind") or "")
+    if record.status != "pending" or not may_remember(listed, record.severity, None, record.tool, step_kind):
+        raise refused
+    chat: str | None = ctx.manager.permit_chat(record.run_id)
+    kind: str | None = key_of_record(record.args, record.tool)
+    if chat is None or kind is None:
+        return None
+    if await store.opened_by(chat) == INITIATIVE_SOURCE:
+        raise refused
+    return chat, kind
+
+
+async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> ApprovalRecord:
+    """Hold the secret a run's card asks for and answer the card (item 857)."""
+    store: Store = ctx.runtime.store
+    record: ApprovalRecord = await store.get_approval(approval_id)
+    if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
+        raise InvalidValueError("no open card asks for a secret here", {"approval_id": approval_id})
+    answers: list[SecretAnswer] = card_answers(record.args, request.value, request.answers_by_name())
+    run: RunRecord = await store.get_run(record.run_id)
+    # Held before the card is answered, so that the run, woken by the answer, finds them; taken back when the card
+    # was answered otherwise meanwhile (two tabs, its deadline). All or none, in one write (item 2040).
+    saved: list[HeldSecret] = await asyncio.to_thread(save_secrets, run.thread_id, answers)
+    try:
+        answered: ApprovalRecord = await ctx.runtime.approvals.resolve(approval_id, True, UI_SOURCE, "", None)
+    except Exception:
+        # Whatever kept the card from being answered (another answer, a run deleted meanwhile), the secrets are
+        # not left held for the chat (the review of 2026-11-01).
+        values: dict[str, str] = {answer.name: answer.value for answer in answers}
+        await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
+        raise
+    log.info("secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers])
+    return answered
 
 
 def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
@@ -815,63 +976,15 @@ def _register_completion(router: APIRouter, store: Store) -> None:
         return await store.completion(query.weeks)
 
 
-def runs_router(ctx: ServerContext) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    # One change of the caps at a time: a second one waits for the first and finds what it did.
-    store: Store = ctx.runtime.store
-    _register_run_routes(router, ctx)
-
-    async def detail(run_id: str) -> RunDetail:
-        return await run_detail(ctx, run_id)
+def _register_run_control(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the routes that restart, resume, stop and steer a run, and end its wait."""
 
     @router.post("/runs/{run_id}/restart", status_code=201)
     async def restart_run(run_id: str, request: RestartRequest) -> RunRecord:
         """Start the task of a run that ended again, in its chat, on the model the owner picked (item 1889): the offer
         on the page of a run whose model declined it. The old run's ``restarted_on_model`` event records the pick as
         the owner's choice. A run still at work is refused."""
-        parse_model_ref(request.model)
-        old: RunRecord = await store.get_run(run_id)
-        if old.finished_at is None:
-            raise InvalidValueError("the run is still at work; stop it before restarting it", {"run_id": run_id})
-        if classify_ending(old.status, old.result, old.end_reason) != "model_refused":
-            raise InvalidValueError(
-                "only a run whose model declined its task is restarted on another model; send a message instead",
-                {"run_id": run_id, "status": old.status},
-            )
-        if request.model == old.model:
-            raise InvalidValueError(
-                f"{old.model} declined this task; pick another model to restart it on",
-                {"run_id": run_id, "model": request.model},
-            )
-        source, owner_words = await _restart_origin(ctx, old)
-        # The task starts again as the old run was set: its approvals (a yolo run stays yolo and asks nothing new), its
-        # goal mode, and its reasoning level and speed as near as the new model offers them.
-        ref = parse_model_ref(request.model)
-        info: ModelInfo = await ctx.runtime.router.model_info(ref)
-        effort: Effort | None = None if old.effort is None else effective_effort(info.efforts, old.effort)
-        run: RunRecord = await ctx.manager.start_picked(
-            old.goal,
-            old.mode,
-            request.model,
-            old.thread_id,
-            source,
-            None,
-            effort,
-            old.speed if offers_fast_mode(ref) else "standard",
-            None,
-            old.approvals,
-            None if old.mode == "chat" else old.goal_mode,
-            (),
-            NO_PICKS,
-            # The task starts again with what the old run carried of the owner's words, never its goal as their
-            # message: a schedule's or a continuation's goal is not theirs (item 2611).
-            owner_words=owner_words,
-        )
-        await ctx.runtime.bus.emit(
-            run_id, RESTARTED_ON_MODEL_EVENT, {"model": request.model, "run_id": run.id, "chosen_by": "owner"}, True
-        )
-        log.info("run_restarted_on_model", run_id=run_id, new_run_id=run.id, model=request.model)
-        return run
+        return await _restart_run(ctx, run_id, request)
 
     @router.post("/runs/{run_id}/resume", status_code=201)
     async def resume_run(run_id: str) -> RunRecord:
@@ -882,120 +995,110 @@ def runs_router(ctx: ServerContext) -> APIRouter:
     @router.post("/runs/{run_id}/cancel", status_code=202)
     async def cancel_run(run_id: str, http: Request) -> RunDetail:
         """Stop the run: one of the daemon at once, one of a dotx command once that command reads the ask."""
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         await ctx.manager.stop(run_id)
         await record_stopped(ctx.runtime.bus, [run_id], stop_channel(http))
-        return await detail(run_id)
+        return await run_detail(ctx, run_id)
 
     @router.post("/runs/{run_id}/stuck")
     async def run_stuck(run_id: str, request: StuckRequest) -> StuckView:
         """The watchdog saw the run work for ``quiet_s`` seconds with no event (item 925): the owner is told, once the
         watchdog asks, with the run's page to open; a run that no longer works is not told."""
-        run: RunRecord = await store.get_run(run_id)
-        if run.status != "running":
-            return StuckView(told=False)
-        minutes: int = max(1, round(request.quiet_s / 60))
-        goal: str = " ".join(run.goal.split())[:120]
-        await tell_owner(
-            ctx.runtime.bus,
-            "A task makes no progress",
-            f"{minutes} min with no step: {goal}",
-            f"#/runs/{run.id}",
-            "system",
-            "",
-        )
-        log.warning("run_stuck_told", run_id=run.id, quiet_s=request.quiet_s)
-        return StuckView(told=True)
+        return await _run_stuck(ctx, run_id, request)
 
     @router.get("/runs/{run_id}/screencast")
     async def run_screencast(run_id: str) -> StreamingResponse:
         """The page of the run's browser as Chrome paints it, one ``frame`` event per paint, while the run is active
         and this client reads (see ``stream.follow_screencast``)."""
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         return event_stream(follow_screencast(ctx, run_id))
 
     @router.post("/runs/{run_id}/takeover", status_code=202)
     async def take_over_run(run_id: str) -> RunDetail:
         """Hold the run at its next tool call and bring its tab to the front: the user uses the browser themselves
         until ``handback``."""
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         await ctx.manager.take_over(run_id, UI_SOURCE)
-        return await detail(run_id)
+        return await run_detail(ctx, run_id)
 
     @router.post("/runs/{run_id}/takeover/screen", status_code=202)
     async def take_over_run_on_screen(run_id: str, request: Request) -> RunDetail:
         """Hold the run at its next tool call for the owner to use its page from the screen that shows it (item 470):
         nothing comes to the front of the Mac, so a browser without a window is held too. Refused (409) while
         ``[browser] remote_input`` is off."""
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         via_reach_name: bool = request.headers.get("host", "").lower() not in local_hosts(ctx.port)
         await ctx.manager.take_over_on_screen(run_id, UI_SOURCE, via_reach_name)
-        return await detail(run_id)
+        return await run_detail(ctx, run_id)
 
     @router.post("/runs/{run_id}/input")
     async def send_run_input(run_id: str, batch: InputBatch) -> InputResult:
         """The owner's taps, scrolls and keys on the page of a run they hold (item 470): 409 when it is not held, has
         no page, a step of it is still going after a moment, or ``[browser] remote_input`` is off. Nothing of what is
         typed is kept."""
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         return await ctx.manager.send_input(run_id, batch)
 
     @router.post("/runs/{run_id}/handback", status_code=202)
     async def hand_back_run(run_id: str) -> RunDetail:
-        await store.get_run(run_id)
+        await ctx.runtime.store.get_run(run_id)
         await ctx.manager.hand_back(run_id, UI_SOURCE)
-        return await detail(run_id)
+        return await run_detail(ctx, run_id)
+
+
+def _register_run_activity(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the routes that end a wait and read activity, the away mark and lifecycle events."""
 
     @router.post("/runs/{run_id}/wait/end", status_code=202)
     async def end_run_wait(run_id: str) -> RunDetail:
         """End the run's ``wait_until`` at work (item 2754), the X on its "Waiting for a condition" row: the wait comes
         back as held, telling the model to treat the condition as met and go on; the run goes on. Refused (409) when no
         wait of the run is at work in this process."""
-        await store.get_run(run_id)
-        if ctx.runtime.waits.end(run_id) == 0:
-            raise RunConflict("the run is not waiting on a condition", {"run_id": run_id})
-        log.info("run_wait_ended", run_id=run_id)
-        return await detail(run_id)
+        return await _end_run_wait(ctx, run_id)
 
     @router.get("/activity")
     async def activity() -> ActivityView:
         """Everything in motion in one list: what waits for the user, what works now, what ended today."""
-        return await current_activity(store, ctx.manager)
+        return await current_activity(ctx.runtime.store, ctx.manager)
 
     @router.get("/away")
     async def away(query: Annotated[AwayQuery, Query()]) -> AwayView:
         """What Dot did on its own since ``since`` (items 466 and 1424), for the Home's "while you were away"."""
-        return await read_away(store, query.since, time.time())
+        return await read_away(ctx.runtime.store, query.since, time.time())
 
     @router.get("/away/read")
     async def away_read() -> AwayRead:
         """When the owner last marked "while you were away" read, on any device (item 1356)."""
-        return AwayRead(read_at=await read_mark(store))
+        return AwayRead(read_at=await read_mark(ctx.runtime.store))
 
     @router.post("/away/read")
     async def away_mark(body: AwayMark) -> AwayRead:
         """Mark "while you were away" read up to ``until``, for every device (item 1356); never back, never past now."""
-        return AwayRead(read_at=await mark_read(store, body.until, time.time()))
+        return AwayRead(read_at=await mark_read(ctx.runtime.store, body.until, time.time()))
 
     @router.get("/activity/count")
     async def activity_numbers() -> ActivityCount:
         """The two numbers of the sidebar's sections and the state they add up to, for the menu bar item of the desktop
         shell, which asks every second."""
-        return await activity_count(store, ctx.manager)
+        return await activity_count(ctx.runtime.store, ctx.manager)
 
     @router.get("/stream")
     async def lifecycle_stream() -> StreamingResponse:
         return event_stream(follow_lifecycle(ctx.runtime.bus, ctx.stopping))
 
+
+def _register_run_approvals(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the routes that list approvals and answer or decide them."""
+
     @router.get("/approvals")
     async def list_approvals(query: Annotated[ApprovalsQuery, Query()]) -> list[ApprovalRecord]:
-        return await store.list_approvals(query.status, query.limit)
+        return await ctx.runtime.store.list_approvals(query.status, query.limit)
 
     @router.get("/approvals/{approval_id}")
     async def get_approval(approval_id: str) -> ApprovalRecord:
         """One approval, as it is stored: how it was decided, which the terminal of a ``dotx run`` whose run the daemon
         drives says when it was decided without it."""
-        return await store.get_approval(approval_id)
+        return await ctx.runtime.store.get_approval(approval_id)
 
     @router.post("/approvals/{approval_id}/decision")
     async def decide_approval(approval_id: str, request: DecisionRequest) -> ApprovalRecord:
@@ -1003,71 +1106,21 @@ def runs_router(ctx: ServerContext) -> APIRouter:
         thread (see ``RunManager.decide``). A card that asks for a secret (item 857) is answered with its value through
         its own route alone: here it may only be skipped, as a yes with no value would tell the run one was given.
         ``by`` is who decided: the pages, or the terminal of a ``dotx run`` that handed its run to the daemon."""
-        if request.approve and (await store.get_approval(approval_id)).severity == SECRET_SEVERITY:
-            raise InvalidValueError(
-                "a card that asks for a secret is answered with the secret, at /approvals/{id}/secret",
-                {"approval_id": approval_id},
-            )
-        if not (request.approve and request.remember):
-            return await ctx.manager.decide(
-                approval_id, request.approve, request.by, request.note, request.proof, request.allow_payment
-            )
-        record: ApprovalRecord = await store.get_approval(approval_id)
-        found: tuple[str, str] | None = await _rememberable(record)
-        if found is None:
-            # A run that no longer works here (the daemon started again while its card stood): the yes is stored, for
-            # this step alone.
-            return await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
-        chat, kind = found
-        decided: ApprovalRecord = await ctx.manager.decide(approval_id, True, request.by, request.note, request.proof)
-        # Kept once the yes is stored, so that no step goes on a yes that was not (the pre-push review of item 866).
-        if decided.status == "approved":
-            await store.add_chat_permit(chat, kind, approval_id)
-            log.info("chat_permit_given", approval_id=approval_id, run_id=record.run_id, tool=record.tool)
-        return decided
-
-    async def _rememberable(record: ApprovalRecord) -> tuple[str, str] | None:
-        """The chat and the kind a "don't ask again" of the card ``record`` holds for (item 866), the refusal of a
-        card that may never hold (a step never remembered, a chat of Dot's initiative), or ``None`` for one whose run
-        no longer works here."""
-        refused = InvalidValueError("this card cannot hold for the rest of the chat", {"approval_id": record.id})
-        flags: object = record.args.get("flags")
-        listed: list[str] = [str(flag) for flag in flags] if isinstance(flags, list) else []
-        step_kind: str = str(record.args.get("kind") or "")
-        if record.status != "pending" or not may_remember(listed, record.severity, None, record.tool, step_kind):
-            raise refused
-        chat: str | None = ctx.manager.permit_chat(record.run_id)
-        kind: str | None = key_of_record(record.args, record.tool)
-        if chat is None or kind is None:
-            return None
-        if await store.opened_by(chat) == INITIATIVE_SOURCE:
-            raise refused
-        return chat, kind
+        return await _decide_approval(ctx, approval_id, request)
 
     @router.post("/approvals/{approval_id}/secret")
     async def give_secret(approval_id: str, request: SecretRequest) -> ApprovalRecord:
         """Give the secret a run's card asks for (item 857): held for the run's chat, under the name the card names,
         for its commands, 24 hours; the card is then answered with no note, and nothing records the value. A card
         that is no secret's, or no longer open, is refused before anything is held."""
-        record: ApprovalRecord = await store.get_approval(approval_id)
-        if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
-            raise InvalidValueError("no open card asks for a secret here", {"approval_id": approval_id})
-        answers: list[SecretAnswer] = card_answers(record.args, request.value, request.answers_by_name())
-        run: RunRecord = await store.get_run(record.run_id)
-        # Held before the card is answered, so that the run, woken by the answer, finds them; taken back when the card
-        # was answered otherwise meanwhile (two tabs, its deadline). All or none, in one write (item 2040).
-        saved: list[HeldSecret] = await asyncio.to_thread(save_secrets, run.thread_id, answers)
-        try:
-            answered: ApprovalRecord = await ctx.runtime.approvals.resolve(approval_id, True, UI_SOURCE, "", None)
-        except Exception:
-            # Whatever kept the card from being answered (another answer, a run deleted meanwhile), the secrets are
-            # not left held for the chat (the review of 2026-11-01).
-            values: dict[str, str] = {answer.name: answer.value for answer in answers}
-            await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
-            raise
-        log.info(
-            "secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers]
-        )
-        return answered
+        return await _give_secret(ctx, approval_id, request)
 
+
+def runs_router(ctx: ServerContext) -> APIRouter:
+    """The routes for runs, their events and the approvals they wait for."""
+    router: APIRouter = APIRouter(prefix="/api")
+    _register_run_routes(router, ctx)
+    _register_run_control(router, ctx)
+    _register_run_activity(router, ctx)
+    _register_run_approvals(router, ctx)
     return router
