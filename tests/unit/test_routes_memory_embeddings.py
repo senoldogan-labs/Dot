@@ -96,5 +96,8 @@ async def test_memory_embeddings_route_refuses_without_phone_access(
         refused_put = client.put("/api/memories/embeddings", headers=phone, json={"embed_enabled": True})
         for response in (refused_get, refused_put):
             assert response.status_code == 403
-            assert response.json() == {"message": "a phone cannot use this route: do it on your Mac", "context": {}}
+            body = response.json()
+            assert body["message"] == "a phone cannot use this route: do it on your Mac"
+            assert body["code"] == "mac_only" and body["where"] == "your Mac"
+            assert body["context"] == {"phone": True, "code": "mac_only", "where": "your Mac"}
         assert client.get("/api/memories/embeddings", headers=mac_headers).status_code == 200
