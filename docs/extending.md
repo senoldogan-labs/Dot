@@ -1019,7 +1019,8 @@ What is read, from each app's own layout:
   ([Where things live on disk](https://docs.openclaw.ai/help/faq/where-things-live-on-disk),
   [Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)). Skills are `~/.openclaw/skills`,
   `<workspace>/skills` and `skills.load.extraDirs` when those directories are inside the home. Notes are the
-  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent), `memory/*.md`, `USER.md`,
+  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent, named as it is spelled
+  on disk), `memory/*.md`, `USER.md`,
   `SOUL.md`, `AGENTS.md` and `IDENTITY.md`. A state folder moved with `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH` or
   `--profile` is not read, nor the skills of `~/.agents/skills` that other apps share.
 - **Hermes.** `~/.hermes/config.yaml` holds `mcp_servers` (`command`, `args` and `env`, or `url` and `headers`;

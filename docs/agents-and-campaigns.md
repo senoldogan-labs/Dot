@@ -615,11 +615,10 @@ the look for work. A try starts as untrusted as the run that gave it, and answer
 does. A run of a `dotx` command's own process cannot hand out orders (its runs end with the process); the daemon can, a
 `dotx run` it was handed too (item 1203).
 
-The **Work orders** part of the Bots page lists them read only, under the active objectives: a badge with where the
-order stands, its title, its bot, tries, age, due time, the last note and a link to its newest task. `GET
-/api/work-orders` gives them (the open ones first, each with its bot's name and the title of its objective) and `GET
-/api/objectives` the objectives. An active objective with no line of progress yet says its next step; the objectives done
-or let go stand last, under "Finished objectives", each with its state (item 2009). A bot's page and the phone's bot profile have no Work section (item 2734): the Orders part is where the orders and objectives are read, and the hand-offs of the day are under the "…" of the Bots page.
+The **Work orders** part of the Bots page lists them read only: a badge with where the order stands, its title, its
+bot, tries, age, due time, the last note and a link to its newest task. `GET /api/work-orders` gives them (the open
+ones first, each with its bot's name). A bot's page and the phone's bot profile have no Work section (item 2734): the
+Orders part is where the orders are read, and the hand-offs of the day are under the "…" of the Bots page.
 
 ### The manager review
 
