@@ -5925,6 +5925,17 @@
         }
       }
     },
+    "Delete this watcher?": {
+      "comment": "Watchers: confirm a delete",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu izleyici silinsin mi?"
+          }
+        }
+      }
+    },
     "Deleted": {
       "comment": "Change sheet subtitle: the file is gone",
       "localizations": {
@@ -26921,6 +26932,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” artık yalnızca bir şey değişince çalışacak."
+          }
+        }
+      }
+    },
+    "“%@” will not look again.": {
+      "comment": "Watchers: what a delete does; the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” bir daha bakmayacak."
           }
         }
       }

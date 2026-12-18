@@ -171,7 +171,8 @@ struct InitiativePage: View {
 
 /// The watchers (item 571, the web's `watcherspanel.js`): what Dot keeps an eye on for the owner (new mail, an event
 /// about to start, GitHub notifications), how each one's looks go, and its switch. One is added, changed (item 3443,
-/// `WatcherFormSheet`) here; its name opens the form, as a schedule's does. Deleting one is slice 3 of item 3443.
+/// `WatcherFormSheet`) and deleted after a confirmation here; its name opens the form, as a schedule's does, and its
+/// menu edits or deletes it.
 struct WatchersPage: View {
     let actions: ActivityActions
     @Environment(AppModel.self) private var model: AppModel
@@ -181,6 +182,7 @@ struct WatchersPage: View {
     @State private var busy: Set<String> = []
     @State private var creating: Bool = false
     @State private var editing: WatcherView?
+    @State private var deleting: WatcherView?
 
     var body: some View {
         SettingsScroll(title: String(localized: "Watchers", comment: "Activity: what Dot keeps an eye on for the owner")) {
@@ -205,6 +207,14 @@ struct WatchersPage: View {
                 Button(String(localized: "New watcher", comment: "Title of the new watcher sheet"), systemImage: "plus") { creating = true }
                     .accessibilityIdentifier("watchers.new")
             }
+        }
+        .confirmationDialog(
+            String(localized: "Delete this watcher?", comment: "Watchers: confirm a delete"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible, presenting: deleting
+        ) { watcher in
+            Button(String(localized: "Delete", comment: "Schedule menu: delete"), role: .destructive) { Task { await delete(watcher) } }
+        } message: { watcher in
+            Text(String(localized: "“\(watcher.name)” will not look again.", comment: "Watchers: what a delete does; the argument is its name"))
         }
         .sheet(isPresented: $creating) {
             WatcherFormSheet(watcher: nil) { request in
@@ -259,6 +269,16 @@ struct WatchersPage: View {
                     .fixedSize()
                     .accessibilityLabel(String(localized: "\(watcher.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
                     .disabled(busy.contains(watcher.id))
+                Menu {
+                    Button(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") { editing = watcher }
+                    Button(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash", role: .destructive) { deleting = watcher }
+                        .accessibilityIdentifier("watchers.delete")
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
+                }
+                .accessibilityLabel(String(localized: "Actions", comment: "VoiceOver: a row's menu of actions"))
+                .accessibilityIdentifier("watchers.actions")
+                .disabled(busy.contains(watcher.id))
             }
             .padding(.leading, Space.groupedGutter).padding(.trailing, Space.xs).padding(.top, Space.s)
             .frame(minHeight: Metric.rowWithDescription)
@@ -290,6 +310,17 @@ struct WatchersPage: View {
         if var all = state.value, let index = all.firstIndex(where: { $0.id == saved.id }) {
             all[index] = saved
             state = .loaded(all)
+        }
+    }
+
+    private func delete(_ watcher: WatcherView) async {
+        busy.insert(watcher.id)
+        defer { busy.remove(watcher.id) }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.deleteWatcher(watcher.id) }) {
+        case .success:
+            state = .loaded((state.value ?? []).filter { $0.id != watcher.id })
+            problem = nil
+        case .failure(let box): problem = box.failure
         }
     }
 

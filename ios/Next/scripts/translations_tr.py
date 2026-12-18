@@ -1967,6 +1967,8 @@ TR.update(
         "Clear": "Temizle",
         "Ask Dot in a chat to do something every morning.": "Dot'tan bir sohbette her sabah bir şey yapmasını iste.",
         "Delete this schedule?": "Bu zamanlanmış görev silinsin mi?",
+        "Delete this watcher?": "Bu izleyici silinsin mi?",
+        "“%@” will not look again.": "“%@” bir daha bakmayacak.",
         "“%@” will not run again. Tasks it started earlier stay in the history.": "“%@” bir daha çalışmayacak. Daha önce başlattığı görevler geçmişte kalır.",
         "Opens the edit": "Düzenlemeyi açar",
         "%@ on": "%@ açık",

@@ -79,7 +79,7 @@ check "Morning brief: switched off, its time kept" /api/brief 'd["enabled"] is F
 check "Evening check-in: switched on" /api/checkin 'd["enabled"] is True'
 check "On its own: on, Downloads let go, the passport on the list" /api/initiative \
     'd["enabled"] is True and {t["title"]: t["status"] for t in d["todos"]}.get("Tidy the Downloads folder") == "dropped" and {t["title"]: t["status"] for t in d["todos"]}.get("Renew the passport") == "open"'
-check "Watchers: Landlord off, its choices kept, the other on" /api/watchers \
+check "Watchers: Landlord off, its choices kept, the other on, the added one edited then deleted" /api/watchers \
     '[(w["name"], w["enabled"], w["words"]) for w in d] == [("Reviews asked of me", True, ""), ("Landlord", False, "my landlord, the rent, the lease")]'
 check "While you were away: marked read" /api/away/read 'd["read_at"] > 1000'
 exit $fail
