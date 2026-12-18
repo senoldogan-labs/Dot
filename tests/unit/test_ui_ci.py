@@ -317,23 +317,13 @@ def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
             assert "self-hosted" not in str(job.get("runs-on")), name
 
 
-def test_mains_macos_part_of_the_gate_runs_on_a_runner_only_main_asks_for() -> None:
-    """Item 3410: on 2026-12-17 main's macOS part of the gate waited for hours on GitHub's macOS runners behind the pull
-    requests' iPhone jobs, so main had no verdict and merges stopped. It now asks for a runner only main's runs ask for
-    and never runs for a pull request."""
-    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))
-    smoke = gate["jobs"]["smoke"]
-    assert "github.event_name != 'pull_request'" in smoke["if"]
-    assert smoke["runs-on"] == (
-        '${{ github.ref == \'refs/heads/main\' && fromJSON(\'["self-hosted", "macOS", "ARM64", "dot-mac-main"]\')'
-        " || 'macos-latest' }}"
-    )
-    for name, job in gate["jobs"].items():
-        if name != "smoke":
-            assert "dot-mac" not in str(job.get("runs-on")), name
+def test_no_workflow_asks_for_the_main_runner_while_its_eval_check_fails_there() -> None:
+    """Item 3410: main's macOS part of the gate failed `dotx eval check` on Dot's own Mac (run 50166701110) while it
+    passes on GitHub's runner, so no job asks for `dot-mac-main` until that is understood."""
     for workflow in _WORKFLOWS.glob("*.yml"):
-        if workflow.name != "gate.yml":
-            assert "dot-mac-main" not in workflow.read_text(encoding="utf-8"), workflow.name
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs", {})
+        for name, job in jobs.items():
+            assert "dot-mac-main" not in str(job.get("runs-on")), f"{workflow.name}: {name}"
 
 
 def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_stopped() -> None:
