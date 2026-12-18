@@ -975,6 +975,7 @@ TR: dict[str, str] = {
     "Lesson 2 of 5: proposals go down, sizes come up.": "Ders 2/5: öneriler aşağı iner, boyutlar yukarı çıkar.",
     "Light": "Açık",
     "Link copied": "Bağlantı kopyalandı",
+    "This link is for another Mac, not the one this phone is paired with.": "Bu bağlantı, bu telefonun eşlendiği Mac'e değil, başka bir Mac'e ait.",
     "List rows": "Liste satırları",
     "List rows · regular": "Liste satırları · normal",
     "Loading": "Yükleniyor",

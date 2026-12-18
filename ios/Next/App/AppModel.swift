@@ -134,11 +134,13 @@ final class AppModel {
     var phoneQuestion: PhoneAsked?
     @ObservationIgnored private var push: PhonePush?
     var requestedRun: String?
-    /// Whether `requestedRun` came from a link (item 3450): a link that cannot open lands on Home, where a push's
-    /// failure leaves the screen the owner is on.
-    var requestedRunIsLink: Bool = false
-    /// A chat link for another Mac (item 3450), waiting for Home to land and say it in the existing failure words.
-    var linkFailure: SettingsFailure?
+    /// The run a link asked for (item 3450): a link that cannot open lands on Home, where a push's failure leaves the
+    /// screen the owner is on. Kept with the run's id, so a push that replaces `requestedRun` is never taken for a link.
+    var linkedRun: String?
+    /// A chat link for another Mac (item 3450), new for each such link, waiting for Home to land and say so.
+    var anotherMacLink: UUID?
+    /// A web chat link read before the paired Mac's address is known (item 3450), routed once the launch is ready.
+    @ObservationIgnored private var parkedLink: URL?
     /// Which chats the home lists (item 2731): all, or the unread ones that the count beside a chat's back button opens.
     var homeFilter: HomeFilter = .all
     @ObservationIgnored private(set) var visiblePushThread: String?
@@ -558,6 +560,10 @@ final class AppModel {
         self.asks = asks
         phase = .ready
         push?.connect(to: engine.api)
+        if let parkedLink {
+            self.parkedLink = nil
+            open(url: parkedLink)
+        }
         watching = Task { [weak self] in
             for await next in await engine.store.updates() {
                 guard let self else { return }
@@ -602,16 +608,20 @@ final class AppModel {
     }
 
     /// A chat link opens its chat on the paired Mac (item 3450): this app's own run link and the web's
-    /// `https://<Mac>/#/runs/<id>` alike. Another Mac's link lands on Home with the failure words. A pair link
+    /// `https://<Mac>/#/runs/<id>` alike. Another Mac's link lands on Home saying so; one read before a paired Mac is known waits for it. A pair link
     /// waits for the owner's tap.
     func open(url: URL) {
         switch PhoneRunLink.route(url: url, pairedHost: host?.name) {
         case .open(let run):
-            requestedRunIsLink = true
+            linkedRun = run
             requestedRun = run
             return
+        case .anotherMac where phase != .ready:
+            // No paired Mac read yet (loading, or not paired): the link waits for one instead of counting as another Mac's.
+            parkedLink = url
+            return
         case .anotherMac:
-            linkFailure = .notYourDot
+            anotherMacLink = UUID()
             return
         case .notALink:
             break
@@ -673,8 +683,9 @@ final class AppModel {
         push?.disconnect()
         clearGallery()
         requestedRun = nil
-        requestedRunIsLink = false
-        linkFailure = nil
+        linkedRun = nil
+        anotherMacLink = nil
+        parkedLink = nil
         visiblePushThread = nil
         watching?.cancel()
         watching = nil

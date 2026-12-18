@@ -22905,6 +22905,17 @@
         }
       }
     },
+    "This link is for another Mac, not the one this phone is paired with.": {
+      "comment": "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlantı, bu telefonun eşlendiği Mac'e değil, başka bir Mac'e ait."
+          }
+        }
+      }
+    },
     "This message only": {
       "comment": "Chat settings row: a choice for the next message alone (Ultrathink, Ultracode)",
       "localizations": {

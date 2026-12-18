@@ -103,7 +103,7 @@ struct HomeShell: View {
                 guard !Task.isCancelled, model.requestedRun == run else { return }
                 PhonePush.log.warning("Could not open the notified run run=\(run, privacy: .public) failure=\(String(describing: box.failure), privacy: .private)")
                 // A link whose chat is gone lands on Home (item 3450); a push's failure leaves the screen as it is.
-                if model.requestedRunIsLink { selection = nil }
+                if model.linkedRun == run { selection = nil }
                 // The Mac out of reach says so, with a Retry that opens the run again; other refusals say why.
                 openFailed = run
                 toast = ToastMessage(
@@ -112,16 +112,20 @@ struct HomeShell: View {
             }
             if !Task.isCancelled, model.requestedRun == run {
                 model.requestedRun = nil
-                model.requestedRunIsLink = false
             }
+            if model.linkedRun == run { model.linkedRun = nil }
         }
-        // A chat link for another Mac (item 3450): Home, and the existing failure words.
-        .onChange(of: model.linkFailure, initial: true) { _, failure in
-            guard let failure else { return }
-            model.linkFailure = nil
+        // A chat link for another Mac (item 3450): Home, and words that name the other Mac, not this phone's pairing.
+        .onChange(of: model.anotherMacLink, initial: true) { _, link in
+            guard link != nil else { return }
+            model.anotherMacLink = nil
             selection = nil
             toast = ToastMessage(
-                id: UUID(), text: failureWords(failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                id: UUID(),
+                text: String(
+                    localized: "This link is for another Mac, not the one this phone is paired with.",
+                    comment: "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with"),
+                systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
         .toastHost($toast, seconds: 8) { _ in
             if let run = openFailed { model.requestedRun = run }
