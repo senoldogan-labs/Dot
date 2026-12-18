@@ -14,6 +14,7 @@ from dotagent.core.paths import db_path
 from dotagent.store.backup import (
     Backup,
     backup_folder,
+    copy_facts,
     ensure_backup_space,
     list_backups,
     make_backup,
@@ -61,8 +62,8 @@ async def cmd_backup_list() -> int:
     now: float = time.time()
     counted: str = "1 copy" if len(copies) == 1 else f"{len(copies)} copies"
     sys.stdout.write(f"{counted} in {folder}, newest first:\n")
-    for copy in copies:
-        sys.stdout.write(f"  {Path(copy.path).name}  {_size(copy.size)}  {_age(copy.made_at, now)}\n")
+    for shown in copy_facts(copies):
+        sys.stdout.write(f"  {shown.name}  {_size(shown.size)}  {_age(shown.made_at, now)}\n")
     return 0
 
 

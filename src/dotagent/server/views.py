@@ -1010,11 +1010,12 @@ class ScheduleCreateRequest(FrozenModel):
 
 
 class ScheduleUpdateRequest(FrozenModel):
-    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``history_runs``,
-    ``same_chat`` and ``speed`` left out take the configured ones, as a client from before item 257 sends none of them
-    (the standard speed for ``speed``, item 291). ``agent_id`` left out keeps the schedule's agent (item 462), so a
-    client that does not know of it never turns an agent's schedule into Dot's, whose runs have every tool; ``null``
-    makes it Dot's. ``enabled`` left out keeps it switched on or off as it is (item 723)."""
+    """The whole new state of a schedule: as for a new one, plus whether it is switched on. ``speed``,
+    ``history_runs``, ``same_chat``, ``stop_after_failures`` and ``notify`` left out keep the schedule's own (item
+    3407), as the phone's edit sheet sends none of them; sent as ``null`` they take the configured ones, as the web
+    form sends. ``agent_id`` left out keeps the schedule's agent (item 462), so a client that does not know of it
+    never turns an agent's schedule into Dot's, whose runs have every tool; ``null`` makes it Dot's. ``enabled``
+    left out keeps it switched on or off as it is (item 723)."""
 
     name: str = Field(min_length=1, max_length=_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
@@ -2024,6 +2025,15 @@ class RestartView(FrozenModel):
     """The daemon stops so that its service starts it again (item 409)."""
 
     restarting: bool
+
+
+class RestartWhenIdleView(FrozenModel):
+    """A restart that waits until Dot is idle (item 3367): whether one waits, whether one was on its way already
+    when the phone asked (so nothing changed), and what the CLI tells of it."""
+
+    waiting: bool
+    already: bool
+    message: str
 
 
 class FailsafeView(FrozenModel):
