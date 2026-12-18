@@ -1787,6 +1787,9 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 digits and dashes), which the pages send with each new message. The same message sent again with its key is not done
 twice: it is answered with the run its first sending started or steered, or with the chat's queue; 409 while its first
 sending is under way, for two minutes at most. A key is kept for a day.
+A keyed run and its receipt commit together. If saving the chat's Auto choice or recording a retry then fails, the
+error names the accepted run, not the message text. Sending the same key returns that run and does not repeat those
+writes. If admission itself fails, the key can be used again.
 
 Errors come as `{"message": …, "context": {…}}`, those of the web framework itself (a path that does not exist, a method
 a path does not take) included; an error Dot did not expect is a 500 whose context names its kind and its words, and the
