@@ -61,12 +61,6 @@
       "statements": 90
     },
     {
-      "file": "src/dotagent/desktop/session.py",
-      "name": "DesktopSession._run_steps",
-      "lines": 184,
-      "statements": 89
-    },
-    {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
       "name": "_new_tasks",
       "lines": 177,
