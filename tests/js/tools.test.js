@@ -72,11 +72,14 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
     assert.equal(isExperimentalTool(tool), false, tool);
   }
   for (const service of [
-    "google-ads", "google-analytics", "google-search-console", "canva", "higgsfield", "datadog", "plaid", "railway", "otter", "ahrefs",
+    "google-ads", "google-analytics", "google-search-console", "canva", "higgsfield", "datadog", "plaid",
   ]) {
     assert.equal(isExperimentalConnector(service), true, service);
   }
   assert.equal(isExperimentalConnector("google"), false);
+  for (const service of ["railway", "otter", "ahrefs"]) {
+    assert.equal(isExperimentalConnector(service), false, service);
+  }
 });
 
 test("the iPhone's unproven tools wear the Experimental badge and its proven reads do not (issue 1959, item 3072)", () => {
