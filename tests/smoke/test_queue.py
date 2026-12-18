@@ -15,6 +15,8 @@ task, one that reached a run too late (item 2737).
 No network and no model service is used: the scripted model ends each run with its first reply, which the test lets go.
 """
 
+# Test-change: Item 3251: a run a passing error of the model service ended is tried once more on its own, so the model
+# of the failed-run tests refuses with a lasting error (a 403), which still leaves the run failed and holds its queue.
 # Test-change: The owner's decision of 2026-12-07 (item 2772): a message sent while a run works is always a steer, so
 # the composer's Queue choice, its menu of both ways and the setting are gone, and the tests that queued a message by
 # sending it now put it in the queue as the server does for what cannot steer.
@@ -49,7 +51,7 @@ from dotagent.agent.loop import AgentRun, RunOutcome
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager
 from dotagent.agent.owed import OutcomeAssessment, assessment_of
 from dotagent.config import load_default_config
-from dotagent.core.errors import InvalidValueError, ProviderProtocolError, RunConflict, StoreError
+from dotagent.core.errors import InvalidValueError, ProviderAccessError, RunConflict, StoreError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -57,6 +59,7 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.policy.types import ApprovalMode
+from dotagent.restart_flag import FENCE_KEY
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.app import create_app
@@ -107,8 +110,9 @@ _TURNS: int = 16
 
 @dataclass
 class _Reply:
-    """A reply the model was asked for: it goes when ``go`` is set, as an error of the model service if ``fails``;
-    ``live`` is false once its run stopped waiting."""
+    """A reply the model was asked for: it goes when ``go`` is set, as a lasting refusal of the model service if
+    ``fails`` (a passing error is tried once more on its own, item 3251, so it would not leave the run failed); ``live``
+    is false once its run stopped waiting."""
 
     go: asyncio.Event
     fails: bool
@@ -131,7 +135,7 @@ class _GatedModel(ScriptedProvider):
         finally:
             reply.live = False
         if reply.fails:
-            raise ProviderProtocolError("the scripted model service failed", {"provider": _PROVIDER})
+            raise ProviderAccessError("the scripted model service refused the key", 403, {"provider": _PROVIDER})
         return await super().complete(request, sink)
 
     async def asked(self) -> _Reply:
@@ -147,7 +151,7 @@ class _GatedModel(ScriptedProvider):
         (await self.asked()).go.set()
 
     async def fail(self) -> None:
-        """Let the next reply a run waits for go as an error of the model service."""
+        """Let the next reply a run waits for go as a lasting refusal of the model service."""
         reply: _Reply = await self.asked()
         reply.fails = True
         reply.go.set()
@@ -968,6 +972,59 @@ async def test_a_queue_behind_a_run_the_daemon_does_not_resume_is_held_for_the_o
             second: RunRecord = await _started(changes, runtime, cut)
             assert (second.goal, second.source) == (SUMMARY, UI_SOURCE)
             assert not await runtime.store.queue_held(first.thread_id)
+            await model.release()
+            assert (await _ended(manager, second.id)).status == "done"
+
+
+async def test_a_queue_refused_by_the_restart_fence_is_drained_by_the_next_start_not_held(
+    login_env: dict[str, str],
+) -> None:
+    """Item 3439: a message queued while the restart fence is up, whose claim is refused, stays first, unheld
+    and marked; the daemon that comes up clears the fence at its start and drains the queue instead of holding
+    it for the owner, as a queue left without a run is held."""
+    with scratch_home() as home, eval_environment(home, {}):
+        model: _GatedModel = _GatedModel()
+        async with _daemon(login_env, model) as (runtime, manager):
+            first: RunRecord = await _start(manager)
+            await model.release()
+            assert (await _ended(manager, first.id)).status == "done"
+            # The fence as the restart waiter leaves it in the store; the message is queued under it, as a
+            # channel message whose run was refused is, and its claim ends as a refused claim does.
+            await runtime.store.kv_set(FENCE_KEY, repr(time.time() + 180.0))
+            summary: QueuedMessage = await runtime.store.add_queued(
+                first.thread_id,
+                SUMMARY,
+                [],
+                "task",
+                SCRIPTED_MODEL,
+                None,
+                "standard",
+                None,
+                NO_PICKS,
+                "yolo",
+                False,
+                None,
+                UI_SOURCE,
+            )
+            assert await runtime.store.claim_queued(first.thread_id, "restart-fence") == summary
+            await runtime.store.release_claimed(first.thread_id)
+            assert await _queued(runtime, first) == [(summary.id, SUMMARY)]
+            assert not await runtime.store.queue_held(first.thread_id)
+            assert await runtime.store.restart_drain_marked(first.thread_id)
+        model = _GatedModel()
+        async with _daemon(login_env, model) as (runtime, manager), _changes(runtime) as changes:
+            # The next start, in the daemon's own order: the fence lifts, recovery holds nothing of this queue,
+            # what resumes resumes, and the marked queue drains.
+            await runtime.store.clear_restart_fence()
+            assert await runtime.store.kv_get(FENCE_KEY) is None
+            assert await manager.recover() == 0
+            assert not await runtime.store.queue_held(first.thread_id)
+            assert await manager.resume_safe() == ()
+            await manager.hold_queues_left_without_a_run()
+            second: RunRecord = await _started(changes, runtime, first)
+            assert second.goal == SUMMARY
+            assert not await runtime.store.queue_held(first.thread_id)
+            assert await _queued(runtime, first) == []
             await model.release()
             assert (await _ended(manager, second.id)).status == "done"
 

@@ -84,28 +84,6 @@ from dotagent.browser.driver import (
     wait_dom_quiet,
     wait_for_text_or_dialog,
 )
-from dotagent.browser.extensions import (
-    RECORD_NAME,
-    ChromeExtensions,
-    ChromeLoaded,
-    LoadedExtension,
-    PlacedCopy,
-    chrome_answer,
-    damaged_note,
-    find_record,
-    keep_copy,
-    loaded_from,
-    missed_note,
-    not_reloaded_note,
-    place_copy,
-    read_records,
-    remove_copy,
-    set_aside_record,
-    undo_copy,
-    with_loaded,
-    without,
-    write_records,
-)
 from dotagent.browser.extract import extract_records, render_records
 from dotagent.browser.human_check import PressGuard, pass_human_check
 from dotagent.browser.keychain import KeychainMode, keychain_switches, playwright_defaults_to_drop, read_keychain_mode
@@ -1172,6 +1150,89 @@ def _note_main_status(page: Page, response: Response, statuses: list[int], docum
         documents.append(response)
 
 
+def _first_read_status(navigation: Navigation, url: str) -> int | None:
+    """The initial response status of a scratch read's ``navigation`` to ``url``, raising :class:`BrowserError` when
+    neither a status nor a redirect target was seen (the address started a download instead of a page)."""
+    if navigation.status is None and navigation.redirected_to is None:
+        raise BrowserError("the address started a download, not a page", {"url": url})
+    return navigation.status
+
+
+async def _settle_read_page(page: Page, config: BrowserConfig, first: int | None, ready: PageReady | None) -> None:
+    """Wait for a bot wall on ``page`` to reload when ``first`` is a challenge status, settle its DOM, and, when
+    ``ready`` names a late element, wait for that element to attach and settle the DOM again."""
+    if first in _CHALLENGE_STATUS:
+        with contextlib.suppress(PlaywrightError):
+            await page.wait_for_event("load", timeout=_CHALLENGE_WAIT_MS)
+    timeout_ms: int = _ms(config.navigation_timeout_s)
+    await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
+    if ready is None:
+        return
+    # Not there in time: the page is read as it is, and its reader tells what it lacks. There: what the page draws
+    # with it (the rest of a list drawn in batches) gets the same quiet window as the page did.
+    try:
+        await page.wait_for_selector(ready.selector, state="attached", timeout=ready.wait_ms)
+    except PlaywrightTimeoutError:
+        return
+    await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, timeout_ms)
+
+
+def _require_read_landing(
+    landed: str,
+    refused: _Refusal | None,
+    config: BrowserConfig,
+    server: ServerConfig,
+    phone_ports: tuple[int, ...],
+) -> None:
+    """Raise :class:`ForbiddenUrlError` when a scratch read ended on Chrome's error page for a ``refused`` request or
+    on an address ``landed`` that the browser URL rules forbid."""
+    if refused is not None and landed.startswith(_ERROR_PAGE):
+        raise ForbiddenUrlError(
+            "the page was sent to a URL that may not be opened; the request was refused",
+            refused.url,
+            refused.reason,
+            "document",
+        )
+    verdict: UrlVerdict = check_browser_url(landed, config.allowed_hosts, config.blocked_hosts, server, phone_ports)
+    if not verdict.allowed:
+        raise ForbiddenUrlError(
+            "the page ended up on a URL that may not be opened",
+            landed,
+            verdict.reason,
+            "document",
+        )
+
+
+async def _read_page_html(page: Page, url: str) -> str:
+    """Read the rendered HTML of ``page`` opened for ``url``, translating a Playwright failure to
+    :class:`BrowserError`."""
+    try:
+        return await page.content()
+    except PlaywrightError as error:
+        raise BrowserError(
+            "reading the page failed",
+            {"url": url, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+        ) from error
+
+
+def _rendered_document(
+    url: str,
+    landed: str,
+    html: str,
+    first: int | None,
+    statuses: Sequence[int],
+) -> RenderedDocument:
+    """Build the :class:`RenderedDocument` for ``url`` from ``landed``, ``html``, the initial ``first`` status and any
+    main-frame ``statuses`` heard on the tab, raising :class:`BrowserError` when no response status was seen."""
+    status: int | None = statuses[-1] if statuses else first
+    if status is None:
+        raise BrowserError(
+            "the page redirected and its answer was not seen, so it is not read as a page",
+            {"url": url, "landed": truncate_middle(landed, _LAUNCH_ERROR_CHARS)},
+        )
+    return RenderedDocument(url=landed, status=status, html=html)
+
+
 async def _close_given_up(launching: asyncio.Task[BrowserContext]) -> None:
     """Close the Chrome of a launch that was given up, once the launch is over; a launch that failed started none."""
     try:
@@ -1213,16 +1274,6 @@ class BrowserSession:
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._launch_lock: asyncio.Lock = asyncio.Lock()
-        # The extensions a run loaded into Dot's own Chrome (item 2322): loaded, removed and loaded again at a start one
-        # at a time, so that the record in the profile says what Chrome holds.
-        self._extension_lock: asyncio.Lock = asyncio.Lock()
-        # The recorded extensions the last start did not load again, each with why, and who is told of them.
-        self._extensions_missed: dict[str, str] = {}
-        # Why the record of the extensions could not be read as Chrome last started, when it could not.
-        self._record_damaged: str | None = None
-        # Why no extension is loaded now, when none may be (:meth:`refuse_extensions`, item 2363).
-        self._extensions_refused: str | None = None
-        self._on_extension_missed: Callable[[str], Awaitable[None]] | None = None
         self._tab_lock: asyncio.Lock = asyncio.Lock()
         self._threads: dict[str, ThreadTabs] = {}
         # The values filled into each thread's pages from the password manager (item 493), which no result of the
@@ -1477,9 +1528,6 @@ class BrowserSession:
         try:
             # Before any page of it is used: the rules read every request of this Chrome (``_EVERY_URL``).
             await context.route(_EVERY_URL, self._on_request)
-            # An extension loaded over the DevTools Protocol is gone when Chrome starts again: those a run loaded are
-            # loaded again, so that a schedule's run finds them (item 2322).
-            await self._load_recorded_extensions(context)
             self._chrome_pid = None if config.headless else await asyncio.to_thread(chrome_to_watch, self._profile)
             if earlier is not None:
                 await asyncio.to_thread(give_focus_back, earlier)
@@ -1488,207 +1536,6 @@ class BrowserSession:
             await context.close()
             raise
         return _Opened(context=context, spare_pages=tuple(context.pages))
-
-    # ------------------------------------------------------------------ extensions (item 2322)
-
-    def _own_chrome_for_extensions(self) -> None:
-        """Refuse an extension's load, listing or removal in the open Chrome of the owner, which is theirs."""
-        if self._config.mode != "own":
-            raise BrowserError(
-                "extensions are loaded into Dot's own Chrome only: the open Chrome of the owner (attach mode) is "
-                "theirs, and Dot loads no code into it. The owner can switch to Dot's own Chrome on Settings › Browser",
-                {"mode": self._config.mode},
-            )
-
-    def refuse_extensions(self, why: str) -> None:
-        """Load no extension from now on, saying ``why``: neither a run's load nor, at a start of Chrome, those runs
-        loaded before, which stay recorded and load again at a start once nothing refuses them (item 2363: while the
-        iPhone is on, as an extension's service worker sends requests no rule of Dot reads)."""
-        self._extensions_refused = why
-
-    def _extensions_allowed(self) -> None:
-        if self._extensions_refused is not None:
-            raise BrowserError(self._extensions_refused, {"profile": str(self._profile)})
-
-    async def _load_unpacked(self, context: BrowserContext, folder: Path, source: Path) -> LoadedExtension:
-        """Have Chrome load the unpacked extension ``folder`` (the copy of ``source``) over the pipe Playwright started
-        it with (``Extensions.loadUnpacked``), and say what it loaded."""
-        browser: Browser | None = context.browser
-        if browser is None:
-            raise BrowserError(
-                "Dot's Chrome has no browser connection to load an extension over", {"folder": str(folder)}
-            )
-        try:
-            cdp: CDPSession = await browser.new_browser_cdp_session()
-            try:
-                answer: dict[str, JsonValue] = await cdp.send("Extensions.loadUnpacked", {"path": str(folder)})
-                listing: dict[str, JsonValue] = await cdp.send("Extensions.getExtensions")
-            finally:
-                await cdp.detach()
-        except PlaywrightError as error:
-            raise BrowserError(
-                "Chrome did not load the extension (Chrome's answer is in the error): check its manifest.json",
-                {
-                    "source": str(source),
-                    "folder": str(folder),
-                    "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
-                },
-            ) from error
-        return loaded_from(listing, chrome_answer(ChromeLoaded, "Extensions.loadUnpacked", answer).id, source, folder)
-
-    async def _load_recorded_extensions(self, context: BrowserContext) -> None:
-        """Load again, into Chrome as it starts, the extensions a run loaded into this profile. One Chrome does not load
-        is passed over and stays recorded, so that the next start tries it again: the owner is told on the Mac, and a
-        run in the first tab of each of its chats and in the list of extensions. A browser that did not start for it
-        would have stopped every chat and schedule, and a record only ever names a copy Chrome loaded once (a load
-        that fails puts the earlier copy back), so what fails here is Chrome's or the disk's change since."""
-        async with self._extension_lock:
-            told: list[str] = []
-            try:
-                records: tuple[LoadedExtension, ...] = await asyncio.to_thread(read_records, self._profile)
-                self._record_damaged = None
-            except BrowserError as error:
-                # A record that cannot be read stops no start: Chrome starts with none of them, the record set aside.
-                records = ()
-                self._record_damaged = await self._set_aside_damaged(error)
-                told.append(self._record_damaged)
-            missed: dict[str, str] = {}
-            refused: str | None = self._extensions_refused
-            if refused is not None:
-                missed = dict.fromkeys((record.id for record in records), refused)
-            for record in records if refused is None else ():
-                try:
-                    again: LoadedExtension = await self._load_unpacked(
-                        context, Path(record.folder), Path(record.source)
-                    )
-                except BrowserError as error:
-                    missed[record.id] = error.message
-                    _log.warning(
-                        "browser_extension_not_reloaded", extension_id=record.id, name=record.name, **error.context
-                    )
-                    continue
-                if again.id != record.id:
-                    missed[record.id] = f"Chrome loaded it as {again.id}"
-                    _log.warning("browser_extension_not_reloaded", extension_id=record.id, loaded_as=again.id)
-            self._extensions_missed = missed
-            if records:
-                _log.info(
-                    "browser_extensions_reloaded",
-                    extensions=[record.id for record in records if record.id not in missed],
-                )
-            if missed:
-                told.append(not_reloaded_note(records, missed))
-            if told and self._on_extension_missed is not None:
-                self._tell(partial(self._on_extension_missed, "; ".join(told)))
-
-    async def _set_aside_damaged(self, error: BrowserError) -> str:
-        """Set the record of the extensions that could not be read aside (:func:`set_aside_record`), and say what
-        happened, to the owner, the chats' first tabs and the list: where it went, or why it stays."""
-        _log.warning("browser_extension_record_unreadable", profile=str(self._profile), **error.context)
-        try:
-            aside: Path = await asyncio.to_thread(set_aside_record, self._profile)
-        except OSError as moved:
-            _log.error("browser_extension_record_not_set_aside", profile=str(self._profile), error=str(moved))
-            return (
-                f"{error.message}; it could not be set aside ({moved}), so the owner deletes "
-                f"{self._profile / RECORD_NAME} and a run loads the extensions it needs again"
-            )
-        return (
-            f"{error.message}. Dot set it aside as {aside} and started its browser with no extension; load again the "
-            "ones you need with browser_extension_load"
-        )
-
-    def tell_extensions_missed(self, notice: Callable[[str], Awaitable[None]]) -> None:
-        """Have ``notice`` told, with what was passed over, when a start of Dot's Chrome did not load again an
-        extension a run loaded (item 2322)."""
-        self._on_extension_missed = notice
-
-    async def load_extension(self, source: Path) -> LoadedExtension:
-        """Load the unpacked extension in the folder ``source`` (resolved, as the call was approved for) into Dot's own
-        Chrome, starting it first, and keep it loaded at every later start until it is removed (item 2322). Chrome
-        loads a copy of the folder that Dot keeps in the profile, where a run's commands do not reach: what runs at a
-        later start is what was approved now. The folder loaded again replaces its earlier copy and keeps its id; the
-        earlier copy is kept aside until Chrome has loaded the new one, and put back when it has not."""
-        self._own_chrome_for_extensions()
-        self._extensions_allowed()
-        context: BrowserContext = await self._ensure_context()
-        async with self._extension_lock:
-            placed: PlacedCopy = await asyncio.to_thread(place_copy, source, self._profile)
-            try:
-                loaded: LoadedExtension = await self._load_unpacked(context, Path(placed.folder), source)
-            except BrowserError as error:
-                await asyncio.to_thread(undo_copy, placed)
-                kept: str = (
-                    "the version loaded before is kept, and loaded at each start as it was"
-                    if placed.previous is not None
-                    else "nothing of it was kept"
-                )
-                raise BrowserError(f"{error.message}; {kept}", error.context) from error
-            except BaseException:
-                await asyncio.to_thread(undo_copy, placed)
-                raise
-            await asyncio.to_thread(keep_copy, placed)
-            records: tuple[LoadedExtension, ...] = await asyncio.to_thread(read_records, self._profile)
-            await asyncio.to_thread(write_records, self._profile, with_loaded(records, loaded))
-            self._extensions_missed.pop(loaded.id, None)
-        _log.info(
-            "browser_extension_loaded",
-            extension_id=loaded.id,
-            name=loaded.name,
-            version=loaded.version,
-            source=loaded.source,
-            profile=str(self._profile),
-        )
-        return loaded
-
-    def extension_record_damaged(self) -> str | None:
-        """Why the record of the extensions could not be read as Dot's Chrome last started, ``None`` when it could."""
-        return self._record_damaged
-
-    def extensions_missed(self) -> dict[str, str]:
-        """The recorded extensions the last start of Dot's Chrome did not load again, each with why (item 2322)."""
-        return dict(self._extensions_missed)
-
-    async def list_extensions(self) -> tuple[LoadedExtension, ...]:
-        """The extensions runs loaded into Dot's own Chrome, which it loads at each start (item 2322)."""
-        self._own_chrome_for_extensions()
-        async with self._extension_lock:
-            return await asyncio.to_thread(read_records, self._profile)
-
-    async def remove_extension(self, extension_id: str) -> LoadedExtension:
-        """Remove the extension ``extension_id`` a run loaded: from the running Chrome, if it holds it, from the record,
-        so that no later start loads it, and its copy (item 2322). Chrome need not be running."""
-        self._own_chrome_for_extensions()
-        async with self._extension_lock:
-            records: tuple[LoadedExtension, ...] = await asyncio.to_thread(read_records, self._profile)
-            record: LoadedExtension = find_record(records, extension_id)
-            context: BrowserContext | None = self._context
-            browser: Browser | None = None if context is None else context.browser
-            if browser is not None:
-                try:
-                    cdp: CDPSession = await browser.new_browser_cdp_session()
-                    try:
-                        listing: dict[str, JsonValue] = await cdp.send("Extensions.getExtensions")
-                        held: bool = any(
-                            listed.id == extension_id
-                            for listed in chrome_answer(
-                                ChromeExtensions, "Extensions.getExtensions", listing
-                            ).extensions
-                        )
-                        if held:
-                            await cdp.send("Extensions.uninstall", {"id": extension_id})
-                    finally:
-                        await cdp.detach()
-                except PlaywrightError as error:
-                    raise BrowserError(
-                        "Chrome did not remove the extension; it is still recorded and loaded at each start",
-                        {"extension_id": extension_id, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
-                    ) from error
-            await asyncio.to_thread(write_records, self._profile, without(records, extension_id))
-            await asyncio.to_thread(remove_copy, self._profile, record)
-            self._extensions_missed.pop(extension_id, None)
-        _log.info("browser_extension_removed", extension_id=extension_id, name=record.name, profile=str(self._profile))
-        return record
 
     async def _attach(self, unattended: bool) -> _Opened:
         """Connect to the Chrome the user has open and work in the browser context it already has. Chrome asks the
@@ -2527,10 +2374,6 @@ class BrowserSession:
             if thread.tabs_lost:
                 thread.tabs_lost = False
                 add_note(tab, TABS_LOST)
-            if self._extensions_missed and not thread.tabs:
-                add_note(tab, missed_note(self._extensions_missed))
-            if self._record_damaged is not None and not thread.tabs:
-                add_note(tab, damaged_note(self._record_damaged))
             thread.tabs.append(tab)
             thread.active = len(thread.tabs) - 1
         await self._enforce_cap(thread)
@@ -3498,6 +3341,18 @@ class BrowserSession:
                 "document",
             )
 
+    async def _open_scratch_page(self) -> Page:
+        """Open a background scratch tab in the active browser context, raising :class:`BrowserError` when opening it
+        fails in Playwright."""
+        context: BrowserContext = await self._ensure_context()
+        try:
+            return await self._scratch_page(context)
+        except PlaywrightError as error:
+            raise BrowserError(
+                "opening a tab failed",
+                {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+            ) from error
+
     async def _read_page(self, url: str, public_only: bool, ready: PageReady | None) -> RenderedDocument:
         """Read ``url`` in a tab of its own, one no thread owns and that closes when the read is over: the address the
         page ended on, the status of its last main response and its HTML after JavaScript ran and the page settled. A
@@ -3506,13 +3361,7 @@ class BrowserSession:
         (items 98 and 340), which costs about 30 ms more to make than a tab."""
         self._require_allowed(url)
         config: BrowserConfig = self._config
-        context: BrowserContext = await self._ensure_context()
-        try:
-            page: Page = await self._scratch_page(context)
-        except PlaywrightError as error:
-            raise BrowserError(
-                "opening a tab failed", {"error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)}
-            ) from error
+        page: Page = await self._open_scratch_page()
         statuses: list[int] = []
         documents: list[Response] = []
         page.on("response", lambda response: _note_main_status(page, response, statuses, documents))
@@ -3522,58 +3371,17 @@ class BrowserSession:
                     self._public_only_pages.add(page)
                 await self._guard_hops(page)
             navigation: Navigation = await self._navigate_checked(page, url, config.navigation_attempts)
-            first: int | None = navigation.status
-            if first is None and navigation.redirected_to is None:
-                raise BrowserError("the address started a download, not a page", {"url": url})
-            if first in _CHALLENGE_STATUS:
-                with contextlib.suppress(PlaywrightError):
-                    await page.wait_for_event("load", timeout=_CHALLENGE_WAIT_MS)
-            await wait_dom_quiet(page, config.settle_quiet_ms, config.settle_max_ms, _ms(config.navigation_timeout_s))
-            if ready is not None:
-                # Not there in time: the page is read as it is, and its reader tells what it lacks. There: what the
-                # page draws with it (the rest of a list drawn in batches) gets the same quiet window as the page did.
-                try:
-                    await page.wait_for_selector(ready.selector, state="attached", timeout=ready.wait_ms)
-                except PlaywrightTimeoutError:
-                    pass
-                else:
-                    await wait_dom_quiet(
-                        page, config.settle_quiet_ms, config.settle_max_ms, _ms(config.navigation_timeout_s)
-                    )
+            first: int | None = _first_read_status(navigation, url)
+            await _settle_read_page(page, config, first, ready)
             landed: str = page.url
-            refused: _Refusal | None = self._refusals.pop(page, None)
-            if refused is not None and landed.startswith("chrome-error://"):
-                raise ForbiddenUrlError(
-                    "the page was sent to a URL that may not be opened; the request was refused",
-                    refused.url,
-                    refused.reason,
-                    "document",
-                )
-            verdict = check_browser_url(
-                landed, config.allowed_hosts, config.blocked_hosts, self._server, self._phone_ports
-            )
-            if not verdict.allowed:
-                raise ForbiddenUrlError(
-                    "the page ended up on a URL that may not be opened", landed, verdict.reason, "document"
-                )
+            _require_read_landing(landed, self._refusals.pop(page, None), config, self._server, self._phone_ports)
             if public_only:
                 await self._require_public(landed, documents)
-            try:
-                html: str = await page.content()
-            except PlaywrightError as error:
-                raise BrowserError(
-                    "reading the page failed", {"url": url, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)}
-                ) from error
+            html: str = await _read_page_html(page, url)
         finally:
             self._public_only_pages.discard(page)
             await self._discard_scratch(page)
-        status: int | None = statuses[-1] if statuses else first
-        if status is None:
-            raise BrowserError(
-                "the page redirected and its answer was not seen, so it is not read as a page",
-                {"url": url, "landed": truncate_middle(landed, _LAUNCH_ERROR_CHARS)},
-            )
-        return RenderedDocument(url=landed, status=status, html=html)
+        return _rendered_document(url, landed, html, first, statuses)
 
     async def render_image(self, html: str, width: int, height: int) -> bytes:
         """The PNG of ``html`` drawn in a quiet tab of ``width`` by ``height`` CSS pixels (``generate_image``'s drawn

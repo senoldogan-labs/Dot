@@ -66,7 +66,7 @@ from dotagent.server.compress import GzipExceptEventStreams
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
 from dotagent.server.guard import LocalGuard, is_hook_call, needs_token
-from dotagent.server.kept_pages import KeptPages, ServedPages, keep_pages
+from dotagent.server.kept_pages import KeptPage, KeptPages, ServedPages, keep_pages
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_about import about_router
 from dotagent.server.routes_access import access_router
@@ -81,6 +81,7 @@ from dotagent.server.routes_channels import channels_router
 from dotagent.server.routes_connections import connections_router
 from dotagent.server.routes_data import memories_router, rules_router, schedules_router
 from dotagent.server.routes_desktop_app import desktop_app_router
+from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
 from dotagent.server.routes_files import files_router, looks_router
 from dotagent.server.routes_gallery import gallery_router
@@ -101,8 +102,10 @@ from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
+from dotagent.server.routes_restart import restart_router
 from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
+from dotagent.server.routes_service import service_router
 from dotagent.server.routes_snapshots import snapshots_router
 from dotagent.server.routes_system import (
     awake_state,
@@ -118,11 +121,13 @@ from dotagent.server.routes_tells import tells_router
 from dotagent.server.routes_themes import themes_router
 from dotagent.server.routes_threads import threads_router
 from dotagent.server.routes_unscheduled import unscheduled_router
+from dotagent.server.routes_updates import updates_router
 from dotagent.server.routes_vault import vault_router
 from dotagent.server.routes_vaultitems import vault_items_router
 from dotagent.server.routes_voice import voice_router
 from dotagent.server.routes_watch import watch_router
 from dotagent.server.routes_websearch import websearch_router
+from dotagent.server.shared_assets import asset_routes, keep_assets
 from dotagent.server.views import ErrorView
 from dotagent.voice.talk_session import cadence_importable, cadence_static, read_cadence_control
 
@@ -182,7 +187,16 @@ def status_for(error: DotError) -> int:
 
 
 def _error_response(status: int, message: str, context: dict[str, JsonValue]) -> JSONResponse:
-    return JSONResponse(ErrorView(message=message, context=context).model_dump(mode="json"), status_code=status)
+    mac_only: bool = context.get("code") == "mac_only"
+    where: JsonValue = context.get("where")
+    view = ErrorView(
+        message=message,
+        context=context,
+        detail=message if mac_only else None,
+        code="mac_only" if mac_only else None,
+        where=where if mac_only and isinstance(where, str) else None,
+    )
+    return JSONResponse(view.model_dump(mode="json", exclude_none=True), status_code=status)
 
 
 def _masked_error_context(context: JsonObject) -> JsonObject:
@@ -275,7 +289,8 @@ class _FirstWordRequest:
 def create_app(ctx: ServerContext) -> FastAPI:
     """Build the application for one running Dot; the guard wraps everything, the UI files answer last, as they were
     when it was built (item 309, :mod:`dotagent.server.kept_pages`)."""
-    pages: KeptPages = keep_pages(STATIC_DIR, source=os.environ.get("DOT_WEB_SOURCE") == "1")
+    assets: dict[str, KeptPage] = keep_assets()
+    pages: KeptPages = keep_pages(STATIC_DIR, source=os.environ.get("DOT_WEB_SOURCE") == "1", assets=assets)
     app: FastAPI = FastAPI(title="Dot", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(
         health_router(ctx.notifications, functools.partial(awake_state, ctx.runtime.config, ctx.runtime.work_awake))
@@ -283,10 +298,14 @@ def create_app(ctx: ServerContext) -> FastAPI:
     phones: PairedPhones = ctx.phones if ctx.phones is not None else PairedPhones.load(phones_path())
     app.include_router(proof_router(ctx.token, phones))
     app.include_router(system_router(ctx, pages.build, phones))
+    app.include_router(restart_router())
+    app.include_router(service_router())
     app.include_router(capabilities_router())
     app.include_router(about_router(ctx))
     app.include_router(mac_stats_router())
     app.include_router(backups_router(ctx))
+    app.include_router(updates_router(ctx))
+    app.include_router(doctor_router(ctx))
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
     app.include_router(rewind_router(ctx))
@@ -359,7 +378,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         other error of the API, with its headers."""
         return JSONResponse(
             ErrorView(message=str(exc.detail), context={"method": request.method, "path": request.url.path}).model_dump(
-                mode="json"
+                mode="json", exclude_none=True
             ),
             status_code=exc.status_code,
             headers=exc.headers,
@@ -399,8 +418,12 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.add_middleware(GzipExceptEventStreams)
     # The web app manifest has a type of its own that the platform's table may not know.
     mimetypes.add_type("application/manifest+json", ".webmanifest")
+    app.routes.extend(asset_routes(KeptPages(assets, pages.build)))
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
-    app.mount("/", ServedPages(pages), name="ui")
+    # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
+    # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
+    if "index.html" in pages.files:
+        app.mount("/", ServedPages(pages), name="ui")
     return app

@@ -60,47 +60,10 @@ Dot's own Chrome loads the extensions installed in its profile: Playwright start
 which Dot leaves out (item 264). Install one from the Chrome Web Store in the window of `dotx browser login`; it stays
 in the profile and loads at every start of Dot's Chrome.
 
-**Experimental.** A run loads an unpacked extension (a folder with a `manifest.json`, a repository it cloned for example) into Dot's own
-Chrome with `browser_extension_load` (item 2322), never into a Chrome it starts itself, where it would have no live
-view, no step records and no vault fill; `browser_extension_list` lists those loaded so, `browser_extension_remove`
-removes one by its id. Branded Chrome ignores `--load-extension` since version 137, so Chrome loads it over the
-DevTools Protocol (`Extensions.loadUnpacked`) on the pipe Playwright started it with; on Google Chrome 158 this needs
-no further switch (measured 2026-12-01), and Dot adds none. What it does and what to expect:
-
-- The extension is code that sees every page and every signed-in session of Dot's browser, in every chat: its load is
-  a high-risk install that lasts (`install` and `persistence`), asked about wherever the policy asks about an install
-  (every preset, Supervised, a rule's allow once the run read outside content) and waived in yolo and free mode, as
-  every question but a payment is; a yolo run that read outside content has the main model check it first. A folder
-  in a protected location is refused as a read of one. The owner's own Chrome (`attach`) gets none: the three tools
-  refuse there.
-- While the iPhone is on (`[phone] enabled`), Dot's Chrome loads no extension (item 2363), in every mode: an
-  extension's MV3 service worker sends requests that neither Dot's route nor its guard of a tab reads, so it would
-  reach WebDriverAgent on the phone, which asks for no password, past the phone tools' handover and rules.
-  `browser_extension_load` is refused with that reason, and at a start of Chrome those loaded before are passed over
-  (the owner is told, as for one Chrome did not load) and stay recorded: they load again at a start once the phone is
-  off.
-- Chrome runs a copy of the folder that Dot keeps in the profile (`dot-extensions/`, with the record
-  `dot-extensions.json`), which a run's commands can neither read nor change: what runs later is what was approved.
-  The copy leaves a repository's `.git` out and is refused for a folder with a symbolic link or a special file in it,
-  or past 5000 files or 64 MB. A change to the folder takes effect when it is loaded again, which replaces the copy and
-  keeps the extension's id. The earlier copy is kept aside until Chrome has loaded the new one: a load Chrome refuses
-  (a broken `manifest.json`) puts it back, so the version loaded before stays loaded at each start, and a first load
-  that fails leaves nothing behind.
-- Chrome forgets an extension loaded so when it quits. Dot loads every recorded one again each time it starts its
-  Chrome on that profile, so a schedule's run finds it. One Chrome does not load then (its copy was one Chrome loaded
-  before, so what changed is Chrome or the disk) is passed over and stays recorded, to be tried at the next start: the
-  browser starts without it rather than not at all, which would stop every chat and schedule. The owner gets a
-  notification that names it with Chrome's reason, the first tab of each chat carries a note, and
-  `browser_extension_list` marks it not loaded, with why. A removal takes it out of the running Chrome and of the
-  record and deletes the copy, Chrome running or not. A record that cannot be read as Chrome starts (damaged, or
-  unreadable) stops no start either: Dot sets it aside beside it as `dot-extensions.damaged-<id>.json` for the owner to
-  look at, starts with no extension, and says so in the notification, the chats' first tabs and the list; a run loads
-  again those it needs, which writes a new record. Each profile keeps its own; Incognito, emptied at each start,
-  keeps none.
-- The extension's MV3 service worker runs: Dot's launch blocks the service workers of pages (Playwright replaces
-  `navigator.serviceWorker.register` in pages), not an extension's. The requests of its content scripts are a page's,
-  and Dot's URL rules read them as they read the page's own; those its service worker sends are not read by them
-  (measured: a host in `blocked_hosts` was refused to the content script and reached by the worker).
+A run no longer loads an unpacked extension into Dot's Chrome: the three tools that loaded, listed and removed one
+(item 2322) were removed with no real run behind them (item 3242), and a start of Dot's Chrome no longer loads one a run
+loaded before, and the code behind them is deleted (item 3256). A copy and record a run made before stay in the
+profile (`dot-extensions/` and `dot-extensions.json`), unused; delete both by hand to free the space.
 
 **`attach`** works in new tabs of the Chrome you already have open, signed in as you are, and starts no Chrome of its
 own. It needs Chrome 144 or later and its switch "Allow remote debugging for this browser instance" at
@@ -670,14 +633,16 @@ Both modes share what follows.
   A call cut at its limit then takes the rest of the launch, which Playwright ends after 30 seconds at most, past its
   own clock: its `tool_result` says how long its tool ran (`ran_s`) and the log says `tool_overran` when that is five
   seconds past the limit (item 1406: a `browser_requests` call had run 102 s on a limit of 45).
-- WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100,
-  and the port each address of `[phone] wda_urls` names (one that names none, or 80 or 443, adds nothing: item 2365), are refused at every host, for a page Dot's Chrome opens, a
-  resource or a fetch a page makes, Safari's pages, `web_fetch` (whatever `[web] allow_private_hosts` says), a video's
-  address and a scan's target. Only the phone tools, with their handover and rules, drive the phone. With `[browser]
+- WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100
+  are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, Safari's pages,
+  `web_fetch` (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. The WebDriverAgent
+  phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331).
+  With `[browser]
   debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
   makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while the phone is on.
   Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the sandbox of a run's
-  processes: an extension's service worker, which is why no extension loads while the phone is on (item 2363); the
+  processes: the service worker of an extension installed in the profile (a run loads none since item 3242, and
+  the code that loaded one is deleted, item 3256); the
   hops of a redirect a frame of another site starts by itself (above), which reach their server, a `307` keeping the
   method and body of a form's post; and a page's WebSocket, which Chrome opens with a `GET` whose answer the page
   cannot read unless the server speaks WebSocket, so it cannot drive WebDriverAgent.

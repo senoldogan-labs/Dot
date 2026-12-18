@@ -18,7 +18,6 @@ from dotagent.agent.judge import JudgeService, SwitchedJudge, judge_for
 from dotagent.agent.peers import Peers
 from dotagent.assistant import Assistant, mac_first_name
 from dotagent.awake import KeepAwake
-from dotagent.browser.extensions import PHONE_ON_REFUSAL
 from dotagent.browser.ledger import ledger_files
 from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import RECONNECT_NOTICE, BrowserSession
@@ -132,12 +131,10 @@ from dotagent.tools.mcp import build_mcp_tools
 from dotagent.tools.memory import build_memory_tools
 from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.notes import build_notes_tools
-from dotagent.tools.objectives import build_objective_tools
 from dotagent.tools.office import build_office_tools
 from dotagent.tools.pages import build_page_tools
 from dotagent.tools.phone import build_phone_tools
 from dotagent.tools.phone_app import build_phone_app_tools
-from dotagent.tools.proof import build_proof_tool
 from dotagent.tools.recall import build_recall_tools
 from dotagent.tools.recon import build_recon_tool
 from dotagent.tools.registry import ToolRegistry, build_registry
@@ -302,7 +299,8 @@ class Runtime:
 def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[RegisteredTool, ...], ...]:
     """The tools of this installation: the terminal tools only exist when a chat may open a terminal session, the
     code_fetch tool only when [policy] code_sources names an application, judge_items only when the judge's key is saved
-    (``judge_items``), the Mac desktop tools only when the desktop is enabled."""
+    (``judge_items``), generate_image only while [image_generation] is on (item 3259), the Mac desktop tools only when
+    the desktop is enabled."""
     core: tuple[tuple[RegisteredTool, ...], ...] = (
         build_file_tools(),
         (build_shell_tool(),),
@@ -316,13 +314,11 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_notes_tools(),
         build_memory_tools(config.memory.max_chars),
         build_todo_tools(),
-        build_objective_tools(),
         (build_draft_tool(),),
         build_mail_calendar_tools(),
         # Drafts in the owner's own Gmail or Outlook (item 2047), in the accounts group with the tools that read them.
         (build_mail_draft_tool(),),
         build_schedule_tools(),
-        (build_proof_tool(),),
         build_delegate_tools(),
         build_team_tools(),
         build_work_order_tools(),
@@ -335,7 +331,8 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_meta_tools(),
         build_page_tools(),
         (build_cards_tool(),),
-        build_image_tools(),
+        # Making pictures is a plugin, off by default (item 3259): the tool exists only while the owner has it on.
+        *((build_image_tools(),) if config.image_generation.enabled else ()),
         (build_coding_work_tool(),),
         (build_skill_tool(), build_find_help_tool(), build_skill_save_tool()),
         build_contacts_tools(),
@@ -778,10 +775,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
         browsers.main.tell_reconnects(partial(show_notification, "Chrome asks to allow Dot", RECONNECT_NOTICE))
-        # A start of Dot's Chrome that passed over an extension a run loaded tells the owner which and why (item 2322).
-        browsers.main.tell_extensions_missed(partial(show_notification, "An extension of Dot's browser did not load"))
-        if config.phone.enabled:
-            browsers.refuse_extensions(PHONE_ON_REFUSAL)
         if runtime.phone is not None:
             # The daemon refuses a held phone's answers (item 2338): an ask to it fails at once, saying so (item 2370).
             runtime.phone_link.hold_with(runtime.phone.handover.leased_phone)

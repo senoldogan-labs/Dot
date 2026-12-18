@@ -48,8 +48,10 @@ from dotagent.notify.tells import (
 )
 from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
+from dotagent.restart_flag import FENCE_KEY
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
+from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
@@ -135,6 +137,7 @@ from dotagent.store.models import (
     ScheduleFiring,
     ScheduleOptions,
     ScheduleRecord,
+    SentClaim,
     SentMessage,
     ShownPage,
     StepRow,
@@ -470,6 +473,60 @@ _WRITES_DONE: str = (
     "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts FROM events WHERE kind = 'tool_result' AND ts >= ?"
     " AND json_extract(data, '$.tool') IN (?, ?) AND json_extract(data, '$.ok') = 1"
 )
+
+type _ChatFile = tuple[float, str, Literal["attachment", "made"], str, str, str | None]
+
+
+def _completed_writes(rows: Sequence[aiosqlite.Row]) -> dict[tuple[str, str], float]:
+    """The time each succeeded write in ``rows`` finished, keyed by ``(run_id, call_id)``."""
+    return {(str(row["run_id"]), str(row["call_id"])): float(row["ts"]) for row in rows}
+
+
+def _matching_chat_files(
+    attached: Sequence[aiosqlite.Row],
+    calls: Sequence[aiosqlite.Row],
+    done: dict[tuple[str, str], float],
+    terms: Sequence[str],
+) -> list[_ChatFile]:
+    """The attached and written files whose name is not empty and whose folded path holds every word of ``terms``,
+    newest first; a write is kept once ``done`` holds its result's time."""
+    files: list[_ChatFile] = [
+        (
+            float(row["ts"]),
+            str(row["run_id"]),
+            "attachment",
+            str(row["name"] or ""),
+            str(row["name"] or ""),
+            str(row["attachment_id"] or "") or None,
+        )
+        for row in attached
+    ]
+    for row in calls:
+        at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
+        if at is not None:
+            path: str = str(row["path"])
+            files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
+    files.sort(key=lambda file: file[0], reverse=True)
+    return [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
+
+
+def _chat_file_hits(matching: Sequence[_ChatFile], roots: dict[str, tuple[str, str]], limit: int) -> list[FileHit]:
+    """At most ``limit`` file hits from ``matching`` (already newest first), each under the chat of its run's root in
+    ``roots`` and once per ``(thread_id, kind, path)``; a file whose run has no root is left out."""
+    found: dict[tuple[str, str, str], FileHit] = {}
+    for at, run_id, kind, name, path, attachment_id in matching:
+        root: tuple[str, str] | None = roots.get(run_id)
+        if root is None:
+            continue
+        key: tuple[str, str, str] = (root[1], kind, path)
+        if key in found:
+            continue
+        found[key] = FileHit(
+            thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
+        )
+        if len(found) >= limit:
+            break
+    return list(found.values())
 
 
 def _prepare_dirs(database: Path, image_dir: Path) -> None:
@@ -1139,6 +1196,10 @@ def _vault_item(row: aiosqlite.Row) -> VaultRecord:
 # still read its mode and picks. Renewal or editing does not recompute the mode that the message was queued with.
 _QUEUE_MODE_KEY: str = "queued_mode:"
 _QUEUE_MODE_END: str = "queued_mode;"
+# A queued message the restart fence refused, or that was queued under it (item 3439): the daemon that comes up
+# drains its queue instead of holding it for the owner. The key names the message, as the mode audit's does.
+_RESTART_DRAIN_KEY: str = "queue_restart_drain:"
+_RESTART_DRAIN_END: str = "queue_restart_drain;"
 _QUEUED_ROWS: str = (
     "SELECT queued_messages.*, modes.value AS mode_audit FROM queued_messages"
     f" LEFT JOIN kv AS modes ON modes.key = '{_QUEUE_MODE_KEY}' || queued_messages.id"
@@ -3982,49 +4043,27 @@ class Store:
         that a search costs the same on a store of years (item 2039: 24 s before on 2.4 million events, 0.1 s since)."""
         if not terms:
             return []
+        attached: list[aiosqlite.Row] = await self._recent_attached_files()
+        calls, done = await self._recent_write_calls()
+        matching: list[_ChatFile] = _matching_chat_files(attached, calls, done, terms)
+        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
+        return _chat_file_hits(matching, roots, limit)
+
+    async def _recent_attached_files(self) -> list[aiosqlite.Row]:
+        """The newest ``attachments`` and ``steer`` file rows within :data:`_FILE_ATTACHMENTS_READ` of each kind."""
         attached: list[aiosqlite.Row] = []
         for kind in ("attachments", "steer"):
             attached.extend(await self._all(_ATTACHED_FILES, (kind, _FILE_ATTACHMENTS_READ)))
+        return attached
+
+    async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], float]]:
+        """The newest write calls within :data:`_FILE_CALLS_READ` and the time each succeeded call finished."""
         calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ, *_WRITING_TOOLS))
-        done: dict[tuple[str, str], float] = {}
-        if calls:
-            since: float = min(float(row["ts"]) for row in calls)
-            for row in await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS)):
-                done[(str(row["run_id"]), str(row["call_id"]))] = float(row["ts"])
-        # (time, run, kind, name, path, attachment id), newest first; a write once its result said it did its job.
-        files: list[tuple[float, str, Literal["attachment", "made"], str, str, str | None]] = [
-            (
-                float(row["ts"]),
-                str(row["run_id"]),
-                "attachment",
-                str(row["name"] or ""),
-                str(row["name"] or ""),
-                str(row["attachment_id"] or "") or None,
-            )
-            for row in attached
-        ]
-        for row in calls:
-            at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
-            if at is not None:
-                path: str = str(row["path"])
-                files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
-        files.sort(key=lambda file: file[0], reverse=True)
-        matching = [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
-        roots: dict[str, tuple[str, str]] = await self._run_roots({file[1] for file in matching})
-        found: dict[tuple[str, str, str], FileHit] = {}
-        for at, run_id, kind, name, path, attachment_id in matching:
-            root: tuple[str, str] | None = roots.get(run_id)
-            if root is None:
-                continue
-            key: tuple[str, str, str] = (root[1], kind, path)
-            if key in found:
-                continue
-            found[key] = FileHit(
-                thread_id=root[1], run_id=root[0], kind=kind, name=name, path=path, attachment_id=attachment_id, at=at
-            )
-            if len(found) >= limit:
-                break
-        return list(found.values())
+        if not calls:
+            return [], {}
+        since: float = min(float(row["ts"]) for row in calls)
+        rows: list[aiosqlite.Row] = await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS))
+        return calls, _completed_writes(rows)
 
     async def _run_roots(self, run_ids: set[str]) -> dict[str, tuple[str, str]]:
         """The run at the root of each run's line of helpers and its chat, ``(root id, thread id)`` by run id, read up
@@ -4194,6 +4233,8 @@ class Store:
         follows_reaction: ReactionName | None = None,
         hops: int = 0,
         owner_words: tuple[OwnerWord, ...] = (),
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """A new queued run; ``owner`` is the process that drives it (:mod:`dotagent.agent.owners`),
         ``follows_reaction`` the reaction it follows up (item 844), ``hops`` how many hand-offs between agents it is
@@ -4228,10 +4269,7 @@ class Store:
         )
         # ``ending`` occupies the chat too: a run whose end is not stored yet is not a free chat.
         working: tuple[RunStatus, ...] = tuple(sorted(OCCUPIED_STATUSES))
-        # Where the run's first message goes in the chat's history (item 282): the history's version and the place after
-        # its last message. Nothing comes in between, as a chat has one run at work at a time and a run stores all it
-        # says before it stops working. A delegated run has none: a helper works in a chat of its own, and an agent's
-        # chat, which its work goes on in (item 952), is not rewound past that work (:meth:`rewind_chat`).
+        # The next place in the chat's history; delegated runs have none (items 282, 952).
         place: str = (
             "NULL, NULL"
             if parent_run_id is not None
@@ -4319,7 +4357,7 @@ class Store:
                 f" p.team_id = substr(excluded.key, {len(TEAM_MAIN_CHAT_KEY) + 1}))",
                 (TEAM_MAIN_CHAT_KEY, thread_id, record.id),
             )
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id if inserted is not None else None)
         if inserted is None:
             rows = await self._all(
                 f"SELECT id FROM runs WHERE thread_id = ?{'' if shared else ' AND parent_run_id IS NULL'}"
@@ -4775,10 +4813,12 @@ class Store:
 
     async def settled_sent_target(self, key: str, kept_after: float) -> str | None:
         """Read a settled receipt without claiming, refreshing or re-sending a message."""
-        row: aiosqlite.Row | None = await self._one(
-            "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
-        )
-        return None if row is None or row["target"] is None else str(row["target"])
+        # A receipt is an acknowledgement: never expose an uncommitted target on this shared connection.
+        async with self._write_lock:
+            row: aiosqlite.Row | None = await self._one(
+                "SELECT target FROM sent_messages WHERE key = ? AND sent_at >= ?", (key, kept_after)
+            )
+            return None if row is None or row["target"] is None else str(row["target"])
 
     async def claim_sent(self, key: str, now: float, stale_before: float, forget_before: float) -> SentMessage | None:
         """Take the key of a message the pages send for this sending, in one write: ``None`` when it is taken, else
@@ -4847,17 +4887,37 @@ class Store:
         )
         return [str(row["data"]) for row in rows]
 
-    @_writing
-    async def settle_sent(self, key: str, target: str) -> None:
-        """Keep what the message of ``key`` came to: the run it started or steered, or the queued message it became."""
-        await self._db.execute("UPDATE sent_messages SET target = ? WHERE key = ?", (target, key))
+    async def _admit_sent(self, claim: SentClaim | None, target: str | None) -> None:
+        """Inside the admission transaction: never commit a run or message under someone else's claim."""
+        if claim is None or target is None:
+            return
+        cursor = await self._db.execute(
+            "UPDATE sent_messages SET target = ? WHERE key = ? AND sent_at = ? AND (target IS NULL OR target = ?)",
+            (target, claim.key, claim.sent_at, target),
+        )
+        if cursor.rowcount != 1:
+            raise RunConflict("the message is no longer claimed by this sender", {})
+
+    async def _commit_admission(self, claim: SentClaim | None, target: str | None) -> None:
+        await self._admit_sent(claim, target)
         await self._db.commit()
 
     @_writing
-    async def release_sent(self, key: str) -> None:
-        """Let the key of a message whose sending failed go, so that sending it again is tried anew."""
-        await self._db.execute("DELETE FROM sent_messages WHERE key = ? AND target IS NULL", (key,))
+    async def settle_sent(self, claim: SentClaim, target: str) -> None:
+        """Keep a result that was not already recorded by the run or queue insertion."""
+        await self._commit_admission(claim, target)
+
+    @_writing
+    async def release_sent(self, claim: SentClaim) -> str | None:
+        """Release only this attempt if unadmitted. An accepted target survives and identifies a later failure."""
+        await self._db.execute(
+            "DELETE FROM sent_messages WHERE key = ? AND sent_at = ? AND target IS NULL", (claim.key, claim.sent_at)
+        )
+        row = await self._one(
+            "SELECT target FROM sent_messages WHERE key = ? AND sent_at = ?", (claim.key, claim.sent_at)
+        )
         await self._db.commit()
+        return None if row is None else str(row["target"])
 
     @_writing
     async def mark_interrupted_runs(self, gone: Sequence[str]) -> int:
@@ -5529,6 +5589,10 @@ class Store:
     async def ended_since(self, since: float) -> ResultCount:
         """The runs created since ``since`` that ended, and how many ended done (item 2139)."""
         return await asyncio.to_thread(ended_since, self._database, since)
+
+    async def completion(self, weeks: int) -> CompletionReport:
+        """The weekly completion rate of the last ``weeks`` weeks (item 3253), read on a read-only connection."""
+        return await asyncio.to_thread(read_completion, self._database, time.time(), weeks)
 
     async def routines_since(self, since: float) -> dict[str, ResultCount]:
         """The runs of each schedule created since ``since`` that ended, by schedule (item 2139)."""
@@ -6899,6 +6963,7 @@ class Store:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue; ``follow_up`` is what it follows up when a reaction made it (item
         586)."""
@@ -6926,7 +6991,7 @@ class Store:
             mode_audit=mode_audit,
         )
         await self._insert_queued(record)
-        await self._db.commit()
+        await self._commit_admission(sent_claim, record.id)
         return record
 
     @_writing
@@ -7044,14 +7109,23 @@ class Store:
                 "INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                 (f"{_QUEUE_MODE_KEY}{record.id}", record.mode_audit.model_dump_json()),
             )
+        # Queued under the restart fence (item 3439), as a channel message is when its run is refused: the daemon
+        # that comes up drains this queue instead of holding it (:meth:`restart_drain_marked`).
+        await self._db.execute(
+            "INSERT OR IGNORE INTO kv(key, value) SELECT ?, ''"
+            " WHERE EXISTS (SELECT 1 FROM kv WHERE key = ? AND CAST(value AS REAL) > ?)",
+            (f"{_RESTART_DRAIN_KEY}{record.id}", FENCE_KEY, time.time()),
+        )
 
     async def _forget_removed_queue_modes(self) -> None:
-        """Drop audit data whose queued message is gone. Call in the queue deletion's transaction."""
-        await self._db.execute(
-            "DELETE FROM kv WHERE key >= ? AND key < ?"
-            " AND NOT EXISTS (SELECT 1 FROM queued_messages WHERE id = substr(kv.key, ?))",
-            (_QUEUE_MODE_KEY, _QUEUE_MODE_END, len(_QUEUE_MODE_KEY) + 1),
-        )
+        """Drop the mode audit and the restart-drain mark of a queued message that is gone. Call in the queue
+        deletion's transaction."""
+        for prefix, end in ((_QUEUE_MODE_KEY, _QUEUE_MODE_END), (_RESTART_DRAIN_KEY, _RESTART_DRAIN_END)):
+            await self._db.execute(
+                "DELETE FROM kv WHERE key >= ? AND key < ?"
+                " AND NOT EXISTS (SELECT 1 FROM queued_messages WHERE id = substr(kv.key, ?))",
+                (prefix, end, len(prefix) + 1),
+            )
 
     async def _not_waiting(self, message_id: str) -> RunConflict | NotFoundError:
         """Why the queued message ``message_id`` cannot be changed: it is starting as its chat's next run
@@ -7120,6 +7194,7 @@ class Store:
             mode_audit = await self._one(
                 "DELETE FROM kv WHERE key = ? RETURNING value", (f"{_QUEUE_MODE_KEY}{message_id}",)
             )
+            await self._db.execute("DELETE FROM kv WHERE key = ?", (f"{_RESTART_DRAIN_KEY}{message_id}",))
         await self._db.commit()
         if row is None:
             raise await self._not_waiting(message_id)
@@ -7183,6 +7258,54 @@ class Store:
         await self._db.execute(
             "INSERT OR IGNORE INTO queue_holds(thread_id, held_at) VALUES(?, ?)", (thread_id, time.time())
         )
+        await self._forget_restart_drain(thread_id)
+        await self._db.commit()
+
+    @_writing
+    async def release_claimed(self, thread_id: str) -> None:
+        """The claimed message of a chat was not admitted because Dot is restarting (item 3439): its claim ends, it
+        stays first in the queue, unheld, and it is marked for the daemon that comes up to drain
+        (:meth:`restart_drain_marked`), as a queue left without a run would otherwise be held for the owner."""
+        await self._db.execute(
+            "INSERT OR REPLACE INTO kv(key, value) SELECT ? || message_id, '' FROM queue_claims WHERE thread_id = ?",
+            (_RESTART_DRAIN_KEY, thread_id),
+        )
+        await self._db.execute("DELETE FROM queue_claims WHERE thread_id = ?", (thread_id,))
+        await self._db.commit()
+
+    async def restart_drain_marked(self, thread_id: str) -> bool:
+        """Whether a message of a chat's queue was refused by the restart fence, or queued under it (item 3439), so
+        the daemon that comes up drains the queue instead of holding it for the owner."""
+        row = await self._one(
+            "SELECT 1 FROM kv JOIN queued_messages ON queued_messages.id = substr(kv.key, ?)"
+            " WHERE kv.key >= ? AND kv.key < ? AND queued_messages.thread_id = ?",
+            (len(_RESTART_DRAIN_KEY) + 1, _RESTART_DRAIN_KEY, _RESTART_DRAIN_END, thread_id),
+        )
+        return row is not None
+
+    @_writing
+    async def take_restart_drain(self, thread_id: str) -> bool:
+        """Take a chat's restart-drain marks (item 3439), as its queue is drained at the daemon's start: whether
+        there was one."""
+        taken: bool = await self._forget_restart_drain(thread_id)
+        await self._db.commit()
+        return taken
+
+    async def _forget_restart_drain(self, thread_id: str) -> bool:
+        """Drop the restart-drain marks of a chat's queued messages; the caller commits."""
+        cursor = await self._db.execute(
+            "DELETE FROM kv WHERE key >= ? AND key < ?"
+            " AND substr(key, ?) IN (SELECT id FROM queued_messages WHERE thread_id = ?)",
+            (_RESTART_DRAIN_KEY, _RESTART_DRAIN_END, len(_RESTART_DRAIN_KEY) + 1, thread_id),
+        )
+        return cursor.rowcount > 0
+
+    @_writing
+    async def clear_restart_fence(self) -> None:
+        """Lift a restart fence left in the store (item 3439), as the daemon does at its own start, before it
+        resumes runs or holds queues: the fence lifts only after the restart's health check, so the daemon that
+        comes up would otherwise resume and drain under it."""
+        await self._db.execute("DELETE FROM kv WHERE key = ?", (FENCE_KEY,))
         await self._db.commit()
 
     async def claim_owners(self) -> list[str]:

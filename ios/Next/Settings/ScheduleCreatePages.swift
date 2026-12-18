@@ -251,7 +251,7 @@ struct ScheduleCreateSheet: View {
 
 extension View {
     /// A menu picker as a settings row: its title at the left, the choice at the right, the row's height.
-    fileprivate func pickerRow() -> some View {
+    func pickerRow() -> some View {
         pickerStyle(.menu).textRole(.body).tint(Tone.secondary).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
     }
 }

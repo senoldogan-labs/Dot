@@ -4,10 +4,10 @@
 # and the desktop checks and zizmor when their files change. It runs no browser test and no iPhone test: the long UI
 # suites are their own workflows (the owner's decision of 2026-12-09, items 3039 and 3040, which replaced the night-only
 # rule of 2026-12-06, item 2723): browser.yml, ios.yml and smoke-macos.yml run every night, and on a pull request the
-# browser tests its files can break run on the owner's Mac right before the merge (scripts/merge_pr.py), while ios.yml
+# browser suite runs at night and by hand only (no browser test before a merge, item 3190), while ios.yml
 # and smoke-macos.yml run the parts its changed files can affect on GitHub (scripts/ui_ci.py; the smoke files are this
 # gate's own selection, `plan` below, run again on macOS). The owner's deploy waits for the nights to be green
-# (scripts/main_macos_green.py check); a merge waits for this gate, for those two runs and for the Mac's browser tests.
+# (scripts/main_macos_green.py check); a merge waits for this gate and for those two runs.
 # The other macOS jobs run on the push to main that merges a pull request, chosen by the
 # files changed since main was last green: the unit tests Linux leaves out (`--macos-only`), `dotx eval check` and the
 # smoke tests when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is seen on
@@ -674,6 +674,9 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request'
       && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
+    # Item 3410 moved main's runs to Dot's own Mac (label `dot-mac-main`); its first run there failed `dotx eval check`
+    # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back on
+    # `macos-latest` until that difference is understood. The dispatcher still serves the label first.
     runs-on: macos-latest
     # Room for one retry of the smoke tests below. A second failure still ends the job, inside this bound.
     timeout-minutes: 50
@@ -765,7 +768,11 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request'
       && needs.prose.outputs.prose_only != 'true'
       && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
-    runs-on: macos-26
+    # This repository's own pull requests run on Dot's own Mac (item 3442): GitHub's macOS runners were the queue's
+    # bottleneck. A fork's keeps GitHub's runner; the job-started hook there refuses a fork's job anyway.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 20
     env:
       # As ios.yml's: the engine needs Swift tools 6.2.
@@ -774,7 +781,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dot's own Mac has one Xcode (26.5, Swift 6.2), already selected; its job user has no sudo.
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: swift test
         working-directory: ios/DotEngine
@@ -789,7 +798,9 @@ jobs:
           CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The Mac app's build (desktop/build-workspace.sh) uses the same build system.
+        run: swift test --build-system swiftbuild
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
   # .github/, for the same reason as the desktop checks: `ci` waits for it. A push to main, the week and a demand run

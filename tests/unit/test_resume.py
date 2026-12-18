@@ -31,6 +31,7 @@ from dotagent.agent.resume import (
     resume_note,
     resumed_event_data,
     resumes_on_start,
+    retries_on_transient_end,
     stopped_line,
 )
 from dotagent.config import load_default_config
@@ -42,8 +43,10 @@ from dotagent.runtime import _tool_groups
 from dotagent.scheduler import SCHEDULE_SOURCE, recovery
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import RESULT_EMERGENCY_STOPPED, RESULT_RESTARTED, RESULT_SHUTDOWN, RESULT_STOPPED
-from dotagent.store.models import RunRecord, RunStatus
+from dotagent.store.models import ResultStep, RunRecord, RunStatus
 from dotagent.tools.context import ToolContext
+from dotagent.tools.meta import UPDATE_PLAN_TOOL
+from dotagent.tools.pages import SHOW_PAGE_TOOL
 
 GOAL: str = "Write the report from data.csv."
 READ: ToolCall = ToolCall(id="call_1", name="read_file", arguments={"path": "data.csv"})
@@ -420,3 +423,51 @@ def test_a_stopped_run_resumed_by_hand_is_told_that_the_owner_said_to_go_on() ->
     )
     assert "Its ledger of actions and its progress ladder are restored" in note
     assert note.endswith("finish the goal.")
+
+
+def _step(tool: str, kind: str, flags: tuple[str, ...] = ()) -> ResultStep:
+    return ResultStep(tool=tool, kind=kind, target="", flags=flags)
+
+
+def test_only_a_passing_end_with_no_side_effect_is_retried_on_its_own() -> None:
+    """Item 3251: a run of the owner's that a passing error of the model service ended (a provider error, a timeout:
+    ``failure_kind`` is ``passing`` for both) is tried once more on its own, and only when no step of it (or of a
+    helper) did anything but read and no call is left without a result. Every other end waits for the owner."""
+    failed: RunRecord = _run("failed", "the connection was reset", UI_SOURCE, None)
+    read_only: tuple[ResultStep, ...] = (
+        _step("read_file", "read"),
+        _step("web_search", "network"),
+        _step(UPDATE_PLAN_TOOL, "meta"),
+    )
+    assert retries_on_transient_end(failed, "run_1", "passing", read_only, 0)
+    assert retries_on_transient_end(failed, "run_1", "passing", (), 0)
+    # Not the transient set: a lasting error, the plan's limit, and no error at all (the agent's own report).
+    assert not retries_on_transient_end(failed, "run_1", "lasting", read_only, 0)
+    assert not retries_on_transient_end(failed, "run_1", "plan_limit", read_only, 0)
+    assert not retries_on_transient_end(failed, "run_1", None, read_only, 0)
+    # A side effect anywhere in the run holds it back: a write, a shell command, a message, a deletion, work handed
+    # to a helper, a page shown, a step whose kind was not kept, and a read that sent something out.
+    for step in (
+        _step("write_file", "write"),
+        _step("shell", "shell"),
+        _step("send_message", "message", ("message_send", "external_send")),
+        _step("delete_file", "write", ("destructive",)),
+        _step("delegate", "delegate"),
+        _step(SHOW_PAGE_TOOL, "read"),
+        _step("mystery", ""),
+        _step("web_fetch", "network", ("exfiltration",)),
+        _step("ask_user", "meta"),
+    ):
+        assert not retries_on_transient_end(failed, "run_1", "passing", (*read_only, step), 0), step
+    # A call left without a result may have done anything.
+    assert not retries_on_transient_end(failed, "run_1", "passing", read_only, 1)
+    # Once only, and only the owner's own run: the try itself (a resumed run), a schedule's firing (its own try,
+    # item 1206), a helper and a run the thread went on from are never retried here.
+    assert not retries_on_transient_end(_run("failed", "x", RESUME_SOURCE, None), "run_1", "passing", (), 0)
+    assert not retries_on_transient_end(_run("failed", "x", SCHEDULE_SOURCE, None), "run_1", "passing", (), 0)
+    assert not retries_on_transient_end(_run("failed", "x", UI_SOURCE, "run_0"), "run_1", "passing", (), 0)
+    assert not retries_on_transient_end(failed, "run_2", "passing", (), 0)
+    # Ends that are not a passing failure of the model service, whatever error they carry.
+    assert not retries_on_transient_end(RESTARTED, "run_1", "passing", (), 0)
+    assert not retries_on_transient_end(SHUT_DOWN, "run_1", "passing", (), 0)
+    assert not retries_on_transient_end(_run("done", "Done.", UI_SOURCE, None), "run_1", "passing", (), 0)

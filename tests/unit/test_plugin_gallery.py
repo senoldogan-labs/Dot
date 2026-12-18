@@ -28,9 +28,10 @@ from dotagent.plugins.gallery import (
 )
 from dotagent.plugins.gallery_list import GALLERY
 from dotagent.plugins.types import Plugin, PluginCatalog
+from dotagent.server.shared_assets import ASSET_DIR, MARKS
 
 _TOP: str = "acme-skills-" + "a" * 40
-_LOGOS: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static" / "icons" / "plugins"
+_LOGOS: Path = ASSET_DIR / MARKS
 _SKILL: bytes = b"---\nname: alpha\ndescription: Does alpha things.\n---\n\nThe instructions.\n"
 
 # A member of an archive: its bytes, a folder (None), or a link to a path (a tuple).

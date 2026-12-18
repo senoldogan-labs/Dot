@@ -812,7 +812,8 @@ TR: dict[str, str] = {
     "Name": "Ad",
     "No helpers": "Yardımcı yok",
     "Not sent: %@": "Gönderilmedi: %@",
-    "Not sent: it waited more than a day": "Gönderilmedi: bir günden uzun bekledi",
+    "Delivery is uncertain. Check your chat before sending again.": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et.",
+    "Open Dot Next to see your shared message.": "Paylaştığın mesajı görmek için Dot Next’i aç.",
     "Not sent: the Mac refused it": "Gönderilmedi: Mac reddetti",
     "Not sent: the Mac's answer could not be read": "Gönderilmedi: Mac'in yanıtı okunamadı",
     "Not sent: the task had ended": "Gönderilmedi: görev bitmişti",
@@ -1831,6 +1832,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
@@ -2081,6 +2083,13 @@ TR.update({"Model: %@": "Model: %@"})
 
 # New chat as a pushed chat (item 1916).
 TR.update({"The message could not be saved on this phone. Try again.": "Mesaj bu telefona kaydedilemedi. Tekrar dene."})
+
+# Edit under a refused message that cannot be brought back whole (item 3075).
+TR.update(
+    {
+        "Edit could not read or copy every attachment. The message is still under Not sent.": "Bazı ekler okunamadı veya kopyalanamadı. Mesaj hâlâ Gönderilemedi bölümünde."
+    }
+)
 
 # Links and files under an answer (backlog LF1).
 TR.update(
@@ -2614,7 +2623,6 @@ TR.update(
         "Recent chats": "Son sohbetler",
         "Sharing": "Paylaşılan",
         "%lld pictures": "%lld resim",
-        "Your Mac did not answer. Dot Next sends this when it reaches your Mac.": "Mac'in yanıt vermedi. Dot Next bunu Mac'ine ulaştığında gönderecek.",
         "Send to Dot": "Dot'a gönder",
     }
 )
@@ -2932,3 +2940,19 @@ TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

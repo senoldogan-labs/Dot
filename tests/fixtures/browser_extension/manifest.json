@@ -1,8 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "Dot fixture extension",
-  "version": "1.0.0",
-  "description": "Marks every page it runs in, for tests/smoke/test_browser_extensions.py.",
-  "background": {"service_worker": "background.js"},
-  "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"]}]
-}

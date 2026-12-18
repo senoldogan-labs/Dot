@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from dotagent.agent.compact import estimate_tokens
-from dotagent.agent.executor import ToolOutcome
+from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.loop import _run_tools, _turned_on
 from dotagent.agent.prompt import PromptInputs, build_system_prompt, collect_prompt_inputs
 from dotagent.agent.scaffold import MOST_TOOLS_AT_ONCE, Scaffold, surface_for, surface_for_tools
@@ -30,9 +30,18 @@ from dotagent.tools.groups import (
 from dotagent.tools.registry import ToolRegistry, build_registry, specs_for_mode
 
 _DEFAULT: AppConfig = load_default_config()
-# Every built-in tool: the desktop ones exist only when the desktop is enabled.
+# Every built-in tool: the desktop ones exist only when the desktop is enabled, generate_image only while
+# [image_generation] is on (item 3259).
 REGISTRY: ToolRegistry = build_registry(
-    _tool_groups(_DEFAULT.model_copy(update={"desktop": _DEFAULT.desktop.model_copy(update={"enabled": True})}), True)
+    _tool_groups(
+        _DEFAULT.model_copy(
+            update={
+                "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
+                "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
+            }
+        ),
+        True,
+    )
 )
 # What a task run is offered.
 TASK_SPECS: tuple[ToolSpec, ...] = specs_for_mode(REGISTRY, "task")
@@ -66,7 +75,6 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("vault_contacts", "vault"),
         ("todo_add", "todos"),
         ("todo_drop", "todos"),
-        ("objective_add", "todos"),
         ("assign_work", "core"),
         ("browser_fill_login", "browser"),
         ("draft_message", "drafts"),
@@ -95,7 +103,6 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
         "drafts",
         "accounts",
         "schedule",
-        "proof",
         "team",
         "chats",
         "replies",
@@ -195,7 +202,6 @@ def test_the_tools_of_the_groups_that_are_off_are_hidden_with_their_group() -> N
         "images",
         "judge",
         "worktree",
-        "proof",
         "recon",
         "replies",
         "skills",
@@ -269,16 +275,14 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "- browser: Chrome, for pages that need JavaScript, a log-in or clicking (browser_open, browser_new_tab, "
         "browser_snapshot, browser_find, browser_links, browser_act, browser_captcha, browser_eval, browser_scroll, "
         "browser_read_text, browser_requests, browser_extract, browser_console, browser_viewport, "
-        "browser_screenshot, browser_wait_text and 12 more)",
-        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle, and their "
-        "objectives (todo_add, todo_drop, objective_add, objective_update, objectives)",
+        "browser_screenshot, browser_wait_text and 9 more)",
+        "- todos: your own list of work to do for the owner later, on your own while the Mac is idle "
+        "(todo_add, todo_drop)",
         "- drafts: an email or a message you write for the owner, who sends it from the conversation (draft_message)",
         "- accounts: the owner's mail and calendars in the Google and Microsoft accounts they signed in (mail_search, "
         "mail_read, calendar_events, mail_draft)",
         "- schedule: goals that run later, once or on a cron expression (schedule_create, schedule_list, "
         "schedule_delete, schedule_watch)",
-        "- proof: a check (a test run, a command) that must exit 0 before the run counts as done, when the owner "
-        "names one (add_proof)",
         "- team: making a lasting teammate agent for a role the work needs again or in parallel (create_agent, "
         "create_team)",
         "- chats: what the other agents do now, reading one's chat to help it, finding and reading any chat or what "
@@ -455,3 +459,40 @@ async def test_use_tools_turns_on_only_a_group_of_the_tools_the_run_was_given() 
     assert "browser" not in refused.text.split("Its tool groups:")[1]
     assert not (await _use_tools("desktop", given)).is_error
     assert not (await _use_tools("browser", None)).is_error
+
+
+async def test_a_stored_search_flights_call_meets_the_unknown_tool_refusal() -> None:
+    """Item 3245: flight search is gone (item 3243), so a stored call of it is refused in one plain sentence,
+    never a crash."""
+
+    class _Bus:
+        async def emit(self, *args: object) -> None:
+            return None
+
+    ctx: SimpleNamespace = SimpleNamespace(
+        runtime=SimpleNamespace(bus=_Bus(), registry=REGISTRY, store=SimpleNamespace()),
+        run_id="item-3245",
+        mode="task",
+        output_chars=4000,
+        run_tools=None,
+    )
+    outcomes: list[ToolOutcome] = await execute_calls(
+        [_call("1", "search_flights", {"origin": "HEL", "destination": "Rovaniemi"})],
+        REGISTRY,
+        {},
+        ctx,  # type: ignore[arg-type]
+        SimpleNamespace(tainted=False),  # type: ignore[arg-type]
+        1,
+        lambda outcome: None,
+    )
+    assert outcomes[0].result.is_error
+    assert outcomes[0].result.text.startswith("Unknown tool 'search_flights'. Available tools: ")
+
+
+async def test_use_tools_travel_answers_the_unknown_group_sentence() -> None:
+    """Item 3245: the travel group went with flight search (item 3243); asking for it is refused in one plain
+    sentence, never a crash, and travel is not among the groups the run is told it has."""
+    refused: ToolResult = await _use_tools("travel", None)
+    assert refused.is_error
+    assert refused.text.startswith("There is no tool group 'travel' in this run. Its tool groups: ")
+    assert "travel" not in refused.text.split("Its tool groups:")[1]
