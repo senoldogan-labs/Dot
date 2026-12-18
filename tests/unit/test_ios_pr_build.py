@@ -87,11 +87,13 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
         for step in artifact_steps
     )
     # No job of a pull request holds a secret or more than the read-only token; the compile runs for the files that
-    # `select` says and for no draft or fork.
+    # `select` says and for no draft or fork. `select` reads the branch's earlier runs (item 3456), read-only.
     for name in ("select", "tests"):
         job = jobs[name]
-        assert not ({"permissions", "environment", "secrets"} & set(job)), name
+        assert not ({"environment", "secrets"} & set(job)), name
         assert "secrets." not in str(job), name
+    assert "permissions" not in jobs["tests"]
+    assert jobs["select"]["permissions"] == {"contents": "read", "actions": "read"}
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
     assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
