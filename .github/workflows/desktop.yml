@@ -28,17 +28,30 @@ jobs:
   desktop:
     # The shell's build script compiles the SwiftUI window (desktop/Package.swift), which needs macOS 26 and Swift
     # tools 6.2, as the gate's `engine` job.
-    runs-on: macos-26
+    # A pull request of this repository runs on Dot's own Mac (item 3442), as the gate's `engine` job.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 30
     env:
       XCODE: "26.6"
+      # Dot's own Mac's /etc/localtime is not a link into the zone database the scheduler reads, so the zone is named
+      # here, as the gate's and the night's macOS jobs do (item 3442).
+      TZ: UTC
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The job pushes nothing: the checkout's token is not left in .git/config (item 487).
           persist-credentials: false
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      # Dot's own Mac has rustup-init at a pinned version but no rustup: the job user's home starts empty each time.
+      - name: rustup
+        if: runner.environment == 'self-hosted'
+        run: |
+          rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       # The runner's own rustup, rather than an action: the branch the action was pinned by is rewritten, so the commit
       # it named belongs to no branch of its repository any more (zizmor's impostor-commit, item 487). It installs the
       # version desktop/src-tauri/rust-toolchain.toml names (item 1189), so a new Rust release cannot turn the checks
