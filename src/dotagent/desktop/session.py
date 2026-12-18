@@ -473,6 +473,151 @@ _RIPPLES: frozenset[str] = _CLICKS | {"press"}
 # Who the pointer's label says does a step when no agent of the owner's does (item 869).
 DOT_NAME: str = "Dot"
 
+type _CaughtStepError = PolicyDenied | ApprovalRejected | HandedOff | DesktopError
+type _EnvCall = Callable[[Callable[[], StepEnv]], Awaitable[StepEnv]]
+
+
+@dataclass(frozen=True, slots=True)
+class _StepStop:
+    """What a step that stops a batch leaves behind: its report and why the batch stops."""
+
+    report: StepReport
+    stopped: str
+    waits_from: int | None = None
+    came_back: bool = False
+
+
+def _step_report(
+    index: int,
+    step: Step,
+    outcome: Literal["done", "failed", "skipped"],
+    detail: str,
+    sent: Dispatch,
+    checks: tuple[OutcomeCheck, ...] = (),
+) -> StepReport:
+    return StepReport(
+        index=index,
+        description=describe_step(step),
+        outcome=outcome,
+        detail=detail,
+        dispatched=sent,
+        checks=checks,
+    )
+
+
+def _unverified_stop(unverified: int | None, index: int, step: Step) -> str | None:
+    """Why step ``index`` is held back when an earlier step's field check is not verified (item 1149)."""
+    if unverified is None or not step.acts_on_what_was_left():
+        return None
+    return (
+        f"step {unverified}'s field is not verified to hold what was written, so step {index}, which acts "
+        "on it, was not sent: the field's line in the window below shows what it holds; if that is what "
+        f"you meant, send the steps from {index} on again without writing it again"
+    )
+
+
+def _step_failure(index: int, step: Step, error: _CaughtStepError, took_input: bool) -> _StepStop:
+    """Turn a refused, handed-off, waiting or failed step into its report and the batch's stop."""
+    match error:
+        case ApprovalNoted():
+            note: str = f"Not done yet: {noted_in_batch_text(error.note)}."
+            return _StepStop(
+                _step_report(index, step, "failed", note, "not_sent"),
+                "a step waits for the user's note to be read",
+            )
+        case ApprovalParked():
+            return _StepStop(
+                _step_report(index, step, "failed", error.message, "not_sent"),
+                "a step waits for the user",
+            )
+        case PolicyDenied() | ApprovalRejected():
+            detail: str = f"Not allowed: {error.message}. Do not retry this step or look for a way around it."
+            return _StepStop(_step_report(index, step, "failed", detail, "not_sent"), "a step was not allowed")
+        case HandedOff():
+            handed: str = f"the user handled this step themselves ({error.message})"
+            return _StepStop(
+                _step_report(index, step, "done", handed, "not_sent"),
+                "the user took over this step; look at the screen before going on",
+            )
+        case OwnerAtTheMac():
+            refused: JsonValue = error.context.get("background_refused")
+            why: str = "" if refused is None else f" ({refused})"
+            stopped: str = owner_back_note(index) if took_input else owner_here_note(index)
+            return _StepStop(
+                _step_report(index, step, "skipped", f"{WAITS_FOR_AWAY}{why}", "not_sent"),
+                stopped,
+                waits_from=index,
+                came_back=took_input,
+            )
+        case ValueNotKept():
+            return _StepStop(
+                _step_report(index, step, "failed", str(error), "sent", (_VALUE_NOT_KEPT,)),
+                "a step failed",
+            )
+        case DesktopError():
+            return _StepStop(_step_report(index, step, "failed", str(error), _dispatch_of(error)), "a step failed")
+
+
+def _done_outcome(
+    index: int, step: Step, effect: Effect, sights: tuple[OutcomeCheck, ...], unverified: int | None
+) -> tuple[StepReport, str | None, int | None]:
+    """The report of a completed step, any stop from an unseen expected text, and the first unverified field step."""
+    report: StepReport = _step_report(index, step, "done", effect.detail, "sent", (*effect.checks, *sights))
+    stopped: str | None = None
+    if holds_back(sights):
+        stopped = (
+            f"step {index} was sent, and what it was expected to show was not seen: look at the screen before "
+            "going on, and do not send the step again unseen"
+        )
+    next_unverified: int | None = index if unverified is None and holds_back(effect.checks) else unverified
+    return report, stopped, next_unverified
+
+
+async def _move_pointer(
+    overlay: PointerOverlay, pointing: set[str], thread_id: str, show: bool, step: Step, effect: Effect, who: str
+) -> None:
+    """Glide Dot's pointer to where ``step`` went and ripple there for a click or a press (items 706, 869)."""
+    drawn: Point | None = effect.pointer if effect.pointer is not None else effect.aim
+    if drawn is not None and show:
+        pointing.add(thread_id)
+        await overlay.move(drawn.x, drawn.y, step.action in _RIPPLES, label_of(who, step.action, effect.about))
+
+
+async def _apply_switch(
+    call: _EnvCall, config: DesktopConfig, env: StepEnv, state: ThreadDesktop, index: int, step: Step, effect: Effect
+) -> tuple[StepEnv, ThreadDesktop, _StepStop | None]:
+    """Update ``env`` and ``state`` after an ``activate`` step; keep ``step``'s report if the new front is unread."""
+    if effect.switched_to is None:
+        return env, state, None
+    state = memory.targeting(state, effect.switched_to.pid)
+    try:
+        switched: StepEnv = await call(partial(_switch_job, config, env, state, effect.switched_to))
+    except (FailSafeTriggered, DesktopPermissionError):
+        raise
+    except DesktopError as error:
+        stop: _StepStop = _StepStop(_sent_unmeasured(index, step, effect, error), _unmeasured_stop(index, error))
+        return replace(env, app=effect.switched_to), state, stop
+    return switched, state, None
+
+
+async def _settle_between_steps(
+    call: _EnvCall, config: DesktopConfig, env: StepEnv, index: int, effect: Effect, stopped: str | None
+) -> tuple[StepEnv, str | None]:
+    """Pause after step ``index`` and stop if another application came forward before the next step (item 749)."""
+    pause: float = config.settle_ms / 3000 if effect.opens_ui else _STEP_GAP_S
+    await asyncio.sleep(pause)
+    try:
+        remeasured: StepEnv = await call(partial(_remeasure, env))
+    except (FailSafeTriggered, DesktopPermissionError):
+        raise
+    except DesktopError as error:
+        _log.warning("desktop_front_unread", step=index, error=error.message)
+        return env, stopped if stopped is not None else _unmeasured_stop(index, error)
+    taker: str | None = None if effect.switched_to is not None else _front_taken_by(env, remeasured)
+    if taker is not None:
+        return remeasured, f"{taker} came to the front after step {index}; look at the screen before going on"
+    return remeasured, stopped
+
 
 class DesktopSession:
     """Looks at and controls the Mac's desktop for the conversation threads of one run."""
@@ -1092,155 +1237,42 @@ class DesktopSession:
         unverified: int | None = None
         expect_left: float = _EXPECT_BATCH_S
 
-        def report(index: int, step: Step, outcome: Literal["failed", "skipped"], detail: str, sent: Dispatch) -> None:
-            reports.append(
-                StepReport(
-                    index=index, description=describe_step(step), outcome=outcome, detail=detail, dispatched=sent
-                )
-            )
-
         last: int = first + len(steps) - 1
         for index, step in enumerate(steps, start=first):
-            if stopped is None and unverified is not None and step.acts_on_what_was_left():
-                # What to do next is said whole (item 1149): a run of the owner's wrote the field again with other
-                # text, twice, where its line below showed that the field held what was meant.
-                stopped = (
-                    f"step {unverified}'s field is not verified to hold what was written, so step {index}, which acts "
-                    "on it, was not sent: the field's line in the window below shows what it holds; if that is what "
-                    f"you meant, send the steps from {index} on again without writing it again"
-                )
+            stopped = _unverified_stop(unverified, index, step) if stopped is None else stopped
             if stopped is not None:
-                report(index, step, "skipped", "", "not_sent")
+                reports.append(_step_report(index, step, "skipped", "", "not_sent"))
                 continue
             env = replace(env, owner_here=self._owner_here())
             try:
                 await self._refuse_shown_already(env.app, step)
                 effect: Effect = await self._run_step(env, step, index, reviewer)
-            except ApprovalNoted as error:
-                # A yes with a note (item 1140): the step waits for the note to be read; the batch's result reads the
-                # page or the screen again, which lets the yes go, so doing it again asks the owner once more.
-                report(index, step, "failed", f"Not done yet: {noted_in_batch_text(error.note)}.", "not_sent")
-                stopped = "a step waits for the user's note to be read"
-                continue
-            except ApprovalParked as error:
-                # Kept for the owner (item 482): its words say that it did not happen and waits for them.
-                report(index, step, "failed", error.message, "not_sent")
-                stopped = "a step waits for the user"
-                continue
-            except (PolicyDenied, ApprovalRejected) as error:
-                detail: str = f"Not allowed: {error.message}. Do not retry this step or look for a way around it."
-                report(index, step, "failed", detail, "not_sent")
-                stopped = "a step was not allowed"
-                continue
-            except HandedOff as error:
-                detail = f"the user handled this step themselves ({error.message})"
-                reports.append(
-                    StepReport(
-                        index=index,
-                        description=describe_step(step),
-                        outcome="done",
-                        detail=detail,
-                        dispatched="not_sent",
-                    )
-                )
-                stopped = "the user took over this step; look at the screen before going on"
-                continue
             except FailSafeTriggered:
                 raise
-            except OwnerAtTheMac as waiting:
-                refused: JsonValue = waiting.context.get("background_refused")
-                why: str = "" if refused is None else f" ({refused})"
-                report(index, step, "skipped", f"{WAITS_FOR_AWAY}{why}", "not_sent")
-                waits_from = index
-                came_back = took_input
-                stopped = owner_back_note(index) if took_input else owner_here_note(index)
+            except (PolicyDenied, ApprovalRejected, HandedOff, DesktopError) as error:
+                stop: _StepStop = _step_failure(index, step, error, took_input)
+                reports.append(stop.report)
+                stopped, waits_from, came_back = stop.stopped, stop.waits_from, stop.came_back
                 continue
-            except ValueNotKept as error:
-                # The value was set and the field reads something else: the step went out and did not take.
-                reports.append(
-                    StepReport(
-                        index=index,
-                        description=describe_step(step),
-                        outcome="failed",
-                        detail=str(error),
-                        dispatched="sent",
-                        checks=(_VALUE_NOT_KEPT,),
-                    )
-                )
-                stopped = "a step failed"
-                continue
-            except DesktopError as error:
-                report(index, step, "failed", str(error), _dispatch_of(error))
-                stopped = "a step failed"
-                continue
-            drawn: Point | None = effect.pointer if effect.pointer is not None else effect.aim
-            if drawn is not None and self._config.show_pointer:
-                # Dot's pointer glides to where the step went, the Mac's pointer moved or not (a press through
-                # accessibility, item 869), ripples there for a click or a press (item 706), and says who did what.
-                self._pointing.add(thread_id)
-                await self._pointer.move(
-                    drawn.x, drawn.y, step.action in _RIPPLES, label_of(who, step.action, effect.about)
-                )
+            await _move_pointer(self._pointer, self._pointing, thread_id, self._config.show_pointer, step, effect, who)
             side_effects = side_effects or step.has_side_effects()
             took_input = took_input or actions.takes_mac_input(env, step) or effect.pointer is not None
             pointer = effect.pointer if effect.pointer is not None else env.expected_pointer
             env = replace(env, expected_pointer=pointer)
-            if effect.switched_to is not None:
-                state = memory.targeting(state, effect.switched_to.pid)
-                try:
-                    env = await self._call(partial(_switch_job, self._config, env, state, effect.switched_to))
-                except (FailSafeTriggered, DesktopPermissionError):
-                    raise
-                except DesktopError as error:
-                    # The step went out: its report is kept and the batch stops (a review of 2026-11-19), since a
-                    # run told only that the call failed sent the steps again. The batch's application is the one
-                    # the step brought forward, as the thread's target is: the window read after the batch is its.
-                    reports.append(_sent_unmeasured(index, step, effect, error))
-                    stopped = _unmeasured_stop(index, error)
-                    env = replace(env, app=effect.switched_to)
-                    continue
+            env, state, switch_stop = await _apply_switch(self._call, self._config, env, state, index, step, effect)
+            if switch_stop is not None:
+                reports.append(switch_stop.report)
+                stopped = switch_stop.stopped
+                continue
             sights: tuple[OutcomeCheck, ...] = ()
             if step.expect_text is not None:
                 began: float = time.monotonic()
                 sights = (await self._await_expected(env.app, step.expect_text, expect_left),)
                 expect_left = max(0.0, expect_left - (time.monotonic() - began))
-            reports.append(
-                StepReport(
-                    index=index,
-                    description=describe_step(step),
-                    outcome="done",
-                    detail=effect.detail,
-                    dispatched="sent",
-                    checks=(*effect.checks, *sights),
-                )
-            )
-            if holds_back(sights):
-                stopped = (
-                    f"step {index} was sent, and what it was expected to show was not seen: look at the screen before "
-                    "going on, and do not send the step again unseen"
-                )
-            if unverified is None and holds_back(effect.checks):
-                unverified = index
+            done_report, stopped, unverified = _done_outcome(index, step, effect, sights, unverified)
+            reports.append(done_report)
             if index < last:
-                pause: float = self._config.settle_ms / 3000 if effect.opens_ui else _STEP_GAP_S
-                await asyncio.sleep(pause)
-                try:
-                    remeasured: StepEnv = await self._call(partial(_remeasure, env))
-                except (FailSafeTriggered, DesktopPermissionError):
-                    raise
-                except DesktopError as error:
-                    # The step's report is in: the batch stops with it, as the next keys' target is not known. A stop
-                    # the step already gave (what it was expected to show, not seen) stands, and says the same.
-                    _log.warning("desktop_front_unread", step=index, error=error.message)
-                    stopped = stopped if stopped is not None else _unmeasured_stop(index, error)
-                    continue
-                # A step that brought another application forward (a link opened in the browser, a dialog of another
-                # program) leaves the next keys with it: the batch stops where the model can look (item 749). An
-                # ``activate`` step chose the front itself.
-                taker: str | None = None if effect.switched_to is not None else _front_taken_by(env, remeasured)
-                env = remeasured
-                if taker is not None:
-                    stopped = f"{taker} came to the front after step {index}; look at the screen before going on"
+                env, stopped = await _settle_between_steps(self._call, self._config, env, index, effect, stopped)
         return _Batch(
             reports=tuple(reports),
             stopped=stopped,

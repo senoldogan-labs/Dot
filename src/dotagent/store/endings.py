@@ -121,27 +121,50 @@ ENDING_LABELS: dict[Ending, str] = {
 }
 
 
-def _failed_ending(result: str) -> Ending:
+def _progress_or_limit_ending(result: str) -> Ending | None:
+    """A failed ending written when a run stalled or reached its limit."""
     if result == RESULT_STALLED or result.startswith(PREFIX_STALLED):
         return "stalled"
     if result.startswith(PREFIX_LIMIT):
         return "limit"
+    return None
+
+
+def _model_reply_ending(result: str) -> Ending | None:
+    """A failed ending written when the model returned empty replies, cut replies short, or declined the task."""
     if result == RESULT_EMPTY_REPLIES:
         return "empty_replies"
     if result.startswith(PREFIX_CUT_SHORT):
         return "cut_short"
     if result.startswith(PREFIX_MODEL_REFUSED):
         return "model_refused"
+    return None
+
+
+def _harness_fault_ending(result: str) -> Ending | None:
+    """A failed ending written when the daemon restarted, the driving command died, or an internal error occurred."""
     if result == RESULT_RESTARTED:
         return "daemon_restarted"
     if result == RESULT_COMMAND_DIED:
         return "process_died"
     if result.startswith(PREFIX_INTERNAL_ERROR):
         return "internal_error"
+    return None
+
+
+def _marked_failed_ending(result: str) -> Ending | None:
+    """A failed ending marked under the run's answer as unverified or refused by the goal check."""
     if UNVERIFIED_MARK in result:
         return "unverified"
     if GOAL_CHECK_MARK in result:
         return _goal_check_ending(result)
+    return None
+
+
+def _failed_ending(result: str) -> Ending:
+    for check in (_progress_or_limit_ending, _model_reply_ending, _harness_fault_ending, _marked_failed_ending):
+        if (ending := check(result)) is not None:
+            return ending
     return "failed"
 
 
@@ -252,6 +275,55 @@ def classify_ending(status: RunStatus, result: str, stored: str | None = None) -
             return _cancelled_ending(result)
         case "queued" | "running" | "blocked" | "ending":
             return "active"
+
+
+# The most characters of a failure's line (item 3250): a phone row's worth, cut with an ellipsis past it.
+FAILURE_LINE_CHARS: int = 160
+
+# The line of a failed end whose result is the run's answer, or the model's own words, rather than the words of the
+# end itself: the stable cause alone, in the words the phone's end card already says (item 3250).
+_FAILURE_LINES: dict[Ending, str] = {
+    "goal_check_refused": "Not verified: Dot could not confirm all of it.",
+    "unmet_evidence": "Not verified: the evidence is not enough.",
+    "unverified": "Not verified: Dot could not confirm all of it.",
+    "partial": "Partly done: an outcome the request asked for was not delivered.",
+    "model_refused": "The model declined this task.",
+    "daemon_restarted": "Dot restarted while this task worked.",
+    "process_died": "The command that drove this run died while it was active.",
+}
+
+# What a failed run with no words of its own is said to have done.
+FAILURE_UNRECORDED: str = "The run failed without a recorded reason."
+
+
+def _one_line(text: str) -> str:
+    """The first line of ``text`` that says something, its whitespace collapsed and its length held to
+    :data:`FAILURE_LINE_CHARS`; "" when it says nothing."""
+    for raw in text.splitlines():
+        line: str = " ".join(raw.split())
+        if not line or set(line) <= {"`", "~"}:
+            continue
+        if len(line) > FAILURE_LINE_CHARS:
+            return f"{line[: FAILURE_LINE_CHARS - 1].rstrip()}…"
+        return line
+    return ""
+
+
+def failure_reason(status: RunStatus, result: str, stored: str | None = None) -> str | None:
+    """Why a run failed, in one stable line a phone row can hold (item 3250), or ``None`` for a run not shown
+    failed: one that ended done, stopped or still works, and one only the goal check's own trouble ended, which is
+    shown done (:data:`CHECK_TROUBLE`, item 2981). An end whose result is the answer, or the model's words, is
+    named by its cause alone; any other failed end keeps the first line of its result, which the daemon, the agent
+    or the model service wrote for the end itself."""
+    if status != "failed":
+        return None
+    ending: Ending = classify_ending(status, result, stored)
+    if ending in CHECK_TROUBLE:
+        return None
+    line: str | None = _FAILURE_LINES.get(ending)
+    if line is not None:
+        return line
+    return _one_line(result) or FAILURE_UNRECORDED
 
 
 def handed_back(run: RunRecord) -> bool:

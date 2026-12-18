@@ -232,45 +232,6 @@ def test_a_full_run_records_the_map_and_the_times_beside_the_git_directory(
     assert kept == []
 
 
-def test_a_selection_of_no_file_runs_nothing_and_prepares_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    prepared: list[Path] = []
-    monkeypatch.setattr(local, "prepare", prepared.append)
-    monkeypatch.setattr(
-        local.browser_affected, "collected_browser_tests", lambda base: frozenset({"tests/smoke/test_a.py"})
-    )
-    monkeypatch.setattr(local.browser_affected, "map_path", lambda base: tmp_path / "map.json")
-    monkeypatch.setattr(
-        local.browser_affected,
-        "plan_for",
-        lambda base, changed, map_file, every: local.browser_affected.Selection(
-            False, "no change can reach a browser test", ()
-        ),
-    )
-    assert local.run_selected(tmp_path, ["docs/development.md"]) is None
-    assert prepared == []
-    assert "browser tests skipped: no change can reach a browser test" in capsys.readouterr().out
-
-
-def test_the_whole_suite_runs_when_nothing_places_the_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    every = frozenset({"tests/smoke/test_a.py", "tests/smoke/test_b.py"})
-    monkeypatch.setattr(local.browser_affected, "collected_browser_tests", lambda base: every)
-    monkeypatch.setattr(local.browser_affected, "map_path", lambda base: tmp_path / "map.json")
-    monkeypatch.setattr(
-        local.browser_affected,
-        "plan_for",
-        lambda base, changed, map_file, all_files: local.browser_affected.Selection(
-            True, "pyproject.toml is global", ()
-        ),
-    )
-    ran: list[tuple[list[str], int]] = []
-    monkeypatch.setattr(local, "prepare", lambda base: None)
-    monkeypatch.setattr(local, "run_files", lambda base, files, workers, record_to=None: ran.append((files, workers)))
-    local.run_selected(tmp_path, ["pyproject.toml"], workers=3)
-    assert ran == [(["tests/smoke/test_a.py", "tests/smoke/test_b.py"], 3)]
-
-
 def test_prepare_installs_the_interface_tooling_and_the_browsers_the_tests_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

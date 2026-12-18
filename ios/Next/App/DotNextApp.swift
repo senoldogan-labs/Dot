@@ -249,11 +249,7 @@ struct RootView: View {
 
         func body(content: Content) -> some View {
             if shows {
-                content.environment(
-                    \.botChat,
-                    BotChat(
-                        record: AppModel.fallbackDot, team: nil, unread: [], drawsBack: false, back: {}, showUnread: { _ in }, openProfile: {},
-                        menu: { _ in }, freshOffer: nil))
+                content.environment(\.botChat, WarmChat.header)
             } else {
                 content
             }
