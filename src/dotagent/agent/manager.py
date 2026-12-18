@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -732,6 +732,41 @@ def _unmarked(raw: str | None, run_ids: Sequence[str]) -> str:
 GROUP_REPORT_GRACE_S: float = 2.0
 
 
+def _watch_error_fields(
+    exc: DotError | sqlite3.Error | OSError,
+    count_key: str = "",
+    remaining: Sized | None = None,
+) -> JsonObject:
+    """The structured log fields when a step of :meth:`RunManager.watch_commands` fails: the items still waiting when
+    the step tracks them, and either ``DotError``'s message and context or the system error's text and class name."""
+    fields: JsonObject = {} if remaining is None else {count_key: len(remaining)}
+    if isinstance(exc, DotError):
+        fields["error"] = exc.message
+        fields["context"] = exc.context
+    else:
+        fields["error"] = str(exc)
+        fields["error_type"] = type(exc).__name__
+    return fields
+
+
+async def _watch_step(
+    work: Callable[[], Awaitable[int]],
+    done_event: str,
+    failed_event: str,
+    count_key: str,
+    remaining: Sized | None = None,
+) -> None:
+    """Run one check of :meth:`RunManager.watch_commands`: log its non-zero count when it succeeds, or log a store or
+    filesystem failure as a warning so the following checks still run."""
+    try:
+        count: int = await work()
+    except (DotError, sqlite3.Error, OSError) as exc:
+        log.warning(failed_event, **_watch_error_fields(exc, count_key, remaining))
+        return
+    if count:
+        log.info(done_event, **{count_key: count})
+
+
 class RunManager:
     """Owns the live runs of one process. At most ``max_concurrent_runs`` execute at the same time (0: any number).
 
@@ -965,54 +1000,36 @@ class RunManager:
         the store fails with sqlite3's own error), is logged and the next one goes on."""
         while True:
             await asyncio.sleep(COMMAND_CHECK_S)
-            try:
-                stored: int = await self.store_left_ends()
-            except DotError as exc:
-                log.warning("left_ends_not_stored", runs=len(self._left_ends), error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_ends_not_stored", runs=len(self._left_ends), error=str(exc), error_type=type(exc).__name__
-                )
-            else:
-                if stored:
-                    log.info("left_ends_stored", runs=stored)
-            try:
-                retried: int = await self.retry_left_claims()
-            except DotError as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=exc.message,
-                    context=exc.context,
-                )
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=str(exc),
-                    error_type=type(exc).__name__,
-                )
-            else:
-                if retried:
-                    log.info("left_claims_ended", claims=retried)
-            try:
-                closed: int = await self.close_runs_of_dead_commands()
-            except DotError as exc:
-                log.warning("dead_commands_not_checked", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("dead_commands_not_checked", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if closed:
-                    log.info("runs_of_dead_commands_closed", runs=closed)
-            try:
-                lapsed: int = await self.lapse_kept(time.time())
-            except DotError as exc:
-                log.warning("kept_steps_not_lapsed", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("kept_steps_not_lapsed", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if lapsed:
-                    log.info("kept_steps_lapsed", steps=lapsed)
+            await self._watch_commands_once()
+
+    async def _watch_commands_once(self) -> None:
+        """Run one pass of :meth:`watch_commands` for left ends, left claims, dead commands, and kept steps."""
+        await _watch_step(
+            self.store_left_ends,
+            "left_ends_stored",
+            "left_ends_not_stored",
+            "runs",
+            self._left_ends,
+        )
+        await _watch_step(
+            self.retry_left_claims,
+            "left_claims_ended",
+            "left_claims_not_ended",
+            "claims",
+            self._left_claims,
+        )
+        await _watch_step(
+            self.close_runs_of_dead_commands,
+            "runs_of_dead_commands_closed",
+            "dead_commands_not_checked",
+            "runs",
+        )
+        await _watch_step(
+            lambda: self.lapse_kept(time.time()),
+            "kept_steps_lapsed",
+            "kept_steps_not_lapsed",
+            "steps",
+        )
 
     async def _hold_claims_of_gone(self, directory: Path) -> None:
         """End the claims on queued messages (:meth:`Store.claim_queued`) of the processes that are gone, and hold the
