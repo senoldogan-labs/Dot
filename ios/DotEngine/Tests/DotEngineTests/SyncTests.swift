@@ -580,6 +580,23 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(ended.accepted.isEmpty)
     }
 
+    func testAQueuedSteerRefusedAfterTheRunEndsLeavesTheMessageQueued() async throws {
+        daemon.setQueueSilently("thr_1", texts: ["Add a follow-up"])
+        let api: DaemonAPI = rig.engine.api
+        let before: ThreadView = try await api.threadView("thr_1", tail: 1)
+        let message: QueuedMessageView = try XCTUnwrap(before.queue.messages.first)
+        daemon.say("run_1", "run_finished", ["status": .string("done")])
+        do throws(DaemonRequestError) {
+            _ = try await api.steerQueued(message.id)
+            XCTFail("the task already ended")
+        } catch {
+            XCTAssertEqual(error.statusCode, 409)
+        }
+        let after: ThreadView = try await api.threadView("thr_1", tail: 1)
+        XCTAssertEqual(after.queue.messages.map(\.id), [message.id])
+        XCTAssertEqual(daemon.count("POST", "/api/queue/\(message.id)/steer"), 1)
+    }
+
     /// Item 2107: a queued message taken out of the queue from this phone starts nothing and is steered nowhere; its overlay
     /// goes once the Mac took the removal, rather than standing as "Sent" with a "Starting…" line for good.
     func testAQueuedMessageRemovedFromThisPhoneLeavesNoOverlay() async throws {
