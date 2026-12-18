@@ -1344,7 +1344,7 @@ function mountList(root, ctx) {
       ],
     });
   });
-  // What Dot handed out to the agents and the objectives it keeps (items 907, 908), read only.
+  // What Dot handed out to the agents (item 907), read only.
   const work = workOrdersPart();
   // The manager's review of the team (item 2068), above the orders: its cards change nothing until the owner accepts.
   const review = teamReviewPart();
