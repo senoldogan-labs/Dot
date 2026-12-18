@@ -18,6 +18,9 @@ from dotagent.core.errors import ServiceError
 from dotagent.core.types import FrozenModel
 
 FLAG_KEY: str = "service.restart_pending"
+# The restart fence of item 3439: its value is the epoch second the fence ends at. A message queued while it is
+# up is marked for the daemon that comes up to drain, and that daemon clears a leftover fence at its own start.
+FENCE_KEY: str = "service.restart_fence"
 # The key in which the daemon keeps the ``since`` of the flag it told the owner about.
 TOLD_KEY: str = "service.restart_told"
 # How long a restart waits before the owner is told which run holds it.
@@ -89,6 +92,21 @@ def clear_flag(database: Path) -> None:
     except sqlite3.Error as exc:
         raise ServiceError(
             "the restart that waits cannot be removed from the database",
+            {"database": str(database), "error": str(exc)},
+        ) from exc
+
+
+def clear_fence(database: Path) -> None:
+    """Lift the admission fence; none there is fine. Raises :class:`ServiceError` when the database cannot be
+    written."""
+    if not database.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(database, timeout=_DB_TIMEOUT_S)) as connection, connection:
+            connection.execute("DELETE FROM kv WHERE key = ?", (FENCE_KEY,))
+    except sqlite3.Error as exc:
+        raise ServiceError(
+            "the restart fence cannot be removed from the database",
             {"database": str(database), "error": str(exc)},
         ) from exc
 
