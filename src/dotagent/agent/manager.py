@@ -250,6 +250,7 @@ from dotagent.store.models import (
     RunRecord,
     RunStatus,
     ScheduleCommand,
+    SentClaim,
     TeamRecord,
     ThreadRecord,
     ThreadSummary,
@@ -1305,6 +1306,7 @@ class RunManager:
         files: tuple[StoredAttachment, ...],
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue a run. ``model``, ``effort``, ``approvals`` and ``goal_mode`` fall back to the configured ones when
         ``None``; ``files`` are the attachments that come with the goal; ``once`` is a choice for this message only
@@ -1331,6 +1333,7 @@ class RunManager:
             files,
             NO_PICKS,
             owner_words=message_words(goal, source),
+            sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
 
@@ -1355,6 +1358,7 @@ class RunManager:
         resumed: Resumption | None = None,
         proof: tuple[ProofCheck, ...] = (),
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
         tainted: bool = False,
     ) -> RunRecord:
         """Queue a run as :meth:`start` does, with what the owner picked in the composer for its message (item 318),
@@ -1401,6 +1405,7 @@ class RunManager:
                 tainted=tainted,
             ),
             None,
+            sent_claim=sent_claim,
         )
         return run
 
@@ -1961,6 +1966,7 @@ class RunManager:
         model_text: str | None = None,
         resumed: Resumption | None = None,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue a run of ``agent`` (item 86): what the request leaves out, the agent's own bounds fill in (its
         effort and approvals, :func:`agent_bounds`), and what the agent leaves out, the configured ones; the run carries
@@ -1999,6 +2005,7 @@ class RunManager:
                 mode_audit=mode_audit,
             ),
             agent.id,
+            sent_claim=sent_claim,
         )
         # The chat the owner first messaged the agent in is the agent's own from then on: a message there goes to it
         # without the page saying so, and it stays the agent's home chat though a newer chat exists.
@@ -2021,6 +2028,7 @@ class RunManager:
         picks: RunPicks,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue the first run of a new chat with ``team`` (item 610): a run of Dot's, with Dot's tools and bounds, in a
         thread of the team. Every run of that thread, whoever starts it, leads the team (the loop reads the thread's
@@ -2059,6 +2067,7 @@ class RunManager:
             ),
             None,
             team.id,
+            sent_claim=sent_claim,
         )
         return run
 
@@ -3272,6 +3281,7 @@ class RunManager:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue (item 148): it starts as the chat's next run, with these choices,
         once the run at work there has ended done (:meth:`_follow_queue`), one message after the other. A chat where no
@@ -3301,6 +3311,7 @@ class RunManager:
             agent_id,
             source,
             follow_up,
+            sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
         await self._queue_changed(thread_id, None, None, None)
@@ -3368,6 +3379,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord | None:
         """Start ``text``, sent to the chat ``thread_id`` while its run works, at once in a chat of its own when the
         main model says it is a request of its own (item 915, :func:`dotagent.agent.busy.is_separate`); ``None``
@@ -3416,7 +3428,18 @@ class RunManager:
         run: RunRecord | None
         if self._runtime.config.agent.chat_tasks > 1:
             run = await self._start_lane(
-                chat_id, text, files, mode, model, effort, speed, approvals, goal_mode, source, mode_audit=mode_audit
+                chat_id,
+                text,
+                files,
+                mode,
+                model,
+                effort,
+                speed,
+                approvals,
+                goal_mode,
+                source,
+                mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
             if run is None:
                 return None
@@ -3434,6 +3457,7 @@ class RunManager:
                 approvals,
                 goal_mode,
                 files,
+                sent_claim=sent_claim,
                 mode_audit=mode_audit,
             )
             # The chat of its own hands its result to this chat when it ends (item 2759); a lane is followed as it
@@ -3462,6 +3486,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord | None:
         """Start ``text`` in a new lane of the chat ``chat_id`` (item 1984), given what the chat said so far
         (:meth:`_chat_so_far`) in front of the owner's words, which stay its goal; ``None``, starting nothing, when the
@@ -3496,6 +3521,7 @@ class RunManager:
                 NO_PICKS,
                 owner_words=message_words(text, source),
                 model_text=f"{so_far.text}\n\n{text}",
+                sent_claim=sent_claim,
                 mode_audit=mode_audit,
             )
         except BaseException:
@@ -5624,6 +5650,8 @@ class RunManager:
         opening: RunOpening,
         agent_id: str | None,
         team_id: str | None = None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run, register it and start its task (:meth:`_launch_run`). An emergency stop that comes while it
         is being launched found it not registered yet: the run ends as one once it is."""
@@ -5642,6 +5670,7 @@ class RunManager:
             opening,
             agent_id,
             team_id,
+            sent_claim=sent_claim,
         )
         if self._stops != stops:
             log.info("run_stopped_by_an_emergency_stop_at_its_start", run_id=run.id)
@@ -5663,6 +5692,8 @@ class RunManager:
         opening: RunOpening,
         agent_id: str | None,
         team_id: str | None = None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run, register it and start its task. A run launched by an active, untrusted parent is untrusted;
         ``team_id`` makes the new chat it opens (``thread_id``
@@ -5712,6 +5743,7 @@ class RunManager:
                 with_goal_mode,
                 opening,
                 agent_id,
+                sent_claim=sent_claim,
             )
         self._claim_thread(thread_id)
         try:
@@ -5733,6 +5765,7 @@ class RunManager:
                 with_goal_mode,
                 opening,
                 agent_id,
+                sent_claim=sent_claim,
             )
         finally:
             self._claimed.discard(thread_id)
@@ -5913,6 +5946,8 @@ class RunManager:
         with_goal_mode: bool,
         opening: RunOpening,
         agent_id: str | None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run record and its gate, start its task and register its handle. The run asks for ``level``, or
         for the level of its choice for one message (item 251); its chat keeps ``level``."""
@@ -5965,14 +6000,12 @@ class RunManager:
                 self._owner_id(),
                 opening.follows,
                 opening.hops,
-                # Recorded in the statement that stores the run: no run is ever stored without them (item 2611).
+                sent_claim=sent_claim,
                 owner_words=own,
             )
 
         run: RunRecord = await self._stored_run(stored)
-        # Until the handle is registered no task will end the stored run: one that fails or is cancelled before
-        # that ends here, failed, instead of staying queued (:meth:`_end_unstarted`). A wait for it until then waits
-        # for its launch (:meth:`wait`).
+        # Before registration the launcher, not a worker, must end a failed or cancelled run.
         registered: bool = False
         launched: asyncio.Event = asyncio.Event()
         self._launching[run.id] = launched
