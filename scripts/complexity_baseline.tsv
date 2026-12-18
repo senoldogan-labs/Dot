@@ -21,7 +21,6 @@ src/dotagent/desktop/safety.py::assess_step	13
 src/dotagent/desktop/session.py::DesktopSession._run_steps	24
 src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
-src/dotagent/llm/antigravity.py::build_request_body	12
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
 src/dotagent/opencode/run.py::_Follow.tool	14
