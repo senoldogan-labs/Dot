@@ -812,7 +812,8 @@ TR: dict[str, str] = {
     "Name": "Ad",
     "No helpers": "Yardımcı yok",
     "Not sent: %@": "Gönderilmedi: %@",
-    "Not sent: it waited more than a day": "Gönderilmedi: bir günden uzun bekledi",
+    "Delivery is uncertain. Check your chat before sending again.": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et.",
+    "Open Dot Next to see your shared message.": "Paylaştığın mesajı görmek için Dot Next’i aç.",
     "Not sent: the Mac refused it": "Gönderilmedi: Mac reddetti",
     "Not sent: the Mac's answer could not be read": "Gönderilmedi: Mac'in yanıtı okunamadı",
     "Not sent: the task had ended": "Gönderilmedi: görev bitmişti",
@@ -2631,7 +2632,6 @@ TR.update(
         "Recent chats": "Son sohbetler",
         "Sharing": "Paylaşılan",
         "%lld pictures": "%lld resim",
-        "Your Mac did not answer. Dot Next sends this when it reaches your Mac.": "Mac'in yanıt vermedi. Dot Next bunu Mac'ine ulaştığında gönderecek.",
         "Send to Dot": "Dot'a gönder",
     }
 )
