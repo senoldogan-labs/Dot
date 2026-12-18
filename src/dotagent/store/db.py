@@ -48,6 +48,7 @@ from dotagent.notify.tells import (
 )
 from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
+from dotagent.restart_flag import FENCE_KEY
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
@@ -1194,6 +1195,10 @@ def _vault_item(row: aiosqlite.Row) -> VaultRecord:
 # still read its mode and picks. Renewal or editing does not recompute the mode that the message was queued with.
 _QUEUE_MODE_KEY: str = "queued_mode:"
 _QUEUE_MODE_END: str = "queued_mode;"
+# A queued message the restart fence refused, or that was queued under it (item 3439): the daemon that comes up
+# drains its queue instead of holding it for the owner. The key names the message, as the mode audit's does.
+_RESTART_DRAIN_KEY: str = "queue_restart_drain:"
+_RESTART_DRAIN_END: str = "queue_restart_drain;"
 _QUEUED_ROWS: str = (
     "SELECT queued_messages.*, modes.value AS mode_audit FROM queued_messages"
     f" LEFT JOIN kv AS modes ON modes.key = '{_QUEUE_MODE_KEY}' || queued_messages.id"
@@ -7121,14 +7126,23 @@ class Store:
                 "INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                 (f"{_QUEUE_MODE_KEY}{record.id}", record.mode_audit.model_dump_json()),
             )
+        # Queued under the restart fence (item 3439), as a channel message is when its run is refused: the daemon
+        # that comes up drains this queue instead of holding it (:meth:`restart_drain_marked`).
+        await self._db.execute(
+            "INSERT OR IGNORE INTO kv(key, value) SELECT ?, ''"
+            " WHERE EXISTS (SELECT 1 FROM kv WHERE key = ? AND CAST(value AS REAL) > ?)",
+            (f"{_RESTART_DRAIN_KEY}{record.id}", FENCE_KEY, time.time()),
+        )
 
     async def _forget_removed_queue_modes(self) -> None:
-        """Drop audit data whose queued message is gone. Call in the queue deletion's transaction."""
-        await self._db.execute(
-            "DELETE FROM kv WHERE key >= ? AND key < ?"
-            " AND NOT EXISTS (SELECT 1 FROM queued_messages WHERE id = substr(kv.key, ?))",
-            (_QUEUE_MODE_KEY, _QUEUE_MODE_END, len(_QUEUE_MODE_KEY) + 1),
-        )
+        """Drop the mode audit and the restart-drain mark of a queued message that is gone. Call in the queue
+        deletion's transaction."""
+        for prefix, end in ((_QUEUE_MODE_KEY, _QUEUE_MODE_END), (_RESTART_DRAIN_KEY, _RESTART_DRAIN_END)):
+            await self._db.execute(
+                "DELETE FROM kv WHERE key >= ? AND key < ?"
+                " AND NOT EXISTS (SELECT 1 FROM queued_messages WHERE id = substr(kv.key, ?))",
+                (prefix, end, len(prefix) + 1),
+            )
 
     async def _not_waiting(self, message_id: str) -> RunConflict | NotFoundError:
         """Why the queued message ``message_id`` cannot be changed: it is starting as its chat's next run
@@ -7197,6 +7211,7 @@ class Store:
             mode_audit = await self._one(
                 "DELETE FROM kv WHERE key = ? RETURNING value", (f"{_QUEUE_MODE_KEY}{message_id}",)
             )
+            await self._db.execute("DELETE FROM kv WHERE key = ?", (f"{_RESTART_DRAIN_KEY}{message_id}",))
         await self._db.commit()
         if row is None:
             raise await self._not_waiting(message_id)
@@ -7260,6 +7275,54 @@ class Store:
         await self._db.execute(
             "INSERT OR IGNORE INTO queue_holds(thread_id, held_at) VALUES(?, ?)", (thread_id, time.time())
         )
+        await self._forget_restart_drain(thread_id)
+        await self._db.commit()
+
+    @_writing
+    async def release_claimed(self, thread_id: str) -> None:
+        """The claimed message of a chat was not admitted because Dot is restarting (item 3439): its claim ends, it
+        stays first in the queue, unheld, and it is marked for the daemon that comes up to drain
+        (:meth:`restart_drain_marked`), as a queue left without a run would otherwise be held for the owner."""
+        await self._db.execute(
+            "INSERT OR REPLACE INTO kv(key, value) SELECT ? || message_id, '' FROM queue_claims WHERE thread_id = ?",
+            (_RESTART_DRAIN_KEY, thread_id),
+        )
+        await self._db.execute("DELETE FROM queue_claims WHERE thread_id = ?", (thread_id,))
+        await self._db.commit()
+
+    async def restart_drain_marked(self, thread_id: str) -> bool:
+        """Whether a message of a chat's queue was refused by the restart fence, or queued under it (item 3439), so
+        the daemon that comes up drains the queue instead of holding it for the owner."""
+        row = await self._one(
+            "SELECT 1 FROM kv JOIN queued_messages ON queued_messages.id = substr(kv.key, ?)"
+            " WHERE kv.key >= ? AND kv.key < ? AND queued_messages.thread_id = ?",
+            (len(_RESTART_DRAIN_KEY) + 1, _RESTART_DRAIN_KEY, _RESTART_DRAIN_END, thread_id),
+        )
+        return row is not None
+
+    @_writing
+    async def take_restart_drain(self, thread_id: str) -> bool:
+        """Take a chat's restart-drain marks (item 3439), as its queue is drained at the daemon's start: whether
+        there was one."""
+        taken: bool = await self._forget_restart_drain(thread_id)
+        await self._db.commit()
+        return taken
+
+    async def _forget_restart_drain(self, thread_id: str) -> bool:
+        """Drop the restart-drain marks of a chat's queued messages; the caller commits."""
+        cursor = await self._db.execute(
+            "DELETE FROM kv WHERE key >= ? AND key < ?"
+            " AND substr(key, ?) IN (SELECT id FROM queued_messages WHERE thread_id = ?)",
+            (_RESTART_DRAIN_KEY, _RESTART_DRAIN_END, len(_RESTART_DRAIN_KEY) + 1, thread_id),
+        )
+        return cursor.rowcount > 0
+
+    @_writing
+    async def clear_restart_fence(self) -> None:
+        """Lift a restart fence left in the store (item 3439), as the daemon does at its own start, before it
+        resumes runs or holds queues: the fence lifts only after the restart's health check, so the daemon that
+        comes up would otherwise resume and drain under it."""
+        await self._db.execute("DELETE FROM kv WHERE key = ?", (FENCE_KEY,))
         await self._db.commit()
 
     async def claim_owners(self) -> list[str]:
