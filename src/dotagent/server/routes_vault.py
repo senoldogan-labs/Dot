@@ -9,13 +9,13 @@ import asyncio
 from fastapi import APIRouter, Request
 from pydantic import Field, SecretStr
 
-from dotagent.core.errors import InvalidValueError, SignInError
+from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import env_file_path
 from dotagent.core.types import FrozenModel
 from dotagent.secrets import remove_env_value, write_env_value
 from dotagent.server.context import ServerContext
-from dotagent.server.routes_accounts import on_this_mac
+from dotagent.server.routes_accounts import refuse_unless_on_this_mac
 from dotagent.vault.onepassword import TOKEN_NAME, TOKEN_PATTERN, VaultError, VaultView, find_app, kept_token
 
 log = get_logger(__name__)
@@ -71,11 +71,10 @@ async def _keep(ctx: ServerContext, token: str) -> VaultState:
 
 def _on_the_mac(request: Request) -> None:
     """Refuse Connect and a pasted token anywhere but this Mac, where the 1Password app asks the owner."""
-    if not on_this_mac(request):
-        raise SignInError(
-            "connect 1Password on the Mac itself: the 1Password app asks you there, and a token is pasted there",
-            {},
-        )
+    refuse_unless_on_this_mac(
+        request,
+        "connect 1Password on the Mac itself: the 1Password app asks you there, and a token is pasted there",
+    )
 
 
 async def _connect(ctx: ServerContext, request: Request) -> VaultState:
