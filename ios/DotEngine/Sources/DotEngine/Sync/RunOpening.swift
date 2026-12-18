@@ -22,6 +22,13 @@ public struct RunTarget: Sendable, Hashable {
 /// How many runs up a run's delegations are followed at most: a chain that long is a loop the daemon never wrote.
 public let runChainLimit: Int = 8
 
+/// The run a row opens: its own, or the one its `#/runs/<id>` link names; `nil` for a row that opens no chat (a
+/// schedule due, or `#/runs` with no id).
+public func runOpened(by row: ActivityRow) -> String? {
+    if let run = row.runId, !run.isEmpty { return run }
+    return PhoneRunLink.run(inRoute: row.href)
+}
+
 /// The chat a run opens (pure). A root thread a row, a push or a link names is the chat: nothing is read. Otherwise
 /// `chain` is the run and the runs that delegated it, one above the other (the run first, the one no run started last):
 /// the chat is the last one's thread, so a helper's run opens the chat that started it and not its own thread. Where the

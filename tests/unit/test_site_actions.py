@@ -2,6 +2,7 @@
 run typed and no batch the gate weighed as anything but a message or a post, and a heal writes the next version with
 what it changed. Pure functions on snapshot text, and the store in a throwaway folder."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,6 @@ import pytest
 from dotagent.browser.site_action_store import (
     append_audit,
     audit_now,
-    audit_of,
     listing,
     newest,
     site_actions_dir,
@@ -280,7 +280,9 @@ def test_the_store_keeps_every_version_and_the_audit_log(tmp_path: Path) -> None
     ]
     assert newest(tmp_path, "127.0.0.1", "add-entry") == second
     append_audit(tmp_path, "127.0.0.1", "add-entry", audit_now("run_1", 2, "ran", 0, 1.25, "ok"))
-    assert [line.event for line in audit_of(tmp_path, "127.0.0.1", "add-entry")] == ["ran"]
+    audit_path: Path = tmp_path / "127.0.0.1" / "add-entry" / "audit.jsonl"
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(raw)["event"] for raw in lines if raw.strip()] == ["ran"]
     found = listing(tmp_path, "127.0.0.1")
     assert [item.version for item in found.actions] == [2]
     assert listing_lines(found.actions) == "- add-entry(text) v2 [saved after reading pages]: Adds a guestbook entry"

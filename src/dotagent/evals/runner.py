@@ -21,6 +21,7 @@ from typing import Literal, get_args
 from pydantic import JsonValue
 
 from dotagent.agent.manager import RunManager, goal_mode_asked
+from dotagent.claude_code.session import LimitWindow, window_closed
 from dotagent.config import AgentConfig, AppConfig, PluginsConfig, PromptStyle, SkillsConfig, ToolSurface
 from dotagent.core.errors import EvalError
 from dotagent.core.logs import get_logger
@@ -40,7 +41,6 @@ from dotagent.events import Subscription
 from dotagent.llm.calls import CALL_EVENT
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatProvider
-from dotagent.repair.claude import LimitWindow, window_closed
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler.timing import DAILY_OFF
 from dotagent.secrets import resolve_secret

@@ -11,8 +11,13 @@ scheduler's tick of 0 or less, a port outside 1 to 65535, a browser page smaller
 provider or of the judge that is not `http://` or `https://` with a host, a model that is not `<provider>:<model>` with
 a provider Dot knows (`[models] search` an Anthropic one), a site under `[policy.spend]` that is not a bare host in
 lower case without `www.`, such as `example.com`. The error names each setting; for a key this version of Dot does not have it says
-that a newer Dot may add it, and for the table this version removed (`[trading]`, item 1286) it says to delete it (a daemon that runs an older checkout than the one that wrote the file refuses
-it). Seven keys left from campaigns (`[agent] campaign_gap_minutes`, `campaign_wait_hours`, `campaign_patience_sessions`, `campaign_max_sessions`, `campaign_failed_sessions`, `campaign_browser`, and `[judge] draft_check_threshold`) are not an error: they are ignored, and one log line names them (item 2661). Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
+that a newer Dot may add it, and for a removed table (`[trading]`, item 1286) it says to delete it (a daemon that runs an
+older checkout than the one that wrote the file refuses it). Keys and whole tables left by features Dot removed are not an
+error: they are dropped before validation, and one log line names them (items 2661, 2726, 2732, 2733 and 3331). This covers
+the campaign keys (`[agent] campaign_*`, `[judge] draft_check_threshold`), the old repair keys in `[repair]`,
+`[assistant] introduced`, the old context, model and memory keys in `[agent]`, `[models]`, `[memory]` and
+`[initiative]`, the old lesson keys in `[agent]`, and the whole `[budget]`, `[posts]`, `[harness]`, `[meetings]`
+and `[phone]` tables. Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
 logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot reads only when you ask) and
 `DOT_STAGING_DIR` (where Dot copies a picture it sends over iMessage, `~/Pictures/Dot` by default).
 
