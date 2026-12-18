@@ -29,6 +29,7 @@ GET /looks/{drawing}/{name}
 GET /oauth/callback
 GET /pages/{page_id}
 MOUNT / ui
+MOUNT /icons/plugins plugin-logos
 MOUNT /voice/static voice
 POST /api/phone/pair
 """,
