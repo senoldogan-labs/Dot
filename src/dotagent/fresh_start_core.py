@@ -1,7 +1,7 @@
 """The safety core of ``dotx fresh-start`` (item 3196): the daemon check, the verified whole-home backup and
-the undo that puts a backup back. Nothing calls it yet -- the path, table and key classification (item 3248)
-and the command itself, with its plan and ``--yes`` gate (item 3249), come next, so main never holds a
-half-safe fresh start. The rule the core holds: nothing is removed before a copy of the whole home beside
+the undo that puts a backup back. The command itself, with its plan and ``--yes`` gate (item 3249), calls it
+over the path, table and key classification (item 3248), so no fresh start is half-safe. The rule the core
+holds: nothing is removed before a copy of the whole home beside
 itself (``<home>-before-fresh-start-<UTC stamp>``; the database through SQLite's backup API, so its
 write-ahead log is in the copy, every other file as it stands) has been verified -- the file count matches
 and the copied database passes ``integrity_check`` -- and the daemon is stopped, its pid file's lock held

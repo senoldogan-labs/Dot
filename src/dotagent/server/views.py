@@ -112,8 +112,15 @@ _PIECE_B64_CHARS: int = (MAX_PIECE_BYTES + 2) // 3 * 4
 
 
 class ErrorView(FrozenModel):
+    """Every error's body. A refusal of a phone's key for what only the Mac may do (item 3288) also carries
+    ``detail`` (the same sentence as ``message``, which older clients read), ``code`` ``mac_only`` and ``where``
+    on the Mac it is done; other errors leave those three out."""
+
     message: str
     context: dict[str, JsonValue]
+    detail: str | None = None
+    code: str | None = None
+    where: str | None = None
 
 
 # Whether the daemon keeps the Mac from idle sleep while Dot works (item 1671).
@@ -1329,12 +1336,11 @@ class WorkOrderAnswer(FrozenModel):
 
 
 class WorkOrderView(FrozenModel):
-    """A work order as the Agents page lists it (item 907): the record, the name of the agent that has it ("" when that
-    agent is gone) and the title of the objective it serves (``None`` for none)."""
+    """A work order as the Agents page lists it (item 907): the record and the name of the agent that has it ("" when
+    that agent is gone)."""
 
     order: WorkOrderRecord
     agent_name: str
-    objective_title: str | None
 
 
 class TeamMessage(FrozenModel):
@@ -2034,6 +2040,25 @@ class RestartWhenIdleView(FrozenModel):
     waiting: bool
     already: bool
     message: str
+
+
+class ServiceStatusView(FrozenModel):
+    """The narrow service status the phone reads (item 3377): names and states only, no path, environment or
+    command line. ``state`` is the launchd job's state, ``not loaded``, or ``unknown`` with ``reason`` when
+    launchd cannot be asked (the fields launchd would have answered are then ``None``)."""
+
+    state: str
+    installed: bool | None
+    running_as_service: bool
+    job_label: str
+    job_loaded: bool | None
+    last_exit: str | None
+    watchdog_label: str
+    watchdog_loaded: bool | None
+    watchdog_state: str | None
+    restart_waiting: bool | None
+    restart_state: str | None
+    reason: str | None
 
 
 class FailsafeView(FrozenModel):

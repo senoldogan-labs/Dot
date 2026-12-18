@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -588,6 +588,103 @@ def tab_kept_after_run_s(run: RunRecord, needs: str, browser: BrowserConfig) -> 
     return browser.keep_tabs_after_run_s
 
 
+@dataclass(frozen=True)
+class _DriveEnd:
+    """How a driven run ended (:meth:`RunManager._drive`), before :meth:`RunManager._close` records it."""
+
+    status: RunStatus = "failed"
+    result: str = ""
+    needs: str = ""
+    error: JsonObject | None = None
+    restated: tuple[int, ...] = ()
+    goal_blocked: bool = False
+    pending_questions: int = 0
+    pending_approvals: int = 0
+    wait_noted: bool = False
+    given_reason: Ending | None = None
+    assessment: OutcomeAssessment | None = None
+
+
+def _outcome_end(outcome: RunOutcome, assessment: OutcomeAssessment | None) -> _DriveEnd:
+    """Hold ``outcome`` to ``assessment`` (item 2581): an undelivered owed finish becomes a partial failure."""
+    given_reason: Ending | None = (
+        None
+        if assessment is None
+        else owed_ending(outcome.status, outcome.result, outcome.needs, outcome.owner_questions, assessment)
+    )
+    return _DriveEnd(
+        status="failed" if given_reason is not None else outcome.status,
+        result=outcome.result,
+        needs=outcome.needs,
+        restated=outcome.restated,
+        goal_blocked=outcome.goal_blocked,
+        pending_questions=outcome.pending_questions,
+        pending_approvals=outcome.pending_approvals,
+        wait_noted=outcome.wait_noted,
+        given_reason=given_reason,
+        assessment=assessment,
+    )
+
+
+def _dot_error_end(exc: DotError, stop_result: str) -> _DriveEnd:
+    """Turn a :class:`DotError` into the stored status, result and error payload of the run it ended."""
+    if isinstance(exc, RunHoldLapsed):
+        return _DriveEnd(status="cancelled", result=exc.message)
+    if isinstance(exc, RunCancelled):
+        return _DriveEnd(status="cancelled", result=stop_result)
+    if isinstance(exc, FailSafeTriggered):
+        return _DriveEnd(status="cancelled", result=f"{PREFIX_EMERGENCY_STOP}{exc.message}")
+    if isinstance(exc, RunAlreadyEnded):
+        return _DriveEnd(status="failed", result=exc.message)
+    kind: FailureKind = failure_kind(exc)
+    error: JsonObject = {"message": exc.message, "context": exc.context, "kind": kind}
+    return _DriveEnd(status="failed", result=exc.message, error=error)
+
+
+def _crash_end(exc: Exception) -> _DriveEnd:
+    """Turn an unexpected exception into a failed run end with its internal-error prefix."""
+    return _DriveEnd(status="failed", result=f"{PREFIX_INTERNAL_ERROR}{type(exc).__name__}: {exc}")
+
+
+def _log_dot_error(run_id: str, exc: DotError) -> None:
+    """Log a :class:`DotError` that ended ``run_id``; stops log nothing and plan/safeguard refusals warn."""
+    if isinstance(exc, RunCancelled | FailSafeTriggered):
+        return
+    if isinstance(exc, RunAlreadyEnded):
+        log.warning("run_ended_before_it_started", run_id=run_id)
+        return
+    kind: FailureKind = failure_kind(exc)
+    if kind == "plan_limit" or isinstance(exc, ClaudeCodeRefused):
+        log.warning("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
+    else:
+        log.error("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
+
+
+async def _start_side_tasks(runtime: Runtime, run: RunRecord, started: list[asyncio.Task[None]]) -> None:
+    """Start the background tasks that accompany ``run`` while it works, recording each in ``started`` as it starts."""
+    if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
+        started.append(asyncio.create_task(tell_first_words(runtime, run)))
+    if tells_work_words(run.source, run.parent_run_id, runtime.config.agent.work_words):
+        started.append(asyncio.create_task(tell_work_words(runtime, run)))
+    if measures_first_text(run.source, run.parent_run_id):
+        started.append(asyncio.create_task(record_first_text(runtime.bus, run)))
+    if runtime.config.agent.chat_titles and run.source in APP_MESSAGE_SOURCES and run.parent_run_id is None:
+        first_title: str = thread_title(run.goal)
+        chat: ThreadRecord = await runtime.store.get_thread(run.thread_id)
+        if titles_chat(run.source, run.parent_run_id, chat.title, first_title):
+            started.append(asyncio.create_task(give_chat_title(runtime, run, first_title)))
+
+
+def _settles_detached(status: RunStatus, run_id: str, detached: Collection[DetachedHelper]) -> bool:
+    """Whether ending ``run_id`` with ``status`` settles its detached helpers first (item 197)."""
+    return status != "done" and any(one.parent_run_id == run_id for one in detached)
+
+
+def _queue_status(status: RunStatus, cancelled: bool) -> RunStatus:
+    """The status a run's queue sees: ``cancelled`` when a stop landed while recording the end, else ``status``."""
+    return "cancelled" if cancelled else status
+
+
 def stricter_approvals(first: ApprovalMode, second: ApprovalMode) -> ApprovalMode:
     """The stricter of two approval modes."""
     return min(first, second, key=_APPROVALS_STRICTEST_FIRST.index)
@@ -730,6 +827,41 @@ def _unmarked(raw: str | None, run_ids: Sequence[str]) -> str:
 # How long the report of an agent of a group chat waits for the others that work beside it (item 2893), so that the
 # reports of agents that end together are told to the lead in one run.
 GROUP_REPORT_GRACE_S: float = 2.0
+
+
+def _watch_error_fields(
+    exc: DotError | sqlite3.Error | OSError,
+    count_key: str = "",
+    remaining: Sized | None = None,
+) -> JsonObject:
+    """The structured log fields when a step of :meth:`RunManager.watch_commands` fails: the items still waiting when
+    the step tracks them, and either ``DotError``'s message and context or the system error's text and class name."""
+    fields: JsonObject = {} if remaining is None else {count_key: len(remaining)}
+    if isinstance(exc, DotError):
+        fields["error"] = exc.message
+        fields["context"] = exc.context
+    else:
+        fields["error"] = str(exc)
+        fields["error_type"] = type(exc).__name__
+    return fields
+
+
+async def _watch_step(
+    work: Callable[[], Awaitable[int]],
+    done_event: str,
+    failed_event: str,
+    count_key: str,
+    remaining: Sized | None = None,
+) -> None:
+    """Run one check of :meth:`RunManager.watch_commands`: log its non-zero count when it succeeds, or log a store or
+    filesystem failure as a warning so the following checks still run."""
+    try:
+        count: int = await work()
+    except (DotError, sqlite3.Error, OSError) as exc:
+        log.warning(failed_event, **_watch_error_fields(exc, count_key, remaining))
+        return
+    if count:
+        log.info(done_event, **{count_key: count})
 
 
 class RunManager:
@@ -965,54 +1097,36 @@ class RunManager:
         the store fails with sqlite3's own error), is logged and the next one goes on."""
         while True:
             await asyncio.sleep(COMMAND_CHECK_S)
-            try:
-                stored: int = await self.store_left_ends()
-            except DotError as exc:
-                log.warning("left_ends_not_stored", runs=len(self._left_ends), error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_ends_not_stored", runs=len(self._left_ends), error=str(exc), error_type=type(exc).__name__
-                )
-            else:
-                if stored:
-                    log.info("left_ends_stored", runs=stored)
-            try:
-                retried: int = await self.retry_left_claims()
-            except DotError as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=exc.message,
-                    context=exc.context,
-                )
-            except (sqlite3.Error, OSError) as exc:
-                log.warning(
-                    "left_claims_not_ended",
-                    claims=len(self._left_claims),
-                    error=str(exc),
-                    error_type=type(exc).__name__,
-                )
-            else:
-                if retried:
-                    log.info("left_claims_ended", claims=retried)
-            try:
-                closed: int = await self.close_runs_of_dead_commands()
-            except DotError as exc:
-                log.warning("dead_commands_not_checked", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("dead_commands_not_checked", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if closed:
-                    log.info("runs_of_dead_commands_closed", runs=closed)
-            try:
-                lapsed: int = await self.lapse_kept(time.time())
-            except DotError as exc:
-                log.warning("kept_steps_not_lapsed", error=exc.message, context=exc.context)
-            except (sqlite3.Error, OSError) as exc:
-                log.warning("kept_steps_not_lapsed", error=str(exc), error_type=type(exc).__name__)
-            else:
-                if lapsed:
-                    log.info("kept_steps_lapsed", steps=lapsed)
+            await self._watch_commands_once()
+
+    async def _watch_commands_once(self) -> None:
+        """Run one pass of :meth:`watch_commands` for left ends, left claims, dead commands, and kept steps."""
+        await _watch_step(
+            self.store_left_ends,
+            "left_ends_stored",
+            "left_ends_not_stored",
+            "runs",
+            self._left_ends,
+        )
+        await _watch_step(
+            self.retry_left_claims,
+            "left_claims_ended",
+            "left_claims_not_ended",
+            "claims",
+            self._left_claims,
+        )
+        await _watch_step(
+            self.close_runs_of_dead_commands,
+            "runs_of_dead_commands_closed",
+            "dead_commands_not_checked",
+            "runs",
+        )
+        await _watch_step(
+            lambda: self.lapse_kept(time.time()),
+            "kept_steps_lapsed",
+            "kept_steps_not_lapsed",
+            "steps",
+        )
 
     async def _hold_claims_of_gone(self, directory: Path) -> None:
         """End the claims on queued messages (:meth:`Store.claim_queued`) of the processes that are gone, and hold the
@@ -6242,155 +6356,96 @@ class RunManager:
         recorded holds the queue, as any stop does.
         """
         runtime: Runtime = self._runtime
-        status: RunStatus = "failed"
-        result: str = ""
-        needs: str = ""
-        error: JsonObject | None = None
-        restated: tuple[int, ...] = ()
-        goal_blocked: bool = False
-        pending_questions: int = 0
-        pending_approvals: int = 0
-        wait_noted: bool = False
-        # What the record shows of the outcomes the run owes (item 2581), and the reason its own end gives: ``partial``
-        # when its finish claimed success and an owed outcome was not delivered.
-        assessment: OutcomeAssessment | None = None
-        given_reason: Ending | None = None
-        first_words: asyncio.Task[None] | None = None
-        work_words: asyncio.Task[None] | None = None
-        first_text: asyncio.Task[None] | None = None
-        titling: asyncio.Task[None] | None = None
+        end: _DriveEnd = _DriveEnd()
+        side_tasks: list[asyncio.Task[None]] = []
         try:
             async with self._place_for(run):
-                if not await runtime.store.set_run_status(run.id, "running"):
-                    # Ended while it was queued: it does none of its work, and the end it has stands (item 1045).
-                    raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
-                await runtime.bus.emit(
-                    run.id,
-                    "run_started",
-                    {"model": run.model, "parent_run_id": run.parent_run_id, "thread_id": run.thread_id},
-                    True,
-                )
-                # What the owner's request owes, and what the run it goes on from did not deliver (item 2581), before
-                # any harness takes its first step: each reads it at its end.
-                await declare_owed(
-                    runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
-                )
-                # The owner hears Dot at once, while the run gets ready and takes its first step (item 2018).
-                if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
-                    first_words = asyncio.create_task(tell_first_words(runtime, run))
-                # The live line says the work in a few words of the main model's as the step changes (item 2555).
-                if tells_work_words(run.source, run.parent_run_id, runtime.config.agent.work_words):
-                    work_words = asyncio.create_task(tell_work_words(runtime, run))
-                # When the owner sees the run's own first words (item 2303), for the daily numbers.
-                if measures_first_text(run.source, run.parent_run_id):
-                    first_text = asyncio.create_task(record_first_text(runtime.bus, run))
-                # A new chat is named by what it is about, not by its first line cut at 60 characters (item 2261).
-                if runtime.config.agent.chat_titles and run.source in APP_MESSAGE_SOURCES and run.parent_run_id is None:
-                    first_title: str = thread_title(run.goal)
-                    chat: ThreadRecord = await runtime.store.get_thread(run.thread_id)
-                    if titles_chat(run.source, run.parent_run_id, chat.title, first_title):
-                        titling = asyncio.create_task(give_chat_title(runtime, run, first_title))
-                agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
-                # The other runs know it from now on, and what it holds (item 301).
-                runtime.peers.begin(run.id, run.thread_id, run.goal)
-                # A run nobody watches does not wait for an Allow of Chrome nobody clicked (item 699).
-                runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))
-                # A schedule's recorded browser steps go first, as the run's own calls (item 2742): after the run is
-                # known to the others and marked unwatched, so that their checks and Chrome's prompts hold for them.
-                agent = await replayed_first(agent)
-                outcome: RunOutcome = await run_way(parse_model_ref(run.model).provider)(agent)
-                # The loop has stopped reading notes. Reject late ones so their senders can keep them for the next run.
-                inbox.close_notes()
-                # The end the run reached is held to the outcomes it owes (item 2581), whichever harness ran it: the
-                # record shows each delivered or not, and a finish with success that left one undelivered ends partly
-                # done. A wait for the owner, a hand-back and every other end stay as they are.
-                assessment = await assessment_of(runtime.store, run.id)
-                given_reason = (
-                    None
-                    if assessment is None
-                    else owed_ending(outcome.status, outcome.result, outcome.needs, outcome.owner_questions, assessment)
-                )
-                status, result, needs = outcome.status, outcome.result, outcome.needs
-                if given_reason is not None:
-                    status = "failed"
-                restated = outcome.restated
-                goal_blocked = outcome.goal_blocked
-                pending_questions = outcome.pending_questions
-                pending_approvals = outcome.pending_approvals
-                wait_noted = outcome.wait_noted
-        except RunHoldLapsed as exc:
-            status, result = "cancelled", exc.message
-        except (RunCancelled, asyncio.CancelledError):
-            status, result = "cancelled", self._stop_result(run.id)
-        except FailSafeTriggered as exc:
-            status, result = "cancelled", f"{PREFIX_EMERGENCY_STOP}{exc.message}"
-        except RunAlreadyEnded as exc:
-            # Its end is the store's already: the one recorded below is refused there (item 1045).
-            status, result = "failed", exc.message
-            log.warning("run_ended_before_it_started", run_id=run.id)
+                end = await self._run_in_place(run, gate, cancel, inbox, opening, side_tasks)
+        except asyncio.CancelledError:
+            end = _DriveEnd(status="cancelled", result=self._stop_result(run.id))
         except DotError as exc:
-            # How the error fares with time goes with it: a schedule tries a task a passing one ended again (item 1206).
-            kind: FailureKind = failure_kind(exc)
-            status, result, error = (
-                "failed",
-                exc.message,
-                {"message": exc.message, "context": exc.context, "kind": kind},
-            )
-            # The Claude plan's window used up is the plan's state, not an error of Dot's: a warning, so that the
-            # look at Dot's problems, which reads the log's errors as defects, does not take it for one (item 1762).
-            # A message the model's provider declined (its safeguards) is the provider's word on the task, no defect
-            # of Dot's either (item 2226): the run's page says to change the model or the task.
-            if kind == "plan_limit" or isinstance(exc, ClaudeCodeRefused):
-                log.warning("run failed", run_id=run.id, error=exc.message, context=exc.context, kind=kind)
-            else:
-                log.error("run failed", run_id=run.id, error=exc.message, context=exc.context, kind=kind)
+            end = _dot_error_end(exc, self._stop_result(run.id))
+            _log_dot_error(run.id, exc)
         except Exception as exc:
-            status, result = "failed", f"{PREFIX_INTERNAL_ERROR}{type(exc).__name__}: {exc}"
+            end = _crash_end(exc)
             log.exception("run crashed", run_id=run.id)
         finally:
-            if first_words is not None:
-                first_words.cancel()
-            if work_words is not None:
-                work_words.cancel()
-            if first_text is not None:
-                first_text.cancel()
-            if titling is not None:
-                titling.cancel()
+            for task in side_tasks:
+                task.cancel()
             runtime.peers.end(run.id)
             inbox.shutdown()
-            if status != "done" and any(one.parent_run_id == run.id for one in self._detached.values()):
-                # Before its own end is stored (item 197): the helpers it stopped waiting for end first. A stop that
-                # comes meanwhile is dropped (:func:`_to_its_end`): the end below must still be recorded. The daemon's
-                # own stop cuts them too, but keeps them: the next start resumes them (item 1668).
+            if _settles_detached(end.status, run.id, self._detached.values()):
                 await _to_its_end(self._wait_detached_of(run.id) if self._stopping else self._stop_detached_of(run.id))
             # The run's browser batches, kept for its recording (item 2742), are let go whatever its end.
             trail: tuple[TrailEntry, ...] = runtime.browser.site_trail.take_run(run.id)
             recorded: bool = await self._close(
                 run,
-                status,
-                result,
-                needs,
-                error,
+                end.status,
+                end.result,
+                end.needs,
+                end.error,
                 inbox,
                 finished,
-                restated,
-                goal_blocked,
-                pending_questions,
-                pending_approvals,
-                wait_noted,
-                given_reason,
-                assessment,
+                end.restated,
+                end.goal_blocked,
+                end.pending_questions,
+                end.pending_approvals,
+                end.wait_noted,
+                end.given_reason,
+                end.assessment,
             )
-        # The steps after the end are not the queue's business (item 2716): whatever one of them raises is logged with
-        # its run, and the chat's queue moves on all the same, once the run no longer holds the chat. Each step has its
-        # own try (item 3070): one that fails (a store read of the trace of notes) no longer skips the cleanup after it.
+        await self._run_tail(run, end, recorded, trail, gate, cancel)
+
+    async def _run_in_place(
+        self,
+        run: RunRecord,
+        gate: RunGate,
+        cancel: asyncio.Event,
+        inbox: RunInbox,
+        opening: RunOpening,
+        side_tasks: list[asyncio.Task[None]],
+    ) -> _DriveEnd:
+        """Start ``run`` once it holds a concurrency place, run its harness, and assess the outcomes its end owes."""
+        runtime: Runtime = self._runtime
+        if not await runtime.store.set_run_status(run.id, "running"):
+            raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
+        await runtime.bus.emit(
+            run.id,
+            "run_started",
+            {"model": run.model, "parent_run_id": run.parent_run_id, "thread_id": run.thread_id},
+            True,
+        )
+        await declare_owed(
+            runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
+        )
+        await _start_side_tasks(runtime, run, side_tasks)
+        agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
+        runtime.peers.begin(run.id, run.thread_id, run.goal)
+        runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))
+        agent = await replayed_first(agent)
+        outcome: RunOutcome = await run_way(parse_model_ref(run.model).provider)(agent)
+        inbox.close_notes()
+        return _outcome_end(outcome, await assessment_of(runtime.store, run.id))
+
+    async def _run_tail(
+        self,
+        run: RunRecord,
+        end: _DriveEnd,
+        recorded: bool,
+        trail: tuple[TrailEntry, ...],
+        gate: RunGate,
+        cancel: asyncio.Event,
+    ) -> None:
+        """Run the cleanup and recording steps after ``run`` closes (:meth:`_drive`), then advance its chat queue."""
+        runtime: Runtime = self._runtime
+        status: RunStatus = end.status
         try:
             if recorded:
                 await self._tail_step(
-                    run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, result)
+                    run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, end.result)
                 )
             if not self._stopping:
-                await self._tidy_after_run(run, status, needs)
+                await self._tidy_after_run(run, status, end.needs)
             await self._tail_step(run, status, "unattended", lambda: self._end_unattended(run.thread_id))
             if recorded and status == "done" and not self._stopping:
                 # A schedule's run that ended done records its browser steps for the next firings (item 2742).
@@ -6401,7 +6456,7 @@ class RunManager:
             if recorded and not self._stopping:
                 # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
                 try:
-                    await self._follow_queue(run, "cancelled" if cancel.is_set() else status)
+                    await self._follow_queue(run, _queue_status(status, cancel.is_set()))
                 except Exception:
                     log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
 
