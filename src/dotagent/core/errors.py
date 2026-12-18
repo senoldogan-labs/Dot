@@ -461,6 +461,11 @@ class RunConflict(DotError):
     proposed for a note taken or dropped, in the state it is in."""
 
 
+class RestartingError(RunConflict):
+    """A run was not admitted because Dot is restarting (item 3439): the caller may send it again once Dot answers.
+    Its context carries ``code`` ``restarting`` and ``retry`` true, so a phone can tell it from a chat at work."""
+
+
 class HopLimitReached(RunConflict):
     """A hand-off from one agent to another was not made: it is further from the message of a person, a schedule or a
     watcher than ``[agent] max_hops`` allows (item 1741). The owner has a card for it; the run it came from goes on."""
