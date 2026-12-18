@@ -8,12 +8,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from dotagent.config import PrReviewConfig
+from dotagent.core.command import command
 from dotagent.core.errors import ConfigError
 from dotagent.pr_review.github import GitHub
 from dotagent.pr_review.job import PassReport, PassSettings, review_pass
 from dotagent.pr_review.session import claude_reviewer
 from dotagent.pr_review.state import state_file
-from dotagent.repair.github import command
 
 
 def checkout_of(configured: str) -> Path | None:
