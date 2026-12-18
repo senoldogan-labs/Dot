@@ -20,8 +20,17 @@ from dotagent.core.paths import added_servers_path
 from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import AddedServer
 from dotagent.importers import ImportInto, apply_import, inspect_import, render_import
-from dotagent.importers.json5 import Json5Error, loads
-from dotagent.importers.read import _already_planned, _build_server, _endpoint, _prepare_server, _server_entry
+from dotagent.importers.json5 import Json5Error, _parse_number, _scan_digits, _scan_exponent, _scan_fraction, loads
+from dotagent.importers.read import (
+    _already_planned,
+    _build_server,
+    _daily_memory_files,
+    _endpoint,
+    _openclaw_note_files,
+    _prepare_server,
+    _server_entry,
+    _workspace_note_files,
+)
 from dotagent.importers.types import ImportProblem, PlannedServer
 from dotagent.mcp.connected import read_connected
 from dotagent.secrets import parse_env_file
@@ -546,3 +555,99 @@ def test_server_helpers_cover_entries_endpoints_oauth_warnings_and_config_refusa
     refused_plan, write = _build_server("docs", url_end, prepared)
     assert write is None
     assert refused_plan.refusal == "Dot cannot keep it as it is written"
+
+
+def test_json5_number_helpers_scan_and_parse_numbers() -> None:
+    assert _scan_digits("123,4", 0) == 3
+    assert _scan_fraction("12.34e5", 2) == 5
+    assert _scan_fraction("12,3", 2) == 2
+    assert _scan_exponent("12.34e-5,", 5) == 8
+    assert _scan_exponent("12.34E+5", 5) == 8
+    assert _scan_exponent("12.34,", 5) == 5
+    assert _parse_number("42") == 42 and isinstance(_parse_number("42"), int)
+    assert _parse_number("-0") == 0 and isinstance(_parse_number("-0"), int)
+    assert _parse_number("1.5") == 1.5 and isinstance(_parse_number("1.5"), float)
+    assert _parse_number("1e2") == 100.0 and isinstance(_parse_number("1e2"), float)
+    for bad_digits, pos in (("", 0), ("abc", 0), ("-1", 0)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_digits(bad_digits, pos)
+    for bad_fraction, pos in (("1.", 1), ("1.a", 1)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_fraction(bad_fraction, pos)
+    for bad_exponent, pos in (("1e", 1), ("1e+", 1), ("1E-x", 1)):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            _scan_exponent(bad_exponent, pos)
+    assert loads("{a: -0, b: 12, c: -3.25, d: 1e+2, e: 2.5E-1,}") == {
+        "a": 0,
+        "b": 12,
+        "c": -3.25,
+        "d": 100.0,
+        "e": 0.25,
+    }
+    for malformed in ("{a: -}", "{a: 1.}", "{a: 1e}", "{a: 1e+}", "{a: 1e-x}"):
+        with pytest.raises(Json5Error, match="the file is not JSON"):
+            loads(malformed)
+
+
+def test_note_file_helpers_cover_legacy_memory_ordering_links_and_daily_read_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "case-probe").write_text("", encoding="utf-8")
+    case_insensitive = (tmp_path / "CASE-PROBE").exists()
+    home = tmp_path / "home"
+    workspace = home / ".openclaw" / "workspace"
+    workspace.mkdir(parents=True)
+    primary = workspace / "MEMORY.md"
+    legacy = workspace / "memory.md"
+    legacy.write_text("legacy note\n", encoding="utf-8")
+    identity = workspace / "IDENTITY.md"
+    identity.write_text("identity note\n", encoding="utf-8")
+    broken_soul = workspace / "SOUL.md"
+    broken_soul.symlink_to(tmp_path / "missing.md")
+    expected_memory = primary if case_insensitive else legacy
+    assert _workspace_note_files(workspace) == (
+        (expected_memory, "memory"),
+        (broken_soul, "instructions"),
+        (identity, "instructions"),
+    )
+    primary.write_text("primary note\n", encoding="utf-8")
+    assert _workspace_note_files(workspace) == (
+        (primary, "memory"),
+        (broken_soul, "instructions"),
+        (identity, "instructions"),
+    )
+    daily = workspace / "memory"
+    daily.mkdir()
+    second = daily / "2026-12-02.md"
+    first = daily / "2026-12-01.md"
+    second.write_text("second\n", encoding="utf-8")
+    first.write_text("first\n", encoding="utf-8")
+    (daily / ".hidden.md").write_text("hidden\n", encoding="utf-8")
+    (daily / "notes.txt").write_text("text\n", encoding="utf-8")
+    assert _daily_memory_files(home, daily) == (((first, "memory"), (second, "memory")), None)
+    linked_daily = workspace / "linked-memory"
+    linked_daily.symlink_to(daily, target_is_directory=True)
+    assert _daily_memory_files(home, linked_daily) == ((), None)
+    outside_daily = tmp_path / "outside-memory"
+    outside_daily.mkdir()
+    (outside_daily / "2026-12-03.md").write_text("outside\n", encoding="utf-8")
+    assert _daily_memory_files(home, outside_daily) == ((), None)
+    real_iterdir = Path.iterdir
+
+    def fail_daily(self: Path):
+        if self == daily:
+            raise PermissionError("blocked")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", fail_daily)
+    assert _daily_memory_files(home, daily) == (
+        (),
+        ImportProblem(path=".openclaw/workspace/memory", reason="cannot be read (PermissionError)"),
+    )
+    outside_workspace = tmp_path / "outside-work"
+    outside_workspace.mkdir()
+    (home / ".openclaw" / "openclaw.json").write_text(
+        json.dumps({"agents": {"defaults": {"workspace": str(outside_workspace)}}}),
+        encoding="utf-8",
+    )
+    assert _openclaw_note_files(home) == ((), None)

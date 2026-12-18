@@ -27,8 +27,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
   iPhone the compile of any native change and the UI test parts that hold what changed (a test class's file its parts, a
   settings page's file the settings parts whose classes open that page and not all four, the chat screens the chat
-  parts, what the whole app shares two canary parts); for the smoke tests the files the gate's own selection chose, on
-  macOS. `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
+  parts, what the whole app shares two canary parts); for the smoke tests, of the files the gate's own selection chose,
+  the tests that need macOS (`--macos-smoke-only`), which the gate's Linux run leaves out (item 3199). `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
   its macOS minutes. A pull request that touches no iPhone or macOS-facing file runs neither (one Linux job each), and
   neither does a draft or a fork's (a Mac runner is not spent on a draft; marking it ready starts the runs). A newer
   push stops the older run of the same pull request. `scripts/merge_pr.py` refuses while a latest run of the two is

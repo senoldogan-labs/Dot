@@ -258,15 +258,16 @@ max_concurrent = 4
 # questions are asked in every mode, a yolo run's included (it pays the judge for each click as any other mode does):
 # the payment, message or post they find is the run's to make in yolo (item 443), and the user's where the modes ask
 # (item 429).
-# "none" leaves both to the patterns and the goal checker; "typesafe" asks TypeSafe's System One API, a paid service:
-# one request per judged click or claim, bounded by timeout_s. A missing key or a failed request leaves the decisions
-# to the patterns and the goal checker for [models] helper_cooldown_s, with a judge_unavailable event.
-# The thresholds were set on TypeSafe's answers from jev-1.13.0, so the model is that version, not the jev-latest alias,
-# which moves with each release: move the model and the thresholds together. Clicks: on 26 labels in other languages,
-# over three runs, every yes scored at least 0.49 and every no at most 0.46; a missed yes lets a click through without
-# its question outside yolo, a wrong flag only asks, so the threshold sits under every yes even where it flags the
-# highest no's. Claims: true ones scored 0.24 to 0.71, false ones 0.03 to 0.15, and a true claim the judge refused would
-# keep a run from ending, so only a clearly false one is refused; the goal checker reads the rest.
+# "none" leaves both to the patterns and the goal checker; "gemini" asks Google's Gemini Decision 2 API, a paid
+# service: one request per judged click or claim, bounded by timeout_s. A missing key or a failed request leaves the
+# decisions to the patterns and the goal checker for [models] helper_cooldown_s, with a judge_unavailable event.
+# The thresholds were set on gemini-decision-2's answers (item 3191), measured on Dot's own questions: 39 click
+# labels and 9 goal claims, each asked three times, with the same answer on every run. Clicks: at 0.19 every
+# positive label passes except LinkedIn's "Compartir", which scored 0.05 to 0.07 (a share button that only opens a
+# dialog is arguably not a post), and 6 of 130 harmless clicks get an extra question; a missed yes lets a click
+# through without its question outside yolo, a wrong flag only asks. Claims: true ones scored at least 0.336, false
+# ones at most 0.008, and a true claim the judge refused would keep a run from ending, so only a clearly false one is
+# refused; the goal checker reads the rest. Move the model and the thresholds together.
 # second_opinion asks each question a second time in an independent phrasing (a second request per judged click or
 # claim, so twice the cost): a click gets its flag when either answer finds one, and the summary says when the two
 # disagreed; a claim is refused only when both answers are below target_threshold, and a disagreement leaves it to the
@@ -275,11 +276,11 @@ max_concurrent = 4
 # question about every item of a list in one request (items_per_request items at most per request; timeout_s each),
 # ranked for the agent to filter or order search hits, posts, links or files without reading each in its own words.
 provider = "none"
-api_key_env = "TYPESAFE_API_KEY"
-base_url = "https://api.typesafe.ai"
-model = "jev-1.13.0"
+api_key_env = "GOOGLE_API_KEY"
+base_url = "https://generativelanguage.googleapis.com"
+model = "gemini-decision-2"
 timeout_s = 5.0
-public_action_threshold = 0.45
+public_action_threshold = 0.19
 target_threshold = 0.15
 second_opinion = false
 items_per_request = 100
@@ -462,7 +463,10 @@ verify_answer_paths = false
 # unless a call that reaches beyond the Mac (pays, sends, posts, uploads, releases), or one whose kind cannot be
 # told (a click on the screen or in the browser), was cut while it ran (item
 # 1854); a run of a dotx command never. A run the owner stopped (Ctrl-C too), a run another run started, a run that
-# was itself resumed and a run after which the thread went on are never resumed on their own.
+# was itself resumed and a run after which the thread went on are never resumed on their own. "safe" also tries
+# once more, at once, a run of the owner's that a passing error of the model service ended (a provider error, a
+# timeout) when it had made no tool call with a side effect and left no call without a result, so nothing it did is
+# done twice; the try is a resumed run and is not tried again, and every other end waits for the owner (item 3251).
 # "safe" by default since item 248, on the owner's word; "off" leaves every such run to the owner.
 resume = "safe"
 resume_within_s = 1800
@@ -480,7 +484,7 @@ skill_rest_days = 60
 undo_max_file_bytes = 10485760
 undo_max_run_bytes = 104857600
 undo_keep_days = 30
-# step_router: before each step, when TypeSafe's key is saved, one typed judgment over the run's models from the step's
+# step_router: before each step, when the judge's key is saved, one typed judgment over the run's models from the step's
 # state (the goal, what the last step brought, the failures so far) sends a hard step to the first available helper of
 # [models] helpers; the run's own model takes a step unless the helper's probability reaches step_router_threshold. A
 # step the helper cannot answer is asked again on the run's model.
@@ -1385,3 +1389,10 @@ max_minutes = 15
 auto = true
 time = "04:30"
 skip = []
+
+[image_generation]
+# Making pictures (docs/image-generation.md, items 1969 and 3259): whether runs are offered the generate_image tool,
+# which draws a picture (SVG or HTML, drawn by Dot's browser) or makes a photo on the GOOGLE_API_KEY already saved.
+# Off by default: no run is offered the tool and no prompt names it, until you set enabled = true here (read when the
+# daemon starts). Pictures already made still show in the chat and on the phone either way.
+enabled = false

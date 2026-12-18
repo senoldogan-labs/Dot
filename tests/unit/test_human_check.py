@@ -1,12 +1,25 @@
 """The human check without a browser: what the probe's reading means, which part of it stands in front, and what the
 model is told (item 1288)."""
 
+import time
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
-from dotagent.browser.human_check import Check, _box_of, _cleared, _finding, _front, _passed
+from dotagent.browser.human_check import (
+    Check,
+    Reading,
+    _already_passed,
+    _box_of,
+    _cleared,
+    _finding,
+    _front,
+    _hold_outcome,
+    _no_check_outcome,
+    _passed,
+    _wait_outcome,
+)
 from dotagent.browser.types import CheckBox, HumanCheckOutcome
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.images import crop_scaled
@@ -139,3 +152,63 @@ def test_a_crop_is_the_box_at_twice_its_size_and_clipped_to_the_picture() -> Non
         crop_scaled(picture, 100, 100, (200, 200, 20, 20), 2.0, 80)
     with pytest.raises(ToolExecutionError):
         crop_scaled(b"not a picture", 100, 100, (0, 0, 2, 2), 2.0, 80)
+
+
+def test_no_check_outcome_distinguishes_an_empty_page_from_an_unreadable_one() -> None:
+    started: float = time.monotonic()
+    viewport: dict[str, float] = {"width": 1280.0, "height": 800.0}
+
+    empty = _no_check_outcome(Reading(viewport, (), unreadable=False), started)
+    assert empty.result == "none"
+    assert not empty.unreadable
+    assert empty.box is None
+
+    unreadable = _no_check_outcome(Reading(viewport, (), unreadable=True), started)
+    assert unreadable.result == "unfinished"
+    assert unreadable.unreadable
+    assert "could not read the page" in unreadable.note
+
+
+def test_already_passed_and_wait_outcomes_preserve_check_details_and_notes() -> None:
+    started: float = time.monotonic()
+    passed_check = _check("checkbox", "checked", kind="hcaptcha")
+    already = _already_passed(passed_check, started)
+    assert already.result == "passed"
+    assert already.kind == "hcaptcha"
+    assert already.box == passed_check.box
+    assert already.note == "the page already says it passed"
+
+    wait_check = _check("wait", kind="human_check")
+    cleared = _wait_outcome(wait_check, True, started)
+    assert cleared.result == "passed"
+    assert cleared.role == "wait"
+    assert cleared.did == ("waited for the page's own check to clear",)
+    assert cleared.note == "the page went on"
+
+    still = _wait_outcome(wait_check, False, started)
+    assert still.result == "unfinished"
+    assert still.role == "wait"
+    assert still.did == ("waited for the page's own check to clear",)
+    assert still.note == "the page is still checking"
+
+
+def test_hold_outcome_covers_passed_unreadable_and_still_present_states() -> None:
+    started: float = time.monotonic()
+    viewport: dict[str, float] = {"width": 1280.0, "height": 800.0}
+    hold_check = _check("hold", kind="human_check")
+    limit_note = "it was held as long as it may be"
+
+    passed = _hold_outcome(hold_check, 1.5, "the button went away", Reading(viewport, ()), started)
+    assert passed.result == "passed"
+    assert passed.did == (f"held it 1.5 s at {hold_check.box.words()}",)
+    assert passed.note == "the button went away"
+
+    unreadable = _hold_outcome(hold_check, 2.0, limit_note, Reading(viewport, (), unreadable=True), started)
+    assert unreadable.result == "unfinished"
+    assert unreadable.unreadable
+    assert unreadable.note == f"{limit_note}; then the page could not be read, look at it"
+
+    unfinished = _hold_outcome(hold_check, 2.0, limit_note, Reading(viewport, (hold_check,)), started)
+    assert unfinished.result == "unfinished"
+    assert not unfinished.unreadable
+    assert unfinished.note == f"{limit_note} and the check is still there"

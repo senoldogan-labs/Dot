@@ -3,6 +3,7 @@ found between every two characters; an iPhone's photo (HEIC), which read_file co
 write_file made private where any program makes it with the usual permission bits."""
 
 import base64
+import errno
 import io
 import os
 import stat
@@ -124,3 +125,30 @@ def test_a_new_file_gets_the_usual_permission_bits_and_a_file_that_was_there_kee
     assert stat.S_IMODE(made.stat().st_mode) == 0o666 & ~_umask()
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     assert sorted(entry.name for entry in made.parent.iterdir()) == ["index.html"]
+
+
+def test_walk_pure_helpers_classify_open_errors_order_skip_and_cap_entries(tmp_path: Path) -> None:
+    target: Path = tmp_path / "notes"
+    no_file: OSError = FileNotFoundError(errno.ENOENT, "No such file", str(target))
+    missing: ToolExecutionError = files._list_open_error(target, no_file, root_is_link=False, parent_is_link=False)
+    assert (missing.message, missing.context) == ("path does not exist", {"path": str(target)})
+    loop: OSError = OSError(errno.ELOOP, "Too many levels of symbolic links")
+    moved: ToolExecutionError = files._list_open_error(target, loop, root_is_link=False, parent_is_link=True)
+    assert "is a link now" in moved.message and moved.context["path"] == str(target)
+    not_dir_err: OSError = NotADirectoryError(errno.ENOTDIR, "Not a directory")
+    not_dir: ToolExecutionError = files._list_open_error(target, not_dir_err, root_is_link=False, parent_is_link=False)
+    assert not_dir.message == "path is not a directory"
+    denied_err: OSError = PermissionError(errno.EACCES, "Permission denied")
+    denied: ToolExecutionError = files._list_open_error(target, denied_err, root_is_link=False, parent_is_link=False)
+    assert denied.message == "a folder on the path cannot be opened: Permission denied"
+    assert not files._needs_parent_link_check(denied_err)
+    assert files._needs_parent_link_check(loop)
+    items: list[tuple[bool, str]] = [(False, "zeta.txt"), (True, "Beta"), (False, "Alpha.txt"), (True, "alpha")]
+    ordered: list[str] = [name for _, name in sorted(items, key=lambda item: files._entry_order(item[0], item[1]))]
+    assert ordered == ["alpha", "Beta", "Alpha.txt", "zeta.txt"]
+    assert files._can_descend("src", 0, 2)
+    assert not files._can_descend("src", 1, 2)
+    assert not files._can_descend(".git", 0, 4)
+    assert files._unreadable_line(2, "Permission denied") == "    [unreadable: Permission denied]"
+    assert files._capped_listing(["a.txt  (1 B)"], 2) == ["a.txt  (1 B)"]
+    assert files._capped_listing(["a/", "b/"], 2) == ["a/", "b/", "[listing capped at 2 entries]"]

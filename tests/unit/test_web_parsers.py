@@ -6,6 +6,7 @@ import pytest
 
 from dotagent.browser.snapshot import link_lines, parse_snapshot
 from dotagent.core.errors import WebError
+from dotagent.web import text as web_text
 from dotagent.web.search import parse_duckduckgo
 from dotagent.web.text import decode_body, html_to_text
 
@@ -162,3 +163,36 @@ def test_breaks_rules_images_base_and_open_graph_descriptions_are_kept() -> None
     page = html_to_text(_METADATA_AND_BREAKS, _BASE)
     assert page.description == "First summary."
     assert page.text == "One\ntwo\n\n[Link](https://other.test/sub/page) [image: Diagram]"
+
+
+def test_render_helpers_handle_blank_pieces_and_stray_closing_links() -> None:
+    initial: web_text._RenderState = web_text._RenderState(last_words=1, last="x", newlines=1)
+    assert web_text._render_marker("  ", initial, 3) == ("  ", web_text._RenderState(1, " ", 0, True))
+    assert web_text._render_raw("", initial, 3) == ("", web_text._RenderState(1, "x", 1, False))
+    assert web_text._render_raw("\n\n", initial, 3) == ("\n\n", web_text._RenderState(1, "\n", 3, False))
+    assert web_text._render_text("  ", initial, 3) == ("  ", web_text._RenderState(1, " ", 0, False))
+    tokens: tuple[web_text._Token, ...] = (
+        web_text._Token("link_close", "https://docs.test/unused"),
+        web_text._Token("text", "ok"),
+    )
+    assert web_text._render(tokens) == "ok"
+
+
+def test_close_helpers_handle_stray_and_nested_closing_tags() -> None:
+    assert web_text._close_break("h3") == 2
+    assert web_text._close_break("p") == 2
+    assert web_text._close_break("div") == 1
+    assert web_text._close_break("tr") == 1
+    assert web_text._close_break("li") == 1
+    assert web_text._close_break("ul") == 1
+    assert web_text._close_break("ol") == 1
+    assert web_text._close_break("span") == 0
+    assert web_text._close_code("pre", 0) == (0, None, 0)
+    assert web_text._close_code("pre", 2) == (1, web_text._Token("raw", "\n```"), 2)
+    assert web_text._close_code("code", 1) == (1, None, 0)
+    assert web_text._close_code("code", 0) == (0, web_text._Token("text", "`"), 0)
+    first = html_to_text("<title>First</title><title>Second</title></ul></pre></a></title>", _BASE)
+    assert first.title == "First"
+    assert first.text == "Second"
+    second = html_to_text("<pre><code>inside</code></pre><p><code>inline</code> <a href='#skip'>plain</a></p>", _BASE)
+    assert second.text == "```\ninside\n```\n\n`inline` plain"

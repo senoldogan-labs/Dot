@@ -13,6 +13,7 @@ import asyncio
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -234,6 +235,85 @@ def _robots_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
 
 
+@dataclass(frozen=True, slots=True)
+class _Extracted:
+    """A fetched document decoded into readable text and links before any browser render."""
+
+    kind: DocumentKind
+    page: ReadablePage
+    links: tuple[str, ...]
+
+
+async def _extract_html(document: FetchedDocument, max_bytes: int) -> _Extracted:
+    """Decode an HTML document and extract its readable text and links off the event loop."""
+    html: str = decode_body(document.body[:max_bytes], document.charset)
+    page: ReadablePage = await asyncio.to_thread(html_to_text, html, document.url)
+    links: tuple[str, ...] = await asyncio.to_thread(page_links, html, document.url)
+    return _Extracted(kind="html", page=page, links=links)
+
+
+async def _extract_pdf(document: FetchedDocument) -> _Extracted:
+    """Extract a PDF document's text layer off the event loop."""
+    text: str = await asyncio.to_thread(pdf_to_text, document.body, document.url)
+    return _Extracted(kind="pdf", page=ReadablePage(title="", description="", text=text), links=())
+
+
+def _extract_text(document: FetchedDocument) -> _Extracted:
+    """Decode a plain-text document into a readable page with no links."""
+    text: str = decode_body(document.body, document.charset)
+    return _Extracted(kind="text", page=ReadablePage(title="", description="", text=text), links=())
+
+
+async def _extract_document(url: str, document: FetchedDocument, max_bytes: int) -> _Extracted | SkippedPage:
+    """Read ``document`` according to its detected kind; a binary or unreadable body becomes a skipped page."""
+    kind: DocumentKind = document_kind(document.media_type, document.body[:512])
+    # A page that cannot be read (a character set nobody knows, a locked PDF, one cut short) is left out with its
+    # reason, as one that cannot be fetched is: it does not fail the pages read already (item 554).
+    try:
+        match kind:
+            case "html":
+                return await _extract_html(document, max_bytes)
+            case "pdf":
+                return await _extract_pdf(document)
+            case "text":
+                return _extract_text(document)
+            case "binary":
+                return SkippedPage(url=url, reason=f"not a page, a PDF or a text file ({document.media_type})")
+    except WebError as error:
+        return SkippedPage(url=url, reason=error.message)
+
+
+def _needs_render(kind: DocumentKind, mode: RenderMode, body: bytes, text_chars: int) -> bool:
+    """Whether a fetched document should be rendered in a browser under ``mode``."""
+    return kind == "html" and (mode == "always" or (mode == "auto" and looks_like_shell(body, text_chars)))
+
+
+def _crawled_page(
+    document: FetchedDocument,
+    depth: int,
+    extracted: _Extracted,
+    shown: str,
+    problem: str,
+    max_chars: int,
+) -> CrawledPage:
+    """Assemble a :class:`CrawledPage` from ``extracted`` and any browser-rendered text."""
+    rendered: bool = bool(shown)
+    text: str = shown or extracted.page.text
+    return CrawledPage(
+        url=document.url,
+        depth=depth,
+        status=document.status,
+        kind=extracted.kind,
+        title=extracted.page.title,
+        description=extracted.page.description,
+        text=text[:max_chars],
+        links=extracted.links,
+        rendered=rendered,
+        truncated=document.truncated or len(text) > max_chars,
+        problem=problem,
+    )
+
+
 class _Crawl:
     """The state of one crawl: what was seen, the per-host gates, the robots rules per host."""
 
@@ -317,67 +397,32 @@ class _Crawl:
         except BrowserError as error:
             return "", f"the browser could not render the page: {error.message}"
 
-    async def read(self, url: str, depth: int) -> CrawledPage | SkippedPage:
-        """Fetch ``url``, read it as text, render it when it needs JavaScript, and collect its links."""
+    async def _fetch(self, url: str) -> FetchedDocument | SkippedPage:
+        """Fetch ``url`` under the concurrency and per-host gates, turning a fetch error into a skipped page."""
         async with self.slots:
             await self._gate(_host_of(url)).turn()
             try:
-                document: FetchedDocument = await self.web.get(
-                    url, max(self.config.fetch_max_bytes, self.config.pdf_max_bytes)
-                )
+                return await self.web.get(url, max(self.config.fetch_max_bytes, self.config.pdf_max_bytes))
             except WebError as error:
                 return SkippedPage(url=url, reason=error.message)
-        if document.status in REFUSED_STATUS and self.quiet is not None:
-            return await self._read_refused(document, depth)
-        if not 200 <= document.status < 300:
-            return SkippedPage(url=url, reason=f"HTTP {document.status}")
-        kind: DocumentKind = document_kind(document.media_type, document.body[:512])
-        page: ReadablePage
-        links: tuple[str, ...] = ()
-        # A page that cannot be read (a character set nobody knows, a locked PDF, one cut short) is left out with its
-        # reason, as one that cannot be fetched is: it does not fail the pages read already (item 554).
-        try:
-            match kind:
-                case "html":
-                    html: str = decode_body(document.body[: self.config.fetch_max_bytes], document.charset)
-                    page = await asyncio.to_thread(html_to_text, html, document.url)
-                    links = await asyncio.to_thread(page_links, html, document.url)
-                case "pdf":
-                    page = ReadablePage(
-                        title="",
-                        description="",
-                        text=await asyncio.to_thread(pdf_to_text, document.body, document.url),
-                    )
-                case "text":
-                    page = ReadablePage(title="", description="", text=decode_body(document.body, document.charset))
-                case "binary":
-                    return SkippedPage(url=url, reason=f"not a page, a PDF or a text file ({document.media_type})")
-        except WebError as error:
-            return SkippedPage(url=url, reason=error.message)
-        text: str = page.text
-        rendered: bool = False
+
+    async def read(self, url: str, depth: int) -> CrawledPage | SkippedPage:
+        """Fetch ``url``, read it as text, render it when it needs JavaScript, and collect its links."""
+        fetched: FetchedDocument | SkippedPage = await self._fetch(url)
+        if isinstance(fetched, SkippedPage):
+            return fetched
+        if fetched.status in REFUSED_STATUS and self.quiet is not None:
+            return await self._read_refused(fetched, depth)
+        if not 200 <= fetched.status < 300:
+            return SkippedPage(url=url, reason=f"HTTP {fetched.status}")
+        extracted: _Extracted | SkippedPage = await _extract_document(url, fetched, self.config.fetch_max_bytes)
+        if isinstance(extracted, SkippedPage):
+            return extracted
+        shown: str = ""
         problem: str = ""
-        wants_render: bool = kind == "html" and (
-            self.crawl.render == "always"
-            or (self.crawl.render == "auto" and looks_like_shell(document.body, len(text)))
-        )
-        if wants_render:
-            shown, problem = await self._render(document.url)
-            if shown:
-                text, rendered = shown, True
-        return CrawledPage(
-            url=document.url,
-            depth=depth,
-            status=document.status,
-            kind=kind,
-            title=page.title,
-            description=page.description,
-            text=text[: self.crawl.page_max_chars],
-            links=links,
-            rendered=rendered,
-            truncated=document.truncated or len(text) > self.crawl.page_max_chars,
-            problem=problem,
-        )
+        if _needs_render(extracted.kind, self.crawl.render, fetched.body, len(extracted.page.text)):
+            shown, problem = await self._render(fetched.url)
+        return _crawled_page(fetched, depth, extracted, shown, problem, self.crawl.page_max_chars)
 
 
 async def _read_side_by_side(state: _Crawl, urls: Sequence[str], depth: int) -> list[CrawledPage | SkippedPage]:

@@ -25,6 +25,8 @@ _LABELS: dict[str, str] = {
     "Check": "check",
 }
 
+type _Section = tuple[str, tuple[str, ...]]
+
 
 class ImpossibleError(DotError):
     """IMPOSSIBLE.md does not read as its head says (an entry lacks a line, names another, or has a check no command
@@ -100,37 +102,55 @@ def _entry(entry_id: str, lines: dict[str, str]) -> ImpossibleEntry:
         raise ImpossibleError("an entry does not validate", {"entry": entry_id, "errors": str(exc)}) from exc
 
 
-def parse_entries(text: str) -> tuple[ImpossibleEntry, ...]:
-    """The entries of IMPOSSIBLE.md's ``text``, in their order."""
+def _entries_body(text: str) -> str:
     head, found, body = text.partition(f"\n{_ENTRIES_HEADING}\n")
     if not found:
         raise ImpossibleError(f"IMPOSSIBLE.md has no {_ENTRIES_HEADING!r} heading", {"start": head[:80]})
-    entries: list[ImpossibleEntry] = []
-    entry_id: str | None = None
-    lines: dict[str, str] = {}
-    label: str | None = None
+    return body
+
+
+def _split_sections(body: str) -> tuple[_Section, ...]:
+    sections: list[tuple[str, list[str]]] = []
     for raw in body.splitlines():
         heading: re.Match[str] | None = _ENTRY.match(raw)
-        line: re.Match[str] | None = _LINE.match(raw)
         if heading is not None:
-            if entry_id is not None:
-                entries.append(_entry(entry_id, lines))
-            entry_id, lines, label = heading.group(1), {}, None
-        elif line is not None and entry_id is not None:
+            sections.append((heading.group(1), []))
+        elif sections:
+            sections[-1][1].append(raw)
+        elif raw.strip():
+            raise ImpossibleError("a line under Entries is no part of an entry", {"entry": None, "line": raw})
+    return tuple((entry_id, tuple(raw_lines)) for entry_id, raw_lines in sections)
+
+
+def _entry_lines(entry_id: str, raw_lines: tuple[str, ...]) -> dict[str, str]:
+    lines: dict[str, str] = {}
+    label: str | None = None
+    for raw in raw_lines:
+        line: re.Match[str] | None = _LINE.match(raw)
+        if line is not None:
             label = line.group(1)
             if label not in _LABELS or label in lines:
                 raise ImpossibleError("an entry has an unknown or repeated line", {"entry": entry_id, "line": raw})
             lines[label] = line.group(2).strip()
-        elif raw.startswith("  ") and label is not None and entry_id is not None:
+        elif raw.startswith("  ") and label is not None:
             lines[label] = f"{lines[label]} {raw.strip()}"
         elif raw.strip():
             raise ImpossibleError("a line under Entries is no part of an entry", {"entry": entry_id, "line": raw})
         else:
             label = None
-    if entry_id is not None:
-        entries.append(_entry(entry_id, lines))
+    return lines
+
+
+def _reject_duplicate_ids(entries: tuple[ImpossibleEntry, ...]) -> None:
     ids: list[str] = [entry.id for entry in entries]
     twice: list[str] = sorted({one for one in ids if ids.count(one) > 1})
     if twice:
         raise ImpossibleError("an id is used twice", {"ids": ", ".join(twice)})
-    return tuple(entries)
+
+
+def parse_entries(text: str) -> tuple[ImpossibleEntry, ...]:
+    """The entries of IMPOSSIBLE.md's ``text``, in their order."""
+    sections: tuple[_Section, ...] = _split_sections(_entries_body(text))
+    entries: tuple[ImpossibleEntry, ...] = tuple(_entry(name, _entry_lines(name, raw)) for name, raw in sections)
+    _reject_duplicate_ids(entries)
+    return entries

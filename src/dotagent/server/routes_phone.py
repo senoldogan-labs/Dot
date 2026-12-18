@@ -164,13 +164,120 @@ async def _pair(phones: PairedPhones, pairing: _Pairing, request: PairRequest, h
     return PairedView(token=key)
 
 
-def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
-    router: APIRouter = APIRouter(prefix="/api")
-    # The code that is good now; one at a time, held only in memory.
-    pairing_code: _Pairing = _Pairing()
-    # One set-up and one switch at a time: a second press waits for the first and finds what it did.
-    setting_up: asyncio.Lock = asyncio.Lock()
-    switching: asyncio.Lock = asyncio.Lock()
+def _paired_phones(phones: PairedPhones) -> PhoneDevicesView:
+    return PhoneDevicesView(
+        phones=[
+            PhoneDeviceView(id=phone.id, name=phone.name, paired_at=phone.paired_at, last_used_at=phone.last_used_at)
+            for phone in phones.listed()
+        ],
+        limit=MAX_PHONES,
+    )
+
+
+def _still_paired(phones: PairedPhones, phone_id: str) -> bool:
+    """Whether ``phone_id`` still holds a key: a phone removed while a request of its was on its way must not have
+    what that request kept outlive it."""
+    return any(phone.id == phone_id for phone in phones.listed())
+
+
+async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
+    if not is_phone_id(phone_id) or not await phones.remove(phone_id):
+        raise NotFoundError("that phone is not paired", {})
+    ctx.preview_keys.forget(phone_id)
+    await forget_opt_in(ctx.runtime.store, phone_id)
+    await ctx.runtime.store.delete_apns_device(phone_id)
+    await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
+    await forget_push_settings(ctx.runtime.store, phone_id)
+    await forget_live_start_token(ctx.runtime.store, phone_id)
+    await forget_reports(ctx.runtime.store, phone_id)
+    # Its Face ID key and the passkeys it confirmed answer no payment any more (item 2339).
+    await asyncio.to_thread(PaymentKeys(payment_keys_path()).forget_phone, phone_id)
+    return Response(status_code=204)
+
+
+async def _register_apns(
+    ctx: ServerContext, phones: PairedPhones, registration: ApnsRegistration, http: Request
+) -> Response:
+    phone_id: str = asking_phone(http)
+    encoded: str | None = http.headers.get(KEY_HEADER)
+    # The opt-in goes first: an event handled between the device and the opt-in being kept would send detailed
+    # text to a phone that opts in for the first time (item 3026).
+    await record_opt_in(ctx.runtime.store, phone_id, encoded)
+    await ctx.runtime.store.set_apns_device(
+        phone_id, registration.device_token, registration.start_token, registration.environment, time.time()
+    )
+    if not _still_paired(phones, phone_id):
+        await ctx.runtime.store.delete_apns_device(phone_id)
+        await forget_opt_in(ctx.runtime.store, phone_id)
+        raise NotFoundError("that phone is not paired", {})
+    ctx.preview_keys.set(phone_id, registration.device_token, encoded)
+    log.info("apns_device_registered", phone=phone_id, environment=registration.environment)
+    return Response(status_code=204)
+
+
+async def _register_live_activity(
+    ctx: ServerContext, phones: PairedPhones, registration: LiveActivityRegistration, http: Request
+) -> Response:
+    phone_id: str = asking_phone(http)
+    if registration.run_id != FLEET_ID:
+        raise NotFoundError("that Live Activity is not one Dot keeps", {"run_id": registration.run_id})
+    await ctx.runtime.store.set_live_activity(FLEET_ID, phone_id, registration.token, time.time())
+    await ctx.runtime.store.delete_live_activities_but(FLEET_ID, phone_id)
+    if not _still_paired(phones, phone_id):
+        await ctx.runtime.store.delete_apns_device(phone_id)
+        raise NotFoundError("that phone is not paired", {})
+    # The rows changed while the token was on its way: the activity is told them now (notify/apns_watch.py).
+    await ctx.runtime.bus.emit(SYSTEM_RUN_ID, LIVE_REGISTERED_EVENT, {"phone_id": phone_id}, False)
+    return Response(status_code=204)
+
+
+async def _register_live_start_token(
+    ctx: ServerContext, phones: PairedPhones, registration: LiveStartRegistration, http: Request
+) -> Response:
+    phone_id: str = asking_phone(http)
+    await keep_live_start_token(ctx.runtime.store, phone_id, registration.token)
+    if not _still_paired(phones, phone_id):
+        await forget_live_start_token(ctx.runtime.store, phone_id)
+        raise NotFoundError("that phone is not paired", {})
+    log.info("live_start_token_registered", phone=phone_id)
+    return Response(status_code=204)
+
+
+async def _forget_live_start(ctx: ServerContext, http: Request) -> Response:
+    await forget_live_start_token(ctx.runtime.store, asking_phone(http))
+    return Response(status_code=204)
+
+
+async def _read_push_settings(ctx: ServerContext, http: Request) -> PushSettings:
+    return await push_settings_of(ctx.runtime.store, asking_phone(http))
+
+
+async def _write_push_settings(
+    ctx: ServerContext, phones: PairedPhones, settings: PushSettings, http: Request
+) -> PushSettings:
+    phone_id: str = asking_phone(http)
+    await keep_push_settings(ctx.runtime.store, phone_id, settings)
+    if not _still_paired(phones, phone_id):
+        await forget_push_settings(ctx.runtime.store, phone_id)
+        raise NotFoundError("that phone is not paired", {})
+    log.info("phone_push_settings_kept", phone=phone_id, **settings.model_dump())
+    return settings
+
+
+async def _forget_live_activity(ctx: ServerContext, http: Request, token: str | None) -> Response:
+    phone_id: str = asking_phone(http)
+    if token is None:
+        await ctx.runtime.store.delete_live_activity(FLEET_ID, phone_id)
+    else:
+        await ctx.runtime.store.delete_live_activity_token(FLEET_ID, phone_id, token)
+    return Response(status_code=204)
+
+
+def _add_phone_reach(
+    router: APIRouter, ctx: ServerContext, pairing_code: _Pairing, setting_up: asyncio.Lock, switching: asyncio.Lock
+) -> None:
+    """Register how a phone reaches Dot: its addresses, Tailscale set-up and sign-in, the QR codes and keeping the
+    Mac awake."""
 
     @router.get("/phone")
     async def phone() -> PhoneView:
@@ -208,6 +315,11 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         config file that cannot be changed leaves it as it was."""
         return await _keep_awake(ctx, switching, request)
 
+
+def _add_phone_pairing(router: APIRouter, ctx: ServerContext, phones: PairedPhones, pairing_code: _Pairing) -> None:
+    """Register pairing a phone: the code on screen, trading it for a key of the phone's own, the list of the phones
+    that hold one and removing one."""
+
     @router.post("/phone/pairing")
     async def pairing() -> PairingView:
         """A new pairing code, in place of the one before."""
@@ -223,70 +335,31 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
     @router.get("/phone/phones")
     async def paired_phones() -> PhoneDevicesView:
         """The phones that hold a key of their own (item 670), without their keys."""
-        return PhoneDevicesView(
-            phones=[
-                PhoneDeviceView(
-                    id=phone.id, name=phone.name, paired_at=phone.paired_at, last_used_at=phone.last_used_at
-                )
-                for phone in phones.listed()
-            ],
-            limit=MAX_PHONES,
-        )
+        return _paired_phones(phones)
 
     @router.delete("/phone/phones/{phone_id}", status_code=204)
     async def remove_phone(phone_id: str) -> Response:
         """Remove a phone: its key is refused from now on, and its streams that are open end (item 670), and its APNs
         device and the web push subscriptions its key registered go (item 1311), and its performance record (item
         1926)."""
-        if not is_phone_id(phone_id) or not await phones.remove(phone_id):
-            raise NotFoundError("that phone is not paired", {})
-        ctx.preview_keys.forget(phone_id)
-        await forget_opt_in(ctx.runtime.store, phone_id)
-        await ctx.runtime.store.delete_apns_device(phone_id)
-        await ctx.runtime.store.delete_phone_push_subscriptions(phone_id)
-        await forget_push_settings(ctx.runtime.store, phone_id)
-        await forget_live_start_token(ctx.runtime.store, phone_id)
-        await forget_reports(ctx.runtime.store, phone_id)
-        # Its Face ID key and the passkeys it confirmed answer no payment any more (item 2339).
-        await asyncio.to_thread(PaymentKeys(payment_keys_path()).forget_phone, phone_id)
-        return Response(status_code=204)
+        return await _remove_phone(ctx, phones, phone_id)
+
+
+def _add_phone_push(router: APIRouter, ctx: ServerContext, phones: PairedPhones) -> None:
+    """Register what a paired phone keeps for its pushes: its APNs and Live Activity tokens, its push-to-start
+    token and which kinds of push it is told."""
 
     @router.post("/phone/apns", status_code=204)
     async def register_apns(registration: ApnsRegistration, http: Request) -> Response:
         """Keep what the iPhone app of the phone that asks got from APNs (item 997): its alerts and the Live
         Activities of the owner's runs go to it from now on. Only a phone's own key asks it."""
-        phone_id: str = asking_phone(http)
-        encoded: str | None = http.headers.get(KEY_HEADER)
-        # The opt-in goes first: an event handled between the device and the opt-in being kept would send detailed
-        # text to a phone that opts in for the first time (item 3026).
-        await record_opt_in(ctx.runtime.store, phone_id, encoded)
-        await ctx.runtime.store.set_apns_device(
-            phone_id, registration.device_token, registration.start_token, registration.environment, time.time()
-        )
-        # The phone may have been removed while this request was on its way: its tokens must not outlive it.
-        if all(phone.id != phone_id for phone in phones.listed()):
-            await ctx.runtime.store.delete_apns_device(phone_id)
-            await forget_opt_in(ctx.runtime.store, phone_id)
-            raise NotFoundError("that phone is not paired", {})
-        ctx.preview_keys.set(phone_id, registration.device_token, encoded)
-        log.info("apns_device_registered", phone=phone_id, environment=registration.environment)
-        return Response(status_code=204)
+        return await _register_apns(ctx, phones, registration, http)
 
     @router.post("/phone/apns/activity", status_code=204)
     async def register_live_activity(registration: LiveActivityRegistration, http: Request) -> Response:
         """Keep the token of the phone's Live Activity on the phone that asks (items 997 and 1093): the rows of the
         owner's runs go to it. An activity of an app from before item 1093, one a run, is not Dot's any more."""
-        phone_id: str = asking_phone(http)
-        if registration.run_id != FLEET_ID:
-            raise NotFoundError("that Live Activity is not one Dot keeps", {"run_id": registration.run_id})
-        await ctx.runtime.store.set_live_activity(FLEET_ID, phone_id, registration.token, time.time())
-        await ctx.runtime.store.delete_live_activities_but(FLEET_ID, phone_id)
-        if all(phone.id != phone_id for phone in phones.listed()):
-            await ctx.runtime.store.delete_apns_device(phone_id)
-            raise NotFoundError("that phone is not paired", {})
-        # The rows changed while the token was on its way: the activity is told them now (notify/apns_watch.py).
-        await ctx.runtime.bus.emit(SYSTEM_RUN_ID, LIVE_REGISTERED_EVENT, {"phone_id": phone_id}, False)
-        return Response(status_code=204)
+        return await _register_live_activity(ctx, phones, registration, http)
 
     @router.post("/phone/live-start-token", status_code=204)
     async def register_live_start_token(registration: LiveStartRegistration, http: Request) -> Response:
@@ -294,52 +367,43 @@ def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
         and again whenever it changes. With it the daemon can light the lock screen when the phone shows no activity and
         a run of Dot's own, or one that works long, goes on (an alert comes with the start, as Apple requires). Only a
         phone's own key asks it."""
-        phone_id: str = asking_phone(http)
-        await keep_live_start_token(ctx.runtime.store, phone_id, registration.token)
-        # The phone may have been removed while this request was on its way: its token must not outlive it.
-        if all(phone.id != phone_id for phone in phones.listed()):
-            await forget_live_start_token(ctx.runtime.store, phone_id)
-            raise NotFoundError("that phone is not paired", {})
-        log.info("live_start_token_registered", phone=phone_id)
-        return Response(status_code=204)
+        return await _register_live_start_token(ctx, phones, registration, http)
 
     @router.delete("/phone/live-start-token", status_code=204)
     async def forget_live_start(http: Request) -> Response:
         """Forget the phone's push-to-start token (item 1425): the app says it has none now (Live Activities switched
         off); no start is sent to the phone until it gives one again."""
-        await forget_live_start_token(ctx.runtime.store, asking_phone(http))
-        return Response(status_code=204)
+        return await _forget_live_start(ctx, http)
 
     @router.get("/phone/push-settings")
     async def read_push_settings(http: Request) -> PushSettings:
         """The three kinds of push the phone that asks is told (item 1421): all on until it says otherwise. Only a
         phone's own key asks it."""
-        return await push_settings_of(ctx.runtime.store, asking_phone(http))
+        return await _read_push_settings(ctx, http)
 
     @router.put("/phone/push-settings")
     async def write_push_settings(settings: PushSettings, http: Request) -> PushSettings:
         """Set which kinds of push the phone that asks is told (item 1421): the three switches together, as given; from
         the next push on, the daemon sends this phone's app only the kinds that are on. The lock screen's answer to an
         approval is told as ``needs_you``; the Live Activity is no kind of push and is not touched."""
-        phone_id: str = asking_phone(http)
-        await keep_push_settings(ctx.runtime.store, phone_id, settings)
-        # The phone may have been removed while this request was on its way: its switches must not outlive it.
-        if all(phone.id != phone_id for phone in phones.listed()):
-            await forget_push_settings(ctx.runtime.store, phone_id)
-            raise NotFoundError("that phone is not paired", {})
-        log.info("phone_push_settings_kept", phone=phone_id, **settings.model_dump())
-        return settings
+        return await _write_push_settings(ctx, phones, settings, http)
 
     @router.delete("/phone/apns/activity", status_code=204)
     async def forget_live_activity(http: Request, token: str | None = None) -> Response:
         """Forget the token of the phone's Live Activity (item 1093): the app tells it when the owner swiped the
         activity away, with that activity's ``token``, which is forgotten only while it is the one kept
         (a newer activity's stays); and with none when it opens and has no activity at all, which forgets any."""
-        phone_id: str = asking_phone(http)
-        if token is None:
-            await ctx.runtime.store.delete_live_activity(FLEET_ID, phone_id)
-        else:
-            await ctx.runtime.store.delete_live_activity_token(FLEET_ID, phone_id, token)
-        return Response(status_code=204)
+        return await _forget_live_activity(ctx, http, token)
 
+
+def phone_router(ctx: ServerContext, phones: PairedPhones) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    # The code that is good now; one at a time, held only in memory.
+    pairing_code: _Pairing = _Pairing()
+    # One set-up and one switch at a time: a second press waits for the first and finds what it did.
+    setting_up: asyncio.Lock = asyncio.Lock()
+    switching: asyncio.Lock = asyncio.Lock()
+    _add_phone_reach(router, ctx, pairing_code, setting_up, switching)
+    _add_phone_pairing(router, ctx, phones, pairing_code)
+    _add_phone_push(router, ctx, phones)
     return router

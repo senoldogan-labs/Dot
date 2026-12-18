@@ -673,53 +673,99 @@ def _listed_folder(root: Path) -> int:
         os.close(above)
 
 
+def _needs_parent_link_check(error: OSError) -> bool:
+    """Whether opening a listed path failed in a way that a symlinked parent explains."""
+    return isinstance(error, NotADirectoryError) or error.errno in (errno.ELOOP, errno.ENOTDIR)
+
+
+def _list_open_error(root: Path, error: OSError, *, root_is_link: bool, parent_is_link: bool) -> ToolExecutionError:
+    """Why ``list_dir`` could not open ``root``: missing, moved behind a link, a file, or another folder error."""
+    if isinstance(error, FileNotFoundError):
+        return ToolExecutionError("path does not exist", {"path": str(root)})
+    if root_is_link or (parent_is_link and error.errno in (errno.ELOOP, errno.ENOTDIR)):
+        return ToolExecutionError(_MOVED, {"path": str(root), "error": str(error)})
+    if isinstance(error, NotADirectoryError) and not parent_is_link:
+        return ToolExecutionError("path is not a directory", {"path": str(root)})
+    return ToolExecutionError(f"a folder on the path cannot be opened: {error.strerror}", {"path": str(root)})
+
+
+def _open_listed_root(root: Path) -> int:
+    """Open ``root`` for ``list_dir``, refusing any link on the way without following it. Blocking."""
+    try:
+        return _listed_folder(root)
+    except FileNotFoundError as exc:
+        raise _list_open_error(root, exc, root_is_link=False, parent_is_link=False) from exc
+    except OSError as exc:
+        root_is_link: bool = root.is_symlink()
+        check_parents: bool = not root_is_link and _needs_parent_link_check(exc)
+        parent_is_link: bool = any(parent.is_symlink() for parent in root.parents) if check_parents else False
+        raise _list_open_error(root, exc, root_is_link=root_is_link, parent_is_link=parent_is_link) from exc
+
+
+def _entry_order(is_dir: bool, name: str) -> tuple[bool, str]:
+    """Sort key placing directories before other entries, then case-insensitively by ``name``."""
+    return (not is_dir, name.lower())
+
+
+def _unreadable_line(level: int, reason: str | None) -> str:
+    """The listing line for a folder at ``level`` that could not be opened or read."""
+    return f"{'  ' * level}[unreadable: {reason}]"
+
+
+def _can_descend(name: str, level: int, depth: int) -> bool:
+    """Whether a subfolder named ``name`` at ``level`` is entered for a walk of ``depth``."""
+    return level + 1 < depth and name not in _SKIPPED_DIRS
+
+
+def _capped_listing(lines: list[str], limit: int) -> list[str]:
+    """``lines``, with the cap notice at the end when ``limit`` stopped the walk."""
+    if len(lines) < limit:
+        return list(lines)
+    return [*lines, f"[listing capped at {limit} entries]"]
+
+
+def _entry_lines(directory: int, entry: os.DirEntry[str], level: int, depth: int, count: int, limit: int) -> list[str]:
+    """The listing line for ``entry`` in ``directory`` and, when entered, the lines below it. Blocking."""
+    head: str = _entry_line(entry, "  " * level, directory)
+    if not _can_descend(entry.name, level, depth) or not entry.is_dir(follow_symlinks=False):
+        return [head]
+    try:
+        inner: int = os.open(entry.name, _LISTED, dir_fd=directory)
+    except OSError as exc:
+        return [head, _unreadable_line(level + 1, exc.strerror)]
+    try:
+        return [head, *_walk_directory(inner, level + 1, depth, count + 1, limit)]
+    finally:
+        os.close(inner)
+
+
+def _walk_directory(directory: int, level: int, depth: int, count: int, limit: int) -> list[str]:
+    """The lines listed under the open ``directory`` at ``level``, stopping once ``limit`` is reached. Blocking."""
+    try:
+        with os.scandir(directory) as listed:
+            entries: list[os.DirEntry[str]] = list(listed)
+    except OSError as exc:
+        return [_unreadable_line(level, exc.strerror)]
+    entries.sort(key=lambda entry: _entry_order(entry.is_dir(follow_symlinks=False), entry.name))
+    lines: list[str] = []
+    for entry in entries:
+        if count + len(lines) >= limit:
+            break
+        lines.extend(_entry_lines(directory, entry, level, depth, count + len(lines), limit))
+    return lines
+
+
 def _walk(root: Path, depth: int) -> list[str]:
     """The listing of the folder at the resolved ``root``, opened and walked with no link followed (item 681): a link a
     command of the run put on the way since the call was allowed is refused, and a link inside is listed, not
     entered. Blocking."""
+    limit: int = _LIST_LIMIT
+    folder: int = _open_listed_root(root)
     try:
-        folder: int = _listed_folder(root)
-    except FileNotFoundError as exc:
-        raise ToolExecutionError("path does not exist", {"path": str(root)}) from exc
-    except OSError as exc:
-        if root.is_symlink():
-            raise ToolExecutionError(_MOVED, {"path": str(root), "error": str(exc)}) from exc
-        if isinstance(exc, NotADirectoryError) and not any(parent.is_symlink() for parent in root.parents):
-            raise ToolExecutionError("path is not a directory", {"path": str(root)}) from exc
-        raise _not_opened(root, exc) from exc
-    lines: list[str] = []
-
-    def visit(directory: int, level: int) -> None:
-        indent: str = "  " * level
-        try:
-            with os.scandir(directory) as listed:
-                entries: list[os.DirEntry[str]] = list(listed)
-        except OSError as exc:
-            lines.append(f"{indent}[unreadable: {exc.strerror}]")
-            return
-        entries.sort(key=lambda entry: (not entry.is_dir(follow_symlinks=False), entry.name.lower()))
-        for entry in entries:
-            if len(lines) >= _LIST_LIMIT:
-                return
-            lines.append(_entry_line(entry, indent, directory))
-            if level + 1 < depth and entry.name not in _SKIPPED_DIRS and entry.is_dir(follow_symlinks=False):
-                try:
-                    inner: int = os.open(entry.name, _LISTED, dir_fd=directory)
-                except OSError as exc:
-                    lines.append(f"{indent}  [unreadable: {exc.strerror}]")
-                    continue
-                try:
-                    visit(inner, level + 1)
-                finally:
-                    os.close(inner)
-
-    try:
-        visit(folder, 0)
+        lines: list[str] = _walk_directory(folder, 0, depth, 0, limit)
     finally:
         os.close(folder)
-    if len(lines) >= _LIST_LIMIT:
-        lines.append(f"[listing capped at {_LIST_LIMIT} entries]")
-    return lines
+    return _capped_listing(lines, limit)
 
 
 def _list_dir_tool() -> RegisteredTool:
