@@ -2679,6 +2679,11 @@ TR.update(
     {
         "Off: only the messages, and one line that says what Dot is doing. No step shows, while a task works or once it ended.": "Kapalı: yalnızca mesajlar ve Dot'un ne yaptığını söyleyen tek bir satır. Görev çalışırken de bittikten sonra da hiçbir adım görünmez.",
         "Opens This chat": "Bu sohbet sayfasını açar",
+        "Task history": "Görev geçmişi",
+        "Model for this task": "Bu görevin modeli",
+        "Status unknown": "Durum bilinmiyor",
+        "Changes vs. current files": "Güncel dosyalarla karşılaştırma",
+        "This task is no longer in the loaded history.": "Bu görev artık yüklenen geçmişte yer almıyor.",
         "Did Dot reach the goal?": "Dot hedefe ulaştı mı?",
     }
 )
