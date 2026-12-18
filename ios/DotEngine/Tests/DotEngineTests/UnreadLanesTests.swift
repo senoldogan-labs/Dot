@@ -49,6 +49,25 @@ final class UnreadLanesTests: XCTestCase {
         XCTAssertTrue(unreadChats(bots: [after], groups: [], muted: [], except: nil).isEmpty)
     }
 
+    func testMarkReadTargetsOnlyUnreadParentsAndTheirCountedTasks() {
+        let taskOnly = row("read", source: "ui", updated: 3, unread: false, lanes: ["first"], asks: 0)
+        let mixed = row("parent", source: "ui", updated: 2, unread: true, lanes: ["second", "third", "second"], asks: 1)
+        let legacy = row("old", source: "ui", updated: 1, unread: true, lanes: nil, asks: 0)
+        let quiet = row("quiet", source: "ui", updated: 0, unread: false, lanes: nil, asks: 0)
+        let rows = [taskOnly, mixed, legacy, quiet]
+        XCTAssertEqual(threadsToMarkRead(rows, group: false), ["first", "second", "third", "parent", "old"])
+        XCTAssertEqual(threadsToMarkRead(rows, group: true), ["first", "second", "third", "parent", "old"])
+
+        let work = row("job", source: "schedule", updated: 4, unread: false, lanes: ["workTask"], asks: 0)
+        XCTAssertTrue(threadsToMarkRead([work], group: false).isEmpty, "a bot does not count its own work")
+        XCTAssertEqual(threadsToMarkRead([work], group: true), ["workTask"], "a group's chats all count")
+
+        var hidden = taskOnly.summary
+        hidden.hiddenAt = 4
+        let hiddenRow = ThreadRow(summary: hidden, revision: 1, asks: 0, helpers: nil, background: nil)
+        XCTAssertTrue(threadsToMarkRead([hiddenRow], group: true).isEmpty, "hidden chats do not contribute tasks")
+    }
+
     func testTheOpenLaneWithAnUnseenEndIsMarkedSeen() {
         let thread: ThreadRecord = ThreadRecord(
             id: "thr_lane", title: "Lane", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil, laneOf: "thr_chat")
