@@ -404,8 +404,10 @@ public struct InitiativeView: Codable, Sendable, Hashable {
     public var waiting: Int { todos.filter { $0.status == "open" || $0.status == "doing" }.count }
 }
 
-/// A watcher (item 571) as the page shows it: `kind` is `mail`, `calendar` or `github`; `action` `tell` or `run`;
-/// `minutes` how often it looks (how long before an event, for the calendar); `told` its tells in the last hour.
+/// A watcher (item 571) as the page shows it: `kind` is `mail`, `calendar`, `github` or `check`; `action` `tell` or
+/// `run`; `minutes` how often it looks (how long before an event, for the calendar); `primed` whether its first look
+/// is made; `told` its tells in the last hour. `createdAt`, `primed` and `errorAt` are absent in an older daemon's
+/// view, as `check` is.
 public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
@@ -418,15 +420,18 @@ public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     public let goal: String
     /// The check file a `check` watcher runs (item 1855); absent in an older daemon's view and empty for the other kinds.
     public let check: String?
+    public let createdAt: Double?
+    public let primed: Bool?
     public let lookedAt: Double?
     public let nextLookAt: Double?
     public let error: String?
+    public let errorAt: Double?
     public let last: String
     public let told: Int
 
     public init(
         id: String, name: String, kind: String, enabled: Bool, account: String, words: String, minutes: Int, action: String, goal: String, check: String?,
-        lookedAt: Double?, nextLookAt: Double?, error: String?, last: String, told: Int
+        createdAt: Double? = nil, primed: Bool? = nil, lookedAt: Double?, nextLookAt: Double?, error: String?, errorAt: Double? = nil, last: String, told: Int
     ) {
         self.id = id
         self.name = name
@@ -438,17 +443,22 @@ public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
         self.action = action
         self.goal = goal
         self.check = check
+        self.createdAt = createdAt
+        self.primed = primed
         self.lookedAt = lookedAt
         self.nextLookAt = nextLookAt
         self.error = error
+        self.errorAt = errorAt
         self.last = last
         self.told = told
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, kind, enabled, account, words, minutes, action, goal, check, error, last, told
+        case id, name, kind, enabled, account, words, minutes, action, goal, check, primed, error, last, told
+        case createdAt = "created_at"
         case lookedAt = "looked_at"
         case nextLookAt = "next_look_at"
+        case errorAt = "error_at"
     }
 
     /// The whole of its choices, as `PATCH /api/watchers/{id}` takes them, with `enabled` as given.
@@ -458,7 +468,7 @@ public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// The body of `PATCH /api/watchers/{id}`: the whole of a watcher's choices.
+/// The body of `POST /api/watchers` and `PATCH /api/watchers/{id}`: the whole of a watcher's choices.
 public struct WatcherRequest: Codable, Sendable, Hashable {
     public let name: String
     public let kind: String
@@ -483,6 +493,47 @@ public struct WatcherRequest: Codable, Sendable, Hashable {
         self.action = action
         self.goal = goal
         self.check = check
+    }
+}
+
+/// An account a mail or calendar watcher can look in: the provider (`google` or `microsoft`) and the address it was
+/// signed in with.
+public struct WatcherAccountChoice: Codable, Sendable, Hashable, Identifiable {
+    public let provider: String
+    public let address: String
+
+    public var id: String { "\(provider):\(address)" }
+
+    public init(provider: String, address: String) {
+        self.provider = provider
+        self.address = address
+    }
+}
+
+/// What the form of a watcher offers (`GET /api/watchers/options`): the accounts signed in, whether GitHub's token is
+/// kept (never the token), the minutes each kind starts with, the limits an hour holds, and whether the watchers
+/// look at all.
+public struct WatcherOptions: Codable, Sendable, Hashable {
+    public let accounts: [WatcherAccountChoice]
+    public let github: Bool
+    public let minutes: [String: Int]
+    public let tellsPerHour: Int
+    public let runsPerHour: Int
+    public let looking: Bool
+
+    public init(accounts: [WatcherAccountChoice], github: Bool, minutes: [String: Int], tellsPerHour: Int, runsPerHour: Int, looking: Bool) {
+        self.accounts = accounts
+        self.github = github
+        self.minutes = minutes
+        self.tellsPerHour = tellsPerHour
+        self.runsPerHour = runsPerHour
+        self.looking = looking
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case accounts, github, minutes, looking
+        case tellsPerHour = "tells_per_hour"
+        case runsPerHour = "runs_per_hour"
     }
 }
 

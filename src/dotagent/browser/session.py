@@ -1560,9 +1560,8 @@ class BrowserSession:
         try:
             # Before any page of it is used: the rules read every request of this Chrome (``_EVERY_URL``).
             await context.route(_EVERY_URL, self._on_request)
-            # An extension loaded over the DevTools Protocol is gone when Chrome starts again: those a run loaded are
-            # loaded again, so that a schedule's run finds them (item 2322).
-            await self._load_recorded_extensions(context)
+            # No recorded extension is loaded again (item 3242): no tool is left to list or remove one, so a record a
+            # run made before stays on disk, unused, until a later item deletes it with the extension code.
             self._chrome_pid = None if config.headless else await asyncio.to_thread(chrome_to_watch, self._profile)
             if earlier is not None:
                 await asyncio.to_thread(give_focus_back, earlier)
@@ -1676,10 +1675,7 @@ class BrowserSession:
                 f"{error.message}; it could not be set aside ({moved}), so the owner deletes "
                 f"{self._profile / RECORD_NAME} and a run loads the extensions it needs again"
             )
-        return (
-            f"{error.message}. Dot set it aside as {aside} and started its browser with no extension; load again the "
-            "ones you need with browser_extension_load"
-        )
+        return f"{error.message}. Dot set it aside as {aside} and started its browser with no extension"
 
     def tell_extensions_missed(self, notice: Callable[[str], Awaitable[None]]) -> None:
         """Have ``notice`` told, with what was passed over, when a start of Dot's Chrome did not load again an

@@ -8390,13 +8390,11 @@ summary::-webkit-details-marker {
 /* Where a pointer can hover, the foot of an answer that ended well and of your message waits for it, as a messaging
    app's actions do (item 832): a reaction that stands, a failure and a stop stay in sight. */
 @media (hover: hover) {
-  .answer.answer-done > .answer-foot:not(:has(.reaction-chip)),
   .user-message > .message-foot {
     opacity: 0;
     transition: opacity var(--motion-quick) var(--ease);
   }
 
-  .answer.answer-done:is(:hover, :focus-within) > .answer-foot,
   .user-message:is(:hover, :focus-within) > .message-foot {
     opacity: 1;
   }
