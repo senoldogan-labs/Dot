@@ -10,7 +10,18 @@ from pathlib import Path
 # no second list to keep in step (item 540: an icon added to the interface without it turned a unit test red on main).
 _ICONS_JS: Path = Path(__file__).resolve().parents[1] / "server" / "static" / "js" / "icons.js"
 _SHAPE: re.Pattern[str] = re.compile(r'^  "?([A-Za-z][A-Za-z0-9]*)"?: \[', re.MULTILINE)
-ICON_NAMES: frozenset[str] = frozenset(_SHAPE.findall(_ICONS_JS.read_text(encoding="utf-8")))
+
+
+def icon_names_in(path: Path) -> frozenset[str]:
+    """The icon names ``path`` declares, and none when it is not there: the daemon starts without the web
+    interface's files, and a skill's declared icon then falls back to the one its words name (item 3399)."""
+    try:
+        return frozenset(_SHAPE.findall(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return frozenset()
+
+
+ICON_NAMES: frozenset[str] = icon_names_in(_ICONS_JS)
 # What a skill is about, by the words of its name and description, and the icon that says so; the first match wins.
 _BY_WORDS: tuple[tuple[frozenset[str], str], ...] = (
     (

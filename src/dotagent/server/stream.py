@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Container, Iterable, Mapping
 from contextlib import aclosing
+from functools import partial
 from types import TracebackType
 from weakref import ReferenceType, ref
 
@@ -145,6 +146,30 @@ def encode_frame(frame: Frame) -> bytes:
     return f"event: {FRAME_EVENT}\ndata: {data}\n\n".encode()
 
 
+def _screencast_going(ctx: ServerContext, run_id: str) -> bool:
+    """Whether ``run_id`` is active in this daemon and the daemon is not stopping."""
+    return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
+
+
+def _held_phone(phone: PhoneDesk | None, run_id: str) -> PhoneDesk | None:
+    """``phone`` while ``run_id`` holds it, else ``None``."""
+    return phone if phone is not None and phone.handover.holder(run_id) is not None else None
+
+
+def _phone_chunk_showing(chunk: bytes, *, showing: bool) -> bool:
+    """Whether a cast frame is showing after ``phone_frames`` yields ``chunk``."""
+    return showing or chunk != KEEPALIVE
+
+
+def _browser_cast_chunk(frame: Frame | None, *, has_tab: bool, showing: bool) -> tuple[bytes, bool]:
+    """The event chunk for one browser screencast tick and whether a frame is now showing."""
+    if not has_tab:
+        return (CAST_IDLE if showing else KEEPALIVE), False
+    if frame is None:
+        return KEEPALIVE, showing
+    return encode_frame(frame), True
+
+
 async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[bytes]:
     """The frames of the run's browser tab while the run is active and the client reads them; nothing is cast while
     nobody reads. Ends when the run is over or the daemon starts to stop. The browser is the daemon's, the one the run
@@ -154,34 +179,25 @@ async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[by
     without ending the stream: a page opened later can send frames on the same connection."""
     run: RunRecord = await ctx.runtime.store.get_run(run_id)
     phone: PhoneDesk | None = ctx.runtime.phone
-
-    def going() -> bool:
-        return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
-
-    def holds_phone() -> bool:
-        return phone is not None and phone.handover.holder(run_id) is not None
-
     showing: bool = False
-    while going():
-        if phone is not None and holds_phone():
-            async for chunk in phone_frames(phone, run_id, going):
-                showing = showing or chunk != KEEPALIVE
+    while _screencast_going(ctx, run_id):
+        if (held := _held_phone(phone, run_id)) is not None:
+            async for chunk in phone_frames(held, run_id, partial(_screencast_going, ctx, run_id)):
+                showing = _phone_chunk_showing(chunk, showing=showing)
                 yield chunk
             continue
         async with aclosing(ctx.runtime.browser.screencast(run.thread_id)) as frames:
             async for frame in frames:
-                if not going():
+                if not _screencast_going(ctx, run_id):
                     return
-                if frame is None and holds_phone():
+                if frame is None and _held_phone(phone, run_id) is not None:
                     break
-                if not ctx.runtime.browser.has_cast_tab(run.thread_id):
-                    yield CAST_IDLE if showing else KEEPALIVE
-                    showing = False
-                elif frame is None:
-                    yield KEEPALIVE
-                else:
-                    showing = True
-                    yield encode_frame(frame)
+                chunk, showing = _browser_cast_chunk(
+                    frame,
+                    has_tab=ctx.runtime.browser.has_cast_tab(run.thread_id),
+                    showing=showing,
+                )
+                yield chunk
             else:
                 return
 

@@ -104,6 +104,8 @@ from dotagent.web.search import AnthropicRung, SearchChoice, search_ladder, sear
 from dotagent.web.types import SearchHit
 
 _PROBE_TIMEOUT_S: float = 5.0
+# Playwright's own default for a browser launch, named here so the full check's bound can hold it (item 3402).
+_BROWSER_LAUNCH_TIMEOUT_S: float = 30.0
 _XCODE_SELECT: str = "/usr/bin/xcode-select"
 _ERROR_CHARS: int = 300
 _PROBLEMS_SHOWN: int = 3
@@ -618,7 +620,9 @@ async def _check_browser_launch(config: AppConfig) -> CheckResult:
                     "not checked, so that no process of your Chrome starts; install Playwright's Chromium to check "
                     "it: uv run playwright install chromium",
                 )
-            browser = await playwright.chromium.launch(channel=channel, headless=True)
+            browser = await playwright.chromium.launch(
+                channel=channel, headless=True, timeout=_BROWSER_LAUNCH_TIMEOUT_S * 1000
+            )
             version: str = browser.version
             await browser.close()
     except PlaywrightError as exc:
@@ -1123,6 +1127,26 @@ async def run_checks(config: AppConfig) -> list[CheckResult]:
     machine: list[CheckResult] = await _machine_checks(config)
     launch: CheckResult = await _check_browser_launch(config)
     return [*machine, launch, *await _service_checks(config)]
+
+
+def full_check_timeout_s(config: AppConfig) -> float:
+    """How long one full check may take when the phone asks for it (item 3402): the checks' own limits added
+    up, not a new number. The login shell's limit, the desktop driver's check, the browser launch, and one
+    probe's time for each row that asks something and waits in turn: the Ollama server, the list of models
+    each provider serves (the four with a key, and each custom provider), the Xcode tools, the code-mode
+    probe, and the Anthropic, OpenCode Go, OpenRouter, memory and Claude Code rows. Rows that only read this
+    Mac ride inside those allowances."""
+    # Loaded by the check that reads it, as the desktop's other modules are (item 1270).
+    from dotagent.desktop import cua
+
+    served_lists: int = 4 + len(config.providers.custom)
+    probe_rows: int = served_lists + 8
+    return (
+        config.shell.login_env_timeout_s
+        + cua.CHECK_TIMEOUT_S
+        + _BROWSER_LAUNCH_TIMEOUT_S
+        + _PROBE_TIMEOUT_S * probe_rows
+    )
 
 
 async def run_quick_checks(config: AppConfig) -> list[CheckResult]:
