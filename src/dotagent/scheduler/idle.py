@@ -100,9 +100,6 @@ _INSIDE_TOOLS: frozenset[str] = frozenset(
         "schedule_watch",
         "show_cards",
         "show_page",
-        "objectives",
-        "objective_add",
-        "objective_update",
     }
 )
 
