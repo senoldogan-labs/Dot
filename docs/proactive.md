@@ -407,33 +407,24 @@ database.
 
 ### Objectives
 
-**Experimental (Deneysel).** See [Maturity](maturity.md).
-
 **Dot keeps what you want moved forward over time** (item 908): an objective is a title, why it matters and how
-progress is judged, with dated lines of progress that only grow, and it is active, done or dropped. Dot's own runs keep
-them with `objective_add`, `objective_update` (a line of progress, and the status) and `objectives`, in the tool group
-`todos`; a run of an agent, and one another run handed its work to, has none of them, as it has no list of its own. A
-run writes one down for what you asked for or plainly want, up to twelve active at once.
+progress is judged, with dated lines of progress that only grow, and it is active, done or dropped. The tools a run
+kept them with were removed (item 3244): no run writes or changes one now, a call of a removed tool is refused in one
+plain sentence, and what is stored stays as it stands.
 
 The look for work and the morning brief read the active objectives, each with how it is judged, its newest line of
 progress and the work orders that serve it (see [Work orders](agents-and-campaigns.md#work-orders)), and the orders
 waiting for review or for you; the look is told to prefer work that moves an objective forward, and the brief says how
 they stand. What a run wrote after it read content third parties can author (a page, a mail) is marked: it is Dot's note
-and not your wish, the look and the brief count it and do not quote it, a run that reads it back gets it fenced and is
-marked as having read outside content, and such a run may add a line of progress but never change where an objective
-stands (done, dropped); a run that read nothing of the kind does that, when you ask. The Agents page shows the active
+and not your wish, and the look and the brief count it and do not quote it. The Agents page shows the active
 objectives at the top of its **Work orders** part, read only.
 
 **Continuing work** (item 1227). An objective that is continuing work (a client pipeline, a weekly report) also says
 how it is done, each part optional: `sources` (where its facts come from), `rules` (what its decisions follow),
 `evidence` (what shows a step done), `exceptions` (what is handled otherwise or brought to you), `next_step`, and
-`record`, the workspace file that is the one record of its items. `objective_add` and `objective_update` set them (an
-empty text clears one); a run reads them with the objective, and the look for work and the brief read its next step and
-record. A run that read outside content may set the next step, never the rules, sources, evidence, exceptions or
-record, and the next step it set is marked: the look and the brief count it and do not quote it, until a run that read
-nothing of the kind sets it again. The run that sets one up takes these from what you said and from two or three of your real cases (a mail you
-sent, a reply you got, a lead you skipped), and asks only for a part none of them shows; a one-off task gets none of
-this.
+`record`, the workspace file that is the one record of its items. No run sets them now (item 3244); the look for work
+and the brief still read the next step and record of what is stored, and a next step a run set after reading outside
+content stays marked: the look and the brief count it and do not quote it.
 
 The ledger tools an earlier version had for that record (`pipeline_*`, item 1227) were removed (item 2771): no real run
 had used them, and a model carried five more schemas for them. A record file that still holds their block (between `<!--
