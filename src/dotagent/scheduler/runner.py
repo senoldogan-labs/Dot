@@ -19,6 +19,7 @@ from dotagent.core.errors import (
     NotFoundError,
     PrecheckError,
     ProviderError,
+    RestartingError,
     RunConflict,
     StoreError,
     UpdateError,
@@ -295,8 +296,9 @@ async def _emergency_stop_engaged() -> bool:
 
 
 def _chat_busy(error: DotError) -> bool:
-    """Whether a firing's start was refused because a run works in the chat it goes on in (item 723)."""
-    return isinstance(error, RunConflict) and "thread_id" in error.context
+    """Whether a firing's start was refused because a run works in the chat it goes on in (item 723), or because
+    Dot is restarting (item 3439): either way the firing waits, due, and costs nothing."""
+    return isinstance(error, RestartingError) or (isinstance(error, RunConflict) and "thread_id" in error.context)
 
 
 def retry_dropped(record: ScheduleRecord) -> bool:
