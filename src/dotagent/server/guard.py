@@ -145,20 +145,49 @@ def callback_headers() -> tuple[tuple[str, str], ...]:
 class Refusal(FrozenModel):
     status: int
     message: str
+    # Set only for what a phone's key may not do because only the Mac may (item 3288): the body then carries
+    # ``detail``, ``code`` ``mac_only`` and ``where`` beside the ``message`` and ``context`` every error has.
+    code: str | None = None
+    where: str | None = None
 
 
-_MAIN_TOKEN_REFUSAL: Refusal = Refusal(
-    status=_HTTP_FORBIDDEN,
-    message="a phone cannot open or close a way into Dot (a phone, a Messages number): do it on your Mac",
-)
+MAC_ONLY: str = "mac_only"
+_ON_YOUR_MAC: str = "your Mac"
+
+
+def mac_only_context(where: str = _ON_YOUR_MAC) -> dict[str, str | bool]:
+    """The ``context`` of a Mac-only refusal of a phone's key (item 3288)."""
+    return {"phone": True, "code": MAC_ONLY, "where": where}
+
+
+def _mac_where(path: str) -> str:
+    if path.startswith(("/api/phone/pairing", "/api/phone/phones")):
+        return "Settings \u203a Devices"
+    if path.startswith("/api/channels/imessage/"):
+        return "Settings \u203a Channels"
+    return _ON_YOUR_MAC
+
+
+def _main_token_refusal(path: str) -> Refusal:
+    return Refusal(
+        status=_HTTP_FORBIDDEN,
+        message="a phone cannot open or close a way into Dot (a phone, a Messages number): do it on your Mac",
+        code=MAC_ONLY,
+        where=_mac_where(path),
+    )
 
 
 def _declared_phone_refusal(routes: Sequence[BaseRoute], scope: Scope) -> Refusal | None:
     access: PhoneAccess | None = matched_phone_access(routes, scope)
     if access is None:
-        return Refusal(status=_HTTP_FORBIDDEN, message="a phone cannot use this route: do it on your Mac")
+        return Refusal(
+            status=_HTTP_FORBIDDEN,
+            message="a phone cannot use this route: do it on your Mac",
+            code=MAC_ONLY,
+            where=_ON_YOUR_MAC,
+        )
     if access is PhoneAccess.MAC_AT_GUARD:
-        return _MAIN_TOKEN_REFUSAL
+        return _main_token_refusal(str(scope.get("path", "")))
     return None
 
 
@@ -319,12 +348,12 @@ def from_a_phone(scope: Scope) -> bool:
     return isinstance(state, dict) and state.get(PHONE_STATE) is not None
 
 
-def refuse_from_a_phone(scope: Scope, what: str) -> None:
+def refuse_from_a_phone(scope: Scope, what: str, where: str = _ON_YOUR_MAC) -> None:
     """Refuse the request of ``scope`` when a phone's key made it (item 678): what ``what`` names is done on the Mac,
     with the installation's token, so that a phone that is taken cannot leave Dot doing more without asking after the
     phone is removed."""
     if from_a_phone(scope):
-        raise PhoneRefused(f"a phone cannot {what}: do it on your Mac", {"phone": True})
+        raise PhoneRefused(f"a phone cannot {what}: do it on your Mac", mac_only_context(where))
 
 
 # What a phone a run holds may still do (item 2338): read, and end the hold (``DELETE /api/phone/lease``).
@@ -398,7 +427,7 @@ def check_request(
         if phone is None:
             return Refusal(status=_HTTP_UNAUTHORIZED, message="a valid bearer token is required")
         if needs_main_token(path):
-            return _MAIN_TOKEN_REFUSAL
+            return _main_token_refusal(path)
     return None
 
 
@@ -630,8 +659,18 @@ class LocalGuard:
             host=headers.get("host"),
             origin=headers.get("origin"),
         )
+        body: dict[str, object] = {"message": refusal.message, "context": {}}
+        if refusal.code == MAC_ONLY:
+            where: str = refusal.where or _ON_YOUR_MAC
+            body = {
+                "message": refusal.message,
+                "context": mac_only_context(where),
+                "detail": refusal.message,
+                "code": MAC_ONLY,
+                "where": where,
+            }
         response: JSONResponse = JSONResponse(
-            {"message": refusal.message, "context": {}},
+            body,
             status_code=refusal.status,
             headers={"WWW-Authenticate": "Bearer"} if refusal.status == _HTTP_UNAUTHORIZED else None,
         )

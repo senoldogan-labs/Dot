@@ -221,3 +221,32 @@ async def test_terminal_streams_keep_line_breaks_and_show_direction_controls(
         )
     await ui.handle(EventRecord(id=4, run_id="run_1", ts=0, kind="run_finished", data={"needs": ""}))
     assert capsys.readouterr().err == "one\ntwo\nthree<U+202E>four\\x0d"
+
+
+def test_open_ends_name_dot_next_before_the_web_ui(capsys: pytest.CaptureFixture[str]) -> None:
+    """Item 3409: a question a run left is answered in Dot Next's chat first; the web UI stays second."""
+    ui = TerminalUi(
+        _Desk(), _SERVER, UiOptions(interactive=False, stream_text=False, show_thinking=False, verbose=False)
+    )
+    question = ApprovalRecord(
+        id="apr_9",
+        run_id="run_1",
+        created_at=0,
+        decided_at=None,
+        status="left",
+        tool="ask_user",
+        summary="Which plan?",
+        severity="question",
+        args={},
+        decided_by=None,
+        note="",
+        digest=None,
+        kept_until=None,
+        permit_until=None,
+        used_at=None,
+        scope_thread_id=None,
+    )
+    ui.show_open_ends("", [question])
+    shown: str = capsys.readouterr().err
+    assert "answer in Dot Next" in shown
+    assert shown.index("Dot Next") < shown.index("web UI")

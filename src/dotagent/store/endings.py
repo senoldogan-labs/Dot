@@ -121,27 +121,50 @@ ENDING_LABELS: dict[Ending, str] = {
 }
 
 
-def _failed_ending(result: str) -> Ending:
+def _progress_or_limit_ending(result: str) -> Ending | None:
+    """A failed ending written when a run stalled or reached its limit."""
     if result == RESULT_STALLED or result.startswith(PREFIX_STALLED):
         return "stalled"
     if result.startswith(PREFIX_LIMIT):
         return "limit"
+    return None
+
+
+def _model_reply_ending(result: str) -> Ending | None:
+    """A failed ending written when the model returned empty replies, cut replies short, or declined the task."""
     if result == RESULT_EMPTY_REPLIES:
         return "empty_replies"
     if result.startswith(PREFIX_CUT_SHORT):
         return "cut_short"
     if result.startswith(PREFIX_MODEL_REFUSED):
         return "model_refused"
+    return None
+
+
+def _harness_fault_ending(result: str) -> Ending | None:
+    """A failed ending written when the daemon restarted, the driving command died, or an internal error occurred."""
     if result == RESULT_RESTARTED:
         return "daemon_restarted"
     if result == RESULT_COMMAND_DIED:
         return "process_died"
     if result.startswith(PREFIX_INTERNAL_ERROR):
         return "internal_error"
+    return None
+
+
+def _marked_failed_ending(result: str) -> Ending | None:
+    """A failed ending marked under the run's answer as unverified or refused by the goal check."""
     if UNVERIFIED_MARK in result:
         return "unverified"
     if GOAL_CHECK_MARK in result:
         return _goal_check_ending(result)
+    return None
+
+
+def _failed_ending(result: str) -> Ending:
+    for check in (_progress_or_limit_ending, _model_reply_ending, _harness_fault_ending, _marked_failed_ending):
+        if (ending := check(result)) is not None:
+            return ending
     return "failed"
 
 

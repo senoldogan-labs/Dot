@@ -590,13 +590,18 @@ class ToolStep(FrozenModel):
     summary: str
 
 
-class SentMessage(FrozenModel):
+class SentClaim(FrozenModel):
+    """The key and timestamp distinguish this attempt from a stale claim taken over by another sender."""
+
+    key: str
+    sent_at: float
+
+
+class SentMessage(SentClaim):
     """A message the pages sent with a key of their own, kept so that the same message sent again (after an answer
     that was lost) is not done twice: ``target`` is the run it started or steered, or the queued message it became;
     ``None`` while its sending is under way."""
 
-    key: str
-    sent_at: float
     target: str | None
 
 
