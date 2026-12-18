@@ -47,8 +47,6 @@ from dotagent.launchd import (
     build_watchdog_job,
     cancel_restart_job,
     inspect_job,
-    inspect_restart_job,
-    inspect_watchdog_job,
     install_job,
     install_watchdog_job,
     launch_agent_path,
@@ -67,6 +65,7 @@ from dotagent.restart_request import RestartWhenIdle, duration_words, not_instal
 from dotagent.server.guard import PROOF_PATH, daemon_proof, read_token
 from dotagent.server.links import base_url, health_url, ui_url
 from dotagent.server.views import AwakeState, HealthView, PermissionsView, ProofView
+from dotagent.service_summary import ServiceReading, job_line, read_service_status
 
 _OPEN: str = "/usr/bin/open"
 _PBCOPY: str = "/usr/bin/pbcopy"
@@ -291,15 +290,6 @@ async def cmd_url(command: UrlCommand) -> int:
     return 0
 
 
-def _job_line(job: JobState | None) -> str:
-    if job is None:
-        return "not loaded"
-    pid: str = "" if job.pid is None else f", pid {job.pid}"
-    runs: str = "" if job.runs is None else f", started {job.runs} time(s)"
-    last: str = "" if job.last_exit is None else f", last exit: {job.last_exit}"
-    return f"{job.state}{pid}{runs}{last}"
-
-
 def _restart_line(waiting: JobState | None, flag: RestartFlag | None = None, now: float | None = None) -> str:
     """What ``dotx service status`` says about the restart that waits for the runs to end: ``waiting`` is its job in
     launchd, ``None`` when none is loaded, and ``flag`` the note it keeps in the store (item 1310: since when, which run
@@ -309,7 +299,7 @@ def _restart_line(waiting: JobState | None, flag: RestartFlag | None = None, now
         return "no restart waits for the runs to end ('dotx service restart --when-idle' asks for one)"
     if waiting.pid is None:
         return (
-            f"a restart was asked for but its program has ended without restarting ({_job_line(waiting)}; see "
+            f"a restart was asked for but its program has ended without restarting ({job_line(waiting)}; see "
             "dotx.log); 'dotx service restart --when-idle' asks for a new one"
         )
     since: str = ""
@@ -320,12 +310,12 @@ def _restart_line(waiting: JobState | None, flag: RestartFlag | None = None, now
     if flag is not None and flag.gave_up:
         return (
             f"the daemon is restarted the next time no run works and no background work is under way "
-            f"({_job_line(waiting)}); the {duration_words(RESTART_WAIT_LIMIT_S)} it waited for runs at work are "
+            f"({job_line(waiting)}); the {duration_words(RESTART_WAIT_LIMIT_S)} it waited for runs at work are "
             f"over{since}"
         )
     return (
         f"the daemon is restarted once no run works and no background work is under way "
-        f"({_job_line(waiting)}); it shows a banner after {duration_words(RESTART_WAIT_LIMIT_S)} of runs at work or "
+        f"({job_line(waiting)}); it shows a banner after {duration_words(RESTART_WAIT_LIMIT_S)} of runs at work or "
         f"{duration_words(RESTART_NIGHT_LIMIT_S)} of background work, and goes on waiting{since}"
     )
 
@@ -351,20 +341,21 @@ _AWAKE_LINES: dict[AwakeState, str] = {
 async def cmd_service_status(command: ServiceStatusCommand) -> int:
     config: AppConfig = load_user_config()
     url: str = health_url(config.server.host, config.server.port)
-    status: ServiceStatus = await service_status(_plist_path(), os.getuid())
-    waiting: JobState | None = await inspect_restart_job(os.getuid())
-    watchdog: JobState | None = await inspect_watchdog_job(os.getuid())
+    # The same reading and shaping the phone's service status answers (item 3377); this process is not the
+    # daemon, so no pid of its own is offered as the service's.
+    reading: ServiceReading = await read_service_status(_plist_path(), os.getuid(), ())
+    status: ServiceStatus = reading.status
     health: HealthView | None = await probe_daemon(url)
-    sys.stdout.write(f"job      {LABEL}\n")
-    sys.stdout.write(f"file     {status.plist}{'' if status.installed else '  (not installed)'}\n")
-    sys.stdout.write(f"launchd  {_job_line(status.job)}\n")
+    sys.stdout.write(f"job      {reading.view.job_label}\n")
+    sys.stdout.write(f"file     {status.plist}{'' if reading.view.installed else '  (not installed)'}\n")
+    sys.stdout.write(f"launchd  {job_line(status.job)}\n")
     flag: RestartFlag | None = await asyncio.to_thread(_flag_or_none)
-    sys.stdout.write(f"restart  {_restart_line(waiting, flag, time.time())}\n")
+    sys.stdout.write(f"restart  {_restart_line(reading.waiting, flag, time.time())}\n")
     sys.stdout.write(
         "watchdog "
         + (
-            f"looks every minute whether the daemon answers and a run makes steps ({WATCHDOG_LABEL})"
-            if watchdog is not None
+            f"looks every minute whether the daemon answers and a run makes steps ({reading.view.watchdog_label})"
+            if reading.view.watchdog_loaded
             else "not loaded ('dotx service install' loads it)"
         )
         + "\n"

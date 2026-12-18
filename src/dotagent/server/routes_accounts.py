@@ -5,15 +5,17 @@ back to ``/oauth/callback`` (:mod:`dotagent.server.routes_mcp`), which hands it 
 or address is logged."""
 
 import time
+from collections.abc import Mapping
 
 from fastapi import APIRouter, Request
+from pydantic import JsonValue
 
-from dotagent.core.errors import SignInError
+from dotagent.core.errors import PhoneRefused, SignInError
 from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import ProviderView
 from dotagent.oauth.providers import PROVIDERS, ProviderId
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import from_a_phone
+from dotagent.server.guard import from_a_phone, mac_only_context
 from dotagent.server.views import SignInLink
 
 
@@ -43,6 +45,16 @@ def on_this_mac(request: Request) -> bool:
     return name.lower() in _LOOPBACK
 
 
+def refuse_unless_on_this_mac(request: Request, message: str, context: Mapping[str, JsonValue] | None = None) -> None:
+    """Refuse what only this Mac's own page may ask (item 3288): a phone's key gets the one Mac-only shape, 403
+    with ``code`` ``mac_only``; any other caller not on this Mac keeps the sign-in refusal it had, 422."""
+    if on_this_mac(request):
+        return
+    if from_a_phone(request.scope):
+        raise PhoneRefused(message, {**mac_only_context(), **(context or {})})
+    raise SignInError(message, context or {})
+
+
 def accounts_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
 
@@ -54,12 +66,11 @@ def accounts_router(ctx: ServerContext) -> APIRouter:
     async def start(provider: ProviderId, request: Request) -> SignInLink:
         """The address of the provider's page that asks for a yes, for a browser on this Mac: the provider sends it
         back to this Mac's own address, which a phone does not reach."""
-        if not on_this_mac(request):
-            raise SignInError(
-                "sign in on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does not "
-                "reach",
-                {"provider": provider},
-            )
+        refuse_unless_on_this_mac(
+            request,
+            "sign in on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does not reach",
+            {"provider": provider},
+        )
         return SignInLink(link=await ctx.runtime.accounts.start(provider, ctx.port, time.time()))
 
     @router.post("/accounts/{provider}/{address}/drafts")
@@ -67,12 +78,12 @@ def accounts_router(ctx: ServerContext) -> APIRouter:
         """The address of the provider's page that asks the account ``address`` to allow drafts and sending (item
         2047), for a browser on this Mac as a sign-in: the account is signed in again with them, and keeps them until
         it is signed in again without."""
-        if not on_this_mac(request):
-            raise SignInError(
-                "allow drafts on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does "
-                "not reach",
-                {"provider": provider},
-            )
+        refuse_unless_on_this_mac(
+            request,
+            "allow drafts on the Mac itself: the sign-in comes back to the Mac's own address, which a phone does "
+            "not reach",
+            {"provider": provider},
+        )
         return SignInLink(link=await ctx.runtime.accounts.start_drafts(provider, address, ctx.port, time.time()))
 
     @router.delete("/accounts/{provider}/{address}")
