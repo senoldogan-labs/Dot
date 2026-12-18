@@ -1831,6 +1831,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
@@ -2945,3 +2946,18 @@ TR["Memory embeddings"] = "Bellek gömmeleri"
 TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
 TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
 TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

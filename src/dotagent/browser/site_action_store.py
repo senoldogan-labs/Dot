@@ -173,19 +173,6 @@ def append_audit(root: Path, site: str, name: str, line: AuditLine) -> None:
             out.write(line.model_dump_json() + "\n")
 
 
-def audit_of(root: Path, site: str, name: str) -> tuple[AuditLine, ...]:
-    """The audit log of an action, oldest first."""
-    path: Path = _folder(root, site, name) / _AUDIT
-    if not path.exists():
-        return ()
-    try:
-        return tuple(AuditLine.model_validate_json(raw) for raw in _read_text(path).splitlines() if raw.strip())
-    except ValidationError as error:
-        raise ToolExecutionError(
-            f"the audit log of {site}/{name} could not be read: {error}", {"path": str(path)}
-        ) from error
-
-
 def listing(root: Path, site: str) -> Listing:
     """The actions of ``site``, the newest version of each, by name."""
     folder: Path = root / site_of(f"https://{site}/")

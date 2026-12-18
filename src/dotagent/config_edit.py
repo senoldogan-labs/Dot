@@ -281,11 +281,6 @@ def with_browser_setting(text: str, key: BrowserSetting, value: SettingValue) ->
     return with_setting(text, "browser", key, value)
 
 
-def with_browser_mode(text: str, mode: BrowserMode) -> str:
-    """``text`` with ``[browser] mode`` set to ``mode``; nothing else changes."""
-    return with_setting(text, "browser", "mode", mode)
-
-
 def with_memory_setting(text: str, key: MemorySetting, value: bool) -> str:
     """``text`` with ``[memory] key`` set to ``value``; nothing else changes."""
     if not isinstance(value, bool):
