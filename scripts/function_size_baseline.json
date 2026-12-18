@@ -25,12 +25,6 @@
       "statements": 6
     },
     {
-      "file": "src/dotagent/server/routes_mcp.py",
-      "name": "mcp_router",
-      "lines": 459,
-      "statements": 7
-    },
-    {
       "file": "src/dotagent/server/routes_agents.py",
       "name": "agents_router",
       "lines": 194,
@@ -49,24 +43,6 @@
       "statements": 74
     },
     {
-      "file": "src/dotagent/server/daemon.py",
-      "name": "run_daemon",
-      "lines": 273,
-      "statements": 127
-    },
-    {
-      "file": "src/dotagent/agent/manager.py",
-      "name": "RunManager._drive",
-      "lines": 189,
-      "statements": 90
-    },
-    {
-      "file": "src/dotagent/desktop/session.py",
-      "name": "DesktopSession._run_steps",
-      "lines": 184,
-      "statements": 89
-    },
-    {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
       "name": "_new_tasks",
       "lines": 177,
@@ -75,7 +51,7 @@
     {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
-      "lines": 153,
+      "lines": 152,
       "statements": 17
     }
   ],
