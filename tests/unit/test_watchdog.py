@@ -235,3 +235,18 @@ async def test_settings_the_daemon_cannot_read_are_told_once_and_again_after_the
     monkeypatch.setattr(watchdog, "load_user_config", unread)
     assert await watchdog.run(501) == 0
     assert seen.notified == ["Dot's settings cannot be read", "Dot's settings cannot be read"]
+
+
+async def test_watchdog_told_marks_and_unreported_stuck_helpers() -> None:
+    assert watchdog._runs_told(("run_1", watchdog._CONFIG_MARK, "run_2", watchdog._LOAD_MARK)) == ("run_1", "run_2")
+    many: tuple[str, ...] = tuple(f"run_{index}" for index in range(watchdog._TOLD_KEPT + 5))
+    marked: tuple[str, ...] = watchdog._marked_told(many, watchdog._CONFIG_MARK)
+    assert len(marked) == watchdog._TOLD_KEPT
+    assert marked[0] == "run_6" and marked[-1] == watchdog._CONFIG_MARK
+    stuck: list[StuckRun] = [
+        StuckRun(run_id="run_a", goal="A", quiet_s=2000.0),
+        StuckRun(run_id="run_b", goal="B", quiet_s=2100.0),
+        StuckRun(run_id="run_b", goal="B duplicate", quiet_s=2200.0),
+        StuckRun(run_id="run_c", goal="C", quiet_s=2300.0),
+    ]
+    assert [run.run_id for run in watchdog._unreported_stuck(stuck, ("run_a",))] == ["run_b", "run_c"]

@@ -95,6 +95,7 @@ from dotagent.core.errors import (
     RunCancelled,
     ToolInputError,
 )
+from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import opencode_dir
@@ -497,6 +498,19 @@ class _Step:
         return "".join(text for part, text in self.texts.items() if self.parts.get(part) == kind)
 
 
+def message_error(event: MessageSeen) -> OpenCodeError | None:
+    """The error an assistant ``event`` ended with, or ``None`` when the message carries none."""
+    if event.role == "assistant" and event.error is not None:
+        return agent_failed(event.error, event.error_detail)
+    return None
+
+
+def step_answer(step: _Step, current: str) -> str:
+    """The run's latest answer after ``step``: ``step``'s trimmed text when non-empty, else ``current``."""
+    answer: str = step.text("text").strip()
+    return answer or current
+
+
 @dataclass(frozen=True)
 class _Ended:
     """OpenCode's event stream ended: its server stopped."""
@@ -586,6 +600,7 @@ class _Follow:
         return self.agent.runtime
 
     async def show(self, delta: StreamDelta) -> None:
+        mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
     async def prompt(self, text: str, files: tuple[PromptFile, ...]) -> None:
@@ -698,26 +713,39 @@ class _Follow:
     async def seen(self, event: SessionEvent) -> bool:
         """Show ``event``; whether the agent has nothing left to do after it."""
         match event:
-            case MessageSeen(role="user"):
-                self.users.add(event.message_id)
-            case MessageSeen(role="assistant", compaction=True):
-                if event.error is not None:
-                    raise agent_failed(event.error, event.error_detail)
-                self.compactions.add(event.message_id)
-                self.assistants.pop(event.message_id, None)
-            case MessageSeen(role="assistant"):
-                step: _Step = self.assistants.setdefault(event.message_id, _Step(started=time.monotonic()))
-                if event.error is not None:
-                    raise agent_failed(event.error, event.error_detail)
-                answer: str = step.text("text").strip()
-                if answer:
-                    self.answer = answer
-            case StepStarted() if event.message_id in self.compactions:
-                self.idle = False
+            case MessageSeen():
+                self._message_seen(event)
+            case PermissionAsked():
+                self.ask(event)
+            case SessionFailed():
+                raise agent_failed(event.message, event.detail)
+            case SessionIdle():
+                self.idle = True
+                return self.settled()
+            case _:
+                return await self._step_event(event)
+        return False
+
+    def _ensure_step(self, message_id: str) -> _Step:
+        return self.assistants.setdefault(message_id, _Step(started=time.monotonic()))
+
+    def _message_seen(self, event: MessageSeen) -> None:
+        if event.role == "user":
+            self.users.add(event.message_id)
+            return
+        step: _Step | None = None if event.compaction else self._ensure_step(event.message_id)
+        if (error := message_error(event)) is not None:
+            raise error
+        if step is None:
+            self.compactions.add(event.message_id)
+            self.assistants.pop(event.message_id, None)
+            return
+        self.answer = step_answer(step, self.answer)
+
+    async def _step_event(self, event: StepStarted | PartSeen | Piece | ToolSeen | StepEnded) -> bool:
+        match event:
             case StepStarted():
-                self.idle = False
-                self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
-                self.assistants.setdefault(event.message_id, _Step(started=time.monotonic())).started = time.monotonic()
+                await self._step_started(event)
             case PartSeen():
                 await self.part(event)
             case Piece():
@@ -727,14 +755,14 @@ class _Follow:
             case StepEnded():
                 await self.step_ended(event)
                 return self.over is not None
-            case PermissionAsked():
-                self.ask(event)
-            case SessionFailed():
-                raise agent_failed(event.message, event.detail)
-            case SessionIdle():
-                self.idle = True
-                return self.settled()
         return False
+
+    async def _step_started(self, event: StepStarted) -> None:
+        self.idle = False
+        if event.message_id in self.compactions:
+            return
+        self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
+        self._ensure_step(event.message_id).started = time.monotonic()
 
     async def part(self, event: PartSeen) -> None:
         step: _Step | None = self.step_of(event.message_id)

@@ -9,8 +9,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 
 from dotagent.claude_code.env import claude_env
+from dotagent.claude_code.session import NO_MCP, ClaudeOutcome, limited, run_claude
 from dotagent.core.errors import RepairError
-from dotagent.repair.claude import NO_MCP, ClaudeOutcome, limited, run_claude
 
 # The tools of a review session: it reads the checkout, and can change nothing.
 REVIEW_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob")

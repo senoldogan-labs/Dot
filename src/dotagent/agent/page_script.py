@@ -130,6 +130,100 @@ def _divides(tokens: list[Token]) -> bool:
     return True
 
 
+def _after_space_or_comment(script: str, at: int) -> int:
+    """Where the scan stands after one space or comment starting at ``at``, or ``at`` when neither starts there."""
+    if script[at].isspace():
+        return at + 1
+    if script.startswith("//", at):
+        line_end: int = script.find("\n", at)
+        return len(script) if line_end == -1 else line_end
+    if script.startswith("/*", at):
+        closed: int = script.find("*/", at + 2)
+        if closed == -1:
+            raise Unreadable("a comment does not end")
+        return closed + 2
+    return at
+
+
+def _string_token(script: str, start: int) -> tuple[Token, int]:
+    """The string token opening at ``start`` and the index after its closing quote."""
+    end: int = _string_end(script, start)
+    text: str = script[start + 1 : end]
+    # Only a plain word is kept: the name of a member reached by its text, a key, a method of a request.
+    return Token(kind="str", text=text if _WORD.fullmatch(text) else ""), end + 1
+
+
+def _template_tokens(script: str, start: int, before: Token | None) -> tuple[list[Token], int]:
+    """The tokens of the template opening at ``start`` and the index after its closing backtick."""
+    if _value_ends(before):
+        raise Unreadable("a tagged template calls its tag")
+    # A template is a value put together: ( "" + (code) + "" ).
+    tokens: list[Token] = [Token(kind="p", text="("), Token(kind="str", text="")]
+    at: int = start + 1
+    while True:
+        if at >= len(script):
+            raise Unreadable("a template does not end")
+        if script[at] == "\\":
+            at += 2
+            continue
+        if script[at] == "`":
+            tokens.append(Token(kind="p", text=")"))
+            return tokens, at + 1
+        if script.startswith("${", at):
+            inner, at = _scan(script, at + 2, True)
+            tokens.extend([Token(kind="p", text="+"), Token(kind="p", text="("), *inner])
+            tokens.extend([Token(kind="p", text=")"), Token(kind="p", text="+"), Token(kind="str", text="")])
+            continue
+        at += 1
+
+
+def _check_division_slash(script: str, at: int) -> None:
+    """Refuse a slash after a value when the rest of its line would read as a regular expression holding a quote."""
+    line_end: int = script.find("\n", at)
+    rest: str = script[at + 1 : len(script) if line_end == -1 else line_end]
+    again: int = rest.find("/")
+    if again != -1 and any(quote in rest[:again] for quote in _QUOTES):
+        raise Unreadable("a slash may open a regular expression that holds a quote")
+
+
+def _value_token(script: str, at: int, divides: bool) -> tuple[Token, int] | None:
+    """A string, regular expression, identifier or number starting at ``at``, with where it ends, or ``None``."""
+    char: str = script[at]
+    if char in "'\"":
+        return _string_token(script, at)
+    if char == "/":
+        if not divides:
+            end: int = _regex_end(script, at)
+            return Token(kind="re", text=""), end
+        _check_division_slash(script, at)
+        return None
+    if _ID_START.match(char):
+        name: re.Match[str] | None = _ID.match(script, at)
+        if name is None:
+            raise Unreadable("a name that cannot be read")
+        return Token(kind="id", text=name.group(0)), name.end()
+    dot_digit: bool = char == "." and at + 1 < len(script) and script[at + 1].isdigit()
+    number: re.Match[str] | None = _NUM.match(script, at) if char.isdigit() or dot_digit else None
+    if number is not None:
+        return Token(kind="num", text=""), number.end()
+    return None
+
+
+def _punctuator_at(script: str, at: int) -> str:
+    """The longest punctuator starting at ``at``, or :class:`Unreadable`."""
+    punctuator: str | None = next((each for each in _PUNCTUATORS if script.startswith(each, at)), None)
+    if punctuator is None:
+        raise Unreadable("a character no script has")
+    return punctuator
+
+
+def _template_depth(in_template: bool, punctuator: str, depth: int) -> int:
+    """The brace depth inside a template ``${...}`` after ``punctuator`` (``-1`` at its closing brace)."""
+    if not in_template or punctuator not in ("{", "}"):
+        return depth
+    return depth + 1 if punctuator == "{" else depth - 1
+
+
 def _scan(script: str, start: int, in_template: bool) -> tuple[list[Token], int]:
     """The tokens of ``script`` from ``start``: to its end, or (``in_template``) to the brace that closes a template's
     ``${``; and where the scan stopped."""
@@ -137,86 +231,23 @@ def _scan(script: str, start: int, in_template: bool) -> tuple[list[Token], int]
     depth: int = 0
     at: int = start
     while at < len(script):
-        char: str = script[at]
-        if char.isspace():
-            at += 1
+        after: int = _after_space_or_comment(script, at)
+        if after != at:
+            at = after
             continue
-        if script.startswith("//", at):
-            line_end: int = script.find("\n", at)
-            at = len(script) if line_end == -1 else line_end
+        if script[at] == "`":
+            piece, at = _template_tokens(script, at, tokens[-1] if tokens else None)
+            tokens.extend(piece)
             continue
-        if script.startswith("/*", at):
-            closed: int = script.find("*/", at + 2)
-            if closed == -1:
-                raise Unreadable("a comment does not end")
-            at = closed + 2
+        found: tuple[Token, int] | None = _value_token(script, at, _divides(tokens))
+        if found is not None:
+            token, at = found
+            tokens.append(token)
             continue
-        if char in "'\"":
-            end: int = _string_end(script, at)
-            text: str = script[at + 1 : end]
-            # Only a plain word is kept: the name of a member reached by its text, a key, a method of a request.
-            tokens.append(Token(kind="str", text=text if _WORD.fullmatch(text) else ""))
-            at = end + 1
-            continue
-        if char == "`":
-            if _value_ends(tokens[-1] if tokens else None):
-                raise Unreadable("a tagged template calls its tag")
-            # A template is a value put together: ( "" + (code) + "" ).
-            tokens.append(Token(kind="p", text="("))
-            tokens.append(Token(kind="str", text=""))
-            at += 1
-            while True:
-                if at >= len(script):
-                    raise Unreadable("a template does not end")
-                if script[at] == "\\":
-                    at += 2
-                    continue
-                if script[at] == "`":
-                    at += 1
-                    break
-                if script.startswith("${", at):
-                    inner, at = _scan(script, at + 2, True)
-                    tokens.extend([Token(kind="p", text="+"), Token(kind="p", text="("), *inner])
-                    tokens.extend([Token(kind="p", text=")"), Token(kind="p", text="+"), Token(kind="str", text="")])
-                    continue
-                at += 1
-            tokens.append(Token(kind="p", text=")"))
-            continue
-        if char == "/" and not _divides(tokens):
-            at = _regex_end(script, at)
-            tokens.append(Token(kind="re", text=""))
-            continue
-        if char == "/":
-            # A slash after a value divides. Where the rest of the line would read as a regular expression that holds
-            # a quote, taking it for a division would take code for a string: nothing is said then.
-            line_end = script.find("\n", at)
-            rest: str = script[at + 1 : len(script) if line_end == -1 else line_end]
-            again: int = rest.find("/")
-            if again != -1 and any(quote in rest[:again] for quote in _QUOTES):
-                raise Unreadable("a slash may open a regular expression that holds a quote")
-        if _ID_START.match(char):
-            name: re.Match[str] | None = _ID.match(script, at)
-            if name is None:
-                raise Unreadable("a name that cannot be read")
-            tokens.append(Token(kind="id", text=name.group(0)))
-            at = name.end()
-            continue
-        number = _NUM.match(script, at)
-        if number is not None and (
-            char.isdigit() or (char == "." and at + 1 < len(script) and script[at + 1].isdigit())
-        ):
-            tokens.append(Token(kind="num", text=""))
-            at = number.end()
-            continue
-        punctuator: str | None = next((each for each in _PUNCTUATORS if script.startswith(each, at)), None)
-        if punctuator is None:
-            raise Unreadable("a character no script has")
-        if in_template and punctuator == "}":
-            if depth == 0:
-                return tokens, at + 1
-            depth -= 1
-        elif in_template and punctuator == "{":
-            depth += 1
+        punctuator: str = _punctuator_at(script, at)
+        depth = _template_depth(in_template, punctuator, depth)
+        if depth < 0:
+            return tokens, at + 1
         tokens.append(Token(kind="p", text=punctuator))
         at += len(punctuator)
     if in_template:
@@ -408,6 +439,96 @@ def _writes_function(script: Script, at: int) -> bool:
     return first is not None and first.kind == "id" and _is(_at(script, start + 1), "=>")
 
 
+_NO_NAMES: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class _Declared:
+    """What a declaration or one of its entries binds."""
+
+    variables: frozenset[str]
+    functions: frozenset[str]
+    made: frozenset[str]
+
+
+def _makes_own(script: Script, at: int) -> bool:
+    """Whether a ``const`` given what starts at ``at`` makes a thing of the script's own."""
+    value: Token | None = _at(script, at)
+    return _is(value, "[", "{") or (_named(value, "new") and _named(_at(script, at + 1), *_OWN_MADE))
+
+
+def _past_initializer(script: Script, at: int) -> int:
+    """Where the value given in a declaration that starts at ``at`` ends."""
+    while (
+        at < len(script.tokens)
+        and not _is(script.tokens[at], ",", ";", ")", "]", "}")
+        and not _named(script.tokens[at], *_STATEMENTS)
+    ):
+        at = _past(script, at)
+    return at
+
+
+def _declared_entry(script: Script, kind: str, at: int) -> tuple[_Declared, int] | None:
+    """One entry of a ``const``, ``let`` or ``var`` list at ``at``, and where its target ends."""
+    name: Token | None = _at(script, at)
+    if _is(name, "[", "{"):
+        return _Declared(frozenset(_names_in(script, at)), _NO_NAMES, _NO_NAMES), script.match[at] + 1
+    if name is None or name.kind != "id" or name.text in _STATEMENTS:
+        return None
+    after: int = at + 1
+    own: frozenset[str] = frozenset({name.text})
+    if not _is(_at(script, after), "="):
+        return _Declared(own, _NO_NAMES, _NO_NAMES), after
+    made: frozenset[str] = own if kind == "const" and _makes_own(script, after + 1) else _NO_NAMES
+    functions: frozenset[str] = own if _writes_function(script, after + 1) else _NO_NAMES
+    return _Declared(own, functions, made), after
+
+
+def _declared_names(script: Script, index: int) -> _Declared:
+    """What the ``const``, ``let`` or ``var`` declaration at ``index`` binds."""
+    kind: str = script.tokens[index].text
+    variables: set[str] = set()
+    functions: set[str] = set()
+    made: set[str] = set()
+    at: int = index + 1
+    # Each name of the declaration: const a = 1, b = [], {c, d} = e
+    while True:
+        entry: tuple[_Declared, int] | None = _declared_entry(script, kind, at)
+        if entry is None:
+            break
+        bound, after = entry
+        variables |= bound.variables
+        functions |= bound.functions
+        made |= bound.made
+        at = _past_initializer(script, after + 1) if _is(_at(script, after), "=") else after
+        if not _is(_at(script, at), ","):
+            break
+        at += 1
+    return _Declared(frozenset(variables), frozenset(functions), frozenset(made))
+
+
+def _function_names(script: Script, index: int) -> tuple[frozenset[str], frozenset[str]]:
+    """The function name and the parameters a ``function`` at ``index`` binds."""
+    at: int = index + (2 if _is(_at(script, index + 1), "*") else 1)
+    named: Token | None = _at(script, at)
+    functions: frozenset[str] = _NO_NAMES
+    if named is not None and named.kind == "id":
+        functions = frozenset({named.text})
+        at += 1
+    parameters: frozenset[str] = frozenset(_names_in(script, at)) if _is(_at(script, at), "(") else _NO_NAMES
+    return functions, parameters
+
+
+def _arrow_parameters(script: Script, index: int) -> frozenset[str]:
+    """The parameters the ``=>`` arrow at ``index`` binds."""
+    before: Token | None = _at(script, index - 1)
+    if _is(before, ")"):
+        return frozenset(_names_in(script, script.match[index - 1]))
+    if before is not None and before.kind == "id":
+        return frozenset({before.text})
+    return _NO_NAMES
+
+
 def own_names(script: Script) -> Names:
     """What ``script`` names of its own."""
     variables: set[str] = set()
@@ -416,57 +537,18 @@ def own_names(script: Script) -> Names:
     made: set[str] = set()
     for index, token in enumerate(script.tokens):
         if token.kind == "id" and token.text in _DECLARES and not _is_member(script, index):
-            at: int = index + 1
-            # Each name of the declaration: const a = 1, b = [], {c, d} = e
-            while True:
-                name: Token | None = _at(script, at)
-                if _is(name, "[", "{"):
-                    variables |= _names_in(script, at)
-                    at = script.match[at] + 1
-                elif name is not None and name.kind == "id" and name.text not in _STATEMENTS:
-                    variables.add(name.text)
-                    at += 1
-                    if _is(_at(script, at), "="):
-                        value: Token | None = _at(script, at + 1)
-                        if token.text == "const" and (
-                            _is(value, "[", "{") or (_named(value, "new") and _named(_at(script, at + 2), *_OWN_MADE))
-                        ):
-                            made.add(name.text)
-                        if _writes_function(script, at + 1):
-                            functions.add(name.text)
-                else:
-                    break
-                if not _is(_at(script, at), "="):
-                    if _is(_at(script, at), ","):
-                        at += 1
-                        continue
-                    break
-                at += 1
-                while (
-                    at < len(script.tokens)
-                    and not _is(script.tokens[at], ",", ";", ")", "]", "}")
-                    and not _named(script.tokens[at], *_STATEMENTS)
-                ):
-                    at = _past(script, at)
-                if not _is(_at(script, at), ","):
-                    break
-                at += 1
+            declared: _Declared = _declared_names(script, index)
+            variables |= declared.variables
+            functions |= declared.functions
+            made |= declared.made
         elif _named(token, "function") and not _is_member(script, index):
-            at = index + (2 if _is(_at(script, index + 1), "*") else 1)
-            named: Token | None = _at(script, at)
-            if named is not None and named.kind == "id":
-                functions.add(named.text)
-                at += 1
-            if _is(_at(script, at), "("):
-                parameters |= _names_in(script, at)
+            fn_names, fn_params = _function_names(script, index)
+            functions |= fn_names
+            parameters |= fn_params
         elif _named(token, "catch") and _is(_at(script, index + 1), "("):
             variables |= _names_in(script, index + 1)
         elif _is(token, "=>"):
-            before: Token | None = _at(script, index - 1)
-            if _is(before, ")"):
-                parameters |= _names_in(script, script.match[index - 1])
-            elif before is not None and before.kind == "id":
-                parameters.add(before.text)
+            parameters |= _arrow_parameters(script, index)
     return Names(
         variables=frozenset(variables),
         parameters=frozenset(parameters),
@@ -538,6 +620,61 @@ def _fetch_acts(script: Script, opened: int) -> str | None:
     return None
 
 
+def _bracket_call_acts(script: Script, callee: int) -> str | None:
+    """Why a call after the bracket or punctuator at ``callee`` is held to act, or ``None``."""
+    text: str = script.tokens[callee].text
+    if text == ")":
+        group: int = script.match[callee]
+        # A function written in place and called at once; what a call's own arguments hold is not that.
+        if not _value_ends(_at(script, group - 1)) and _writes_function(script, group + 1):
+            return None
+        return "call of what a bracket holds"
+    if text in ("]", "}"):
+        return "call through a computed member"
+    return None
+
+
+def _member_call_acts(script: Script, callee: int, opened: int, names: Names) -> str | None:
+    """Why the call of the member at ``callee`` whose arguments open at ``opened`` is held to act, or ``None``."""
+    name: str = script.tokens[callee].text
+    if name in OWN_METHODS:
+        return None if _own_receiver(script, callee - 2, names) else f"call: {name}"
+    if name == "replace" and len(_arguments(script, opened)) != 2:
+        return "call: replace with one argument"
+    return None if name in READ_METHODS else f"call: {name}"
+
+
+def _declares_function(script: Script, callee: int) -> bool:
+    """Whether the identifier at ``callee`` is the name of a ``function`` or ``function*`` declaration."""
+    before: Token | None = _at(script, callee - 1)
+    return _named(before, "function") or (_is(before, "*") and _named(_at(script, callee - 2), "function"))
+
+
+def _timer_acts(script: Script, opened: int, name: str, names: Names) -> str | None:
+    """Why a timer call of ``name`` whose arguments open at ``opened`` is held to act, or ``None``."""
+    first: int = opened + 1
+    given: Token | None = _at(script, first)
+    own: bool = given is not None and given.kind == "id" and given.text in names.functions | names.parameters
+    allowed: bool = _writes_function(script, first) or (own and _is(_at(script, first + 1), ",", ")"))
+    return None if allowed else f"{name}: no function of the script's own"
+
+
+def _name_call_acts(script: Script, callee: int, opened: int, names: Names) -> str | None:
+    """Why a non-member ``(`` after the identifier at ``callee`` is held to act, or ``None``."""
+    name: str = script.tokens[callee].text
+    if name in _NOT_CALLS or _declares_function(script, callee):
+        return None
+    if name in names.functions or name in names.parameters:
+        return None
+    if name not in READ_GLOBALS:
+        return f"call: {name}"
+    if name in _TIMERS:
+        return _timer_acts(script, opened, name, names)
+    if name == "fetch":
+        return _fetch_acts(script, opened)
+    return None
+
+
 def _call_acts(script: Script, opened: int, names: Names) -> str | None:
     """Why the call whose arguments open at ``opened`` is held to act, or ``None``."""
     callee: int = opened - 1 - (1 if _is(_at(script, opened - 1), "?.") else 0)
@@ -547,41 +684,10 @@ def _call_acts(script: Script, opened: int, names: Names) -> str | None:
     if before.kind == "str":
         return "call of a text"
     if before.kind == "p":
-        if before.text == ")":
-            group: int = script.match[callee]
-            # A function written in place and called at once; what a call's own arguments hold is not that.
-            if not _value_ends(_at(script, group - 1)) and _writes_function(script, group + 1):
-                return None
-            return "call of what a bracket holds"
-        if before.text in ("]", "}"):
-            return "call through a computed member"
-        return None
-    name: str = before.text
+        return _bracket_call_acts(script, callee)
     if _is_member(script, callee):
-        if name in OWN_METHODS:
-            return None if _own_receiver(script, callee - 2, names) else f"call: {name}"
-        if name == "replace" and len(_arguments(script, opened)) != 2:
-            return "call: replace with one argument"
-        return None if name in READ_METHODS else f"call: {name}"
-    if name in _NOT_CALLS:
-        return None
-    if _named(_at(script, callee - 1), "function") or (
-        _is(_at(script, callee - 1), "*") and _named(_at(script, callee - 2), "function")
-    ):
-        return None
-    if name in names.functions or name in names.parameters:
-        return None
-    if name not in READ_GLOBALS:
-        return f"call: {name}"
-    if name in _TIMERS:
-        first: int = opened + 1
-        given: Token | None = _at(script, first)
-        own: bool = given is not None and given.kind == "id" and given.text in names.functions | names.parameters
-        if not (_writes_function(script, first) or (own and _is(_at(script, first + 1), ",", ")"))):
-            return f"{name}: no function of the script's own"
-    if name == "fetch":
-        return _fetch_acts(script, opened)
-    return None
+        return _member_call_acts(script, callee, opened, names)
+    return _name_call_acts(script, callee, opened, names)
 
 
 def _assign_acts(script: Script, index: int, names: Names) -> str | None:

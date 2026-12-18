@@ -1,5 +1,6 @@
 """Settings › Providers (item 373): the providers down the left side with their own marks and the state of their keys,
-the one chosen beside them with its key, its models and the judge's switch; on a phone the list, then the page of the
+the one chosen beside them with its key and its models (the judge has no row or switch here, item 3191); on a phone
+the list, then the page of the
 one tapped with the way back. A real server, wide and dark, and on a phone light."""
 
 import asyncio
@@ -182,10 +183,10 @@ async def test_the_providers_are_a_column_of_marks_and_a_page_of_the_one_chosen(
             assert await layout.get_attribute("data-open") == "false"
             assert not await phone.locator(".provider-panel").is_visible()
             await phone.screenshot(path=str(tmp_path / "phone-list.png"))
-            await phone.locator(".provider-item").filter(has_text="TypeSafe").click()
+            await phone.locator(".provider-item").filter(has_text="Google").click()
             await phone.wait_for_timeout(300)
             assert await layout.get_attribute("data-open") == "true"
-            assert (await phone.locator(".provider-title").text_content()) == "TypeSafe"
+            assert (await phone.locator(".provider-title").text_content()) == "Google"
             sideways = await phone.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
             assert sideways <= 0
             await phone.screenshot(path=str(tmp_path / "phone-detail.png"))
@@ -195,7 +196,7 @@ async def test_the_providers_are_a_column_of_marks_and_a_page_of_the_one_chosen(
             assert await phone.locator(".provider-panel").is_visible() is False
             # Back gives the focus to the provider that was open, not to the first of the list (item 559).
             opened = await phone.evaluate("document.activeElement.querySelector('.provider-name')?.textContent")
-            assert opened == "TypeSafe", opened
+            assert opened == "Google", opened
             assert await phone.locator(".provider-item[aria-current]").count() == 0
             assert phone_errors == []
             await phone.context.close()
@@ -215,13 +216,13 @@ async def test_add_key_is_a_dialog_that_says_what_a_key_may_not_hold_and_keeps_n
         try:
             for width, scheme in ((1280, "dark"), (390, "light")):
                 page, errors = await _page(browser, served, width, scheme)
-                await page.locator(".provider-item").filter(has_text="TypeSafe").click()
+                await page.locator(".provider-item").filter(has_text="Google").click()
                 opener: Locator = page.get_by_role("button", name="Add key")
                 await expect(opener).to_have_attribute("aria-haspopup", "dialog")
                 # No field of a key stands in the page: the button opens it.
-                await expect(page.get_by_label("TypeSafe key", exact=True)).to_have_count(0)
-                dialog: Locator = await open_form(page, opener, "Add the TypeSafe key")
-                key: Locator = dialog.get_by_label("TypeSafe key", exact=True)
+                await expect(page.get_by_label("Google key", exact=True)).to_have_count(0)
+                dialog: Locator = await open_form(page, opener, "Add the Google key")
+                key: Locator = dialog.get_by_label("Google key", exact=True)
                 await expect(key).to_be_focused()
                 await expect(key).to_have_attribute("type", "password")
                 await keeps_inside_the_window(page)
@@ -236,7 +237,7 @@ async def test_add_key_is_a_dialog_that_says_what_a_key_may_not_hold_and_keeps_n
                 await expect(key).to_have_value("a key with spaces")
                 # Dropped, the key is gone, and the field is hidden again when the dialog opens once more.
                 await asks_before_dropping(page, dialog, key, "tsk-typed-and-dropped")
-                dialog = await open_form(page, opener, "Add the TypeSafe key")
+                dialog = await open_form(page, opener, "Add the Google key")
                 await expect(key).to_have_value("")
                 await expect(key).to_have_attribute("type", "password")
                 await closes_with_escape(page, dialog, opener)

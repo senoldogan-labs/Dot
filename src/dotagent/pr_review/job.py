@@ -25,6 +25,7 @@ import shutil
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import Literal
 
 from dotagent.core.errors import DotError, RepairError
 from dotagent.core.logs import get_logger
@@ -70,6 +71,8 @@ log = get_logger(__name__)
 _ERROR_CHARS: int = 120
 
 type Keep = Callable[[PrRecord], Awaitable[None]]
+type HeadStep = Literal["ignore", "settle", "already_stopped", "new_head"]
+type PassOutcome = Literal["reviewed", "stopped", "failed"] | None
 
 
 class PassSettings(FrozenModel):
@@ -372,92 +375,184 @@ async def _settle(
     return record.model_copy(update={"status": status.verdict.state, "held_by": status.held_by})
 
 
+def head_step(pr: OpenPr, record: PrRecord, plan: RoundPlan, max_failed_tries: int) -> HeadStep:
+    """What a pass does with ``pr`` before fetching its diff."""
+    if plan.action == "skip":
+        return "settle" if record.reviewed_head == pr.head else "ignore"
+    if record.needs_human:
+        return "already_stopped"
+    if record.failed_head == pr.head and record.failed_tries >= max_failed_tries:
+        return "ignore"
+    return "new_head"
+
+
+def same_change_record(record: PrRecord, whole: BaseDiff, head: str) -> PrRecord | None:
+    """``record`` on ``head`` with its status cleared when ``whole`` matches the last round's diff, else ``None``."""
+    if record.reviewed_head is None or whole.digest != record.diff_digest:
+        return None
+    return record.model_copy(update={"reviewed_head": head, "status": None})
+
+
+def stopped_record(record: PrRecord, head: str) -> PrRecord:
+    """``record`` once ``head`` is marked ``failure`` under ``needs_human``."""
+    return record.model_copy(update={"reviewed_head": head, "needs_human": True, "status": "failure"})
+
+
+def pending_verdict(round_number: int) -> Verdict:
+    """The ``pending`` commit status written while round ``round_number`` runs."""
+    return Verdict(state="pending", description=f"Reviewing, round {round_number}")
+
+
+def failed_try(record: PrRecord, current: PrRecord, head: str, message: str) -> tuple[PrRecord, Verdict] | None:
+    """The updated record and ``error`` status of a failed try on ``head``, or ``None`` when ``current`` already kept
+    the review and only its status remains for the next pass."""
+    if current.reviewed_head == head:
+        return None
+    tries: int = record.failed_tries + 1 if record.failed_head == head else 1
+    updated: PrRecord = record.model_copy(update={"failed_tries": tries, "failed_head": head})
+    status: Verdict = Verdict(state="error", description=f"Review failed: {message}"[:_ERROR_CHARS])
+    return updated, status
+
+
+def pass_report(outcomes: Sequence[tuple[int, PassOutcome]]) -> PassReport:
+    """The :class:`PassReport` built from each pull request's outcome in the pass."""
+    return PassReport(
+        reviewed=tuple(number for number, outcome in outcomes if outcome == "reviewed"),
+        stopped=tuple(number for number, outcome in outcomes if outcome == "stopped"),
+        failed=tuple(number for number, outcome in outcomes if outcome == "failed"),
+    )
+
+
+class _StateKeeper:
+    """Keeps the pass's live :class:`ReviewState` in step with each write to ``path``."""
+
+    def __init__(self, path: Path, state: ReviewState) -> None:
+        self._path: Path = path
+        self.state: ReviewState = state
+
+    async def keep(self, record: PrRecord) -> None:
+        self.state = with_record(self.state, record)
+        await asyncio.to_thread(save_state, self._path, self.state)
+
+
+async def _settle_skipped(
+    github: GitHub, slug: str, keeper: _StateKeeper, open_numbers: frozenset[int], pr: OpenPr, record: PrRecord
+) -> None:
+    try:
+        settled: PrRecord = await _settle(github, slug, keeper.state, open_numbers, pr, record, keeper.keep)
+    except DotError as error:
+        log.error("pr_review_status_failed", number=pr.number, error=error.message, context=error.context)
+        return
+    if settled != record:
+        await keeper.keep(settled)
+
+
+async def _write_already_stopped(
+    github: GitHub, slug: str, keeper: _StateKeeper, pr: OpenPr, record: PrRecord, reason: str
+) -> None:
+    try:
+        await github.set_status(slug, pr.head, needs_human(reason))
+    except DotError as error:
+        log.error("pr_review_status_failed", number=pr.number, error=error.message, context=error.context)
+        return
+    await keeper.keep(stopped_record(record, pr.head))
+
+
+async def _review_head(
+    github: GitHub,
+    reviewer: Reviewer,
+    slug: str,
+    keeper: _StateKeeper,
+    open_numbers: frozenset[int],
+    pr: OpenPr,
+    record: PrRecord,
+    plan: RoundPlan,
+    scratch: Path,
+) -> PassOutcome:
+    words: PrWords = await github.words(pr.number)
+    whole: BaseDiff = await base_diff(github, pr.number, words.base, pr.head)
+    carried: PrRecord | None = same_change_record(record, whole, pr.head)
+    if carried is not None:
+        # The change is the one the last round read: no round; its verdict holds on the new head.
+        await keeper.keep(await _settle(github, slug, keeper.state, open_numbers, pr, carried, keeper.keep))
+        log.info("pr_review_same_change", number=pr.number, head=pr.head)
+        return None
+    if plan.action == "needs_human":
+        await github.set_status(slug, pr.head, needs_human(plan.reason))
+        await keeper.keep(stopped_record(record, pr.head))
+        log.warning("pr_review_needs_human", number=pr.number, rounds=record.rounds)
+        return "stopped"
+    await github.set_status(slug, pr.head, pending_verdict(plan.round))
+    done: PrRecord = await _round(github, reviewer, slug, pr, record, plan, words, whole, scratch, keeper.keep)
+    await keeper.keep(done)
+    await keeper.keep(await _settle(github, slug, keeper.state, open_numbers, pr, done, keeper.keep))
+    return "reviewed"
+
+
+async def _record_round_failure(
+    github: GitHub, slug: str, keeper: _StateKeeper, pr: OpenPr, record: PrRecord, error: DotError
+) -> PassOutcome:
+    log.error("pr_review_round_failed", number=pr.number, error=error.message, context=error.context)
+    current: PrRecord = keeper.state.records.get(pr.number) or record
+    failure: tuple[PrRecord, Verdict] | None = failed_try(record, current, pr.head, error.message)
+    if failure is None:
+        # The review was posted and kept; only its status is left, which the next pass writes.
+        return None
+    updated, status = failure
+    await keeper.keep(updated)
+    try:
+        await github.set_status(slug, pr.head, status)
+    except DotError as status_error:
+        log.error(
+            "pr_review_status_failed",
+            number=pr.number,
+            error=status_error.message,
+            context=status_error.context,
+        )
+    return "failed"
+
+
+async def _run_new_head(
+    github: GitHub,
+    reviewer: Reviewer,
+    slug: str,
+    keeper: _StateKeeper,
+    open_numbers: frozenset[int],
+    pr: OpenPr,
+    record: PrRecord,
+    plan: RoundPlan,
+    scratch_root: Path,
+) -> PassOutcome:
+    scratch: Path = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix=f"pr-{pr.number}-", dir=scratch_root))
+    try:
+        return await _review_head(github, reviewer, slug, keeper, open_numbers, pr, record, plan, scratch)
+    except DotError as error:
+        return await _record_round_failure(github, slug, keeper, pr, record, error)
+    finally:
+        await asyncio.to_thread(shutil.rmtree, scratch, True)
+
+
 async def review_pass(
     github: GitHub, reviewer: Reviewer, state_path: Path, scratch_root: Path, settings: PassSettings
 ) -> PassReport:
     """Review each open pull request that has a new head, as the module says."""
-    state: ReviewState = await asyncio.to_thread(load_state, state_path)
+    keeper: _StateKeeper = _StateKeeper(state_path, await asyncio.to_thread(load_state, state_path))
     slug: str = await github.slug()
-    reviewed: list[int] = []
-    stopped: list[int] = []
-    failed: list[int] = []
-
-    async def keep(record: PrRecord) -> None:
-        nonlocal state
-        state = with_record(state, record)
-        await asyncio.to_thread(save_state, state_path, state)
-
     prs: tuple[OpenPr, ...] = await github.open_prs()
     open_numbers: frozenset[int] = frozenset(pr.number for pr in prs)
+    outcomes: list[tuple[int, PassOutcome]] = []
     for pr in prs:
-        known: PrRecord | None = state.records.get(pr.number)
+        known: PrRecord | None = keeper.state.records.get(pr.number)
         record: PrRecord = known or new_record(pr.number)
         plan: RoundPlan = plan_round(pr, known, settings.full_rounds, settings.max_rounds)
-        if plan.action == "skip":
-            if record.reviewed_head == pr.head:
-                try:
-                    settled: PrRecord = await _settle(github, slug, state, open_numbers, pr, record, keep)
-                except DotError as error:
-                    log.error("pr_review_status_failed", number=pr.number, error=error.message, context=error.context)
-                    continue
-                if settled != record:
-                    await keep(settled)
-            continue
-        if record.needs_human:
-            try:
-                await github.set_status(slug, pr.head, needs_human(plan.reason))
-            except DotError as error:
-                log.error("pr_review_status_failed", number=pr.number, error=error.message, context=error.context)
-                continue
-            await keep(record.model_copy(update={"reviewed_head": pr.head, "status": "failure"}))
-            continue
-        if record.failed_head == pr.head and record.failed_tries >= settings.max_failed_tries:
-            continue
-        scratch: Path = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix=f"pr-{pr.number}-", dir=scratch_root))
-        try:
-            words: PrWords = await github.words(pr.number)
-            whole: BaseDiff = await base_diff(github, pr.number, words.base, pr.head)
-            if record.reviewed_head is not None and whole.digest == record.diff_digest:
-                # The change is the one the last round read: no round; its verdict holds on the new head.
-                carried: PrRecord = record.model_copy(update={"reviewed_head": pr.head, "status": None})
-                await keep(await _settle(github, slug, state, open_numbers, pr, carried, keep))
-                log.info("pr_review_same_change", number=pr.number, head=pr.head)
-                continue
-            if plan.action == "needs_human":
-                await github.set_status(slug, pr.head, needs_human(plan.reason))
-                await keep(
-                    record.model_copy(update={"reviewed_head": pr.head, "needs_human": True, "status": "failure"})
-                )
-                log.warning("pr_review_needs_human", number=pr.number, rounds=record.rounds)
-                stopped.append(pr.number)
-                continue
-            await github.set_status(
-                slug, pr.head, Verdict(state="pending", description=f"Reviewing, round {plan.round}")
+        step: HeadStep = head_step(pr, record, plan, settings.max_failed_tries)
+        if step == "settle":
+            await _settle_skipped(github, slug, keeper, open_numbers, pr, record)
+        elif step == "already_stopped":
+            await _write_already_stopped(github, slug, keeper, pr, record, plan.reason)
+        elif step == "new_head":
+            outcome: PassOutcome = await _run_new_head(
+                github, reviewer, slug, keeper, open_numbers, pr, record, plan, scratch_root
             )
-            done: PrRecord = await _round(github, reviewer, slug, pr, record, plan, words, whole, scratch, keep)
-            await keep(done)
-            await keep(await _settle(github, slug, state, open_numbers, pr, done, keep))
-            reviewed.append(pr.number)
-        except DotError as error:
-            log.error("pr_review_round_failed", number=pr.number, error=error.message, context=error.context)
-            current: PrRecord = state.records.get(pr.number) or record
-            if current.reviewed_head == pr.head:
-                # The review was posted and kept; only its status is left, which the next pass writes.
-                continue
-            tries: int = record.failed_tries + 1 if record.failed_head == pr.head else 1
-            await keep(record.model_copy(update={"failed_tries": tries, "failed_head": pr.head}))
-            failed.append(pr.number)
-            try:
-                await github.set_status(
-                    slug, pr.head, Verdict(state="error", description=f"Review failed: {error.message}"[:_ERROR_CHARS])
-                )
-            except DotError as status_error:
-                log.error(
-                    "pr_review_status_failed",
-                    number=pr.number,
-                    error=status_error.message,
-                    context=status_error.context,
-                )
-        finally:
-            await asyncio.to_thread(shutil.rmtree, scratch, True)
-    return PassReport(reviewed=tuple(reviewed), stopped=tuple(stopped), failed=tuple(failed))
+            outcomes.append((pr.number, outcome))
+    return pass_report(outcomes)

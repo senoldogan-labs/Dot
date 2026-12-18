@@ -15,10 +15,10 @@ The click questions are asked in every mode: what they find is the user's in the
 
 The judge never decides a step and never grants anything: it adds flags that make the policy ask, stops a claim the
 goal checker would have examined, or puts numbers above a page the model reads anyway. What it sends has its secrets
-masked, and a page's address goes without its query and fragment. It asks through the :class:`TypeSafeService` of the
+masked, and a page's address goes without its query and fragment. It asks through the :class:`JudgeService` of the
 runtime, which the judge_items tool shares: a missing key or an outage makes the service unavailable for ``[models]
 helper_cooldown_s``, with a ``judge_unavailable`` event, and meanwhile the patterns and the goal checker decide alone; a
-request TypeSafe rejects is a ``judge_error`` of this code, logged with the request, and does not pause the service.
+request the service rejects is a ``judge_error`` of this code, logged with the request, and does not pause the service.
 
 With ``[judge] second_opinion`` each question is asked a second time, in a separate request with an independent
 phrasing (:data:`SECOND_CLICK_QUESTIONS`, :data:`SECOND_CLAIM_QUESTION`), and the judge acts on the two answers
@@ -39,6 +39,7 @@ from dotagent.core.errors import (
     ConfigError,
     DotError,
     MissingSecretError,
+    ProviderAuthError,
     ProviderError,
     ProviderHttpError,
     ProviderProtocolError,
@@ -47,23 +48,23 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_json
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.events import EventBus
-from dotagent.llm.router import unavailable_reason
-from dotagent.llm.typesafe import (
+from dotagent.llm.decisions import (
     ChoiceAnswer,
     ChoiceQuestion,
+    DecisionsClient,
     NoulQuestion,
     ScoreAnswer,
     ScoreQuestion,
-    TypeSafeClient,
 )
+from dotagent.llm.router import unavailable_reason
 from dotagent.secrets import require_secret
 
 log = get_logger(__name__)
 
 JUDGE_UNAVAILABLE_EVENT: str = "judge_unavailable"
 JUDGE_ERROR_EVENT: str = "judge_error"
-# TypeSafe answers a body it rejects with HTTP 422.
-_REJECTED_STATUS: int = 422
+# The Gemini Decision 2 API answers a body it rejects, and a safety block, with HTTP 400 (item 3191).
+_REJECTED_STATUS: int = 400
 # The questions about a click, each by the flag it stands for, with the reason of dotagent.policy.elements that gives
 # that flag.
 CLICK_QUESTIONS: tuple[tuple[NoulQuestion, str], ...] = (
@@ -333,14 +334,14 @@ class NoJudge:
         return None
 
 
-class TypeSafeService:
-    """One connection to TypeSafe's System One API, shared by the typed judge and the judge_items tool, with the
+class JudgeService:
+    """One connection to Google's Gemini Decision 2 API, shared by the typed judge and the judge_items tool, with the
     pause an outage brings. The key is read at the first request and again after :meth:`retire` (a key saved or
     removed in Settings, which also ends a pause).
 
     Its failures are told apart. An outage (a refused or missing key, a spent quota, a rate limit, an overloaded
     service, a timeout, a transport error) pauses the service for ``cooldown_s`` with a ``judge_unavailable`` event,
-    and meanwhile every request answers ``None``. A request TypeSafe rejects (HTTP 422) or an answer that is not what
+    and meanwhile every request answers ``None``. A request the service rejects (HTTP 400) or an answer that is not what
     its reference documents is an error of this code or of the model, logged with the request as ``judge_error`` and
     raised to the caller; the service stays on.
     """
@@ -349,9 +350,9 @@ class TypeSafeService:
         self._config: JudgeConfig = config
         self._cooldown_s: float = cooldown_s
         self._bus: EventBus = bus
-        self._client: TypeSafeClient | None = None
+        self._client: DecisionsClient | None = None
         # The clients `retire` took out of service, closed at `aclose`, so a judgment one of them serves is not cut.
-        self._retired: list[TypeSafeClient] = []
+        self._retired: list[DecisionsClient] = []
         self._unavailable_until: float = 0.0
         self._lock: asyncio.Lock = asyncio.Lock()
 
@@ -367,12 +368,12 @@ class TypeSafeService:
         self, state: JsonValue, questions: tuple[NoulQuestion, ...], run_id: str
     ) -> dict[str, float] | None:
         """The probability of yes for each question, or ``None`` while the service is paused or once this request
-        paused it. Raises :class:`ProviderError` for a request TypeSafe rejected or an answer it could not read."""
+        paused it. Raises :class:`ProviderError` for a request the service rejected or an answer it could not read."""
         if self.unavailable():
             return None
         try:
             async with asyncio.timeout(self._config.timeout_s):
-                client: TypeSafeClient = await self._connect()
+                client: DecisionsClient = await self._connect()
                 return await client.nouls(redact_json(state), questions)
         except (ProviderError, MissingSecretError, TimeoutError) as error:
             await self._failed(error, run_id, state, len(questions))
@@ -382,12 +383,12 @@ class TypeSafeService:
         self, state: JsonValue, questions: tuple[ScoreQuestion, ...], run_id: str
     ) -> dict[str, ScoreAnswer] | None:
         """The score answer to each question, or ``None`` while the service is paused or once this request paused it.
-        Raises :class:`ProviderError` for a request TypeSafe rejected or an answer it could not read."""
+        Raises :class:`ProviderError` for a request the service rejected or an answer it could not read."""
         if self.unavailable():
             return None
         try:
             async with asyncio.timeout(self._config.timeout_s):
-                client: TypeSafeClient = await self._connect()
+                client: DecisionsClient = await self._connect()
                 return await client.scores(redact_json(state), questions)
         except (ProviderError, MissingSecretError, TimeoutError) as error:
             await self._failed(error, run_id, state, len(questions))
@@ -397,12 +398,12 @@ class TypeSafeService:
         self, state: JsonValue, questions: tuple[ChoiceQuestion, ...], run_id: str
     ) -> dict[str, ChoiceAnswer] | None:
         """The choice answer to each question, or ``None`` while the service is paused or once this request paused it.
-        Raises :class:`ProviderError` for a request TypeSafe rejected or an answer it could not read."""
+        Raises :class:`ProviderError` for a request the service rejected or an answer it could not read."""
         if self.unavailable():
             return None
         try:
             async with asyncio.timeout(self._config.timeout_s):
-                client: TypeSafeClient = await self._connect()
+                client: DecisionsClient = await self._connect()
                 return await client.choices(redact_json(state), questions)
         except (ProviderError, MissingSecretError, TimeoutError) as error:
             await self._failed(error, run_id, state, len(questions))
@@ -417,17 +418,17 @@ class TypeSafeService:
 
     async def aclose(self) -> None:
         async with self._lock:
-            clients: list[TypeSafeClient] = [*self._retired, *([] if self._client is None else [self._client])]
+            clients: list[DecisionsClient] = [*self._retired, *([] if self._client is None else [self._client])]
             self._client = None
             self._retired = []
         for client in clients:
             await client.aclose()
 
-    async def _connect(self) -> TypeSafeClient:
+    async def _connect(self) -> DecisionsClient:
         async with self._lock:
             if self._client is None:
                 key: str = await asyncio.to_thread(require_secret, self._config.api_key_env, "the typed judge")
-                self._client = TypeSafeClient(self._config, key)
+                self._client = DecisionsClient(self._config, key)
             return self._client
 
     async def _failed(self, error: Exception, run_id: str, state: JsonValue, questions: int) -> None:
@@ -464,10 +465,12 @@ class TypeSafeService:
 
 
 def request_error(error: Exception) -> bool:
-    """Whether ``error`` is TypeSafe rejecting the request (HTTP 422) or answering outside its reference: an error of
+    """Whether ``error`` is the service rejecting the request (HTTP 400) or answering outside its reference: an error of
     this code or of the model, not an outage of the service."""
     if isinstance(error, ProviderHttpError):
-        return error.status == _REJECTED_STATUS
+        # A key Google does not know is a 400 too, classified as a refused key: an outage of the judge, not a request
+        # error (llm/decisions.classify_decisions).
+        return error.status == _REJECTED_STATUS and not isinstance(error, ProviderAuthError)
     return isinstance(error, ProviderProtocolError)
 
 
@@ -477,13 +480,13 @@ def _described(error: Exception) -> tuple[str, JsonObject]:
     return message, context
 
 
-class TypeSafeJudge:
-    """``[judge] provider = "typesafe"``: TypeSafe's System One API answers, through the :class:`TypeSafeService` of
+class GeminiJudge:
+    """``[judge] provider = "gemini"``: Google's Gemini Decision 2 API answers, through the :class:`JudgeService` of
     the runtime. A request the service rejected leaves the judgment to the patterns and the goal checker, like an
     outage, after the service's ``judge_error`` event."""
 
-    def __init__(self, service: TypeSafeService, config: JudgeConfig) -> None:
-        self._service: TypeSafeService = service
+    def __init__(self, service: JudgeService, config: JudgeConfig) -> None:
+        self._service: JudgeService = service
         self._config: JudgeConfig = config
 
     async def judge_click(self, facts: ClickFacts, run_id: str) -> ClickJudgment:
@@ -531,32 +534,32 @@ class TypeSafeJudge:
 
 
 class SwitchedJudge:
-    """The judge ``[judge] provider`` names, switched in Settings without a restart (item 255): ``"typesafe"`` answers
-    through the runtime's TypeSafe service, ``"none"`` answers nothing. The service, when the runtime has one, is
+    """The judge ``[judge] provider`` names, switched in Settings without a restart (item 255): ``"gemini"`` answers
+    through the runtime's judge service, ``"none"`` answers nothing. The service, when the runtime has one, is
     retired and closed through here whatever the switch says."""
 
-    def __init__(self, service: TypeSafeService | None, config: JudgeConfig, provider: JudgeProvider) -> None:
+    def __init__(self, service: JudgeService | None, config: JudgeConfig, provider: JudgeProvider) -> None:
         self._none: NoJudge = NoJudge()
-        self._typed: TypeSafeJudge | None = None if service is None else TypeSafeJudge(service, config)
+        self._typed: GeminiJudge | None = None if service is None else GeminiJudge(service, config)
         self.provider: JudgeProvider = provider
-        if provider == "typesafe":
+        if provider == "gemini":
             self._require_service()
 
     def set_provider(self, provider: JudgeProvider) -> None:
-        """Switch to ``provider`` from the next judgment on; ``"typesafe"`` needs the service, else nothing changes."""
-        if provider == "typesafe":
+        """Switch to ``provider`` from the next judgment on; ``"gemini"`` needs the service, else nothing changes."""
+        if provider == "gemini":
             self._require_service()
         self.provider = provider
 
     def _require_service(self) -> None:
         if self._typed is None:
             raise ConfigError(
-                "the typed judge needs the TypeSafe service: save TYPESAFE_API_KEY, then dotx service restart",
-                {"provider": "typesafe"},
+                "the typed judge needs its service: save the Google key (GOOGLE_API_KEY), then dotx service restart",
+                {"provider": "gemini"},
             )
 
     def _active(self) -> Judge:
-        return self._typed if self.provider == "typesafe" and self._typed is not None else self._none
+        return self._typed if self.provider == "gemini" and self._typed is not None else self._none
 
     async def judge_click(self, facts: ClickFacts, run_id: str) -> ClickJudgment:
         return await self._active().judge_click(facts, run_id)
@@ -574,7 +577,7 @@ class SwitchedJudge:
         await (self._none if self._typed is None else self._typed).aclose()
 
 
-def judge_for(config: AppConfig, typesafe: TypeSafeService | None) -> SwitchedJudge:
-    """The judge ``[judge] provider`` names, switchable; ``typesafe`` is the runtime's service, present whenever the
-    provider is ``typesafe`` or its key is set."""
-    return SwitchedJudge(typesafe, config.judge, config.judge.provider)
+def judge_for(config: AppConfig, service: JudgeService | None) -> SwitchedJudge:
+    """The judge ``[judge] provider`` names, switchable; ``service`` is the runtime's judge service, present whenever
+    the provider is ``gemini`` or its key is set."""
+    return SwitchedJudge(service, config.judge, config.judge.provider)

@@ -1,10 +1,12 @@
 # The offline smoke tests, all of them, on a macOS runner every night and when asked (item 2714). A pull request runs
 # the ones that can run on Linux (gate.yml `tests`, item 2703) and main's push runs the macOS-only ones
 # (tests/smoke/linux_macos_only.tsv, `--macos-smoke-only`), so the portable ones are checked on macOS here: a break that
-# only macOS shows is seen the next morning. A pull request also runs here, on one macOS runner, the smoke test files
-# the gate's selection chose for it (scripts/test_impact.py `plan`, from the map main's full run left in the Actions
-# cache; every one when the selection is everything), when its files can affect them at all (scripts/ui_ci.py,
-# scripts/python_ci.py): the owner's decision of 2026-12-09, item 3039. The Linux `select` job decides, with main's copy
+# only macOS shows is seen the next morning. A pull request also runs here, on one macOS runner, the macOS-only tests
+# (`--macos-smoke-only`) of the smoke test files the gate's selection chose for it (scripts/test_impact.py `plan`, from
+# the map main's full run left in the Actions cache; every one when the selection is everything), when its files can
+# affect them at all (scripts/ui_ci.py, scripts/python_ci.py): the owner's decision of 2026-12-09, item 3039, split as
+# main's push splits them since item 3199, so a selection with no macOS-only test spends no macOS runner. The `select`
+# job decides, with main's copy
 # of the scripts (the merge's first parent); a pull request that touches nothing they read, a draft and a fork's pull
 # request run no macOS job, and scripts/merge_pr.py waits for this run and refuses a merge while it is red or going.
 # A red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green
@@ -49,7 +51,7 @@ jobs:
       # The map the gate's selection reads (gate.yml `plan`), which main's full run keeps in the Actions cache.
       - name: The map of the tests' files
         if: ${{ github.event_name == 'pull_request' }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
           key: impact-map-v2-${{ github.sha }}
@@ -87,11 +89,17 @@ jobs:
 
   smoke:
     needs: [select]
-    if: ${{ github.event_name != 'pull_request' || needs.select.outputs.run == 'true' }}
-    runs-on: macos-26
+    if: >-
+      ${{ github.event_name != 'pull_request' || (needs.select.outputs.run == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository) }}
+    # Dot's own Mac (item 3214): a cloud Mac mini that runs one job at a time on a fresh, single-use runner as a user that
+    # holds no credentials, then resets and reboots, so the account's five GitHub macOS runners are left to ios.yml. The
+    # runner exists only while a job from this repository waits and no fork's job asks for it (roadmap/3214.md); the
+    # `if` above only keeps this workflow from asking for it for a fork.
+    runs-on: [self-hosted, macOS, ARM64, dot-mac]
     timeout-minutes: 60
     env:
-      # The files a pull request runs, separated by spaces; empty for every smoke test.
+      # The files a pull request runs the macOS-only tests of, separated by spaces; empty for every smoke test.
       FILES: ${{ needs.select.outputs.files }}
       DOT_HOME: ${{ github.workspace }}/.ci/home
       DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
@@ -111,8 +119,9 @@ jobs:
           selected=()
           if [[ -n "$FILES" ]]; then
             tr ' ' '\n' <<< "$FILES" > "$RUNNER_TEMP/files.txt"
-            selected=(--files-from "$RUNNER_TEMP/files.txt")
-            echo "selected by the change: $(wc -l < "$RUNNER_TEMP/files.txt") files"
+            # A pull request runs only the tests of these files that need macOS: the gate runs the rest on Linux.
+            selected=(--macos-smoke-only --files-from "$RUNNER_TEMP/files.txt")
+            echo "selected by the change: the macOS-only tests of $(wc -l < "$RUNNER_TEMP/files.txt") files"
           fi
           run_all() {
             uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --durations=10 \

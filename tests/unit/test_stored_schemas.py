@@ -329,3 +329,54 @@ def test_a_type_narrowed_to_values_is_named() -> None:
     assert removed_values(before, after, "TeamReviewState") == [
         "TeamReviewState.every is narrower: it accepted any string, now only 'off', 'daily'"
     ]
+
+
+def test_a_removed_type_and_a_number_narrowed_to_an_integer_are_named() -> None:
+    before: JsonObject = {
+        "type": "object",
+        "properties": {
+            "count": {"type": ["integer", "string"]},
+            "score": {"type": "number"},
+        },
+    }
+    after: JsonObject = {
+        "type": "object",
+        "properties": {
+            "count": {"type": "string"},
+            "score": {"type": "integer"},
+        },
+    }
+    assert removed_values(before, after, "TeamReviewState") == [
+        "TeamReviewState.count no longer accepts the type integer",
+        "TeamReviewState.score no longer accepts the type number",
+    ]
+
+
+def test_narrowed_items_flattened_all_of_and_shared_defs_are_named() -> None:
+    before: JsonObject = {
+        "type": "object",
+        "properties": {
+            "tags": {"type": "array", "items": {"type": "string", "maxLength": 20}},
+            "pair": {"type": "array", "prefixItems": [{"type": "string", "maxLength": 10}]},
+            "note": {"allOf": [{"$ref": "#/$defs/Note"}]},
+        },
+        "$defs": {
+            "Note": {"type": "object", "properties": {"body": {"type": "string", "maxLength": 80}}},
+        },
+    }
+    after: JsonObject = {
+        "type": "object",
+        "properties": {
+            "tags": {"type": "array", "items": {"type": "string", "maxLength": 10}},
+            "pair": {"type": "array", "prefixItems": [{"type": "string", "maxLength": 5}]},
+            "note": {"$ref": "#/$defs/Note"},
+        },
+        "$defs": {
+            "Note": {"type": "object", "properties": {"body": {"type": "string", "maxLength": 40}}},
+        },
+    }
+    assert removed_values(before, after, "TeamReviewState") == [
+        "TeamReviewState.tags is narrower: maxLength fell from 20 to 10",
+        "TeamReviewState.pair is narrower: maxLength fell from 10 to 5",
+        "Note.body is narrower: maxLength fell from 80 to 40",
+    ]

@@ -22,46 +22,50 @@ from dotagent.config_edit import (
     set_resume,
     set_setting,
     set_shell_sandbox,
-    with_browser_mode,
     with_browser_setting,
+    with_setting,
 )
 from dotagent.core.errors import ConfigError
 from dotagent.core.types import JsonObject
 
 
 def test_an_empty_file_gets_a_browser_table() -> None:
-    assert with_browser_mode("", "attach") == '[browser]\nmode = "attach"\n'
+    assert with_setting("", "browser", "mode", "attach") == '[browser]\nmode = "attach"\n'
 
 
 def test_a_table_is_added_below_the_other_tables_with_a_blank_line_between() -> None:
     text: str = '# my settings\n[models]\nmain = "ollama:x"\n'
-    assert with_browser_mode(text, "attach") == text + '\n[browser]\nmode = "attach"\n'
+    assert with_setting(text, "browser", "mode", "attach") == text + '\n[browser]\nmode = "attach"\n'
 
 
 def test_a_browser_table_without_a_mode_gets_one_right_below_its_header() -> None:
     text: str = "[browser]\nheadless = true\n\n[agent]\nstall_limit = 4\n"
-    assert with_browser_mode(text, "attach") == (
+    assert with_setting(text, "browser", "mode", "attach") == (
         '[browser]\nmode = "attach"\nheadless = true\n\n[agent]\nstall_limit = 4\n'
     )
 
 
 def test_a_header_with_a_comment_is_found() -> None:
     text: str = "[browser]  # where pages open\nheadless = true\n"
-    assert with_browser_mode(text, "attach") == '[browser]  # where pages open\nmode = "attach"\nheadless = true\n'
+    assert with_setting(text, "browser", "mode", "attach") == (
+        '[browser]  # where pages open\nmode = "attach"\nheadless = true\n'
+    )
 
 
 def test_an_existing_mode_is_replaced_and_the_comment_after_it_stays() -> None:
     text: str = '[browser]\nheadless = true\nmode = "own"  # "own" or "attach"\n'
-    assert with_browser_mode(text, "attach") == '[browser]\nheadless = true\nmode = "attach"  # "own" or "attach"\n'
+    assert with_setting(text, "browser", "mode", "attach") == (
+        '[browser]\nheadless = true\nmode = "attach"  # "own" or "attach"\n'
+    )
 
 
 def test_a_mode_in_single_quotes_is_replaced() -> None:
-    assert with_browser_mode("[browser]\nmode = 'own'\n", "attach") == '[browser]\nmode = "attach"\n'
+    assert with_setting("[browser]\nmode = 'own'\n", "browser", "mode", "attach") == '[browser]\nmode = "attach"\n'
 
 
 def test_a_mode_of_another_table_is_left_alone() -> None:
     text: str = '[agent]\nmode = "x"\n\n[browser]\nheadless = true\n\n[policy]\nmode = "y"\n'
-    assert with_browser_mode(text, "attach") == (
+    assert with_setting(text, "browser", "mode", "attach") == (
         '[agent]\nmode = "x"\n\n[browser]\nmode = "attach"\nheadless = true\n\n[policy]\nmode = "y"\n'
     )
 
@@ -79,7 +83,7 @@ def test_a_mode_of_another_table_is_left_alone() -> None:
     ],
 )
 def test_the_result_is_valid_toml_that_holds_the_new_mode(text: str, mode: BrowserMode) -> None:
-    result: JsonObject = tomllib.loads(with_browser_mode(text, mode))
+    result: JsonObject = tomllib.loads(with_setting(text, "browser", "mode", mode))
     browser: object = result["browser"]
     assert isinstance(browser, dict)
     assert browser["mode"] == mode
@@ -205,10 +209,10 @@ def test_resume_is_written_under_agent_and_replaced_there_and_the_other_tables_s
 def test_the_judges_provider_is_written_under_judge_and_the_rest_stays(tmp_path: Path) -> None:
     path: Path = tmp_path / "config.toml"
     path.write_text('[models]\nmain = "ollama:x"\n', encoding="utf-8")
-    set_judge_provider(path, "typesafe")
-    assert path.read_text(encoding="utf-8") == '[models]\nmain = "ollama:x"\n\n[judge]\nprovider = "typesafe"\n'
+    set_judge_provider(path, "gemini")
+    assert path.read_text(encoding="utf-8") == '[models]\nmain = "ollama:x"\n\n[judge]\nprovider = "gemini"\n'
     path.write_text(
-        '[judge]\nprovider = "typesafe"  # mine\ntimeout_s = 5\n\n[models]\nprovider = "x"\n', encoding="utf-8"
+        '[judge]\nprovider = "gemini"  # mine\ntimeout_s = 5\n\n[models]\nprovider = "x"\n', encoding="utf-8"
     )
     set_judge_provider(path, "none")
     assert path.read_text(encoding="utf-8") == (

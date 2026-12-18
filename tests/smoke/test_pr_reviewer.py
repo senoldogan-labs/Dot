@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.core.command import command
 from dotagent.core.errors import RepairError
 from dotagent.pr_review import STATUS_CONTEXT
 from dotagent.pr_review.brief import CHECKS_FILE, DIFF_FILE, GUIDE_FILE
@@ -37,7 +38,6 @@ from dotagent.pr_review.job import PassReport, PassSettings, review_pass
 from dotagent.pr_review.model import ReviewState
 from dotagent.pr_review.session import claude_reviewer
 from dotagent.pr_review.state import load_state
-from dotagent.repair.github import command
 
 pytestmark = pytest.mark.asyncio
 

@@ -1940,7 +1940,7 @@ export function createTimeline({ chat = null, rootRunId, actorId, startedAt, rev
       note(scope, record.ts, "key", text, "warn", String(data.error));
     },
 
-    // TypeSafe rejected a request of the typed judge or of judge_items, or answered outside its reference (`error`): an
+    // The judge service rejected a request of the typed judge or of judge_items, or answered outside its reference (`error`): an
     // error of the code or the model, logged with the request; nothing is paused.
     judge_error(scope, record) {
       note(scope, record.ts, "key", t("timeline.judgeError"), "warn", String(record.data.error));

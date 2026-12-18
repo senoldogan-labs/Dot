@@ -39,6 +39,7 @@ from dotagent.agent.work_report import WorkReport
 from dotagent.core.errors import DotError, NotFoundError, RunConflict, ToolInputError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import has_verification, truncate_tail, unclosing
+from dotagent.core.types import FrozenModel
 from dotagent.notify.owner import tell_owner
 from dotagent.proactive.text import one_line
 from dotagent.store.db import Store
@@ -187,6 +188,139 @@ def stuck_report(order: WorkOrderRecord, agent: str) -> WorkReport:
         report=order.note,
         attempt_run_id=None,
     )
+
+
+class CloseVerdict(FrozenModel):
+    """A closing verdict on a work order (``accepted`` or ``cancelled``): its target status, the statuses it may move
+    from, the note written to the store, why a move from elsewhere is refused, and whether it checks for evidence."""
+
+    status: Literal["accepted", "cancelled"]
+    expected: tuple[WorkOrderStatus, ...]
+    note: str
+    why: str
+    needs_evidence: bool
+
+
+class EscalateVerdict(FrozenModel):
+    """A verdict that hands a work order to the owner, with the reason recorded in its note."""
+
+    why: str
+
+
+class RetryVerdict(FrozenModel):
+    """A verdict that starts another attempt of a work order, by the same agent (``None``) or ``to_agent``."""
+
+    to_agent: AgentRecord | None
+
+
+def close_verdict(verdict: Literal["accept", "cancel"], note: str) -> CloseVerdict:
+    """The store move for a closing verdict (``accept`` or ``cancel``)."""
+    if verdict == "accept":
+        return CloseVerdict(
+            status="accepted",
+            expected=("in_review",),
+            note=note or "accepted",
+            why="only an order that waits for review can be accepted",
+            needs_evidence=True,
+        )
+    return CloseVerdict(
+        status="cancelled",
+        expected=OPEN_WORK_ORDERS,
+        note=note or "cancelled",
+        why="it is over already",
+        needs_evidence=False,
+    )
+
+
+def closed_words(moved: WorkOrderRecord | None, order: WorkOrderRecord, move: CloseVerdict) -> str | ToolInputError:
+    """What ``review`` says once ``move`` ran, or the ``ToolInputError`` when ``order`` stood elsewhere."""
+    if moved is None:
+        return ToolInputError(f"{move.why}: it is {order.status} now", {"order_id": order.id})
+    return f"Work order {order.id} is {move.status}."
+
+
+def escalate_verdict(order: WorkOrderRecord) -> EscalateVerdict | ToolInputError:
+    """What ``escalate`` makes of ``order``: why it goes to the owner, or why it cannot yet."""
+    if order.status == "escalated":
+        # The owner's now: the lead does not close it, send it back or hand it on; it can only drop it.
+        return ToolInputError(
+            "it waits for the owner: cancel it, or hand the work over as a new order once they decide",
+            {"order_id": order.id},
+        )
+    if order.status == "working":
+        return ToolInputError(
+            "its attempt is at work: wait for its note, or cancel it; escalate it when it is in review",
+            {"order_id": order.id},
+        )
+    return EscalateVerdict(why="the lead asks the owner")
+
+
+def retry_status_problem(order: WorkOrderRecord) -> ToolInputError | None:
+    """Why ``order`` cannot be sent back or reassigned in its current status, ``None`` when it can."""
+    if order.status == "escalated":
+        return ToolInputError(
+            "it waits for the owner: cancel it, or hand the work over as a new order once they decide",
+            {"order_id": order.id},
+        )
+    if order.status == "working":
+        return ToolInputError("its attempt is at work: wait for its note, or cancel it", {"order_id": order.id})
+    if order.status == "assigned":
+        # Its run is being started, or its start failed and the follow-up sends it to review in a moment.
+        return ToolInputError(
+            "its run is being started: look at it again in a moment, or cancel it",
+            {"order_id": order.id},
+        )
+    return None
+
+
+def return_verdict(order: WorkOrderRecord, brief: str) -> EscalateVerdict | RetryVerdict | ToolInputError:
+    """What ``return`` makes of ``order``: an escalation past :data:`MOST_RETURNS`, a fresh-brief refusal, or another
+    attempt by the same agent."""
+    if order.attempts >= MOST_RETURNS:
+        return EscalateVerdict(why=f"it came back {order.attempts} times without meeting what done means")
+    if order.attempts >= FRESH_AFTER and not brief.strip():
+        return ToolInputError(
+            f"it came back {order.attempts} times: rather than notes on a third answer, rewrite its brief in "
+            "brief (what was missing, said better, every input it needs): the next attempt starts afresh on "
+            "it, without the answers sent back",
+            {"order_id": order.id, "attempts": order.attempts},
+        )
+    return RetryVerdict(to_agent=None)
+
+
+def reassign_verdict(
+    order: WorkOrderRecord,
+    to_agent: AgentRecord | None,
+) -> EscalateVerdict | RetryVerdict | ToolInputError:
+    """What ``reassign`` makes of ``order``: a missing-agent refusal, an escalation past :data:`MOST_ATTEMPTS`, or
+    another attempt by ``to_agent``."""
+    if to_agent is None:
+        return ToolInputError("reassign needs to_agent: the agent that takes the order over", {})
+    if order.attempts >= MOST_ATTEMPTS:
+        return EscalateVerdict(why=f"it had {order.attempts} attempts already")
+    return RetryVerdict(to_agent=to_agent)
+
+
+def plan_verdict(
+    order: WorkOrderRecord,
+    verdict: Verdict,
+    note: str,
+    brief: str,
+    to_agent: AgentRecord | None,
+) -> CloseVerdict | EscalateVerdict | RetryVerdict | ToolInputError:
+    """Choose the step ``verdict`` takes on ``order``, or the ``ToolInputError`` that refuses it."""
+    if verdict == "accept":
+        return close_verdict("accept", note)
+    if verdict == "cancel":
+        return close_verdict("cancel", note)
+    if verdict == "escalate":
+        return escalate_verdict(order)
+    problem: ToolInputError | None = retry_status_problem(order)
+    if problem is not None:
+        return problem
+    if verdict == "return":
+        return return_verdict(order, brief)
+    return reassign_verdict(order, to_agent)
 
 
 class WorkDesk:
@@ -458,62 +592,33 @@ class WorkDesk:
         """The lead's verdict on ``order``; returns what to say of it. ``brief`` is the order's words rewritten for an
         attempt that starts afresh, "" for none. ``tainted`` is whether the lead's run has read content third parties
         can author: the order is then marked, as the lead's words are not the owner's."""
-        store: Store = self._runtime.store
         note: str = one_line(notes, _NOTE_CHARS)
-        if verdict == "accept":
+        planned = plan_verdict(order, verdict, note, brief, to_agent)
+        if isinstance(planned, ToolInputError):
+            raise planned
+        if isinstance(planned, CloseVerdict):
+            return await self._close_order(order, planned)
+        if isinstance(planned, EscalateVerdict):
+            return await self._escalate(order, planned.why, note, tainted)
+        return await self._again(lead, mode, order, planned.to_agent, notes, tainted, brief)
+
+    async def _close_order(self, order: WorkOrderRecord, move: CloseVerdict) -> str:
+        """Apply a closing verdict (``accept`` or ``cancel``) in the store and let any still-working attempt go."""
+        if move.needs_evidence:
             await self._evidenced(order)
-            accepted: WorkOrderRecord | None = await store.move_work_order(
-                order.id, "accepted", ("in_review",), note=note or "accepted"
-            )
-            if accepted is not None:
-                # An order in review past its due time may still have its run at work: accepted, it is let go.
-                self._stop_attempt(order)
-            return self._said(accepted, order, "accepted", "only an order that waits for review can be accepted")
-        if verdict == "cancel":
-            cancelled: WorkOrderRecord | None = await store.move_work_order(
-                order.id, "cancelled", OPEN_WORK_ORDERS, note=note or "cancelled"
-            )
-            if cancelled is not None:
-                self._stop_attempt(order)
-            return self._said(cancelled, order, "cancelled", "it is over already")
-        if order.status == "escalated":
-            # The owner's now: the lead does not close it, send it back or hand it on; it can only drop it.
-            raise ToolInputError(
-                "it waits for the owner: cancel it, or hand the work over as a new order once they decide",
-                {"order_id": order.id},
-            )
-        if order.status == "working" and verdict == "escalate":
-            raise ToolInputError(
-                "its attempt is at work: wait for its note, or cancel it; escalate it when it is in review",
-                {"order_id": order.id},
-            )
-        if verdict == "escalate":
-            return await self._escalate(order, "the lead asks the owner", note, tainted)
-        if order.status == "working":
-            raise ToolInputError("its attempt is at work: wait for its note, or cancel it", {"order_id": order.id})
-        if order.status == "assigned":
-            # Its run is being started, or its start failed and the follow-up sends it to review in a moment.
-            raise ToolInputError(
-                "its run is being started: look at it again in a moment, or cancel it", {"order_id": order.id}
-            )
-        if verdict == "return":
-            if order.attempts >= MOST_RETURNS:
-                return await self._escalate(
-                    order, f"it came back {order.attempts} times without meeting what done means", note, tainted
-                )
-            if order.attempts >= FRESH_AFTER and not brief.strip():
-                raise ToolInputError(
-                    f"it came back {order.attempts} times: rather than notes on a third answer, rewrite its brief in "
-                    "brief (what was missing, said better, every input it needs): the next attempt starts afresh on "
-                    "it, without the answers sent back",
-                    {"order_id": order.id, "attempts": order.attempts},
-                )
-            return await self._again(lead, mode, order, None, notes, tainted, brief)
-        if to_agent is None:
-            raise ToolInputError("reassign needs to_agent: the agent that takes the order over", {})
-        if order.attempts >= MOST_ATTEMPTS:
-            return await self._escalate(order, f"it had {order.attempts} attempts already", note, tainted)
-        return await self._again(lead, mode, order, to_agent, notes, tainted, brief)
+        moved: WorkOrderRecord | None = await self._runtime.store.move_work_order(
+            order.id,
+            move.status,
+            move.expected,
+            note=move.note,
+        )
+        if moved is not None:
+            # An order in review past its due time may still have its run at work: accepted, it is let go.
+            self._stop_attempt(order)
+        said = closed_words(moved, order, move)
+        if isinstance(said, ToolInputError):
+            raise said
+        return said
 
     async def _evidenced(self, order: WorkOrderRecord) -> None:
         """Refuse to accept ``order`` when the answer of its newest attempt has no evidence (item 1065)."""
@@ -524,11 +629,6 @@ class WorkDesk:
                 "claim, not done: return it asking for that check and its output, or escalate it",
                 {"order_id": order.id},
             )
-
-    def _said(self, moved: WorkOrderRecord | None, order: WorkOrderRecord, word: str, why: str) -> str:
-        if moved is None:
-            raise ToolInputError(f"{why}: it is {order.status} now", {"order_id": order.id})
-        return f"Work order {order.id} is {word}."
 
     def _stop_attempt(self, order: WorkOrderRecord) -> None:
         """Stop the newest attempt's run when it still works, so that a cancelled, returned or reassigned order has no

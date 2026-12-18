@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from itertools import groupby
 from operator import attrgetter
 from pathlib import PurePath
-from typing import Annotated, Literal
+from typing import IO, Annotated, Literal
 
 from pydantic import Field, ValidationError
 
@@ -221,6 +221,82 @@ def _megabytes(size: int) -> str:
     return f"{size / (1024 * 1024):.0f} MB"
 
 
+def _is_streamed_sheet(kind: OfficeKind, name: str) -> bool:
+    """Whether ``name`` is a worksheet XML part that openpyxl reads as a stream rather than as a tree."""
+    return (
+        kind == "workbook"
+        and name.startswith(_STREAMED_PREFIX)
+        and "/" not in name[len(_STREAMED_PREFIX) :]
+        and name.endswith(".xml")
+    )
+
+
+def _part_bounds(kind: OfficeKind, name: str, file_size: int) -> tuple[int, int]:
+    """The unpacked byte limit of ``name`` and the bytes it adds to the XML read into trees."""
+    if not name.lower().endswith(_XML_SUFFIXES) or _is_streamed_sheet(kind, name):
+        return _MAX_PART_BYTES, 0
+    if kind == "workbook" and name in _WORKBOOK_UNREAD_PARTS:
+        return _MAX_XML_PART_BYTES, 0
+    return _MAX_XML_PART_BYTES, file_size
+
+
+def _part_problem(part: zipfile.ZipInfo, size_limit: int) -> str | None:
+    """Why the zip entry ``part`` cannot be read from what its header declares, or ``None``."""
+    name: str = part.filename
+    if part.flag_bits & _LOCKED_PART:
+        return f"its part {name} is locked"
+    if part.compress_type not in _PACKED:
+        return f"its part {name} is packed in a way Office does not use"
+    if part.file_size > size_limit:
+        return f"its part {name} unpacks to {_megabytes(part.file_size)}, more than Dot reads of one part"
+    if part.file_size >= _RATIO_FROM_BYTES and part.file_size > part.compress_size * _MAX_RATIO:
+        return f"its part {name} is packed to a size that is {_MAX_RATIO} times smaller or less than it unpacks to"
+    return None
+
+
+def _declared_problem(kind: OfficeKind, parts: Sequence[zipfile.ZipInfo]) -> str | None:
+    """Why ``parts`` cannot be read from the count and sizes their headers declare, or ``None``."""
+    if len(parts) > _MAX_PARTS:
+        return f"it has {len(parts)} parts, more than Dot reads"
+    declared: int = 0
+    tree_bytes: int = 0
+    for part in parts:
+        size_limit, tree_part = _part_bounds(kind, part.filename, part.file_size)
+        problem: str | None = _part_problem(part, size_limit)
+        if problem is not None:
+            return problem
+        declared += part.file_size
+        tree_bytes += tree_part
+    if declared > _MAX_PACKAGE_BYTES:
+        return f"its parts unpack to {_megabytes(declared)} in all, more than Dot reads"
+    if tree_bytes > _MAX_XML_TREE_BYTES:
+        return f"its XML parts unpack to {_megabytes(tree_bytes)} in all, more than Dot reads into trees"
+    return None
+
+
+def _read_bounded_stream(handle: IO[bytes], limit: int) -> int | None:
+    """The bytes read from ``handle`` in chunks when at most ``limit``, or ``None`` once a chunk passes ``limit``."""
+    read: int = 0
+    while chunk := handle.read(_CHUNK_BYTES):
+        read += len(chunk)
+        if read > limit:
+            return None
+    return read
+
+
+def _unpacked_problem(package: zipfile.ZipFile, parts: Sequence[zipfile.ZipInfo]) -> str | None:
+    """Why unpacking ``parts`` in chunks passes what a part declares or Dot's package bound, or ``None``."""
+    unpacked: int = 0
+    for part in parts:
+        limit: int = min(part.file_size, _MAX_PACKAGE_BYTES - unpacked)
+        with package.open(part) as handle:
+            part_bytes: int | None = _read_bounded_stream(handle, limit)
+        if part_bytes is None:
+            return f"its part {part.filename} unpacks to more than it says"
+        unpacked += part_bytes
+    return None
+
+
 def _package_problem(kind: OfficeKind, data: bytes) -> str | None:
     """Why the parts of the zip package ``data`` cannot be read, or ``None`` when each is packed as Office packs its
     parts, none is locked and the package unpacks to no more than Dot reads (item 693): the sizes the parts declare are
@@ -229,48 +305,10 @@ def _package_problem(kind: OfficeKind, data: bytes) -> str | None:
     unpacked size or checksum is not what it says is damaged: ``zipfile`` raises ``BadZipFile`` at its end)."""
     with zipfile.ZipFile(io.BytesIO(data)) as package:
         parts: list[zipfile.ZipInfo] = package.infolist()
-        if len(parts) > _MAX_PARTS:
-            return f"it has {len(parts)} parts, more than Dot reads"
-        declared: int = 0
-        tree_bytes: int = 0
-        for part in parts:
-            if part.flag_bits & _LOCKED_PART:
-                return f"its part {part.filename} is locked"
-            if part.compress_type not in _PACKED:
-                return f"its part {part.filename} is packed in a way Office does not use"
-            name: str = part.filename
-            streamed_sheet: bool = (
-                kind == "workbook"
-                and name.startswith(_STREAMED_PREFIX)
-                and "/" not in name[len(_STREAMED_PREFIX) :]
-                and name.endswith(".xml")
-            )
-            size_limit: int = _MAX_PART_BYTES
-            if name.lower().endswith(_XML_SUFFIXES) and not streamed_sheet:
-                size_limit = _MAX_XML_PART_BYTES
-                if not (kind == "workbook" and name in _WORKBOOK_UNREAD_PARTS):
-                    tree_bytes += part.file_size
-            if part.file_size > size_limit:
-                return f"its part {name} unpacks to {_megabytes(part.file_size)}, more than Dot reads of one part"
-            if part.file_size >= _RATIO_FROM_BYTES and part.file_size > part.compress_size * _MAX_RATIO:
-                return (
-                    f"its part {name} is packed to a size that is {_MAX_RATIO} times smaller or less than it unpacks to"
-                )
-            declared += part.file_size
-        if declared > _MAX_PACKAGE_BYTES:
-            return f"its parts unpack to {_megabytes(declared)} in all, more than Dot reads"
-        if tree_bytes > _MAX_XML_TREE_BYTES:
-            return f"its XML parts unpack to {_megabytes(tree_bytes)} in all, more than Dot reads into trees"
-        unpacked: int = 0
-        for part in parts:
-            read: int = 0
-            with package.open(part) as handle:
-                while chunk := handle.read(_CHUNK_BYTES):
-                    read += len(chunk)
-                    unpacked += len(chunk)
-                    if read > part.file_size or unpacked > _MAX_PACKAGE_BYTES:
-                        return f"its part {part.filename} unpacks to more than it says"
-    return None
+        problem: str | None = _declared_problem(kind, parts)
+        if problem is not None:
+            return problem
+        return _unpacked_problem(package, parts)
 
 
 def office_content(kind: OfficeKind, data: bytes, max_cells: int) -> OfficeContent:

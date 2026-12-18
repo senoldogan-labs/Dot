@@ -27,6 +27,7 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import Field, JsonValue
@@ -36,6 +37,7 @@ from dotagent.agent.lanes import ChatTask
 from dotagent.agent.manager import RunManager
 from dotagent.agent.pages import PAGE_EVENT
 from dotagent.core.errors import DotError, InvalidValueError, NotFoundError
+from dotagent.core.first_word import FIRST_DELTA_SENT, mark_run
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
@@ -670,12 +672,19 @@ async def _legacy_join(store: Store, thread_id: str, family: set[str], event: Ev
     return True
 
 
+def _delta_sent(event: EventRecord | None) -> None:
+    """Mark the first delta of ``event``'s run as sent on the stream (item 3257)."""
+    if event is not None and event.kind == DELTA_EVENT:
+        mark_run(event.run_id, FIRST_DELTA_SENT)
+
+
 async def _stored_frames(store: Store, runs: set[str], sent: SentEvents) -> bytes:
     fresh: list[EventRecord] = [
         event for event in await stored_events(store, runs, 0, sent.newest) if event.id not in sent
     ]
     for event in fresh:
         sent.add(event)
+        _delta_sent(event)
     return b"".join(encode_event(event) for event in fresh)
 
 
@@ -688,6 +697,124 @@ async def _change_now(store: Store, thread_id: str) -> tuple[bytes, bool]:
     except NotFoundError:
         change = ThreadChanged(thread_id=thread_id, revision=await store.newest_thread_revision(), deleted=True)
     return _marker(THREAD_CHANGED_EVENT, change.model_dump()), change.deleted
+
+
+@dataclass(frozen=True)
+class _HeldDelta:
+    """Words being written (id 0), held up to :data:`DELTA_BATCH_S` from ``since`` so tokens go out together."""
+
+    event: EventRecord
+    since: float
+
+
+def _held_prefix(held: _HeldDelta | None) -> bytes:
+    """The frame of ``held`` when another frame flushes it, or empty bytes when nothing is held. A flushed delta is
+    the first one of its run sent on the stream when none went before (item 3257)."""
+    if held is None:
+        return b""
+    _delta_sent(held.event)
+    return encode_event(held.event)
+
+
+def _next_wait(
+    now: float,
+    *,
+    written: float,
+    owed: bool,
+    heartbeat_s: float,
+    held: _HeldDelta | None,
+) -> float | None:
+    """Seconds until the next flush, keepalive or held-delta deadline, or ``None`` when ``held`` is already due."""
+    if held is not None:
+        due: float = DELTA_BATCH_S - (now - held.since)
+        return None if due <= 0 else due
+    return (FLUSH_S if owed else heartbeat_s) - (now - written)
+
+
+def _idle_frame(held: _HeldDelta | None) -> tuple[bytes, bool]:
+    """The frame sent when a wait expires (the held delta, else a keepalive) and whether a flush keepalive is owed."""
+    if held is None:
+        return KEEPALIVE, False
+    return _held_prefix(held), True
+
+
+def _thread_changed_frame(held: _HeldDelta | None, incoming: EventRecord) -> tuple[bytes, bool]:
+    """Flush any held delta before a ``thread_changed`` event, and say whether the chat was deleted."""
+    change: ThreadChanged = ThreadChanged.model_validate(incoming.data)
+    return _held_prefix(held) + encode_event(incoming), change.deleted
+
+
+def _live_frame(held: _HeldDelta | None, incoming: EventRecord, now: float) -> tuple[bytes | None, _HeldDelta | None]:
+    """Advance ``held`` with a followed run's ``incoming`` event at ``now``, returning ``(frame, next_held)``."""
+    if held is not None:
+        joined: EventRecord | None = merged_delta(held.event, incoming)
+        if joined is not None:
+            return None, _HeldDelta(joined, held.since)
+    if incoming.id <= 0 and incoming.kind == DELTA_EVENT:
+        frame: bytes | None = None if held is None else _held_prefix(held)
+        return frame, _HeldDelta(incoming, now)
+    return _held_prefix(held) + encode_event(incoming), None
+
+
+async def _opening_frames(
+    ctx: ServerContext,
+    thread_id: str,
+    cursors: Mapping[str, int],
+    family: set[str],
+    sent: SentEvents,
+) -> tuple[bytes, bool]:
+    """The initial stored replay plus ``synchronized`` (or ``thread_changed`` if deleted), and ``deleted``."""
+    store: Store = ctx.runtime.store
+    family.update(await _members(ctx, thread_id, cursors))
+    frames: bytes = await _stored_frames(store, family, sent)
+    try:
+        revision: int = await store.thread_revision(thread_id)
+    except NotFoundError:
+        gone, _ = await _change_now(store, thread_id)
+        return frames + gone, True
+    synced: Synchronized = Synchronized(revision=revision, runs=dict(sent.newest))
+    return frames + _marker(SYNCHRONIZED_EVENT, synced.model_dump()), False
+
+
+async def _drop_frames(
+    ctx: ServerContext,
+    thread_id: str,
+    family: set[str],
+    sent: SentEvents,
+    opened: float,
+    held: _HeldDelta | None,
+) -> tuple[bytes, bool]:
+    """Catch up after the bus queue dropped events, flushing ``held`` first, and say whether the chat was deleted."""
+    store: Store = ctx.runtime.store
+    await _recover_members(ctx, thread_id, family, opened)
+    told, deleted = await _change_now(store, thread_id)
+    caught: bytes = await _stored_frames(store, family, sent)
+    return _held_prefix(held) + caught + told, deleted
+
+
+async def _incoming_frame(
+    store: Store,
+    thread_id: str,
+    family: set[str],
+    sent: SentEvents,
+    held: _HeldDelta | None,
+    incoming: EventRecord,
+) -> tuple[bytes | None, _HeldDelta | None, bool]:
+    """Handle one event from the bus subscription, returning ``(frame, next_held, deleted)``."""
+    if incoming.kind == THREAD_CHANGED_EVENT:
+        frame, deleted = _thread_changed_frame(held, incoming)
+        return frame, None, deleted
+    if incoming.run_id not in family:
+        if not await _legacy_join(store, thread_id, family, incoming):
+            return None, held, False
+        # Some persisted events may have followed this start before its chat could be verified.
+        return _held_prefix(held) + await _stored_frames(store, {incoming.run_id}, sent), None, False
+    if incoming.id in sent:
+        return None, held, False
+    if incoming.id > 0:
+        sent.add(incoming)
+    next_frame, next_held = _live_frame(held, incoming, time.monotonic())
+    return next_frame, next_held, False
 
 
 async def follow_thread(
@@ -708,82 +835,46 @@ async def follow_thread(
         ctx.runtime.bus.subscribe_thread(thread_id, family) as feed,
         EventReader(feed.queue, ctx.stopping) as reader,
     ):
-        family.update(await _members(ctx, thread_id, cursors))
-        frames: bytes = await _stored_frames(store, family, sent)
-        try:
-            revision: int = await store.thread_revision(thread_id)
-        except NotFoundError:
-            gone, _ = await _change_now(store, thread_id)
-            yield frames + gone
+        opening, deleted = await _opening_frames(ctx, thread_id, cursors, family, sent)
+        yield opening
+        if deleted:
             return
-        synced: Synchronized = Synchronized(revision=revision, runs=dict(sent.newest))
-        yield frames + _marker(SYNCHRONIZED_EVENT, synced.model_dump())
         dropped: int = 0
         owed: bool = False
         written: float = time.monotonic()
         # Words being written, held only up to DELTA_BATCH_S so the phone hears tokens a few at a time (item 1926).
-        held: EventRecord | None = None
-        held_since: float = 0.0
+        held: _HeldDelta | None = None
         while not ctx.stopping.is_set():
-            now: float = time.monotonic()
-            due: float = (FLUSH_S if owed else heartbeat_s) - (now - written)
-            if held is not None:
-                due = DELTA_BATCH_S - (now - held_since)
+            wait_s: float | None = _next_wait(
+                time.monotonic(),
+                written=written,
+                owed=owed,
+                heartbeat_s=heartbeat_s,
+                held=held,
+            )
             # Even a perpetually busy queue cannot postpone a held batch beyond its deadline.
-            incoming: EventRecord | None = None if held is not None and due <= 0 else await reader.next_event(due)
+            incoming: EventRecord | None = None if wait_s is None else await reader.next_event(wait_s)
             if incoming is None:
                 if ctx.stopping.is_set():
                     return
-                owed, written = held is not None, time.monotonic()
-                yield encode_event(held) if held is not None else KEEPALIVE
-                held = None
+                idle, owed = _idle_frame(held)
+                held, written = None, time.monotonic()
+                yield idle
                 continue
             if feed.dropped != dropped:
                 dropped = feed.dropped
-                await _recover_members(ctx, thread_id, family, opened)
-                told, deleted = await _change_now(store, thread_id)
-                caught: bytes = await _stored_frames(store, family, sent)
-                prefix: bytes = b"" if held is None else encode_event(held)
+                caught_up, deleted = await _drop_frames(ctx, thread_id, family, sent, opened, held)
                 held = None
                 owed, written = True, time.monotonic()
-                yield prefix + caught + told
+                yield caught_up
                 if deleted:
                     return
-            if incoming.kind == THREAD_CHANGED_EVENT:
-                change: ThreadChanged = ThreadChanged.model_validate(incoming.data)
+            frame, held, ended = await _incoming_frame(store, thread_id, family, sent, held, incoming)
+            if frame is not None:
                 owed, written = True, time.monotonic()
-                yield (b"" if held is None else encode_event(held)) + encode_event(incoming)
-                held = None
-                if change.deleted:
-                    return
-                continue
-            if incoming.run_id not in family:
-                if await _legacy_join(store, thread_id, family, incoming):
-                    # Some persisted events may have followed this start before its chat could be verified.
-                    prefix = b"" if held is None else encode_event(held)
-                    held = None
-                    owed, written = True, time.monotonic()
-                    yield prefix + await _stored_frames(store, {incoming.run_id}, sent)
-                continue
-            if incoming.id in sent:
-                continue
-            if held is not None:
-                joined: EventRecord | None = merged_delta(held, incoming)
-                if joined is not None:
-                    held = joined
-                    continue
-            prefix = b"" if held is None else encode_event(held)
-            held = None
-            if incoming.id <= 0 and incoming.kind == DELTA_EVENT:
-                held, held_since = incoming, time.monotonic()
-                if prefix:
-                    owed, written = True, time.monotonic()
-                    yield prefix
-                continue
-            if incoming.id > 0:
-                sent.add(incoming)
-            owed, written = True, time.monotonic()
-            yield prefix + encode_event(incoming)
+                yield frame
+            if ended:
+                return
 
 
 def merged_delta(held: EventRecord, incoming: EventRecord) -> EventRecord | None:

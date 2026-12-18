@@ -46,6 +46,7 @@ from dotagent.plugins.scout_types import ScoutState
 from dotagent.policy.types import ActionInfo, ApprovalMode
 from dotagent.pr_review.job import PassReport
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher, remove_watcher, update_state
+from dotagent.repair.problems import BOOK_KEY, Book
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler import runner as scheduler_runner
@@ -1228,6 +1229,52 @@ async def test_firings_missed_within_the_grace_collapse_into_the_newest_unsaid(r
     assert told == []
 
 
+def _missed_logs(logs: list[dict[str, object]]) -> list[tuple[object, object, object]]:
+    """The ``schedule_missed`` log lines: how many firings, the oldest one's time, and why they did not run."""
+    return [
+        (entry["missed"], entry["due_at"], entry["reason"]) for entry in logs if entry["event"] == "schedule_missed"
+    ]
+
+
+async def test_firings_that_collapse_within_the_grace_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: firings that collapse into the newest within the grace are told to nobody (item 1204), but the
+    log names them as missed, with their count and the oldest one's time, never silently."""
+    frequent: ScheduleRecord = await _schedule(runtime, _cron("Frequent", "*/10 * * * *"))
+    due: float = _planned(frequent)
+    manager: _Starts = _Starts(runtime)
+    with capture_logs() as logs:
+        await Scheduler(runtime, manager).tick(due + 25 * 60)
+    assert manager.started == [GOAL]
+    assert _missed_logs(logs) == [(2, due, "collapsed_into_newest")]
+
+
+async def test_slots_an_emergency_stop_skips_after_an_absence_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: one skip after a long absence drops every slot that came due in it; the log names them all as
+    missed, where the status and the skipped-in-a-row count name one skip."""
+    daily: ScheduleRecord = await _schedule(runtime, _cron("Daily", "0 9 * * *"))
+    due: float = _planned(daily)
+    stop: Path = failsafe_path()
+    await asyncio.to_thread(stop.touch)
+    try:
+        with capture_logs() as logs:
+            await Scheduler(runtime, _Starts(runtime)).tick(due + 3 * 86_400 + 60)
+    finally:
+        await asyncio.to_thread(stop.unlink)
+    skipped: ScheduleRecord = await runtime.store.get_schedule(daily.id)
+    assert skipped.last_status == "skipped: the emergency stop is engaged"
+    assert _missed_logs(logs) == [(4, due, "emergency_stop")]
+
+
+async def test_slots_too_late_to_run_are_logged_as_missed(runtime: Runtime) -> None:
+    """Item 3252: the firings a long absence leaves too late to run are logged as missed by count, beside the
+    notice and the status that already name them."""
+    daily: ScheduleRecord = await _schedule(runtime, _cron("Daily", "0 9 * * *"))
+    due: float = _planned(daily)
+    with capture_logs() as logs:
+        await Scheduler(runtime, _Starts(runtime)).tick(due + 2 * 86_400 + 13 * 3600)
+    assert _missed_logs(logs) == [(3, due, "overdue")]
+
+
 async def test_late_firings_start_apart_and_one_left_waiting_survives_a_restart(runtime: Runtime) -> None:
     """Item 1204: several firings found late at one wake start ``CATCH_UP_GAP_S`` apart; one still waiting stays due,
     so a scheduler made anew (a restart) starts it, and each runs once."""
@@ -1608,7 +1655,7 @@ async def test_the_plugin_scout_starts_at_its_time_once_never_when_off_and_the_s
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime), scout=True)
     zone = runtime.schedule_zone
     day: datetime = datetime(2026, 10, 26, tzinfo=zone)
-    scheduler._scouted_from = day.replace(hour=1).timestamp()
+    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", day.replace(hour=1).timestamp())
     before: float = day.replace(hour=3, minute=29).timestamp()
     after: float = day.replace(hour=3, minute=31).timestamp()
     await scheduler._scout_if_due(before)
@@ -1632,7 +1679,6 @@ async def test_the_plugin_scout_starts_at_its_time_once_never_when_off_and_the_s
         config=runtime.config.model_copy(update={"scout": runtime.config.scout.model_copy(update={"time": "off"})}),
     )
     off: Scheduler = Scheduler(switched_off, _Starts(switched_off), scout=True)
-    off._scouted_from = day.replace(hour=1).timestamp()
     await off._scout_if_due(after)
     assert off._scouting is None and nights == [after]
     release.set()
@@ -1661,7 +1707,7 @@ async def test_plugin_scout_defaults_to_weekly_and_keeps_a_configured_daily_time
     scheduler = Scheduler(given, _Starts(given), scout=True)
     hour, minute = (3, 30) if configured_time is None else (4, 20)
     first = datetime(2026, 10, 26, hour, minute, tzinfo=given.schedule_zone)
-    scheduler._scouted_from = first.timestamp()
+    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", first.timestamp())
     next_look = first + timedelta(days=interval)
     await scheduler._scout_if_due((next_look - timedelta(minutes=1)).timestamp())
     assert scheduler._scouting is None
@@ -1685,13 +1731,89 @@ async def test_a_look_now_under_way_at_the_scouts_time_is_that_nights_look(
     monkeypatch.setattr(scout_service, "night", night)
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime), scout=True)
     day: datetime = datetime(2026, 10, 26, tzinfo=runtime.schedule_zone)
-    scheduler._scouted_from = day.replace(hour=1).timestamp()
+    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", day.replace(hour=1).timestamp())
     after: float = day.replace(hour=3, minute=31).timestamp()
     async with scout_service._lock(runtime):
         await scheduler._scout_if_due(after)
     assert scheduler._scouting is None
     await scheduler._scout_if_due(after + 600)
     assert scheduler._scouting is None and nights == []
+
+
+async def test_the_daily_jobs_catch_up_a_slot_the_daemon_was_off_for_once(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scheduler's own daily jobs anchor to their last run, as the health report does: a slot that passed while
+    the daemon was off is caught up once at the restart after it, not forgotten. A job that has never run anchors
+    to the process start instead, so a first start after the slot waits for the next one."""
+    nights: list[float] = []
+    looks: list[float] = []
+    checks: list[float] = []
+
+    async def night(given: Runtime, now: float) -> ScoutState:
+        nights.append(now)
+        return ScoutState(last_run=now)
+
+    async def look(given: Runtime, now: float, running_since: float) -> Book:
+        looks.append(now)
+        return Book(problems=(), looked_at=now)
+
+    async def check(
+        given: Runtime, before: UpdatesState | None, now: float, idle: Callable[[], Awaitable[bool]]
+    ) -> UpdatesState | None:
+        checks.append(now)
+        return before
+
+    monkeypatch.setattr(scout_service, "night", night)
+    monkeypatch.setattr(scheduler_runner, "look", look)
+    monkeypatch.setattr(scheduler_runner, "check_and_install", check)
+    config = runtime.config.model_copy(
+        update={
+            "scout": runtime.config.scout.model_copy(update={"time": "03:30"}),
+            "repair": runtime.config.repair.model_copy(update={"time": "05:30"}),
+            "updates": runtime.config.updates.model_copy(update={"time": "04:30"}),
+        }
+    )
+    given: Runtime = dataclasses.replace(runtime, config=config)
+    day: datetime = datetime(2026, 10, 26, tzinfo=runtime.schedule_zone)
+    restart: float = day.replace(hour=6).timestamp()
+    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", restart)
+    # None of the three has ever run: the restart after today's slots starts none of them.
+    first: Scheduler = Scheduler(given, _Starts(given), scout=True)
+    await first._scout_if_due(restart)
+    await first._look_if_due(restart)
+    await first._update_programs_if_due(restart)
+    assert nights == [] and looks == [] and checks == []
+    # Each last ran three days ago, and the daemon was off across the slots since: the restart catches each up
+    # once, and the two older slots of each that collapse into that catch-up are logged as missed, as a schedule's
+    # are (item 3252).
+    yesterday: datetime = day - timedelta(days=3)
+    await scout_service.save(runtime.store, ScoutState(last_run=yesterday.replace(hour=3, minute=31).timestamp()))
+    await runtime.store.kv_set(
+        BOOK_KEY, Book(problems=(), looked_at=yesterday.replace(hour=5, minute=31).timestamp()).model_dump_json()
+    )
+    await asyncio.to_thread(
+        write_state,
+        state_path(),
+        UpdatesState(checked_at=yesterday.replace(hour=4, minute=31).timestamp(), programs=[], pinned=[]),
+    )
+    try:
+        scheduler: Scheduler = Scheduler(given, _Starts(given), scout=True)
+        with capture_logs() as logs:
+            for _ in range(2):
+                await scheduler._scout_if_due(restart)
+                await scheduler._look_if_due(restart)
+                await scheduler._update_programs_if_due(restart)
+                for task in (scheduler._scouting, scheduler._looking, scheduler._updating):
+                    if task is not None:
+                        await task
+        assert nights == [restart] and len(looks) == 1 and checks == [restart]
+        missed: list[tuple[object, object]] = [
+            (entry["job"], entry["missed"]) for entry in logs if entry["event"] == "daily_job_missed"
+        ]
+        assert sorted(missed) == [("plugin_scout", 2), ("program_update", 2), ("repair_look", 2)]
+    finally:
+        await asyncio.to_thread(state_path().unlink, True)
 
 
 class _ChatBusy(_Starts):
@@ -1910,7 +2032,7 @@ async def test_the_programs_are_checked_at_their_time_and_installed_only_while_d
     assert plain._updating is None and checks == []
     scheduler: Scheduler = Scheduler(runtime, _Starts(runtime), scout=True)
     day: datetime = datetime(2026, 10, 26, tzinfo=runtime.schedule_zone)
-    scheduler._updates_from = day.replace(hour=1).timestamp()
+    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", day.replace(hour=1).timestamp())
     await scheduler._update_programs_if_due(day.replace(hour=4, minute=29).timestamp())
     assert checks == []
     after: float = day.replace(hour=4, minute=31).timestamp()

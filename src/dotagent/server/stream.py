@@ -9,8 +9,9 @@ import base64
 import json
 import time
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Container, Iterable, Mapping
 from contextlib import aclosing
+from functools import partial
 from types import TracebackType
 from weakref import ReferenceType, ref
 
@@ -28,7 +29,14 @@ from dotagent.core.errors import PhoneError
 from dotagent.core.images import EncodedImage, encode_image
 from dotagent.core.logs import get_logger
 from dotagent.drafts.service import DRAFT_CREATED_EVENT, DRAFT_DECIDED_EVENT
-from dotagent.events import LOOP_STATE_EVENT, SNAPSHOT_EVENT, SNAPSHOT_FAILED_EVENT, EventBus, joins_family
+from dotagent.events import (
+    LOOP_STATE_EVENT,
+    SNAPSHOT_EVENT,
+    SNAPSHOT_FAILED_EVENT,
+    EventBus,
+    Subscription,
+    joins_family,
+)
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.phone.desk import PhoneDesk
 from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_STOPPED_EVENT
@@ -138,6 +146,30 @@ def encode_frame(frame: Frame) -> bytes:
     return f"event: {FRAME_EVENT}\ndata: {data}\n\n".encode()
 
 
+def _screencast_going(ctx: ServerContext, run_id: str) -> bool:
+    """Whether ``run_id`` is active in this daemon and the daemon is not stopping."""
+    return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
+
+
+def _held_phone(phone: PhoneDesk | None, run_id: str) -> PhoneDesk | None:
+    """``phone`` while ``run_id`` holds it, else ``None``."""
+    return phone if phone is not None and phone.handover.holder(run_id) is not None else None
+
+
+def _phone_chunk_showing(chunk: bytes, *, showing: bool) -> bool:
+    """Whether a cast frame is showing after ``phone_frames`` yields ``chunk``."""
+    return showing or chunk != KEEPALIVE
+
+
+def _browser_cast_chunk(frame: Frame | None, *, has_tab: bool, showing: bool) -> tuple[bytes, bool]:
+    """The event chunk for one browser screencast tick and whether a frame is now showing."""
+    if not has_tab:
+        return (CAST_IDLE if showing else KEEPALIVE), False
+    if frame is None:
+        return KEEPALIVE, showing
+    return encode_frame(frame), True
+
+
 async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[bytes]:
     """The frames of the run's browser tab while the run is active and the client reads them; nothing is cast while
     nobody reads. Ends when the run is over or the daemon starts to stop. The browser is the daemon's, the one the run
@@ -147,34 +179,25 @@ async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[by
     without ending the stream: a page opened later can send frames on the same connection."""
     run: RunRecord = await ctx.runtime.store.get_run(run_id)
     phone: PhoneDesk | None = ctx.runtime.phone
-
-    def going() -> bool:
-        return not ctx.stopping.is_set() and run_id in ctx.manager.active_run_ids()
-
-    def holds_phone() -> bool:
-        return phone is not None and phone.handover.holder(run_id) is not None
-
     showing: bool = False
-    while going():
-        if phone is not None and holds_phone():
-            async for chunk in phone_frames(phone, run_id, going):
-                showing = showing or chunk != KEEPALIVE
+    while _screencast_going(ctx, run_id):
+        if (held := _held_phone(phone, run_id)) is not None:
+            async for chunk in phone_frames(held, run_id, partial(_screencast_going, ctx, run_id)):
+                showing = _phone_chunk_showing(chunk, showing=showing)
                 yield chunk
             continue
         async with aclosing(ctx.runtime.browser.screencast(run.thread_id)) as frames:
             async for frame in frames:
-                if not going():
+                if not _screencast_going(ctx, run_id):
                     return
-                if frame is None and holds_phone():
+                if frame is None and _held_phone(phone, run_id) is not None:
                     break
-                if not ctx.runtime.browser.has_cast_tab(run.thread_id):
-                    yield CAST_IDLE if showing else KEEPALIVE
-                    showing = False
-                elif frame is None:
-                    yield KEEPALIVE
-                else:
-                    showing = True
-                    yield encode_frame(frame)
+                chunk, showing = _browser_cast_chunk(
+                    frame,
+                    has_tab=ctx.runtime.browser.has_cast_tab(run.thread_id),
+                    showing=showing,
+                )
+                yield chunk
             else:
                 return
 
@@ -329,6 +352,117 @@ def event_stream(body: AsyncIterator[bytes]) -> StreamingResponse:
     return StreamingResponse(_opened(body), media_type=SSE_TYPE, headers=SSE_HEADERS)
 
 
+def _is_run_end(event: EventRecord, run_id: str) -> bool:
+    """Whether ``event`` marks the end of ``run_id`` itself rather than of a run it delegated to."""
+    return event.kind == _FINISHED and event.run_id == run_id
+
+
+def _replay_events(
+    read: Iterable[EventRecord],
+    sent: Container[int],
+    run_id: str,
+    *,
+    upto_end: bool,
+) -> tuple[list[EventRecord], bool]:
+    """Unseen stored events in id order (up to ``run_id``'s first finish when ``upto_end`` is set), and whether
+    ``run_id``'s finish is among them."""
+    fresh: list[EventRecord] = sorted((event for event in read if event.id not in sent), key=lambda event: event.id)
+    for at, event in enumerate(fresh):
+        if _is_run_end(event, run_id):
+            return (fresh[: at + 1] if upto_end else fresh), True
+    return fresh, False
+
+
+def _read_timeout(now: float, *, written: float, owed: bool) -> float:
+    """Seconds until the next flush keepalive (when ``owed``) or idle keepalive, clamped to zero."""
+    due: float = (FLUSH_S if owed else _KEEPALIVE_S) - (now - written)
+    return max(0.0, due)
+
+
+def _run_is_going(ctx: ServerContext, run_id: str) -> bool:
+    """Whether ``run_id`` is still active in this daemon or relayed from another ``dotx`` process."""
+    return run_id in ctx.manager.active_run_ids() or run_id in ctx.manager.elsewhere_run_ids()
+
+
+async def _stored_frames(
+    store: Store,
+    family: set[str],
+    sent: SentEvents,
+    run_id: str,
+    after: int,
+    *,
+    upto_end: bool,
+) -> tuple[bytes, bool]:
+    """The frames of the stored events that have not gone out yet (with ``upto_end``, those up to the run's end), in
+    one piece, and whether the end is among them. One piece, not a write for each: WebKit (Safari, the iPhone, Dot.app)
+    took the first frames of such a burst of writes and then handed the page nothing more until the next keepalive, 15 s
+    on, so that a chat at work opened without its steps on about every other try (item 716)."""
+    await _widen(store, family)
+    # Each run is read from the newest event sent of its own; one that joined only now (its start was one of the
+    # events lost) has none, and is read from where the page asked, as its events may be older than any.
+    read: list[EventRecord] = await stored_events(store, family, after, sent.newest)
+    told, ended = _replay_events(read, sent, run_id, upto_end=upto_end)
+    for event in told:
+        sent.add(event)
+    return b"".join(encode_event(event) for event in told), ended
+
+
+def _live_event_frame(event: EventRecord, family: set[str], sent: SentEvents) -> bytes | None:
+    """The frame of an event from the subscription, or ``None`` for one that is not for this client."""
+    if event.kind in UNREAD_BY_PAGES:
+        return None
+    if event.run_id not in family:
+        if not joins_family(family, event):
+            return None
+        family.add(event.run_id)
+    if event.id > 0:
+        if event.id in sent:
+            return None
+        sent.add(event)
+    return encode_event(event)
+
+
+def _batch_frames(
+    batch: Iterable[EventRecord],
+    run_id: str,
+    family: set[str],
+    sent: SentEvents,
+    prefix: bytes = b"",
+) -> tuple[bytes, bool]:
+    """Encode ``batch`` in the order heard after ``prefix``, stopping at ``run_id``'s finish."""
+    pieces: list[bytes] = [prefix] if prefix else []
+    finished: bool = False
+    for event in batch:
+        pending: bytes | None = _live_event_frame(event, family, sent)
+        if pending is not None:
+            pieces.append(pending)
+        if _is_run_end(event, run_id):
+            finished = True
+            break
+    return b"".join(pieces), finished
+
+
+async def _next_batch_frames(
+    store: Store,
+    feed: Subscription,
+    incoming: EventRecord,
+    run_id: str,
+    after: int,
+    family: set[str],
+    sent: SentEvents,
+    dropped: int,
+) -> tuple[bytes, int, bool]:
+    """Write ``incoming`` and whatever is waiting with it in one piece, catching up from ``store`` first when the
+    subscription dropped events (item 2197)."""
+    batch: list[EventRecord] = [incoming, *feed.waiting()]
+    replayed: bytes = b""
+    if feed.dropped != dropped:
+        dropped = feed.dropped
+        replayed, _ = await _stored_frames(store, family, sent, run_id, after, upto_end=False)
+    chunk, finished = _batch_frames(batch, run_id, family, sent, replayed)
+    return chunk, dropped, finished
+
+
 async def follow_run(ctx: ServerContext, run_id: str, after: int, stored_only: bool = False) -> AsyncIterator[bytes]:
     """The events of ``run_id`` and of the runs it delegated to: the stored ones after ``after``, then live ones, those
     of a run a ``dotx`` command drives as the daemon relays them (``RunManager.relay_elsewhere``).
@@ -342,43 +476,7 @@ async def follow_run(ctx: ServerContext, run_id: str, after: int, stored_only: b
     family: set[str] = {run_id}
     sent: SentEvents = SentEvents()
     async with ctx.runtime.bus.subscribe_family(family) as feed, EventReader(feed.queue, ctx.stopping) as reader:
-
-        async def stored(upto_end: bool) -> tuple[bytes, bool]:
-            """The frames of the stored events that have not gone out yet (with ``upto_end``, those up to the run's
-            end), in one piece, and whether the end is among them. One piece, not a write for each: WebKit (Safari, the
-            iPhone, Dot.app) took the first frames of such a burst of writes and then handed the page nothing more
-            until the next keepalive, 15 s on, so that a chat at work opened without its steps on about every other
-            try (item 716)."""
-            await _widen(store, family)
-            # Each run is read from the newest event sent of its own; one that joined only now (its start was one of
-            # the events lost) has none, and is read from where the page asked, as its events may be older than any.
-            read: list[EventRecord] = await stored_events(store, family, after, sent.newest)
-            fresh: list[EventRecord] = sorted(
-                (event for event in read if event.id not in sent), key=lambda event: event.id
-            )
-            ends: list[int] = [
-                at for at, event in enumerate(fresh) if event.kind == _FINISHED and event.run_id == run_id
-            ]
-            told: list[EventRecord] = fresh[: ends[0] + 1] if ends and upto_end else fresh
-            for event in told:
-                sent.add(event)
-            return b"".join(encode_event(event) for event in told), bool(ends)
-
-        def live(event: EventRecord) -> bytes | None:
-            """The frame of an event from the subscription, or ``None`` for one that is not for this client."""
-            if event.kind in UNREAD_BY_PAGES:
-                return None
-            if event.run_id not in family:
-                if not joins_family(family, event):
-                    return None
-                family.add(event.run_id)
-            if event.id > 0:
-                if event.id in sent:
-                    return None
-                sent.add(event)
-            return encode_event(event)
-
-        frames, ended = await stored(True)
+        frames, ended = await _stored_frames(store, family, sent, run_id, after, upto_end=True)
         if frames:
             yield frames
         if ended or stored_only:
@@ -386,43 +484,34 @@ async def follow_run(ctx: ServerContext, run_id: str, after: int, stored_only: b
         dropped: int = 0
         owed: bool = False
         written: float = time.monotonic()
-        while True:
-            if run_id not in ctx.manager.active_run_ids() and run_id not in ctx.manager.elsewhere_run_ids():
-                # The run is over; whatever it stored since is still in the database.
-                frames, _ = await stored(False)
-                if frames:
-                    yield frames
-                return
-            due: float = (FLUSH_S if owed else _KEEPALIVE_S) - (time.monotonic() - written)
-            incoming: EventRecord | None = await reader.next_event(max(0.0, due))
+        while _run_is_going(ctx, run_id):
+            timeout_s: float = _read_timeout(time.monotonic(), written=written, owed=owed)
+            incoming: EventRecord | None = await reader.next_event(timeout_s)
             if incoming is None:
                 if ctx.stopping.is_set():
                     return
-                owed = False
-                written = time.monotonic()
+                owed, written = False, time.monotonic()
                 yield KEEPALIVE
                 continue
-            # What came with it is written with it, in one piece and in the order heard (item 2197).
-            batch: list[EventRecord] = [incoming, *feed.waiting()]
-            pieces: list[bytes] = []
-            if feed.dropped != dropped:
-                dropped = feed.dropped
-                frames, _ = await stored(False)
-                if frames:
-                    pieces.append(frames)
-            finished: bool = False
-            for event in batch:
-                pending: bytes | None = live(event)
-                if pending is not None:
-                    pieces.append(pending)
-                if event.kind == _FINISHED and event.run_id == run_id:
-                    finished = True
-                    break
-            if pieces:
+            chunk, dropped, finished = await _next_batch_frames(
+                store,
+                feed,
+                incoming,
+                run_id,
+                after,
+                family,
+                sent,
+                dropped,
+            )
+            if chunk:
                 owed, written = True, time.monotonic()
-                yield b"".join(pieces)
+                yield chunk
             if finished:
                 return
+        # The run is over; whatever it stored since is still in the database.
+        frames, _ = await _stored_frames(store, family, sent, run_id, after, upto_end=False)
+        if frames:
+            yield frames
 
 
 async def follow_lifecycle(bus: EventBus, stopping: asyncio.Event) -> AsyncIterator[bytes]:

@@ -19,46 +19,16 @@
       "statements": 1
     },
     {
-      "file": "src/dotagent/cli.py",
-      "name": "build_parser",
-      "lines": 658,
-      "statements": 287
-    },
-    {
-      "file": "src/dotagent/server/routes_runs.py",
-      "name": "runs_router",
-      "lines": 613,
-      "statements": 4
-    },
-    {
-      "file": "src/dotagent/server/routes_system.py",
-      "name": "system_router",
-      "lines": 573,
-      "statements": 6
-    },
-    {
-      "file": "src/dotagent/server/routes_mcp.py",
-      "name": "mcp_router",
-      "lines": 555,
-      "statements": 7
-    },
-    {
       "file": "src/dotagent/server/routes_agents.py",
       "name": "agents_router",
-      "lines": 536,
-      "statements": 5
-    },
-    {
-      "file": "src/dotagent/server/routes_browser.py",
-      "name": "browser_router",
-      "lines": 211,
-      "statements": 6
+      "lines": 194,
+      "statements": 4
     },
     {
       "file": "src/dotagent/claude_code/run.py",
       "name": "run_in_claude_code",
-      "lines": 285,
-      "statements": 117
+      "lines": 205,
+      "statements": 69
     },
     {
       "file": "src/dotagent/agent/manager.py",
@@ -67,88 +37,16 @@
       "statements": 74
     },
     {
-      "file": "src/dotagent/server/daemon.py",
-      "name": "run_daemon",
-      "lines": 273,
-      "statements": 127
-    },
-    {
-      "file": "src/dotagent/server/routes_phone.py",
-      "name": "phone_router",
-      "lines": 253,
-      "statements": 5
-    },
-    {
-      "file": "src/dotagent/server/routes_data.py",
-      "name": "schedules_router",
-      "lines": 203,
-      "statements": 5
-    },
-    {
-      "file": "src/dotagent/agent/manager.py",
-      "name": "RunManager._drive",
-      "lines": 189,
-      "statements": 90
-    },
-    {
-      "file": "src/dotagent/server/routes_queue.py",
-      "name": "queue_router",
-      "lines": 189,
-      "statements": 3
-    },
-    {
-      "file": "src/dotagent/server/routes_data.py",
-      "name": "memories_router",
-      "lines": 185,
-      "statements": 3
-    },
-    {
-      "file": "src/dotagent/desktop/session.py",
-      "name": "DesktopSession._run_steps",
-      "lines": 184,
-      "statements": 89
-    },
-    {
       "file": "src/dotagent/evals/perf/browser_tasks.py",
       "name": "_new_tasks",
       "lines": 177,
       "statements": 4
     },
     {
-      "file": "src/dotagent/server/routes_websearch.py",
-      "name": "websearch_router",
-      "lines": 173,
-      "statements": 3
-    },
-    {
-      "file": "src/dotagent/browser/driver.py",
-      "name": "run_step",
-      "lines": 158,
-      "statements": 91
-    },
-    {
-      "file": "src/dotagent/agent/executor.py",
-      "name": "_run_checked",
-      "lines": 157,
-      "statements": 88
-    },
-    {
       "file": "src/dotagent/store/db.py",
       "name": "Store.create_run",
-      "lines": 153,
+      "lines": 152,
       "statements": 17
-    },
-    {
-      "file": "src/dotagent/policy/shell.py",
-      "name": "_assess_command_body",
-      "lines": 134,
-      "statements": 102
-    },
-    {
-      "file": "src/dotagent/policy/shell.py",
-      "name": "_read",
-      "lines": 128,
-      "statements": 104
     }
   ],
   "javascript": [
