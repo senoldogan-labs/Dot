@@ -1,5 +1,6 @@
 import DotEngine
 import SwiftUI
+import UIKit
 
 // The N0 screens wired to the engine (wave N1-client, plan §14): the chat list, one chat's transcript, the helpers and
 // background sheets, pairing. The chat itself is `ChatScreen.swift` (wave N2).
@@ -495,6 +496,20 @@ struct ChatListView: View {
         }
     }
 
+    /// Copy link (item 3450), where the web's menu puts it: the same link the web makes, on the pasteboard. No
+    /// paired Mac (a fixture) or no run a link may carry, no item.
+    @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
+        if let host: DaemonHost = model.host, let link: String = PhoneRunLink.webLink(origin: host.origin, run: row.summary.latestRunId) {
+            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), systemImage: "link") {
+                UIPasteboard.general.string = link
+                toast = ToastMessage(
+                    id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
+                    systemImage: "checkmark.circle", actionTitle: nil)
+            }
+            .accessibilityIdentifier("chats.copyLink")
+        }
+    }
+
     /// A row, with its check in select mode (a tap checks it there and opens nothing).
     @ViewBuilder private func selectableRow(_ row: ThreadRow) -> some View {
         if selecting {
@@ -557,6 +572,7 @@ struct ChatListView: View {
                                     newTitle = row.summary.title
                                     renaming = row
                                 }
+                                copyLink(row)
                                 Button(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") {
                                     model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
                                 }

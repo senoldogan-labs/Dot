@@ -5434,6 +5434,17 @@
         }
       }
     },
+    "Copy link": {
+      "comment": "Chat menu: copies the link that opens this chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantıyı kopyala"
+          }
+        }
+      }
+    },
     "Copy path": {
       "comment": "File preview menu: copies the file's path on the Mac",
       "localizations": {
@@ -11195,6 +11206,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld. satırdan itibaren"
+          }
+        }
+      }
+    },
+    "Link copied": {
+      "comment": "Toast: the chat's link is on the pasteboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantı kopyalandı"
           }
         }
       }

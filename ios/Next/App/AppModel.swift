@@ -134,6 +134,11 @@ final class AppModel {
     var phoneQuestion: PhoneAsked?
     @ObservationIgnored private var push: PhonePush?
     var requestedRun: String?
+    /// Whether `requestedRun` came from a link (item 3450): a link that cannot open lands on Home, where a push's
+    /// failure leaves the screen the owner is on.
+    var requestedRunIsLink: Bool = false
+    /// A chat link for another Mac (item 3450), waiting for Home to land and say it in the existing failure words.
+    var linkFailure: SettingsFailure?
     /// Which chats the home lists (item 2731): all, or the unread ones that the count beside a chat's back button opens.
     var homeFilter: HomeFilter = .all
     @ObservationIgnored private(set) var visiblePushThread: String?
@@ -596,11 +601,20 @@ final class AppModel {
         Task { await forget() }
     }
 
-    /// A run link opens its chat. A pair link waits for the owner's tap.
+    /// A chat link opens its chat on the paired Mac (item 3450): this app's own run link and the web's
+    /// `https://<Mac>/#/runs/<id>` alike. Another Mac's link lands on Home with the failure words. A pair link
+    /// waits for the owner's tap.
     func open(url: URL) {
-        if let run = PhoneRunLink.run(inURL: url) {
+        switch PhoneRunLink.route(url: url, pairedHost: host?.name) {
+        case .open(let run):
+            requestedRunIsLink = true
             requestedRun = run
             return
+        case .anotherMac:
+            linkFailure = .notYourDot
+            return
+        case .notALink:
+            break
         }
         guard let start: PairingStart = pairingStart(url.absoluteString) else {
             logger.warning("an unknown link was ignored scheme=\(url.scheme ?? "", privacy: .public) host=\(url.host() ?? "", privacy: .public)")
@@ -659,6 +673,8 @@ final class AppModel {
         push?.disconnect()
         clearGallery()
         requestedRun = nil
+        requestedRunIsLink = false
+        linkFailure = nil
         visiblePushThread = nil
         watching?.cancel()
         watching = nil
