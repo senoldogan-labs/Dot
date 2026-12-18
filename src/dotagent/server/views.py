@@ -2042,6 +2042,25 @@ class RestartWhenIdleView(FrozenModel):
     message: str
 
 
+class ServiceStatusView(FrozenModel):
+    """The narrow service status the phone reads (item 3377): names and states only, no path, environment or
+    command line. ``state`` is the launchd job's state, ``not loaded``, or ``unknown`` with ``reason`` when
+    launchd cannot be asked (the fields launchd would have answered are then ``None``)."""
+
+    state: str
+    installed: bool | None
+    running_as_service: bool
+    job_label: str
+    job_loaded: bool | None
+    last_exit: str | None
+    watchdog_label: str
+    watchdog_loaded: bool | None
+    watchdog_state: str | None
+    restart_waiting: bool | None
+    restart_state: str | None
+    reason: str | None
+
+
 class FailsafeView(FrozenModel):
     engaged: bool
     cancelled_runs: list[str]
