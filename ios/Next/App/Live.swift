@@ -114,7 +114,7 @@ func failureWords(_ failure: OutboxItem.Failure) -> String {
         String(localized: "Not sent: \(detail)", comment: "Under an owner's message the Mac refused; the argument is the Mac's own words")
     case .refused: String(localized: "Not sent: the Mac refused it", comment: "Under an owner's message the Mac refused without a reason")
     case .runEnded: String(localized: "Not sent: the task had ended", comment: "Under a message meant for a run that ended before it arrived")
-    case .tooOld: String(localized: "Not sent: it waited more than a day", comment: "Under an owner's message too old to send again safely")
+    case .tooOld: String(localized: "Delivery is uncertain. Check your chat before sending again.", comment: "Under an older message whose first send may have reached the Mac")
     case .unreadable: String(localized: "Not sent: the Mac's answer could not be read", comment: "Under an owner's message whose answer was unreadable")
     case .attachmentMissing: String(localized: "Not sent: an attachment could not be read on this phone", comment: "Under a message whose attachment is gone")
     case .uploadCancelled: String(localized: "Upload cancelled", comment: "Under a message after the owner stops its attachment upload")
@@ -133,6 +133,33 @@ func helperState(_ status: String) -> HelperState {
 }
 
 // MARK: The chat list
+
+/// A share for a new chat has no server chat to open if its first answer was lost.
+struct PendingChatRow: View {
+    let pending: PendingMessage
+    let retry: (String) -> Void
+    let dismiss: (String) async -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
+            Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                .accessibilityIdentifier("owner.delivery")
+            if pending.delivery == .rejected(.tooOld) {
+                Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { retry(pending.key) }
+                    .textRole(.label)
+                    .accessibilityIdentifier("owner.retry.\(pending.key)")
+                Menu(String(localized: "Dismiss", comment: "Outbox: opens the option to discard an uncertain local message")) {
+                    Button(String(localized: "Discard", comment: "Outbox: discards only this local copy"), role: .destructive) { Task { await dismiss(pending.key) } }
+                        .accessibilityIdentifier("owner.discard.\(pending.key)")
+                }
+                .accessibilityIdentifier("owner.dismiss.\(pending.key)")
+            }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .contain)
+    }
+}
 
 /// Which chats a list shows: all of them, or one bot's (Dot's own, `agent` nil, or an agent's), as a bot's profile will
 /// (PLAN §27).
@@ -327,11 +354,8 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.link")
             }
             ForEach(model.pendingChats) { pending in
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
-                    Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
-                }
-                .listRowBackground(Tone.ground)
+                PendingChatRow(pending: pending, retry: model.retry, dismiss: model.release)
+                    .listRowBackground(Tone.ground)
             }
             let grouped: ChatListSections = chatListSections(rows)
             section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned)
