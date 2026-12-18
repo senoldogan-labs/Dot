@@ -1,6 +1,7 @@
 #if DEBUG
     import DotEngine
     import Foundation
+    import os
 
     /// Settings' fixtures (debug builds only): a daemon served from memory through a `URLProtocol`, so the pages read
     /// it with the real `DaemonAPI` and the real decoding (the contract's JSON), for the screenshot harness and the UI
@@ -218,6 +219,8 @@
             return data
         }
 
+        private static let fullDoctorFinished = OSAllocatedUnfairLock(initialState: false)
+
         private func answer(method: String, path: String, behaviour: FixtureBehaviour) -> (Int, String) {
             if path == "/api/health" { return (200, #"{"ok":true,"version":"0.2.0","notifications":"ok","awake":"holding"}"#) }
             if path == "/api/proof" {
@@ -398,6 +401,13 @@
                 return (200, #"{"name":"dotx.log","lines":["Dot is ready","A routine finished"]}"#)
             case ("GET", "/api/browser"):
                 return (200, #"{"mode":"own","enabled":true,"connected":true,"signing_in":false,"raise_window":false,"remote_input":false,"debug_port":0,"profile":"default","profiles":[{"name":"default","kind":"default"},{"name":"work","kind":"added"}],"look":{"fit_window":true,"viewport_width":1280,"viewport_height":720,"appearance":"system","zoom":100}}"#)
+            case ("POST", "/api/doctor/full"), ("GET", "/api/doctor/full"):
+                return Self.fullDoctorFinished.withLock { finished in
+                    if method == "POST" { finished = true }
+                    return (200, finished
+                        ? #"{"state":"done","ran_at":22,"started_at":20,"checks":[{"name":"Browser","ok":true,"required":true,"detail":"A fresh browser started."}],"problem":null}"#
+                        : #"{"state":"never","ran_at":null,"started_at":null,"checks":[],"problem":null}"#)
+                }
             case ("GET", "/api/diagnostics/programs"):
                 return (
                     200,

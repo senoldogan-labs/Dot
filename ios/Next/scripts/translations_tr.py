@@ -2935,6 +2935,14 @@ TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
 TR["Disconnect this iPhone? Pair again with a new code. To revoke its access, remove it on your Mac."] = "Bu iPhone’un bağlantısı kesilsin mi? Yeni bir kodla tekrar eşleştirin. Erişimini iptal etmek için Mac’inizde kaldırın."
 
+TR["Run full check"] = "Kapsamlı denetimi çalıştır"
+TR["Checking your Mac…"] = "Mac’iniz denetleniyor…"
+TR["A full check was already running."] = "Kapsamlı bir denetim zaten çalışıyordu."
+TR["The request was not confirmed. No second check was started."] = "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
+TR["Last completed check: %@"] = "Son tamamlanan denetim: %@"
+TR["No full check since Dot started."] = "Dot başladığından beri kapsamlı denetim yapılmadı."
+TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
+
 TR["Unknown"] = "Bilinmiyor"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."

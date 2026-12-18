@@ -117,6 +117,7 @@ what Dot uses, read only; Speed's **Day by day** (item 2305) shows each day's nu
 does (`GET /api/diagnostics/daily`): a section a group, a row a number with today's value, its change since yesterday
 and a bar a day.
 **Health and version** shows the Mac's **Health checks** and offers **Restart Dot** when Dot runs as a Mac service. The app asks you to confirm and shows its connection status while Dot starts again.
+In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
 **Maintenance › Diagnostics** shows Dot's processes, disk use,

@@ -57,6 +57,7 @@ final class FakeDaemon: @unchecked Sendable {
     /// `/new` or the fast model's `0` does; `false` (the start) keeps them in the chat they were sent to.
     private var messagesStartApart: Bool = false
     private(set) var acceptedTexts: [String] = []
+    private var doctorRan = false
     private var uploads: Int = 0
     private var decided: [String: String] = [:]
     private var voiceBytes: [String: Int] = [:]
@@ -437,6 +438,21 @@ final class FakeDaemon: @unchecked Sendable {
         if method == "GET", Self.match(parts, ["api", "proof"]) != nil {
             let proof: String = expectedProof(key: provedKey, nonce: query["nonce"] ?? "")
             return Reply(status: 200, body: Data("{\"proof\":\"\(proof)\"}".utf8), stream: false, lost: false)
+        }
+        if path == "/api/doctor/full", method == "GET" || method == "POST" {
+            return lock.withLock {
+                if method == "POST" {
+                    doctorRan = true
+                    if lostAnswers > 0 {
+                        lostAnswers -= 1
+                        return Reply(status: 0, body: Data(), stream: false, lost: true)
+                    }
+                }
+                let json = doctorRan
+                    ? #"{"state":"done","ran_at":22,"started_at":20,"checks":[{"name":"Browser","ok":true,"required":true,"detail":"A fresh browser started."}],"problem":null}"#
+                    : #"{"state":"never","ran_at":null,"started_at":null,"checks":[],"problem":null}"#
+                return Reply(status: 200, body: Data(json.utf8), stream: false, lost: false)
+            }
         }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "status"]) {
             _ = found
