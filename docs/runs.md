@@ -318,16 +318,16 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `scaffold = "measured"` a model is weak when at least `profile_min_calls` tool calls of its newest 30 finished runs
   were measured and at least `weak_refusal_share` of them were refused before they ran (an unknown tool, or arguments
   that were not valid JSON or did not fit the tool). `scaffold = "fixed"`, the default, keeps every model standard.
-  Every model, after three acting steps in a row whose `browser_act`, `safari_act` or `desktop_act` calls carried one step each on
+  Every model, after three acting steps in a row whose `browser_act` or `desktop_act` calls carried one step each on
   the same page or application, is told once to batch the steps it can predict into one call (each call costs a model
   round trip; `dotx stats` counts the single-step share), and the timeline shows the note; `steer_single_actions =
-  false` in `[agent]` turns it off. Every tool result records its channel (a command, an API, the web, the browser and
-  the Safari tools, the desktop, or the run's own tools), and `dotx stats` shows the calls per channel and the share of the acting calls that
+  false` in `[agent]` turns it off. Every tool result records its channel (a command, an API, the web, the browser, the
+  desktop, or the run's own tools), and `dotx stats` shows the calls per channel and the share of the acting calls that
   went through a GUI: the prompt sends the agent to a command or an API first, the browser second, the desktop last.
   The side panel shows under Set up why a model is weak, and each reminder (item 365).
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
-  the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `safari`, `schedule`,
+  the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `schedule`,
   `terminal`, `drafts`, `mcp_resources`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
@@ -1107,7 +1107,7 @@ message that reaches the run too late to be read get none.
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |
-| Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write`, and the pages of the owner's own Safari: `safari_open`, `safari_read`, `safari_act` (item 1959, [Browser and computer use](browser-and-computer-use.md#the-owners-own-safari)) |
+| Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write` |
 | Phone           | off (item 3331): `[phone]` is ignored, so a run is offered none of the WebDriverAgent tools (`phone_status`, `phone_snapshot`, `phone_screenshot`, `phone_act`) ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |

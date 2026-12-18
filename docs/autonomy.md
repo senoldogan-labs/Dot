@@ -65,8 +65,8 @@ strictest first (item 398). The composer's Options menu lists them with their ic
   record of what it did, written without asking and without holding the run up. The result the run reads is the
   tool's own. A yolo run types
   the password or one-time code it has — one you gave it, or one it read from the mail that carried it — into the
-  browser or the desktop itself, and into a terminal program that asks for one; a card field of a page, in Chrome or in
-  Safari, is a payment's step, and is handed to you as a payment is, in every mode (item 2140). The desktop has no card
+  browser or the desktop itself, and into a terminal program that asks for one; a card field of a page is a payment's
+  step, and is handed to you as a payment is, in every mode (item 2140). The desktop has no card
   field of its own: there a payment is the control whose label asks to pay. Only the desktop tools stay
   away from password managers and Keychain Access in every mode. The rest is the price of the mode: a run that has read
   a hostile page can change or delete files and run commands without asking you. Two things hold for a yolo run that has

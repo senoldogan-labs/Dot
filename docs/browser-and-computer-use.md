@@ -634,8 +634,8 @@ Both modes share what follows.
   own clock: its `tool_result` says how long its tool ran (`ran_s`) and the log says `tool_overran` when that is five
   seconds past the limit (item 1406: a `browser_requests` call had run 102 s on a limit of 45).
 - WebDriverAgent on your iPhone is never reached by the browser or the web tools (item 2343): ports 8100 and 9100
-  are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, Safari's pages,
-  `web_fetch` (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. The WebDriverAgent
+  are refused at every host, for a page Dot's Chrome opens, a resource or a fetch a page makes, `web_fetch`
+  (whatever `[web] allow_private_hosts` says), a video's address and a scan's target. The WebDriverAgent
   phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331).
   With `[browser]
   debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
@@ -730,56 +730,6 @@ Both modes share what follows.
   and its sign-in window no longer take over your Chrome: a click on your Chrome's Dock icon opens your Chrome as
   it always did. Closing is also Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
   daemon stopping), the sign-in window being the one exception, as it is yours to quit.
-
-## The owner's own Safari
-
-**Experimental (Deneysel).** See [Maturity](maturity.md).
-
-Dot's Chrome is a profile of its own. When the work needs your own Safari, where you are signed in and Safari's
-AutoFill holds your passwords, three tools drive its pages the way the browser tools drive Chrome's (item 1959):
-`safari_open` (an address in a tab of its own: a new tab the first time, then that tab again while it still shows
-what Dot last saw there; a tab of yours is never loaded over), `safari_read` (the page's controls, each with a ref `s12`,
-and its visible text; a `query` keeps only what mentions it) and `safari_act` (a batch of `click`, `fill`, `select`,
-`check`, `uncheck`, `press` and `scroll_into_view` steps on those refs, with `expect_text` on the step whose result
-matters). They are a tool group of their own, `safari`, apart from `desktop` (item 2841): a task in Safari turns on only
-these three and carries none of the Mac's schemas, and a task on the Mac carries none of Safari's. They exist where the
-desktop tools do.
-
-- They run inside the page, through Safari's `do JavaScript`: no pointer, no keyboard and no window brought forward,
-  so they go at once while you work at the Mac. A chat keeps the tab it started in (the tab `safari_open` opened,
-  or, for a chat that starts with `safari_read`, the front tab of Safari's front window), and a step goes there only
-  while the tab still shows the page it was read on; a tab you moved to another page, or closed, makes the run read
-  again instead of acting on refs of another page. An element
-  keeps its ref while it stays on the page, and a step whose element no longer shows the name it was read with is
-  refused before anything is done. A batch starts steps for 75 s at most; the steps left then are skipped and
-  reported, so a call never runs past its time with steps sent and none told; an error after a step went out (a
-  page Dot may not read, a closed tab) stops the batch with its report kept.
-- A page the browser tools may not open is not read nor acted on in Safari either: Dot's own interface (you may be
-  signed in to it in Safari, and a run there could answer its own questions), a host of `[browser] blocked_hosts`, and
-  one outside `allowed_hosts` when you set it. The tab's address is judged before any script is sent to it, and a
-  document's own address again before what it says is used.
-- What they reach: the page and the frames of its own site, and open shadow roots. A frame of another site, Safari's
-  own windows (its AutoFill list, the sheet that asks for your Mac's password, a download prompt) and a check that
-  wants a real key or click stay with `desktop_act` on Safari's window, whose results then say so.
-- A batch is judged as `browser_act`'s is, by the same function on the elements of the chat's latest read: the same
-  flags (a payment, a message sent, a public post, a credential), one payment and one paced public action a call, the
-  typed judge on a click whose label no pattern knows, and the payment's amount from its labels and the page's total.
-  `tests/unit/test_freedom_contract.py` has their rows: in yolo and free mode a press of Pay now asks you, in every run,
-  as it does in Chrome, and nothing else does (item 2140). A field the page marks secret (a password, a one-time code)
-  takes text in a yolo or free run with the step's flag on the record, a card number is handed to you as a payment is, and in any other mode only text
-  you wrote in the run; its value is shown to the run by its length alone, in every mode, since Safari's AutoFill puts
-  your own passwords there. Dot's vault is not filled into Safari; Safari's AutoFill is yours, through its own windows. The
-  page answers through a script that runs in its own world, so a page can misname its elements to it as it can to
-  Chrome's snapshot through its labels.
-- Two settings are yours to turn on once, and Dot never turns them on: macOS's Automation permission for Dot to send
-  Apple events to Safari (System Settings › Privacy & Security › Automation), and Safari's "Allow JavaScript from Apple
-  Events" (Safari › Settings… › Advanced › "Show features for web developers", then Settings… › Developer). While one
-  is off, the first call says which and where, and the run tells you in one line and goes on with the desktop tools or
-  Dot's Chrome.
-- Why not Safari's WebDriver (`safaridriver`): it drives a separate automation window that shares none of your
-  cookies, sign-ins or AutoFill, holds one session at a time and stops when you touch that window; its own setting
-  ("Allow remote automation") is off on a Mac by default, and asking for a session while it is off still starts Safari
-  (2.8 s, measured on 2026-11-26). Your session is the reason to use Safari at all.
 
 ## Teaching a task
 
@@ -942,9 +892,7 @@ Launch Services may resolve to the other copy; an `activate` step brings forward
 remote debugging is the owner's: a desktop step on chrome://inspect's switch or on the Allow Chrome asks is refused in
 every mode but `yolo` (item 433).
 - Work inside a web page goes through the browser tools, which act in the run's own tab whatever other Chromes run;
-  the desktop tools are for what lies outside the page: a native dialog, a file picker, an extension's window. A page
-  of the owner's own Safari goes through the Safari tools ([above](#the-owners-own-safari)); a snapshot, an opened
-  application or a batch whose application is Safari says so on its first line (item 1960). A script
+  the desktop tools are for what lies outside the page: a native dialog, a file picker, an extension's window. A script
   sent to Chrome with AppleScript reaches whichever Chrome window macOS picks; `browser_eval` runs in the run's tab.
 - `desktop_snapshot` lists an application's window as elements with a role, a name, a value, a state, a position and a
   ref (`a12`). A second view lists only what changed; `query` finds elements anywhere in the application and
@@ -1128,7 +1076,7 @@ every mode but `yolo` (item 433).
   for the window to settle and the read of it) has 20 s of its own (item 2220); past them the result lists what the
   steps did and says that the window was not read, so the model takes a `desktop_snapshot` rather than the run
   hanging on the look.
-- **Experimental.** The [Cua background driver](maturity.md) (items 2007 and 2489): with `desktop.background_driver = "auto"`, the default, and cua-driver
+- **Experimental (Deneysel).** The [Cua background driver](maturity.md) (items 2007 and 2489): with `desktop.background_driver = "auto"`, the default, and cua-driver
   0.28.2 installed, or with `"cua"`, the clicks,
   double and right clicks with no key held, typing, pastes, keys and scrolls of `desktop_act` go to the application's
   own window through [cua-driver](https://github.com/trycua/cua), whether that window is in front or covered, with the
