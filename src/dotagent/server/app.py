@@ -66,7 +66,7 @@ from dotagent.server.compress import GzipExceptEventStreams
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
 from dotagent.server.guard import LocalGuard, is_hook_call, needs_token
-from dotagent.server.kept_pages import KeptPages, ServedPages, keep_pages
+from dotagent.server.kept_pages import KeptPage, KeptPages, ServedPages, keep_pages
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_about import about_router
 from dotagent.server.routes_access import access_router
@@ -121,11 +121,13 @@ from dotagent.server.routes_tells import tells_router
 from dotagent.server.routes_themes import themes_router
 from dotagent.server.routes_threads import threads_router
 from dotagent.server.routes_unscheduled import unscheduled_router
+from dotagent.server.routes_updates import updates_router
 from dotagent.server.routes_vault import vault_router
 from dotagent.server.routes_vaultitems import vault_items_router
 from dotagent.server.routes_voice import voice_router
 from dotagent.server.routes_watch import watch_router
 from dotagent.server.routes_websearch import websearch_router
+from dotagent.server.shared_assets import asset_routes, keep_assets
 from dotagent.server.views import ErrorView
 from dotagent.voice.talk_session import cadence_importable, cadence_static, read_cadence_control
 
@@ -287,7 +289,8 @@ class _FirstWordRequest:
 def create_app(ctx: ServerContext) -> FastAPI:
     """Build the application for one running Dot; the guard wraps everything, the UI files answer last, as they were
     when it was built (item 309, :mod:`dotagent.server.kept_pages`)."""
-    pages: KeptPages = keep_pages(STATIC_DIR, source=os.environ.get("DOT_WEB_SOURCE") == "1")
+    assets: dict[str, KeptPage] = keep_assets()
+    pages: KeptPages = keep_pages(STATIC_DIR, source=os.environ.get("DOT_WEB_SOURCE") == "1", assets=assets)
     app: FastAPI = FastAPI(title="Dot", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(
         health_router(ctx.notifications, functools.partial(awake_state, ctx.runtime.config, ctx.runtime.work_awake))
@@ -301,6 +304,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(about_router(ctx))
     app.include_router(mac_stats_router())
     app.include_router(backups_router(ctx))
+    app.include_router(updates_router(ctx))
     app.include_router(doctor_router(ctx))
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))
@@ -414,6 +418,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.add_middleware(GzipExceptEventStreams)
     # The web app manifest has a type of its own that the platform's table may not know.
     mimetypes.add_type("application/manifest+json", ".webmanifest")
+    app.routes.extend(asset_routes(KeptPages(assets, pages.build)))
     if cadence:
         # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
         app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
