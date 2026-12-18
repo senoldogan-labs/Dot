@@ -35,7 +35,7 @@ from dotagent.server.views import (
     sent_choices,
 )
 from dotagent.store.db import Store
-from dotagent.store.models import ModeAudit, QueuedMessage, RunMode, RunRecord, ThreadRecord
+from dotagent.store.models import ModeAudit, QueuedMessage, RunMode, RunRecord, SentClaim, ThreadRecord
 
 log = get_logger(__name__)
 
@@ -151,6 +151,7 @@ async def _place_queued(
     files: tuple[StoredAttachment, ...],
     mode: RunMode,
     mode_audit: ModeAudit,
+    sent_claim: SentClaim | None,
 ) -> tuple[str, RunRecord | None]:
     """Where a message sent to a chat's queue goes (item 3116): routed to its task, started beside the run at work,
     steered into it, or queued here; and the run it started beside, when it started one."""
@@ -191,6 +192,7 @@ async def _place_queued(
             request.goal_mode,
             UI_SOURCE,
             mode_audit=mode_audit,
+            sent_claim=sent_claim,
         )
         if beside is not None:
             return beside.id, beside
@@ -216,6 +218,7 @@ async def _place_queued(
         request.agent_id,
         UI_SOURCE,
         mode_audit=mode_audit,
+        sent_claim=sent_claim,
     )
     return message.id, None
 
@@ -243,9 +246,9 @@ async def _queue_message(ctx: ServerContext, thread_id: str, sent: QueueMessageR
     placed: bool = False
     started: RunRecord | None = None
 
-    async def queue() -> str:
+    async def queue(claim: SentClaim | None) -> str:
         nonlocal placed, started
-        target, started = await _place_queued(ctx, thread_id, request, files, mode, mode_audit)
+        target, started = await _place_queued(ctx, thread_id, request, files, mode, mode_audit, claim)
         placed = True
         return target
 
