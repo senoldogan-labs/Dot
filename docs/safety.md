@@ -82,8 +82,8 @@ run needs, sent where the configuration points:
   them submits the forms, so a research run may only list them (item 2536).
 - **From the shell: whatever a command sends.** The sandbox closes Dot's own files, not the network; a run that has read
   untrusted content asks before a line that sends data out (see [Safety](#safety)).
-- **To TypeSafe, once its key is saved: the texts it judges.** `judge_items` sends
-  the texts it judges; with `[judge] provider = "typesafe"` the judge of clicks and checks sends what it judges (a
+- **To Google's Gemini Decision 2 API, once the Google key is saved: the texts it judges.** `judge_items` sends
+  the texts it judges; with `[judge] provider = "gemini"` the judge of clicks and checks sends what it judges (a
   button's words, the page's address without its query, its title and visible text). `[judge] provider` is `"none"` by
   default. With `[agent] step_router = true` every step sends the goal and up to 1,500 characters of what the last step
   brought back, with the secrets Dot holds and keys of a known form masked (item 551).
@@ -1521,11 +1521,13 @@ checks hold for such a run, and neither asks you:
 **Typed judgments (optional, off by default).** The policy reads what a click does from the control's label, with
 patterns in English and Turkish, and a few in Finnish ("Post", "Send", "Delete", "Pay now", "Paylaş", "Lähetä"…); a
 label they do not know (Mastodon's "Boost", the German "Teilen") passes as an ordinary click. With `[judge] provider =
-"typesafe"` (the switch "Extra checker (TypeSafe)" on the page of TypeSafe in Settings › AI services writes it and switches the
-judge from the next judgment on, with no restart; item 255) and `TYPESAFE_API_KEY` saved (made at console.typesafe.ai;
-Settings › AI services, or `dotx auth set TYPESAFE_API_KEY`), TypeSafe's System One API is asked about such a click in
+"gemini"` (the extra checker's switch on the phone's Rules page writes it and switches the judge from the next judgment
+on, with no restart; the daemon also takes a phone's switch off, which the app does not send yet, and reads the
+`typesafe` an older app sends as `gemini`; items 255 and 3191) and `GOOGLE_API_KEY` saved (the Google AI Studio
+key, in Settings › AI services or `dotx auth set GOOGLE_API_KEY`; the judge has no key row of its own), Google's Gemini
+Decision 2 API is asked about such a click in
 four yes/no questions (does it publish, send, pay or delete?) over the label, the role and the page's address (without
-its query and fragment). A probability of at least `public_action_threshold` (0.45: below each yes measured; a wrong
+its query and fragment). A probability of at least `public_action_threshold` (0.19, set on the measurement of item 3191; a wrong
 flag only asks) gives the click that flag, so the policy treats it as a click on "Post" or "Delete", and the action's
 summary says so: `(judge: public_post 0.93)`. It never allows anything and never decides a step; it only adds
 flags, or stops a claim early. With `[judge] second_opinion = true` (off by default) every question is asked a second
@@ -1533,9 +1535,10 @@ time, in a request of its own with an independent phrasing, and the two answers 
 when either answer is at the threshold, and the summary names both and says when they disagreed (`judge: public_post
 0.62/0.31 (disagreed)`), so a disagreement ends in the policy's question rather than in a silent pass; a claim is
 refused only when both answers are below `target_threshold`, and a disagreement leaves it to the goal checker. It is a
-paid service, though a cheap one (input tokens only, $0.042 a million on 2026-10-10): one request per judged click or
-claim, two with a second opinion, at most `timeout_s` (5 s) each. The thresholds were set on answers of `jev-1.13.0`,
-the version `[judge] model` names; move them together. A missing or refused key, a spent quota or a failed request turns
+paid service: one request per judged click or claim, two with a second opinion, at most `timeout_s` (5 s) each. The
+thresholds were set on answers of `gemini-decision-2`, the model `[judge] model` names (item 3191: 39 click labels and
+9 goal claims, each asked three times; at 0.19 every positive label passes except LinkedIn's "Compartir" at 0.05-0.07,
+and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a spent quota or a failed request turns
 it off for `[models] helper_cooldown_s`, with a note in the timeline, and meanwhile the patterns and the goal checker
 decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
 The click questions are asked in every mode, `yolo` too, where the payment, message or post they find is the run's
@@ -1551,7 +1554,7 @@ asked only while no goal check, proof check or plan hand-off has sent the run ba
 the main model's, so a sound answer the judge scores low is sent back once at most, never failed by the judge alone.
 
 **A step's model chosen by a typed judgment (off by default).** With `[agent] step_router = true` and
-`TYPESAFE_API_KEY` saved, every step of a run starts with one Choice of TypeSafe's over the run's models, from the goal,
+`GOOGLE_API_KEY` saved, every step of a run starts with one Choice of Gemini's over the run's models, from the goal,
 what the last step brought back, the failures so far and the failures in a row: a hard step goes to the first available helper of `[models] helpers`,
 and the run's own model takes a step unless the helper's probability reaches `step_router_threshold` (0.6). A model that cannot take the run's tools or its
 images is not offered; a routed model that cannot answer has the step asked again on the run's model. Each step another
@@ -1559,7 +1562,7 @@ model takes is a `step_routed` line under Set up in the side panel (item 365). I
 on your runs shows less time per task at the same success: a change of model loses the prompt cache the hosted providers
 keep, and a weaker model can add steps.
 
-Whatever `[judge] provider` says, saving `TYPESAFE_API_KEY` also gives the agent the `judge_items` tool (acting and
+Whatever `[judge] provider` says, saving `GOOGLE_API_KEY` also gives the agent the `judge_items` tool (acting and
 research runs; the daemon reads the key when it starts): one question about every item of a list, answered in one
 request and handed back ranked, so the model reads a short ordered list instead of weighing each search hit, post, link
 or file in its own words. Without levels every item gets the probability of yes to a yes/no question ("Is this post
@@ -1567,7 +1570,7 @@ about Python packaging?"); with two to ten ordered levels every item gets its ex
 Each item's question is its own, so the ids stay in the code and the question carries the whole meaning; a list longer
 than `items_per_request` (100) goes in several requests, each bounded by `timeout_s`. The ranking is a probability, not
 a fact: the decision stays with the model. The tool and the judge share one connection and one pause: an outage pauses
-both for `helper_cooldown_s`; a request TypeSafe rejects (HTTP 422) or an answer outside its reference is an error of
+both for `helper_cooldown_s`; a request Gemini rejects (HTTP 400) or an answer outside its reference is an error of
 Dot's code or of the model, logged with the request and shown in the timeline as `judge_error`, and pauses nothing.
 
 **Pace on social platforms.** A click whose label posts, replies, reposts, quotes or sends ("Post", "Reply", "Repost",

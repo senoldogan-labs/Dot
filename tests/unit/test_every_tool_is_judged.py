@@ -120,12 +120,13 @@ def _frameworks_stood_in() -> Iterator[None]:
 
 _DEFAULT: AppConfig = load_default_config()
 # Every built-in tool, the ones that exist only under a setting too: the Mac's desktop, the iPhone, code mode, the code
-# reader and the typed judge's tools (as the freedom contract builds them).
+# reader, making pictures and the typed judge's tools (as the freedom contract builds them).
 CONFIG: AppConfig = _DEFAULT.model_copy(
     update={
         "code": _DEFAULT.code.model_copy(update={"enabled": True}),
         "desktop": _DEFAULT.desktop.model_copy(update={"enabled": True}),
         "phone": _DEFAULT.phone.model_copy(update={"enabled": True}),
+        "image_generation": _DEFAULT.image_generation.model_copy(update={"enabled": True}),
         "policy": _DEFAULT.policy.model_copy(update={"code_sources": ["mail", "messages"], "free": False}),
     }
 )
@@ -1092,17 +1093,6 @@ READS: tuple[Read, ...] = (
     _r("todo_add", {"title": "Call the client", "why": "the owner asked"}, _OWN_STATE),
     _r("todo_drop", {"title": "Call the client", "reason": "done already"}, _OWN_STATE),
     _r(
-        "objective_add",
-        {"title": "Grow the list", "why": "income", "measure": "ten leads a week", "record": "@dot/skills/o.md"},
-        "stores the name of a record file; what is written there is judged by its path",
-    ),
-    _r(
-        "objective_update",
-        {"objective": "Grow the list", "progress": "three leads", "record": "@dot/skills/o.md"},
-        "stores the name of a record file; what is written there is judged by its path",
-    ),
-    _r("objectives", {}, _OBSERVES),
-    _r(
         "scope_add",
         {"program": "HackerOne · Acme", "hosts": ["acme.com"], "source_url": "https://hackerone.com/acme"},
         "registers a scope Dot's scans keep to; flagged persistence, and refused when only text Dot wrote names it",
@@ -1239,7 +1229,7 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
         REGISTRY.tools
     )
     assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
-    assert len(REGISTRY.tools) >= 120
+    assert len(REGISTRY.tools) >= 117
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

@@ -234,6 +234,8 @@ GET /api/standing-orders/agenda
 GET /api/standing-orders/unscheduled
 GET /api/status
 GET /api/stream
+GET /api/system/backups
+GET /api/system/restart/when-idle
 GET /api/system/stats
 GET /api/teach/{thread_id}
 GET /api/teach/{thread_id}/screencast
@@ -395,6 +397,7 @@ POST /api/skills/learned/{name}/wake
 POST /api/snapshots/claim
 POST /api/snapshots/settings
 POST /api/system/restart
+POST /api/system/restart/when-idle
 POST /api/teach
 POST /api/teach/{thread_id}/draft
 POST /api/teach/{thread_id}/repeat

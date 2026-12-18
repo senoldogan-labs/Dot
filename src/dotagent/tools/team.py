@@ -514,6 +514,46 @@ def render_team(team: TeamRecord, members: Sequence[AgentRecord]) -> str:
     )
 
 
+def check_team_refusals(results: Sequence[EventRecord]) -> None:
+    """Stop a run whose create_team calls keep being refused (the pre-push review of item 953)."""
+    refused: int = sum(
+        1 for event in results if event.data.get("tool") == CREATE_TEAM_TOOL and event.data.get("ok") is False
+    )
+    if refused >= _MOST_REFUSED_TEAM_CALLS:
+        raise ToolInputError(
+            f"create_team was refused {refused} times in this run; make the team on the Agents page or ask the "
+            "owner what it should hold",
+            {"refused": str(refused)},
+        )
+
+
+def resolve_team_members(asked_names: Sequence[str], agents: list[AgentRecord]) -> tuple[AgentRecord, ...]:
+    """Resolve requested agent names against ``agents``, deduplicated in order, requiring at least two known."""
+    members: list[AgentRecord] = []
+    unknown: list[str] = []
+    for asked in asked_names:
+        found: AgentRecord | None = find_agent(agents, asked)
+        if found is None:
+            unknown.append(asked.strip())
+        elif all(member.id != found.id for member in members):
+            members.append(found)
+    if unknown:
+        known: str = ", ".join(agent.name for agent in agents) or "none"
+        raise ToolInputError(
+            f"no agent has the name {', '.join(unknown)}; make it with create_agent first. The agents: {known}",
+            {"agents": ", ".join(unknown)},
+        )
+    if len(members) < 2:
+        raise ToolInputError("a team has two agents at least", {"agents": ", ".join(agent.name for agent in members)})
+    return tuple(members)
+
+
+def check_team_name(name: str, teams: Sequence[TeamRecord]) -> None:
+    """Refuse a team name that an existing team already uses, without regard to case."""
+    if any(team.name.casefold() == name.casefold() for team in teams):
+        raise ToolInputError("a team has that name already; choose another", {"team": name})
+
+
 def _create_team_tool() -> RegisteredTool:
     def classify(args: CreateTeamArgs, ctx: ToolContext) -> ActionInfo:
         return ActionInfo(
@@ -533,39 +573,12 @@ def _create_team_tool() -> RegisteredTool:
         if ctx.run_tools is None:
             # A delegated run and one that answers a message make no team, as they make no agent.
             raise ToolExecutionError("this run cannot make teams", {"run_id": ctx.run_id})
-        # A run whose calls keep being refused stops, whatever refused them (the pre-push review of item 953).
         results: list[EventRecord] = await ctx.runtime.store.events_of_kind(ctx.run_id, "tool_result", _RESULTS_READ)
-        refused: int = sum(
-            1 for event in results if event.data.get("tool") == CREATE_TEAM_TOOL and event.data.get("ok") is False
-        )
-        if refused >= _MOST_REFUSED_TEAM_CALLS:
-            raise ToolInputError(
-                f"create_team was refused {refused} times in this run; make the team on the Agents page or ask the "
-                "owner what it should hold",
-                {"refused": str(refused)},
-            )
+        check_team_refusals(results)
         agents: list[AgentRecord] = await ctx.runtime.store.list_agents()
-        members: list[AgentRecord] = []
-        unknown: list[str] = []
-        for asked in args.agents:
-            found: AgentRecord | None = find_agent(agents, asked)
-            if found is None:
-                unknown.append(asked.strip())
-            elif all(member.id != found.id for member in members):
-                members.append(found)
-        if unknown:
-            known: str = ", ".join(agent.name for agent in agents) or "none"
-            raise ToolInputError(
-                f"no agent has the name {', '.join(unknown)}; make it with create_agent first. The agents: {known}",
-                {"agents": ", ".join(unknown)},
-            )
-        if len(members) < 2:
-            raise ToolInputError(
-                "a team has two agents at least", {"agents": ", ".join(agent.name for agent in members)}
-            )
+        members: tuple[AgentRecord, ...] = resolve_team_members(args.agents, agents)
         teams: list[TeamRecord] = await ctx.runtime.store.list_teams()
-        if any(team.name.casefold() == name.casefold() for team in teams):
-            raise ToolInputError("a team has that name already; choose another", {"team": name})
+        check_team_name(name, teams)
         team: TeamRecord = await ctx.runtime.store.create_team(
             name, args.purpose.strip(), [agent.id for agent in members], None
         )

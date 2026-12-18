@@ -1431,14 +1431,14 @@ class ReconConfig(FrozenModel):
         return None
 
 
-# Who the typed judge asks: nobody, or TypeSafe's System One API.
-JudgeProvider = Literal["none", "typesafe"]
+# Who the typed judge asks: nobody, or Google's Gemini Decision 2 API (item 3191).
+JudgeProvider = Literal["none", "gemini"]
 
 
 class JudgeConfig(FrozenModel):
     """The typed judge (``[judge]``, :mod:`dotagent.agent.judge`): ``provider = "none"`` leaves its two questions to the
-    policy's patterns and the goal checker; ``"typesafe"`` asks TypeSafe's System One API at ``base_url`` with the key
-    named by ``api_key_env``. ``timeout_s`` bounds one judgment, retries included. With ``second_opinion`` each
+    policy's patterns and the goal checker; ``"gemini"`` asks Google's Gemini Decision 2 API at ``base_url`` with the
+    key named by ``api_key_env``. ``timeout_s`` bounds one judgment, retries included. With ``second_opinion`` each
     question is asked a second time in an independent phrasing, and the two answers have to agree before the judge
     acts on them. The judge_items tool (:mod:`dotagent.tools.judge_items`) uses the same key, address, model and
     timeout whatever ``provider`` says, and asks about ``items_per_request`` items in one request."""
@@ -1452,6 +1452,14 @@ class JudgeConfig(FrozenModel):
     target_threshold: float = Field(ge=0, le=1)
     second_opinion: bool
     items_per_request: int = Field(ge=1, le=500)
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _provider_replaced(cls, value: object) -> object:
+        """A config of the judge service item 3191 replaced fails saying what to write instead."""
+        if value == "typesafe":
+            raise ValueError('typesafe was replaced by gemini (item 3191): set [judge] provider = "gemini" or "none"')
+        return value
 
 
 class PhoneConfig(FrozenModel):
@@ -1590,6 +1598,14 @@ class VoiceConfig(FrozenModel):
     most_minutes: float = Field(gt=0, le=240, allow_inf_nan=False)
 
 
+class ImageGenerationConfig(FrozenModel):
+    """Making pictures (``[image_generation]``, item 3259, docs/image-generation.md): whether runs are offered the
+    ``generate_image`` tool at all. Off by default, as a plugin the owner turns on; pictures already made still show
+    in the chat and on the phone either way."""
+
+    enabled: bool
+
+
 class AppConfig(FrozenModel):
     mcp: list[McpServerConfig]
     builtin_mcp: BuiltinMcpConfig
@@ -1630,6 +1646,7 @@ class AppConfig(FrozenModel):
     code_review: CodeReviewConfig
     updates: UpdatesConfig
     pr_review: PrReviewConfig
+    image_generation: ImageGenerationConfig
 
     @field_validator("mcp")
     @classmethod
@@ -1872,15 +1889,12 @@ def load_user_config() -> AppConfig:
     return load_config(config_path())
 
 
-# The service of the typed judge ([judge]); its key is listed with the providers' and reaches the judge, not the router.
-JUDGE_SERVICE: str = "typesafe"
-
-
 def providers_by_key(config: AppConfig, custom: Mapping[str, CustomProviderConfig]) -> dict[str, str]:
     """The provider of each key Dot manages (Settings › Providers, ``dotx auth``), by the name of its variable, in the
     order they are listed: the providers whose models need a key first, Ollama (whose models the local server runs
-    without one) next, the typed judge's service, and the ``custom`` providers that take a key last (the ones in use:
-    the daemon's, which Settings changes while it runs, or the configuration's)."""
+    without one) next, and the ``custom`` providers that take a key last (the ones in use: the daemon's, which
+    Settings changes while it runs, or the configuration's). The typed judge has no row of its own: it asks with the
+    google provider's key (``[judge] api_key_env`` names it, item 3191), so that key's row is the judge's too."""
     providers: ProvidersConfig = config.providers
     return {
         providers.openai.api_key_env: "openai",
@@ -1889,6 +1903,5 @@ def providers_by_key(config: AppConfig, custom: Mapping[str, CustomProviderConfi
         providers.openrouter.api_key_env: "openrouter",
         providers.google.api_key_env: "google",
         providers.ollama.api_key_env: "ollama",
-        config.judge.api_key_env: JUDGE_SERVICE,
         **{provider.api_key_env: name for name, provider in custom.items() if provider.api_key_env != ""},
     }
