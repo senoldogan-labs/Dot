@@ -72,7 +72,9 @@ def gemini() -> Iterator[str]:
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def runtime(tmp_path_factory: pytest.TempPathFactory, gemini: str) -> AsyncIterator[Runtime]:
     home: Path = tmp_path_factory.mktemp("home")
-    (home / "config.toml").write_text(f'[providers.google]\nimage_base_url = "{gemini}"\n', encoding="utf-8")
+    (home / "config.toml").write_text(
+        f'[providers.google]\nimage_base_url = "{gemini}"\n[image_generation]\nenabled = true\n', encoding="utf-8"
+    )
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
     patch.setenv("DOT_HOME", str(home))
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))

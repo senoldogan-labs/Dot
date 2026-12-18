@@ -80,7 +80,8 @@ same asks as anything else the run does ([Safety](safety.md)).
 **Proposed for you** (items 710-712) stands at the top of Settings › Plugins. By default Dot checks for new plugins
 and updates on Mondays at 03:30 in `[scheduler] timezone`. Set `[scout] time` to a weekday and time such as
 `"Fri 03:30"` for a different weekly schedule, a time such as `"03:30"` for a daily look, or `"off"` to stop
-scheduled looks. Existing time settings still apply.
+scheduled looks. Existing time settings still apply. A scheduled look whose time passed while Dot was off is
+caught up once when Dot starts again (item 3286); older looks that collapse into that one are logged as missed.
 
 Each proposal waits for your Install, Update or Skip. **Look now** starts a look immediately. The line under the
 title shows the last look and its outcome. Proposals the review refused appear under the cards with the reason.
@@ -1043,7 +1044,8 @@ What is read, from each app's own layout:
   ([Where things live on disk](https://docs.openclaw.ai/help/faq/where-things-live-on-disk),
   [Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)). Skills are `~/.openclaw/skills`,
   `<workspace>/skills` and `skills.load.extraDirs` when those directories are inside the home. Notes are the
-  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent), `memory/*.md`, `USER.md`,
+  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent, named as it is spelled
+  on disk), `memory/*.md`, `USER.md`,
   `SOUL.md`, `AGENTS.md` and `IDENTITY.md`. A state folder moved with `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH` or
   `--profile` is not read, nor the skills of `~/.agents/skills` that other apps share.
 - **Hermes.** `~/.hermes/config.yaml` holds `mcp_servers` (`command`, `args` and `env`, or `url` and `headers`;
