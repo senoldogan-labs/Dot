@@ -420,8 +420,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it. VoiceOver reads
    a button per card, its name and "selected"; a name wraps between words and grows with the text size up to AX1 (a long
    press shows it large). A theme brings its page,
-   cards, inks and its action's colour, made from the web's own palettes by `ios/Next/scripts/theme_palettes.mjs`
-   (`tests/js/phonethemes.test.js` fails when the web's palettes change and the phone's do not), every one held to the
+   cards, inks and its action's colour, made by `ios/Next/scripts/theme_palettes.mjs` from the phone's own seed colours
+   in `ios/Next/scripts/themes/` (item 3404; it reads no web file, and while the web ships
+   `tests/js/phonethemes.test.js` fails when the two sets of seeds part), every one held to the
    same contrast as Graphite's in light, dark and Increase Contrast; the choice takes at once, with no relaunch, and stays
    on this phone (the share sheet keeps Graphite). Settings › Appearance › Dot's messages draws Dot's words in a bubble
    (the default) or plain on the page at the full width.
