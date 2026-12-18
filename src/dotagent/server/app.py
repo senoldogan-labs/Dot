@@ -119,6 +119,7 @@ from dotagent.server.routes_tells import tells_router
 from dotagent.server.routes_themes import themes_router
 from dotagent.server.routes_threads import threads_router
 from dotagent.server.routes_unscheduled import unscheduled_router
+from dotagent.server.routes_updates import updates_router
 from dotagent.server.routes_vault import vault_router
 from dotagent.server.routes_vaultitems import vault_items_router
 from dotagent.server.routes_voice import voice_router
@@ -299,6 +300,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(about_router(ctx))
     app.include_router(mac_stats_router())
     app.include_router(backups_router(ctx))
+    app.include_router(updates_router(ctx))
     app.include_router(doctor_router(ctx))
     app.include_router(desktop_app_router(ctx))
     app.include_router(runs_router(ctx))

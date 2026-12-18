@@ -45,8 +45,9 @@ From item 3122's inventory, the gaps that block removal, in the order they must 
    an owner-controlled drain, retention or discard. Nothing is replayed blindly, no credential is copied,
    and an unknown outcome is never treated as unsent. Preferences (79 local and 5 session key families in
    item 3122's count) are reselected on the phone or offered for review, not silently imported.
-6. **Shared resources (P1).** Phone theme generation reads the web appearance modules and CSS
-   (`ios/Next/scripts/theme_palettes.mjs`), the share extension uses the generated palette, plugin logo
+6. **Shared resources (P1).** Phone theme generation (`ios/Next/scripts/theme_palettes.mjs`) has its own seeds and
+   colour helpers in `ios/Next/scripts/themes/` since item 3404, so only the web parity test in
+   `tests/js/phonethemes.test.js` goes with the interface; the share extension uses the generated palette, plugin logo
    sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py`), and account sign-in callbacks use
    static styles and logos (`src/dotagent/server/callback_page.py`). These move to a home that survives
    the web interface before the interface is deleted. Shown and saved pages keep their own route
