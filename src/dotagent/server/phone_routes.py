@@ -236,6 +236,7 @@ GET /api/status
 GET /api/stream
 GET /api/system/backups
 GET /api/system/restart/when-idle
+GET /api/system/service
 GET /api/system/stats
 GET /api/teach/{thread_id}
 GET /api/teach/{thread_id}/screencast
