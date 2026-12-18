@@ -15,10 +15,10 @@ from typing import get_args
 import pytest
 from structlog.testing import capture_logs
 
-from dotagent import cli_daemon, launchd, restart_when_idle
+from dotagent import launchd, restart_request, restart_when_idle
 from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import Command, ServiceInstallCommand, ServiceRestartCommand, ServiceUninstallCommand
-from dotagent.cli_daemon import _duration, _restart_line, dispatch
+from dotagent.cli_daemon import _restart_line, dispatch
 from dotagent.config import load_user_config
 from dotagent.core.errors import ServiceError
 from dotagent.core.paths import db_path, dot_home, ensure_layout, screenshots_dir, token_path
@@ -40,6 +40,7 @@ from dotagent.launchd import (
     restart_job,
     restart_job_path,
 )
+from dotagent.restart_request import duration_words as _duration
 from dotagent.restart_when_idle import (
     Busy,
     NightLook,
@@ -685,6 +686,6 @@ async def test_a_restart_left_loaded_without_a_process_is_replaced(
     async def ended(uid: int) -> JobState:
         return JobState(state="not running", pid=None, runs=1, last_exit="2")
 
-    monkeypatch.setattr(cli_daemon, "inspect_restart_job", ended)
+    monkeypatch.setattr(restart_request, "inspect_restart_job", ended)
     assert await dispatch(ServiceRestartCommand(name="service-restart", when_idle=True)) == 0
     assert _loaded(launchctl, RESTART_LABEL) not in (None, b"<plist>dead</plist>\n")
