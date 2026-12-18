@@ -112,14 +112,12 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 | `agent_id` | create + edit | create; edit leaves it out and the engine keeps the agent | edit cannot change the agent |
 | `watch` | create + edit, repeating only | edit only (repeating, non-command, sent when changed); create sends none | create cannot set watched sources |
 | `enabled` | edit switch, sent only when touched | list toggle (`enable`/`disable`); create always on | none for switching; no create-switched-off |
-| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | neither sheet sends them, and `ScheduleOptions` does not decode them | phone half: decode, show and send them; until then an edit leaves them out and the engine keeps them (item 3407; before it, a phone edit reset all four, and `speed`, to the configured choices) |
+| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create sends none | create cannot set them (the engine's configured choices apply) |
 | `speed` | no control; the form resends the schedule's own | not decoded, not sent | none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web |
 | `precheck` | create + edit, repeating non-command only | not decoded, not sent; an edit leaves it out and the engine keeps it | phone half: decode and offer it, or name it deliberately Mac-only |
 | `command` (`command`, `cwd`, `timeout_s`) | edit of a command schedule (a new one is a goal's) | edit shows it read-only with its last result; an edit leaves it out and the engine keeps it | phone half or deliberately Mac-only: the engine accepts it from a phone key today, so this is a screen and safety decision, not an engine refusal |
 
-`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three. The configured
-choices a `null` takes (`schedule_history_runs` and kin in `GET /api/status`) are likewise not decoded by the
-phone, so a phone control for the four run choices also needs those defaults to label its Default row.
+`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three.
 
 ## Sidebar actions
 

@@ -38,9 +38,6 @@ const DOT_ROLE = "Your assistant";
  * @typedef {{ palette: { skills: { name: string, description: string }[], prompts?: { server: string, prompt: { name: string, description?: string | null, arguments: { name: string, description?: string | null, required: boolean }[] } }[], accounts: { address: string, provider_name: string, reads: string }[], servers: { name: string, tools: unknown[] }[] } | null, agents: { record: { id: string, name: string, role: string } }[] | null, teams: { record: { id: string, name: string, agents: string[], purpose: string } }[] | null, chats: MentionChat[] | null, changes: { files: { path: string, added: number, removed: number }[] } | null }} PickerSources
  */
 
-/** @type {PickerCatalog} */
-export const EMPTY_CATALOG = { skills: [], prompts: [], agents: [], teams: [], chats: [], accounts: [], apps: [], files: [] };
-
 /**
  * The word the caret ends that opens the panel: a word that starts with `/`, `@` or `#` and runs to the caret with no
  * space or line break, so that an address ("me@example.com") or a path ("a/b") opens nothing while an account's token

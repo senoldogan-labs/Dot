@@ -809,15 +809,30 @@ async def _release_failsafe() -> FailsafeView:
     return FailsafeView(engaged=False, cancelled_runs=[])
 
 
-def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
-    """The daemon's own routes; ``pages`` is what the pages it serves are
-    (``dotagent.server.kept_pages.pages_build``)."""
-    router: APIRouter = APIRouter(prefix="/api")
-    config: AppConfig = ctx.runtime.config
-    # One switch of free mode at a time (item 2125's security review): the one asked last is the one that holds, and a
-    # phone removed while its switch waited on the Mac's notification switches nothing.
-    switching_free: asyncio.Lock = asyncio.Lock()
+def _judge_now(ctx: ServerContext, config: AppConfig) -> JudgeView:
+    """The typed judge as the owner last switched it (item 255), and whether its service's key is set."""
+    return JudgeView(
+        provider=ctx.runtime.judge.provider,
+        key_name=config.judge.api_key_env,
+        key_set=secret_state(config.judge.api_key_env).source is not None,
+    )
 
+
+async def _choose_judge(ctx: ServerContext, config: AppConfig, request: JudgeRequest) -> JudgeView:
+    before: JudgeProvider = ctx.runtime.judge.provider
+    ctx.runtime.judge.set_provider(request.provider)
+    try:
+        await asyncio.to_thread(set_judge_provider, config_path(), request.provider)
+    except (ConfigError, OSError):
+        # A config file that cannot be changed leaves the judge as it was, as the docstring says (item 558).
+        ctx.runtime.judge.set_provider(before)
+        raise
+    return _judge_now(ctx, config)
+
+
+def _register_push_model_routes(
+    router: APIRouter, ctx: ServerContext, config: AppConfig, phones: PairedPhones, pages: str
+) -> None:
     @router.get("/push/key")
     async def push_key() -> PushKeyView:
         """The key a page gives ``PushManager.subscribe``; the daemon signs its pushes with the private half."""
@@ -863,6 +878,10 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         refused, and so is a config file that cannot be changed; nothing changes then."""
         return await _make_main_model(ctx, config, request)
 
+
+def _register_judge_free_routes(
+    router: APIRouter, ctx: ServerContext, config: AppConfig, phones: PairedPhones, switching_free: asyncio.Lock
+) -> None:
     @router.put("/agent/resume")
     async def choose_resume(request: ResumeRequest) -> ResumeView:
         """Have the daemon's next start resume on its own the runs it cut off, or leave them to the owner (item 231):
@@ -870,17 +889,9 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         changes then. This start's runs were resumed or left as it began."""
         return await _choose_resume(ctx, config, request)
 
-    def judge_now() -> JudgeView:
-        """The typed judge as the owner last switched it (item 255), and whether its service's key is set."""
-        return JudgeView(
-            provider=ctx.runtime.judge.provider,
-            key_name=config.judge.api_key_env,
-            key_set=secret_state(config.judge.api_key_env).source is not None,
-        )
-
     @router.get("/judge")
     async def judge() -> JudgeView:
-        return judge_now()
+        return _judge_now(ctx, config)
 
     @router.put("/judge")
     async def choose_judge(request: JudgeRequest, http: Request) -> JudgeView:
@@ -889,15 +900,7 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         when the daemon started) is refused, as is a config file that cannot be changed; nothing changes then. The
         owner may switch it off from the phone as well: the owner's decision of 2026-12-17 (item 3191) lifts item 678's
         refusal for the extra checker; the sandbox's off stays refused."""
-        before: JudgeProvider = ctx.runtime.judge.provider
-        ctx.runtime.judge.set_provider(request.provider)
-        try:
-            await asyncio.to_thread(set_judge_provider, config_path(), request.provider)
-        except (ConfigError, OSError):
-            # A config file that cannot be changed leaves the judge as it was, as the docstring says (item 558).
-            ctx.runtime.judge.set_provider(before)
-            raise
-        return judge_now()
+        return await _choose_judge(ctx, config, request)
 
     @router.get("/policy/free")
     async def free_mode() -> FreeModeView:
@@ -915,6 +918,8 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         2627)."""
         return await _switch_free_locked(ctx, phones, request, http, switching_free)
 
+
+def _register_recon_sandbox_skill_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.get("/recon/runs-add-scopes")
     async def runs_add_scopes() -> RunsAddScopesView:
         return _runs_add_scopes_now(ctx)
@@ -963,6 +968,8 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         """Offer an agent's learned skill to every run, or to its agent's alone again; the list after it."""
         return await _share_learned(config, name, request)
 
+
+def _register_learned_elsewhere_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.get("/skills/learned/{name}/versions")
     async def learned_skill_versions(name: str) -> SkillVersionsView:
         """The versions of a learned skill, the oldest first and its own now last, with the run that made each and what
@@ -1016,6 +1023,8 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         found after it. A server is added on the Mac (item 678): Dot starts it with its command outside the sandbox."""
         return await _change_elsewhere(ctx, config, change, http)
 
+
+def _register_palette_doctor_desktop_routes(router: APIRouter, ctx: ServerContext, config: AppConfig) -> None:
     @router.post("/skills/elsewhere/import")
     async def import_elsewhere(request: ElsewhereImport, http: Request) -> ElsewhereImported:
         """Add several skills and MCP servers found elsewhere at once: the owner's yes to each (item 219). Each is added
@@ -1057,6 +1066,8 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
         launchd could not be asked about."""
         return await _restart_daemon(ctx)
 
+
+def _register_failsafe_image_routes(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/failsafe")
     async def failsafe_state() -> FailsafeView:
         return await _failsafe_state()
@@ -1075,6 +1086,22 @@ def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRo
     async def image(name: str) -> FileResponse:
         return await _image_file(name)
 
+
+def system_router(ctx: ServerContext, pages: str, phones: PairedPhones) -> APIRouter:
+    """The daemon's own routes; ``pages`` is what the pages it serves are
+    (``dotagent.server.kept_pages.pages_build``). The handlers register in the order below, which is the order
+    the route table has always had (item 3366)."""
+    router: APIRouter = APIRouter(prefix="/api")
+    config: AppConfig = ctx.runtime.config
+    # One switch of free mode at a time (item 2125's security review): the one asked last is the one that holds, and a
+    # phone removed while its switch waited on the Mac's notification switches nothing.
+    switching_free: asyncio.Lock = asyncio.Lock()
+    _register_push_model_routes(router, ctx, config, phones, pages)
+    _register_judge_free_routes(router, ctx, config, phones, switching_free)
+    _register_recon_sandbox_skill_routes(router, ctx, config)
+    _register_learned_elsewhere_routes(router, ctx, config)
+    _register_palette_doctor_desktop_routes(router, ctx, config)
+    _register_failsafe_image_routes(router, ctx)
     return router
 
 

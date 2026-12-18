@@ -1830,6 +1830,7 @@ TR.update(
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",
+        "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
         "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
@@ -2945,3 +2946,18 @@ TR["Too many tries. Wait a little, then show a new code on your Mac: Settings �
 TR["This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again."] = "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
 TR["Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac."] = "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
 TR["Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac."] = "Bu iPhone’un bağlantısı kesilsin mi? Bu telefon adresini ve anahtarını unutur ve eşleştirme ekranına döner. Mac’te Ayarlar › Cihazlar’dan kaldırmadıkça Mac bu telefonu listelemeye devam eder."
+# Item 3412: the options of a scheduled task's firing.
+TR.update({
+    "For each run": "Her çalıştırma için",
+    "Earlier tasks it knows": "Hatırladığı önceki görevler",
+    "The last task": "Son görev",
+    "The last %lld tasks": "Son %lld görev",
+    "The same chat": "Aynı sohbet",
+    "A new chat each time": "Her seferinde yeni sohbet",
+    "Always notify": "Her zaman bildir",
+    "Only when it fails or needs me": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa",
+    "Never notify": "Hiç bildirim gönderme",
+    "Switch off after": "Şu durumda kapat",
+    "Never switch off": "Asla kapatma",
+    "%lld failures in a row": "Üst üste %lld başarısızlık",
+})

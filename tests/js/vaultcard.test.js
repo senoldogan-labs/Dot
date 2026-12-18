@@ -7,7 +7,6 @@ import { test } from "node:test";
 import {
   BRAND_NAMES,
   brandOf,
-  cardLabel,
   codeProblem,
   digitsOf,
   expiryFrom,
@@ -129,10 +128,4 @@ test("a security code has three or four digits, and is optional", () => {
   assert.equal(codeProblem("12"), "A security code has 3 or 4 digits.");
   assert.equal(codeProblem("12345"), "A security code has 3 or 4 digits.");
   assert.equal(codeProblem("12a"), "A security code has 3 or 4 digits.");
-});
-
-test("a card is named by its nickname, brand and last four", () => {
-  assert.equal(cardLabel("Travel", "visa", "4242"), "Travel · Visa •••• 4242");
-  assert.equal(cardLabel("", "amex", "0005"), "American Express •••• 0005");
-  assert.equal(cardLabel("", "nobody", "1111"), "Card •••• 1111");
 });
