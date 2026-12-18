@@ -463,7 +463,10 @@ class RunConflict(DotError):
 
 class RestartingError(RunConflict):
     """A run was not admitted because Dot is restarting (item 3439): the caller may send it again once Dot answers.
-    Its context carries ``code`` ``restarting`` and ``retry`` true, so a phone can tell it from a chat at work."""
+    Its context always carries ``code`` ``restarting`` and ``retry`` true, whatever the caller adds."""
+
+    def __init__(self, message: str, context: Mapping[str, JsonValue] | None = None) -> None:
+        super().__init__(message, {**(context or {}), "code": "restarting", "retry": True})
 
 
 class HopLimitReached(RunConflict):
