@@ -6,7 +6,6 @@ src/dotagent/agent/manager.py::RunManager.route_message	12
 src/dotagent/agent/manager.py::RunManager.steer_queued	11
 src/dotagent/agent/manager.py::RunManager.tell_helper_reports	11
 src/dotagent/agent/manager.py::RunManager.wake_for_helpers	15
-src/dotagent/agent/manager.py::RunManager.watch_commands	18
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/agent/page_script.py::own_names	20
 src/dotagent/browser/driver.py::fill_login_field	13
