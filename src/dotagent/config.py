@@ -1463,31 +1463,32 @@ class JudgeConfig(FrozenModel):
 
 
 class PhoneConfig(FrozenModel):
-    """The owner's iPhone, reached over WebDriverAgent (``[phone]``, item 1196, docs/phone-control.md)."""
+    """The owner's iPhone, reached over WebDriverAgent (``[phone]``, item 1196, docs/phone-control.md). Its default is
+    off: item 3331 ignores the ``[phone]`` table, and the default stays until slice 3 removes this model."""
 
-    enabled: bool
+    enabled: bool = False
     # The addresses of WebDriverAgent's server on the phone, tried in order (Tailscale first, then the home network).
-    wda_urls: list[str]
+    wda_urls: list[str] = Field(default_factory=list)
     # The phone's UDID for ``xcrun devicectl``; empty leaves the keeper to relaunch nothing.
-    udid: str
+    udid: str = ""
     # The bundle id of the WebDriverAgent runner app that opening starts the server.
-    runner_bundle: str
-    check_every_s: float = Field(gt=0, allow_inf_nan=False)
+    runner_bundle: str = "dev.dotagent.wda.xctrunner"
+    check_every_s: float = Field(default=30.0, gt=0, allow_inf_nan=False)
     # How long the phone stays out of reach (or unclear) before the owner is told, once until it is up again.
-    notify_after_s: float = Field(ge=0, allow_inf_nan=False)
-    request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    notify_after_s: float = Field(default=300.0, ge=0, allow_inf_nan=False)
+    request_timeout_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     # How a run comes to hold the phone (item 2334, docs/phone-control.md): ``ask`` the owner, take it unasked while
     # it charges and is idle else ask (``idle_then_ask``), or only then and never ask (``idle_only``).
-    take: TakeRule
+    take: TakeRule = "idle_then_ask"
     # How long a call waits for the owner's answer before it goes on without the phone.
-    take_wait_s: float = Field(gt=0, allow_inf_nan=False)
+    take_wait_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
     # How long the phone's screen stays unchanged on its charger before it counts as idle.
-    idle_s: float = Field(gt=0, allow_inf_nan=False)
+    idle_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
     # How long one hold lasts at most, in minutes.
-    lease_minutes: int = Field(ge=1, le=30)
+    lease_minutes: int = Field(default=10, ge=1, le=30)
     # The steps of one phone_act at most, and how long a step waits for the screen to settle before the next.
-    max_batch_steps: int = Field(ge=1)
-    settle_ms: int = Field(ge=0)
+    max_batch_steps: int = Field(default=20, ge=1)
+    settle_ms: int = Field(default=500, ge=0)
 
     @field_validator("wda_urls")
     @classmethod
@@ -1598,6 +1599,14 @@ class VoiceConfig(FrozenModel):
     most_minutes: float = Field(gt=0, le=240, allow_inf_nan=False)
 
 
+class ImageGenerationConfig(FrozenModel):
+    """Making pictures (``[image_generation]``, item 3259, docs/image-generation.md): whether runs are offered the
+    ``generate_image`` tool at all. Off by default, as a plugin the owner turns on; pictures already made still show
+    in the chat and on the phone either way."""
+
+    enabled: bool
+
+
 class AppConfig(FrozenModel):
     mcp: list[McpServerConfig]
     builtin_mcp: BuiltinMcpConfig
@@ -1633,11 +1642,12 @@ class AppConfig(FrozenModel):
     health: HealthConfig
     recon: ReconConfig
     voice: VoiceConfig
-    phone: PhoneConfig
+    phone: PhoneConfig = Field(default_factory=PhoneConfig)
     code: CodeConfig
     code_review: CodeReviewConfig
     updates: UpdatesConfig
     pr_review: PrReviewConfig
+    image_generation: ImageGenerationConfig
 
     @field_validator("mcp")
     @classmethod
@@ -1781,9 +1791,9 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and
 # ``[posts]``, the shares of post cards; item 2726: ``[harness]``, the self-improvement loop; item 2712: ``[meetings]``,
-# the Meet feature). A file that still has one loads: the table is dropped before validation and named with the removed
-# keys.
-_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings")
+# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link). A file that still has one loads: the table is
+# dropped before validation and named with the removed keys.
+_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings", "phone")
 
 
 def _without_custom_model_windows(custom: JsonObject) -> tuple[JsonObject, list[str]]:
