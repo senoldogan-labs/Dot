@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from dotagent.agent.compact import estimate_tokens
-from dotagent.agent.executor import ToolOutcome
+from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.loop import _run_tools, _turned_on
 from dotagent.agent.prompt import PromptInputs, build_system_prompt, collect_prompt_inputs
 from dotagent.agent.scaffold import MOST_TOOLS_AT_ONCE, Scaffold, surface_for, surface_for_tools
@@ -446,3 +446,40 @@ async def test_a_stored_run_that_turns_on_the_safari_group_is_told_safari_contro
     refused: ToolResult = await _use_tools("safari", None)
     assert refused.is_error and refused.text.startswith("Safari control was removed (item 3241)")
     assert not any(group_of(name) == "safari" for name in REGISTRY.tools)
+
+
+async def test_a_stored_search_flights_call_meets_the_unknown_tool_refusal() -> None:
+    """Item 3245: flight search is gone (item 3243), so a stored call of it is refused in one plain sentence,
+    never a crash."""
+
+    class _Bus:
+        async def emit(self, *args: object) -> None:
+            return None
+
+    ctx: SimpleNamespace = SimpleNamespace(
+        runtime=SimpleNamespace(bus=_Bus(), registry=REGISTRY, store=SimpleNamespace()),
+        run_id="item-3245",
+        mode="task",
+        output_chars=4000,
+        run_tools=None,
+    )
+    outcomes: list[ToolOutcome] = await execute_calls(
+        [_call("1", "search_flights", {"origin": "HEL", "destination": "Rovaniemi"})],
+        REGISTRY,
+        {},
+        ctx,  # type: ignore[arg-type]
+        SimpleNamespace(tainted=False),  # type: ignore[arg-type]
+        1,
+        lambda outcome: None,
+    )
+    assert outcomes[0].result.is_error
+    assert outcomes[0].result.text.startswith("Unknown tool 'search_flights'. Available tools: ")
+
+
+async def test_use_tools_travel_answers_the_unknown_group_sentence() -> None:
+    """Item 3245: the travel group went with flight search (item 3243); asking for it is refused in one plain
+    sentence, never a crash, and travel is not among the groups the run is told it has."""
+    refused: ToolResult = await _use_tools("travel", None)
+    assert refused.is_error
+    assert refused.text.startswith("There is no tool group 'travel' in this run. Its tool groups: ")
+    assert "travel" not in refused.text.split("Its tool groups:")[1]

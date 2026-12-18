@@ -18,7 +18,6 @@ from dotagent.agent.judge import JudgeService, SwitchedJudge, judge_for
 from dotagent.agent.peers import Peers
 from dotagent.assistant import Assistant, mac_first_name
 from dotagent.awake import KeepAwake
-from dotagent.browser.extensions import PHONE_ON_REFUSAL
 from dotagent.browser.ledger import ledger_files
 from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import RECONNECT_NOTICE, BrowserSession
@@ -775,10 +774,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
         browsers.main.tell_reconnects(partial(show_notification, "Chrome asks to allow Dot", RECONNECT_NOTICE))
-        # A start of Dot's Chrome that passed over an extension a run loaded tells the owner which and why (item 2322).
-        browsers.main.tell_extensions_missed(partial(show_notification, "An extension of Dot's browser did not load"))
-        if config.phone.enabled:
-            browsers.refuse_extensions(PHONE_ON_REFUSAL)
         if runtime.phone is not None:
             # The daemon refuses a held phone's answers (item 2338): an ask to it fails at once, saying so (item 2370).
             runtime.phone_link.hold_with(runtime.phone.handover.leased_phone)
