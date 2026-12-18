@@ -80,7 +80,7 @@ from dotagent.server.chatcontext import ChatContext, chat_context
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import local_hosts
 from dotagent.server.routine_results import routine_results, usage_results
-from dotagent.server.sending import send_once
+from dotagent.server.sending import accepted_send_error, send_once
 from dotagent.server.stop_events import stop_channel
 from dotagent.server.stream import (
     UNREAD_BY_PAGES,
@@ -101,6 +101,7 @@ from dotagent.server.views import (
     AwayQuery,
     AwayRead,
     AwayView,
+    CompletionQuery,
     DecisionRequest,
     EventsQuery,
     LoopRequest,
@@ -123,6 +124,7 @@ from dotagent.server.views import (
     picks_of,
     sent_choices,
 )
+from dotagent.store.completion import CompletionReport
 from dotagent.store.db import Store
 from dotagent.store.endings import classify_ending
 from dotagent.store.models import (
@@ -141,6 +143,7 @@ from dotagent.store.models import (
     RunRecord,
     ScheduleOptions,
     ScheduleRecord,
+    SentClaim,
     TeamRecord,
     ThreadRecord,
     chat_team,
@@ -352,6 +355,17 @@ async def _make_loop(
         )
 
 
+async def _after_run_admission(ctx: ServerContext, run: RunRecord, request: StartRunRequest) -> None:
+    stage = "auto"
+    try:
+        await _keep_auto(ctx, run, request.mode)
+        if request.retry_of is not None:
+            stage = "retry_event"
+            await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
+    except Exception as error:  # noqa: BLE001 - report the accepted id for any later write failure.
+        raise accepted_send_error("run", run.id, stage, error) from None
+
+
 async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: asyncio.Lock) -> RunRecord:
     """Start a run; with ``loop`` it also makes a loop of its chat (items 400 and 2071)."""
     store: Store = ctx.runtime.store
@@ -374,10 +388,10 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
     # The moment the message came in, for the cards it answers, and whether this sending started it: a message sent
     # again with its key started nothing and answers nothing new (items 2683 and 2697). Taken before the send.
     sent_at: float = time.time()
-    placed: bool = False
+    started: RunRecord | None = None
 
-    async def start() -> str:
-        nonlocal placed
+    async def start(claim: SentClaim | None) -> str:
+        nonlocal started
         if request.loop is not None:
             # The loop's schedule is asked of the scheduler before the run starts: what it would refuse (a rhythm a
             # loop cannot keep, a gap under min_interval_s, no room for one more) starts nothing.
@@ -400,6 +414,7 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 files,
                 picks,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
         elif request.agent_id is not None:
             agent: AgentRecord = await store.get_agent(request.agent_id)
@@ -418,6 +433,7 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 files,
                 picks,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
         else:
             run = await ctx.manager.start_picked(
@@ -437,18 +453,17 @@ async def _start_run(ctx: ServerContext, sent: StartRunRequest, making_loops: as
                 owner_words=message_words(request.goal, request.source),
                 proof=proof,
                 mode_audit=mode_audit,
+                sent_claim=claim,
             )
-        placed = True
-        await _keep_auto(ctx, run, request.mode)
-        if request.retry_of is not None:
-            await ctx.runtime.bus.emit(run.id, RETRIED_EVENT, {"retry_of": request.retry_of}, True)
+        started = run
         return run.id
 
     run_id: str = await send_once(store, "run", request.key, start)
     # The cards close outside the sending, so that a store that cannot write one never frees the key and makes a
     # retry start the message twice (item 2697). Only a source a person typed closes one: a code review's own run,
     # whose goal is the diff, or a spoken request answers no card (item 2697).
-    if placed:
+    if started is not None:
+        await _after_run_admission(ctx, started, request)
         await close_answered_cards(ctx.manager, request.thread_id, request.goal, sent_at, request.source)
     if request.loop is not None:
         await _make_loop(ctx, making_loops, run_id, request.loop, request.goal)
@@ -579,7 +594,7 @@ async def _steer_run(ctx: ServerContext, run_id: str, request: SteerRequest) -> 
     sent_at: float = time.time()
     placed: bool = False
 
-    async def steer() -> str:
+    async def steer(_claim: SentClaim | None) -> str:
         nonlocal placed
         ctx.manager.steer(run_id, request.text, files)
         placed = True
@@ -940,6 +955,7 @@ def _register_run_loop(router: APIRouter, ctx: ServerContext, making_loops: asyn
 
 def _register_run_routes(router: APIRouter, ctx: ServerContext) -> None:
     """Register the run routes up to the loop route."""
+    _register_completion(router, ctx.runtime.store)
     _register_run_reads(router, ctx)
     making_loops: asyncio.Lock = asyncio.Lock()
     _register_run_start(router, ctx, making_loops)
@@ -948,6 +964,16 @@ def _register_run_routes(router: APIRouter, ctx: ServerContext) -> None:
     _register_run_events(router, ctx)
     _register_run_notes(router, ctx)
     _register_run_loop(router, ctx, making_loops)
+
+
+def _register_completion(router: APIRouter, store: Store) -> None:
+    """Register the weekly completion rate (item 3253)."""
+
+    @router.get("/completion")
+    async def completion(query: Annotated[CompletionQuery, Query()]) -> CompletionReport:
+        """The weekly completion rate of the last ``weeks`` weeks (item 3253): of the runs started in each week, how
+        many ended done, whole and by provider and by schedule, oldest week first."""
+        return await store.completion(query.weeks)
 
 
 def _register_run_control(router: APIRouter, ctx: ServerContext) -> None:

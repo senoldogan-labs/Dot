@@ -130,6 +130,32 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(sent, WatcherRequest(name: "Landlord", kind: "mail", enabled: false, account: "me@example.com", words: "my landlord", minutes: 5, action: "tell", goal: "", check: ""))
     }
 
+    func testAWatcherIsMadeFromItsOptionsAndDeleted() async throws {
+        ActivityDaemon.answer("GET /api/watchers/options", 200, Answers.watcherOptions)
+        let options: WatcherOptions = try await api().watcherOptions()
+        XCTAssertEqual(options.accounts, [WatcherAccountChoice(provider: "google", address: "me@example.com")])
+        XCTAssertTrue(options.github)
+        XCTAssertEqual(options.minutes, ["mail": 5, "github": 5, "calendar": 15, "check": 15])
+        XCTAssertEqual(options.tellsPerHour, 6)
+        XCTAssertEqual(options.runsPerHour, 2)
+        XCTAssertTrue(options.looking)
+        let watcher: String = String(Answers.watchers.dropFirst().dropLast()).components(separatedBy: "},{")[1]
+        ActivityDaemon.answer("POST /api/watchers", 201, "{" + watcher)
+        let made: WatcherView = try await api().createWatcher(
+            WatcherRequest(name: "Landlord", kind: "mail", enabled: true, account: "me@example.com", words: "my landlord", minutes: 5, action: "tell", goal: "", check: ""))
+        XCTAssertEqual(made.id, "wch_mwvofvol_a4cc58")
+        XCTAssertEqual(made.createdAt, 1795584148.005696)
+        XCTAssertEqual(made.primed, false)
+        XCTAssertNil(made.errorAt)
+        let sent: WatcherRequest = try JSONDecoder().decode(WatcherRequest.self, from: XCTUnwrap(ActivityDaemon.seen.last?.body))
+        XCTAssertEqual(sent.name, "Landlord")
+        XCTAssertEqual(ActivityDaemon.seen.last?.line, "POST /api/watchers")
+        ActivityDaemon.answer("DELETE /api/watchers/\(made.id)", 200, "{" + watcher)
+        let deleted: WatcherView = try await api().deleteWatcher(made.id)
+        XCTAssertEqual(deleted.id, made.id)
+        XCTAssertEqual(ActivityDaemon.seen.last?.line, "DELETE /api/watchers/\(made.id)")
+    }
+
     func testACheckWatcherKeepsItsCheckWhenItIsSwitched() throws {
         let json: String = #"{"id":"w_c","name":"Disk","kind":"check","enabled":true,"account":"","words":"","minutes":15,"action":"tell","goal":"","check":"disk.sh","looked_at":null,"next_look_at":null,"error":null,"last":"","told":0}"#
         let watcher: WatcherView = try JSONDecoder().decode(WatcherView.self, from: Data(json.utf8))
@@ -238,6 +264,9 @@ private enum Answers {
 """#
     static let watchers: String = #"""
 [{"id":"wch_mwvofvob_dd0d32","name":"Reviews asked of me","kind":"github","enabled":true,"account":"","words":"","minutes":10,"action":"tell","goal":"","created_at":1795584147.9958038,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0},{"id":"wch_mwvofvol_a4cc58","name":"Landlord","kind":"mail","enabled":true,"account":"me@example.com","words":"my landlord","minutes":5,"action":"tell","goal":"","created_at":1795584148.005696,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0}]
+"""#
+    static let watcherOptions: String = #"""
+{"accounts":[{"provider":"google","address":"me@example.com"}],"github":true,"minutes":{"mail":5,"github":5,"calendar":15,"check":15},"tells_per_hour":6,"runs_per_hour":2,"looking":true}
 """#
     static let drafts: String = #"""
 [{"id":"drf_mwvofpda_c099d0","run_id":"run_mwvofpd1_6c5f10","channel":"message","to":["+90 555 111 22 33"],"cc":[],"subject":"","body":"Running ten minutes late, see you at the café.","status":"failed","created_at":1795584139.822308,"decided_at":1795584139.8236501,"error":"Messages could not reach the number."},{"id":"drf_mwvofpd9_fb8b74","run_id":"run_mwvofpd1_6c5f10","channel":"mail","to":["ayse@example.com"],"cc":[],"subject":"Re: The March invoice","body":"Hi Ayşe,\n\nThanks, the invoice is paid; the receipt is attached.\n\nŞenol","status":"waiting","created_at":1795584139.821794,"decided_at":null,"error":null}]

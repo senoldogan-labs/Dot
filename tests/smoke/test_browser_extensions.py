@@ -1,11 +1,10 @@
 """Unpacked extensions in Dot's own Chrome (item 2322), end to end in a real headless Chrome on a throwaway profile and
 a local fixture server: the fixture extension loaded into Dot's browser runs its content script on a page (the page
 shows its mark and its fetch passes Dot's route) and its MV3 service worker although Dot blocks the service workers of
-pages; a new start of the browser on the profile loads it again; a removal takes it out of the running Chrome and out
-of every later start, and deletes Dot's copy of it."""
+pages; a new start of the browser on the profile no longer loads it again (item 3242); a removal deletes Dot's copy of
+it and its record."""
 
 import asyncio
-import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -15,11 +14,9 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from dotagent.browser.extensions import COPIES_NAME, RECORD_NAME, LoadedExtension
+from dotagent.browser.extensions import COPIES_NAME, LoadedExtension
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import PageView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
-from dotagent.core.errors import BrowserError
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
@@ -108,7 +105,7 @@ def folders(tmp_path: Path) -> tuple[Path, Path]:
     return made
 
 
-async def test_an_extension_loads_runs_comes_back_at_each_start_and_goes_when_removed(
+async def test_an_extension_loads_and_runs_but_a_new_start_no_longer_loads_it_again(
     browser_config: BrowserConfig, site: _Site, folders: tuple[Path, Path]
 ) -> None:
     profile, downloads = folders
@@ -132,8 +129,9 @@ async def test_an_extension_loads_runs_comes_back_at_each_start_and_goes_when_re
 
     second: BrowserSession = _session(browser_config, profile, downloads)
     try:
+        # Item 3242: a new start loads no recorded extension again; the record stays until it is removed.
         assert await second.list_extensions() == (loaded,)
-        assert _MARK in await _page_text(second, "t2", f"{site.url}/two", True)
+        assert _MARK not in await _page_text(second, "t2", f"{site.url}/two", False)
         removed: LoadedExtension = await second.remove_extension(loaded.id)
         assert removed == loaded
         assert not await asyncio.to_thread(Path(loaded.folder).exists)
@@ -147,87 +145,3 @@ async def test_an_extension_loads_runs_comes_back_at_each_start_and_goes_when_re
         assert _MARK not in await _page_text(third, "t3", f"{site.url}/four", False)
     finally:
         await third.aclose()
-
-
-async def test_a_broken_reload_keeps_the_loaded_version_and_a_copy_chrome_refuses_at_a_start_is_passed_over(
-    browser_config: BrowserConfig, site: _Site, folders: tuple[Path, Path], tmp_path: Path
-) -> None:
-    profile, downloads = folders
-    source: Path = tmp_path / "solver"
-    await asyncio.to_thread(shutil.copytree, FIXTURE, source)
-
-    first: BrowserSession = _session(browser_config, profile, downloads)
-    try:
-        loaded: LoadedExtension = await first.load_extension(source)
-        await asyncio.to_thread((source / "manifest.json").write_text, "{broken")
-        with pytest.raises(BrowserError, match="the version loaded before is kept"):
-            await first.load_extension(source)
-        assert await first.list_extensions() == (loaded,)
-        assert _MARK in await _page_text(first, "t1", f"{site.url}/one", True)
-    finally:
-        await first.aclose()
-
-    # The next start loads the version that worked.
-    second: BrowserSession = _session(browser_config, profile, downloads)
-    try:
-        assert _MARK in await _page_text(second, "t2", f"{site.url}/two", True)
-        assert second.extensions_missed() == {}
-    finally:
-        await second.aclose()
-
-    # A copy Chrome no longer takes (as after an update of Chrome) is passed over: the browser starts, the owner is
-    # told, the chat's first tab and the list say so, and the record stays for the next start.
-    await asyncio.to_thread((Path(loaded.folder) / "manifest.json").write_text, "{broken")
-    told: list[str] = []
-
-    async def tell(text: str) -> None:
-        told.append(text)
-
-    third: BrowserSession = _session(browser_config, profile, downloads)
-    third.tell_extensions_missed(tell)
-    try:
-        view: PageView = await third.open_url("t3", f"{site.url}/three", True)
-        assert any(loaded.id in note for note in view.notes), view.notes
-        assert list(third.extensions_missed()) == [loaded.id]
-        assert await third.list_extensions() == (loaded,)
-        assert _MARK not in await _page_text(third, "t3", f"{site.url}/four", False)
-        for _ in range(50):
-            if told:
-                break
-            await asyncio.sleep(0.1)
-        assert told and "Dot fixture extension" in told[0]
-    finally:
-        await third.aclose()
-
-
-async def test_a_record_that_cannot_be_read_stops_no_start_and_is_set_aside(
-    browser_config: BrowserConfig, site: _Site, folders: tuple[Path, Path]
-) -> None:
-    profile, downloads = folders
-    await asyncio.to_thread((profile / RECORD_NAME).write_text, "garbage, not JSON")
-    told: list[str] = []
-
-    async def tell(text: str) -> None:
-        told.append(text)
-
-    browser: BrowserSession = _session(browser_config, profile, downloads)
-    browser.tell_extensions_missed(tell)
-    try:
-        view: PageView = await browser.open_url("t1", f"{site.url}/one", True)
-        assert any("set it aside" in note for note in view.notes), view.notes
-        damaged: str | None = browser.extension_record_damaged()
-        assert damaged is not None and "damaged" in damaged
-        assert await browser.list_extensions() == ()
-        aside: list[Path] = await asyncio.to_thread(lambda: list(profile.glob("dot-extensions.damaged-*.json")))
-        assert len(aside) == 1
-        assert await asyncio.to_thread(aside[0].read_text) == "garbage, not JSON"
-        # A load after it writes a new record.
-        loaded: LoadedExtension = await browser.load_extension(FIXTURE)
-        assert await browser.list_extensions() == (loaded,)
-        for _ in range(50):
-            if told:
-                break
-            await asyncio.sleep(0.1)
-        assert told and "set it aside" in told[0]
-    finally:
-        await browser.aclose()

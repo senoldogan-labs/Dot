@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.server.shared_assets import ASSET_DIR
+
 _CSS: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static" / "css"
 _DRAWN: tuple[str, ...] = ("app.css", "shell.css", "run.css", "settings.css")
 _COLOUR: re.Pattern[str] = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bwhite\b|\bblack\b")
@@ -368,10 +370,14 @@ def test_every_weight_line_height_letter_spacing_and_family_is_a_token(name: str
     assert hits == [], hits
 
 
-def test_the_faces_are_served_from_the_static_directory_with_their_licences() -> None:
+def test_the_faces_have_unchanged_urls_and_accompanying_licences() -> None:
     app: str = (_CSS / "app.css").read_text(encoding="utf-8")
-    for face in ("InterVariable.woff2", "InterVariable-Italic.woff2", "GeistMono-Variable.woff2"):
-        assert (_FONTS / face).stat().st_size > 10_000, face
+    for folder, face in (
+        (ASSET_DIR / "fonts", "InterVariable.woff2"),
+        (ASSET_DIR / "fonts", "GeistMono-Variable.woff2"),
+        (_FONTS, "InterVariable-Italic.woff2"),
+    ):
+        assert (folder / face).stat().st_size > 10_000, face
         assert f'url("../fonts/{face}")' in app, face
     for licence in ("LICENSE-Inter.txt", "LICENSE-GeistMono.txt"):
         assert "SIL Open Font License" in (_FONTS / licence).read_text(encoding="utf-8"), licence

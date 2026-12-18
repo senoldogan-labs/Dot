@@ -3,6 +3,7 @@ way of acting, the ones nobody listed among them, is held to act. No page is ope
 
 import pytest
 
+from dotagent.agent import page_script
 from dotagent.agent.page_script import Token, Unreadable, acts, reads, script_tokens
 
 _READS: tuple[str, ...] = (
@@ -196,3 +197,23 @@ def test_template_braces_dot_numbers_and_ambiguous_slashes_scan_cleanly() -> Non
     assert [token.kind for token in script_tokens(".5 + a.b")] == ["num", "p", "id", "p", "id"]
     with pytest.raises(Unreadable, match="slash"):
         script_tokens("a / 'x' / b")
+
+
+def test_own_names_reads_declarations_functions_catches_and_arrows() -> None:
+    declared = page_script.read_script("let empty, n = 1; const pick = x => x, box = new Map(), {a: v} = box; let;")
+    assert page_script.own_names(declared) == page_script.Names(
+        variables=frozenset({"empty", "n", "pick", "box", "v"}),
+        parameters=frozenset({"x"}),
+        functions=frozenset({"pick"}),
+        made=frozenset({"box"}),
+    )
+    routine = page_script.read_script("function* items(step = 1) { try { items(step) } catch ({message: err}) {} }")
+    assert page_script.own_names(routine) == page_script.Names(
+        variables=frozenset({"err"}),
+        parameters=frozenset({"step"}),
+        functions=frozenset({"items"}),
+        made=frozenset(),
+    )
+    assert page_script._declared_entry(page_script.read_script("const return"), "const", 1) is None
+    assert page_script._arrow_parameters(page_script.read_script("1 => 2"), 1) == frozenset()
+    assert reads("const pick = el => el.innerText; return [...document.querySelectorAll('h2')].map(pick)")

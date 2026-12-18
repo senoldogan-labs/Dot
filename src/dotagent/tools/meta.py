@@ -782,6 +782,8 @@ def _use_tools_tool() -> RegisteredTool:
         )
         if args.group == CORE_GROUP:
             return ok("The core tools are always on.")
+        if args.group == "proof":
+            return fail("The proof tool was removed (item 3242); the owner sets a check with --proof instead.")
         members: tuple[str, ...] = tools_in(tools, args.group)
         if not members:
             return fail(

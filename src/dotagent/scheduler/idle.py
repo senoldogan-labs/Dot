@@ -93,7 +93,6 @@ _INSIDE_TOOLS: frozenset[str] = frozenset(
         "todo_add",
         "todo_drop",
         "write_notes",
-        "add_proof",
         "schedule_list",
         "schedule_create",
         "schedule_delete",

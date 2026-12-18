@@ -170,6 +170,7 @@ from dotagent.core.errors import (
     NotFoundError,
     OpenCodeMissing,
     PolicyDenied,
+    RestartingError,
     RunAlreadyEnded,
     RunCancelled,
     RunConflict,
@@ -250,6 +251,7 @@ from dotagent.store.models import (
     RunRecord,
     RunStatus,
     ScheduleCommand,
+    SentClaim,
     TeamRecord,
     ThreadRecord,
     ThreadSummary,
@@ -588,6 +590,103 @@ def tab_kept_after_run_s(run: RunRecord, needs: str, browser: BrowserConfig) -> 
     return browser.keep_tabs_after_run_s
 
 
+@dataclass(frozen=True)
+class _DriveEnd:
+    """How a driven run ended (:meth:`RunManager._drive`), before :meth:`RunManager._close` records it."""
+
+    status: RunStatus = "failed"
+    result: str = ""
+    needs: str = ""
+    error: JsonObject | None = None
+    restated: tuple[int, ...] = ()
+    goal_blocked: bool = False
+    pending_questions: int = 0
+    pending_approvals: int = 0
+    wait_noted: bool = False
+    given_reason: Ending | None = None
+    assessment: OutcomeAssessment | None = None
+
+
+def _outcome_end(outcome: RunOutcome, assessment: OutcomeAssessment | None) -> _DriveEnd:
+    """Hold ``outcome`` to ``assessment`` (item 2581): an undelivered owed finish becomes a partial failure."""
+    given_reason: Ending | None = (
+        None
+        if assessment is None
+        else owed_ending(outcome.status, outcome.result, outcome.needs, outcome.owner_questions, assessment)
+    )
+    return _DriveEnd(
+        status="failed" if given_reason is not None else outcome.status,
+        result=outcome.result,
+        needs=outcome.needs,
+        restated=outcome.restated,
+        goal_blocked=outcome.goal_blocked,
+        pending_questions=outcome.pending_questions,
+        pending_approvals=outcome.pending_approvals,
+        wait_noted=outcome.wait_noted,
+        given_reason=given_reason,
+        assessment=assessment,
+    )
+
+
+def _dot_error_end(exc: DotError, stop_result: str) -> _DriveEnd:
+    """Turn a :class:`DotError` into the stored status, result and error payload of the run it ended."""
+    if isinstance(exc, RunHoldLapsed):
+        return _DriveEnd(status="cancelled", result=exc.message)
+    if isinstance(exc, RunCancelled):
+        return _DriveEnd(status="cancelled", result=stop_result)
+    if isinstance(exc, FailSafeTriggered):
+        return _DriveEnd(status="cancelled", result=f"{PREFIX_EMERGENCY_STOP}{exc.message}")
+    if isinstance(exc, RunAlreadyEnded):
+        return _DriveEnd(status="failed", result=exc.message)
+    kind: FailureKind = failure_kind(exc)
+    error: JsonObject = {"message": exc.message, "context": exc.context, "kind": kind}
+    return _DriveEnd(status="failed", result=exc.message, error=error)
+
+
+def _crash_end(exc: Exception) -> _DriveEnd:
+    """Turn an unexpected exception into a failed run end with its internal-error prefix."""
+    return _DriveEnd(status="failed", result=f"{PREFIX_INTERNAL_ERROR}{type(exc).__name__}: {exc}")
+
+
+def _log_dot_error(run_id: str, exc: DotError) -> None:
+    """Log a :class:`DotError` that ended ``run_id``; stops log nothing and plan/safeguard refusals warn."""
+    if isinstance(exc, RunCancelled | FailSafeTriggered):
+        return
+    if isinstance(exc, RunAlreadyEnded):
+        log.warning("run_ended_before_it_started", run_id=run_id)
+        return
+    kind: FailureKind = failure_kind(exc)
+    if kind == "plan_limit" or isinstance(exc, ClaudeCodeRefused):
+        log.warning("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
+    else:
+        log.error("run failed", run_id=run_id, error=exc.message, context=exc.context, kind=kind)
+
+
+async def _start_side_tasks(runtime: Runtime, run: RunRecord, started: list[asyncio.Task[None]]) -> None:
+    """Start the background tasks that accompany ``run`` while it works, recording each in ``started`` as it starts."""
+    if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
+        started.append(asyncio.create_task(tell_first_words(runtime, run)))
+    if tells_work_words(run.source, run.parent_run_id, runtime.config.agent.work_words):
+        started.append(asyncio.create_task(tell_work_words(runtime, run)))
+    if measures_first_text(run.source, run.parent_run_id):
+        started.append(asyncio.create_task(record_first_text(runtime.bus, run)))
+    if runtime.config.agent.chat_titles and run.source in APP_MESSAGE_SOURCES and run.parent_run_id is None:
+        first_title: str = thread_title(run.goal)
+        chat: ThreadRecord = await runtime.store.get_thread(run.thread_id)
+        if titles_chat(run.source, run.parent_run_id, chat.title, first_title):
+            started.append(asyncio.create_task(give_chat_title(runtime, run, first_title)))
+
+
+def _settles_detached(status: RunStatus, run_id: str, detached: Collection[DetachedHelper]) -> bool:
+    """Whether ending ``run_id`` with ``status`` settles its detached helpers first (item 197)."""
+    return status != "done" and any(one.parent_run_id == run_id for one in detached)
+
+
+def _queue_status(status: RunStatus, cancelled: bool) -> RunStatus:
+    """The status a run's queue sees: ``cancelled`` when a stop landed while recording the end, else ``status``."""
+    return "cancelled" if cancelled else status
+
+
 def stricter_approvals(first: ApprovalMode, second: ApprovalMode) -> ApprovalMode:
     """The stricter of two approval modes."""
     return min(first, second, key=_APPROVALS_STRICTEST_FIRST.index)
@@ -847,6 +946,10 @@ class RunManager:
         self._elsewhere: frozenset[str] = frozenset()
         # The runs of other processes whose end the relay told, and whose chat's queue a store refused to move so far.
         self._unfollowed: set[str] = set()
+        # The runs of this process whose end is recorded but whose queue is not followed yet, by run id, with the
+        # thread whose queue that end decides (item 3454): while one is here, no other task's end frees that
+        # thread's queue from its wait for a free task, as the end still to be followed may hold it for the owner.
+        self._ends_to_follow: dict[str, str] = {}
         # Reads the stops and the answers asked of this process's runs through another process, while it has runs.
         self._asks: asyncio.Task[None] | None = None
         # Whether the daemon moves the queues of the chats whose runs this process ends (:meth:`leave_queues`).
@@ -895,7 +998,9 @@ class RunManager:
             # the tasks it waited on were cut, and `chat_tasks` may have changed since.
             if await store.release_hold(thread_id, "tasks"):
                 reason = "owner"
-            if reason is not None:
+            # A queue the restart fence refused is not held (item 3439): it is drained once what resumes has
+            # resumed (:meth:`hold_queues_left_without_a_run`).
+            if reason is not None and not await store.restart_drain_marked(thread_id):
                 await store.hold_queue(thread_id, reason)
         await asyncio.to_thread(clear_gone_owners, directory)
         return interrupted
@@ -1208,6 +1313,7 @@ class RunManager:
         files: tuple[StoredAttachment, ...],
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue a run. ``model``, ``effort``, ``approvals`` and ``goal_mode`` fall back to the configured ones when
         ``None``; ``files`` are the attachments that come with the goal; ``once`` is a choice for this message only
@@ -1234,6 +1340,7 @@ class RunManager:
             files,
             NO_PICKS,
             owner_words=message_words(goal, source),
+            sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
 
@@ -1258,6 +1365,7 @@ class RunManager:
         resumed: Resumption | None = None,
         proof: tuple[ProofCheck, ...] = (),
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
         tainted: bool = False,
     ) -> RunRecord:
         """Queue a run as :meth:`start` does, with what the owner picked in the composer for its message (item 318),
@@ -1304,6 +1412,7 @@ class RunManager:
                 tainted=tainted,
             ),
             None,
+            sent_claim=sent_claim,
         )
         return run
 
@@ -1864,6 +1973,7 @@ class RunManager:
         model_text: str | None = None,
         resumed: Resumption | None = None,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue a run of ``agent`` (item 86): what the request leaves out, the agent's own bounds fill in (its
         effort and approvals, :func:`agent_bounds`), and what the agent leaves out, the configured ones; the run carries
@@ -1902,6 +2012,7 @@ class RunManager:
                 mode_audit=mode_audit,
             ),
             agent.id,
+            sent_claim=sent_claim,
         )
         # The chat the owner first messaged the agent in is the agent's own from then on: a message there goes to it
         # without the page saying so, and it stays the agent's home chat though a newer chat exists.
@@ -1924,6 +2035,7 @@ class RunManager:
         picks: RunPicks,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """Queue the first run of a new chat with ``team`` (item 610): a run of Dot's, with Dot's tools and bounds, in a
         thread of the team. Every run of that thread, whoever starts it, leads the team (the loop reads the thread's
@@ -1962,6 +2074,7 @@ class RunManager:
             ),
             None,
             team.id,
+            sent_claim=sent_claim,
         )
         return run
 
@@ -3175,6 +3288,7 @@ class RunManager:
         follow_up: FollowUpOf | None = None,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue (item 148): it starts as the chat's next run, with these choices,
         once the run at work there has ended done (:meth:`_follow_queue`), one message after the other. A chat where no
@@ -3204,6 +3318,7 @@ class RunManager:
             agent_id,
             source,
             follow_up,
+            sent_claim=sent_claim,
             mode_audit=mode_audit,
         )
         await self._queue_changed(thread_id, None, None, None)
@@ -3271,6 +3386,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord | None:
         """Start ``text``, sent to the chat ``thread_id`` while its run works, at once in a chat of its own when the
         main model says it is a request of its own (item 915, :func:`dotagent.agent.busy.is_separate`); ``None``
@@ -3319,7 +3435,18 @@ class RunManager:
         run: RunRecord | None
         if self._runtime.config.agent.chat_tasks > 1:
             run = await self._start_lane(
-                chat_id, text, files, mode, model, effort, speed, approvals, goal_mode, source, mode_audit=mode_audit
+                chat_id,
+                text,
+                files,
+                mode,
+                model,
+                effort,
+                speed,
+                approvals,
+                goal_mode,
+                source,
+                mode_audit=mode_audit,
+                sent_claim=sent_claim,
             )
             if run is None:
                 return None
@@ -3337,6 +3464,7 @@ class RunManager:
                 approvals,
                 goal_mode,
                 files,
+                sent_claim=sent_claim,
                 mode_audit=mode_audit,
             )
             # The chat of its own hands its result to this chat when it ends (item 2759); a lane is followed as it
@@ -3365,6 +3493,7 @@ class RunManager:
         source: str,
         *,
         mode_audit: ModeAudit | None = None,
+        sent_claim: SentClaim | None = None,
     ) -> RunRecord | None:
         """Start ``text`` in a new lane of the chat ``chat_id`` (item 1984), given what the chat said so far
         (:meth:`_chat_so_far`) in front of the owner's words, which stay its goal; ``None``, starting nothing, when the
@@ -3399,6 +3528,7 @@ class RunManager:
                 NO_PICKS,
                 owner_words=message_words(text, source),
                 model_text=f"{so_far.text}\n\n{text}",
+                sent_claim=sent_claim,
                 mode_audit=mode_audit,
             )
         except BaseException:
@@ -3945,6 +4075,10 @@ class RunManager:
         chat_id: str = await self._chat_of(thread_id)
         cap: int = self._runtime.config.agent.chat_tasks
         for task_thread in (chat_id, *await store.lanes_of(chat_id)):
+            # A thread whose last end is recorded but not followed yet keeps its wait: that end decides its queue
+            # first, and may hold it for the owner instead of letting this end start it (item 3454).
+            if task_thread in self._ends_to_follow.values():
+                continue
             if await store.queue_hold_reason(task_thread) != "tasks":
                 continue
             if await store.chat_tasks_at_work(chat_id) >= cap:
@@ -4393,13 +4527,20 @@ class RunManager:
         start has resumed what it resumes (item 2716): a run the daemon's stop cut that was not resumed (a messaging
         app's, a schedule's or a ``dotx`` command's, a helper's, one with a call held back, or any with
         ``[agent] resume = "off"``) ends nothing done, so nothing would drain its queue. The page shows Resume, as
-        for a run that failed. Returns the number of queues held."""
+        for a run that failed. A queue the restart fence refused, or that was queued under it, is drained instead
+        (item 3439): no run of its chat was cut, so nothing waits for the owner. Returns the number of queues
+        held."""
         store: Store = self._runtime.store
         held: int = 0
         for thread_id in await store.queued_threads():
+            newest: list[RunRecord] = await store.list_runs(1, thread_id)
+            if await store.take_restart_drain(thread_id):
+                # Drained after the fence's lift; a queue held for the owner, or behind a resumed run, stays as it
+                # is and moves on as that hold or run ends.
+                await self._drain(thread_id, newest[0].id if newest else None)
+                continue
             if await store.queue_held(thread_id):
                 continue
-            newest: list[RunRecord] = await store.list_runs(1, thread_id)
             if newest and newest[0].status in WORKING_STATUSES:
                 continue
             await store.hold_queue(thread_id, "owner")
@@ -5527,6 +5668,8 @@ class RunManager:
         opening: RunOpening,
         agent_id: str | None,
         team_id: str | None = None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run, register it and start its task (:meth:`_launch_run`). An emergency stop that comes while it
         is being launched found it not registered yet: the run ends as one once it is."""
@@ -5545,6 +5688,7 @@ class RunManager:
             opening,
             agent_id,
             team_id,
+            sent_claim=sent_claim,
         )
         if self._stops != stops:
             log.info("run_stopped_by_an_emergency_stop_at_its_start", run_id=run.id)
@@ -5566,6 +5710,8 @@ class RunManager:
         opening: RunOpening,
         agent_id: str | None,
         team_id: str | None = None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run, register it and start its task. A run launched by an active, untrusted parent is untrusted;
         ``team_id`` makes the new chat it opens (``thread_id``
@@ -5615,6 +5761,7 @@ class RunManager:
                 with_goal_mode,
                 opening,
                 agent_id,
+                sent_claim=sent_claim,
             )
         self._claim_thread(thread_id)
         try:
@@ -5636,6 +5783,7 @@ class RunManager:
                 with_goal_mode,
                 opening,
                 agent_id,
+                sent_claim=sent_claim,
             )
         finally:
             self._claimed.discard(thread_id)
@@ -5816,6 +5964,8 @@ class RunManager:
         with_goal_mode: bool,
         opening: RunOpening,
         agent_id: str | None,
+        *,
+        sent_claim: SentClaim | None = None,
     ) -> tuple[RunRecord, RunHandle]:
         """Create the run record and its gate, start its task and register its handle. The run asks for ``level``, or
         for the level of its choice for one message (item 251); its chat keeps ``level``."""
@@ -5868,14 +6018,12 @@ class RunManager:
                 self._owner_id(),
                 opening.follows,
                 opening.hops,
-                # Recorded in the statement that stores the run: no run is ever stored without them (item 2611).
+                sent_claim=sent_claim,
                 owner_words=own,
             )
 
         run: RunRecord = await self._stored_run(stored)
-        # Until the handle is registered no task will end the stored run: one that fails or is cancelled before
-        # that ends here, failed, instead of staying queued (:meth:`_end_unstarted`). A wait for it until then waits
-        # for its launch (:meth:`wait`).
+        # Before registration the launcher, not a worker, must end a failed or cancelled run.
         registered: bool = False
         launched: asyncio.Event = asyncio.Event()
         self._launching[run.id] = launched
@@ -6259,155 +6407,101 @@ class RunManager:
         recorded holds the queue, as any stop does.
         """
         runtime: Runtime = self._runtime
-        status: RunStatus = "failed"
-        result: str = ""
-        needs: str = ""
-        error: JsonObject | None = None
-        restated: tuple[int, ...] = ()
-        goal_blocked: bool = False
-        pending_questions: int = 0
-        pending_approvals: int = 0
-        wait_noted: bool = False
-        # What the record shows of the outcomes the run owes (item 2581), and the reason its own end gives: ``partial``
-        # when its finish claimed success and an owed outcome was not delivered.
-        assessment: OutcomeAssessment | None = None
-        given_reason: Ending | None = None
-        first_words: asyncio.Task[None] | None = None
-        work_words: asyncio.Task[None] | None = None
-        first_text: asyncio.Task[None] | None = None
-        titling: asyncio.Task[None] | None = None
+        end: _DriveEnd = _DriveEnd()
+        side_tasks: list[asyncio.Task[None]] = []
         try:
             async with self._place_for(run):
-                if not await runtime.store.set_run_status(run.id, "running"):
-                    # Ended while it was queued: it does none of its work, and the end it has stands (item 1045).
-                    raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
-                await runtime.bus.emit(
-                    run.id,
-                    "run_started",
-                    {"model": run.model, "parent_run_id": run.parent_run_id, "thread_id": run.thread_id},
-                    True,
-                )
-                # What the owner's request owes, and what the run it goes on from did not deliver (item 2581), before
-                # any harness takes its first step: each reads it at its end.
-                await declare_owed(
-                    runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
-                )
-                # The owner hears Dot at once, while the run gets ready and takes its first step (item 2018).
-                if tells_first_words(run.source, run.parent_run_id, runtime.config.agent.first_words):
-                    first_words = asyncio.create_task(tell_first_words(runtime, run))
-                # The live line says the work in a few words of the main model's as the step changes (item 2555).
-                if tells_work_words(run.source, run.parent_run_id, runtime.config.agent.work_words):
-                    work_words = asyncio.create_task(tell_work_words(runtime, run))
-                # When the owner sees the run's own first words (item 2303), for the daily numbers.
-                if measures_first_text(run.source, run.parent_run_id):
-                    first_text = asyncio.create_task(record_first_text(runtime.bus, run))
-                # A new chat is named by what it is about, not by its first line cut at 60 characters (item 2261).
-                if runtime.config.agent.chat_titles and run.source in APP_MESSAGE_SOURCES and run.parent_run_id is None:
-                    first_title: str = thread_title(run.goal)
-                    chat: ThreadRecord = await runtime.store.get_thread(run.thread_id)
-                    if titles_chat(run.source, run.parent_run_id, chat.title, first_title):
-                        titling = asyncio.create_task(give_chat_title(runtime, run, first_title))
-                agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
-                # The other runs know it from now on, and what it holds (item 301).
-                runtime.peers.begin(run.id, run.thread_id, run.goal)
-                # A run nobody watches does not wait for an Allow of Chrome nobody clicked (item 699).
-                runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))
-                # A schedule's recorded browser steps go first, as the run's own calls (item 2742): after the run is
-                # known to the others and marked unwatched, so that their checks and Chrome's prompts hold for them.
-                agent = await replayed_first(agent)
-                outcome: RunOutcome = await run_way(parse_model_ref(run.model).provider)(agent)
-                # The loop has stopped reading notes. Reject late ones so their senders can keep them for the next run.
-                inbox.close_notes()
-                # The end the run reached is held to the outcomes it owes (item 2581), whichever harness ran it: the
-                # record shows each delivered or not, and a finish with success that left one undelivered ends partly
-                # done. A wait for the owner, a hand-back and every other end stay as they are.
-                assessment = await assessment_of(runtime.store, run.id)
-                given_reason = (
-                    None
-                    if assessment is None
-                    else owed_ending(outcome.status, outcome.result, outcome.needs, outcome.owner_questions, assessment)
-                )
-                status, result, needs = outcome.status, outcome.result, outcome.needs
-                if given_reason is not None:
-                    status = "failed"
-                restated = outcome.restated
-                goal_blocked = outcome.goal_blocked
-                pending_questions = outcome.pending_questions
-                pending_approvals = outcome.pending_approvals
-                wait_noted = outcome.wait_noted
-        except RunHoldLapsed as exc:
-            status, result = "cancelled", exc.message
-        except (RunCancelled, asyncio.CancelledError):
-            status, result = "cancelled", self._stop_result(run.id)
-        except FailSafeTriggered as exc:
-            status, result = "cancelled", f"{PREFIX_EMERGENCY_STOP}{exc.message}"
-        except RunAlreadyEnded as exc:
-            # Its end is the store's already: the one recorded below is refused there (item 1045).
-            status, result = "failed", exc.message
-            log.warning("run_ended_before_it_started", run_id=run.id)
+                end = await self._run_in_place(run, gate, cancel, inbox, opening, side_tasks)
+        except asyncio.CancelledError:
+            end = _DriveEnd(status="cancelled", result=self._stop_result(run.id))
         except DotError as exc:
-            # How the error fares with time goes with it: a schedule tries a task a passing one ended again (item 1206).
-            kind: FailureKind = failure_kind(exc)
-            status, result, error = (
-                "failed",
-                exc.message,
-                {"message": exc.message, "context": exc.context, "kind": kind},
-            )
-            # The Claude plan's window used up is the plan's state, not an error of Dot's: a warning, so that the
-            # look at Dot's problems, which reads the log's errors as defects, does not take it for one (item 1762).
-            # A message the model's provider declined (its safeguards) is the provider's word on the task, no defect
-            # of Dot's either (item 2226): the run's page says to change the model or the task.
-            if kind == "plan_limit" or isinstance(exc, ClaudeCodeRefused):
-                log.warning("run failed", run_id=run.id, error=exc.message, context=exc.context, kind=kind)
-            else:
-                log.error("run failed", run_id=run.id, error=exc.message, context=exc.context, kind=kind)
+            end = _dot_error_end(exc, self._stop_result(run.id))
+            _log_dot_error(run.id, exc)
         except Exception as exc:
-            status, result = "failed", f"{PREFIX_INTERNAL_ERROR}{type(exc).__name__}: {exc}"
+            end = _crash_end(exc)
             log.exception("run crashed", run_id=run.id)
         finally:
-            if first_words is not None:
-                first_words.cancel()
-            if work_words is not None:
-                work_words.cancel()
-            if first_text is not None:
-                first_text.cancel()
-            if titling is not None:
-                titling.cancel()
+            for task in side_tasks:
+                task.cancel()
             runtime.peers.end(run.id)
             inbox.shutdown()
-            if status != "done" and any(one.parent_run_id == run.id for one in self._detached.values()):
-                # Before its own end is stored (item 197): the helpers it stopped waiting for end first. A stop that
-                # comes meanwhile is dropped (:func:`_to_its_end`): the end below must still be recorded. The daemon's
-                # own stop cuts them too, but keeps them: the next start resumes them (item 1668).
+            if _settles_detached(end.status, run.id, self._detached.values()):
                 await _to_its_end(self._wait_detached_of(run.id) if self._stopping else self._stop_detached_of(run.id))
             # The run's browser batches, kept for its recording (item 2742), are let go whatever its end.
             trail: tuple[TrailEntry, ...] = runtime.browser.site_trail.take_run(run.id)
             recorded: bool = await self._close(
                 run,
-                status,
-                result,
-                needs,
-                error,
+                end.status,
+                end.result,
+                end.needs,
+                end.error,
                 inbox,
                 finished,
-                restated,
-                goal_blocked,
-                pending_questions,
-                pending_approvals,
-                wait_noted,
-                given_reason,
-                assessment,
+                end.restated,
+                end.goal_blocked,
+                end.pending_questions,
+                end.pending_approvals,
+                end.wait_noted,
+                end.given_reason,
+                end.assessment,
             )
-        # The steps after the end are not the queue's business (item 2716): whatever one of them raises is logged with
-        # its run, and the chat's queue moves on all the same, once the run no longer holds the chat. Each step has its
-        # own try (item 3070): one that fails (a store read of the trace of notes) no longer skips the cleanup after it.
+        await self._run_tail(run, end, recorded, trail, gate, cancel)
+
+    async def _run_in_place(
+        self,
+        run: RunRecord,
+        gate: RunGate,
+        cancel: asyncio.Event,
+        inbox: RunInbox,
+        opening: RunOpening,
+        side_tasks: list[asyncio.Task[None]],
+    ) -> _DriveEnd:
+        """Start ``run`` once it holds a concurrency place, run its harness, and assess the outcomes its end owes."""
+        runtime: Runtime = self._runtime
+        if not await runtime.store.set_run_status(run.id, "running"):
+            raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
+        await runtime.bus.emit(
+            run.id,
+            "run_started",
+            {"model": run.model, "parent_run_id": run.parent_run_id, "thread_id": run.thread_id},
+            True,
+        )
+        await declare_owed(
+            runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
+        )
+        await _start_side_tasks(runtime, run, side_tasks)
+        agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
+        runtime.peers.begin(run.id, run.thread_id, run.goal)
+        runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))
+        agent = await replayed_first(agent)
+        outcome: RunOutcome = await run_way(parse_model_ref(run.model).provider)(agent)
+        inbox.close_notes()
+        return _outcome_end(outcome, await assessment_of(runtime.store, run.id))
+
+    async def _run_tail(
+        self,
+        run: RunRecord,
+        end: _DriveEnd,
+        recorded: bool,
+        trail: tuple[TrailEntry, ...],
+        gate: RunGate,
+        cancel: asyncio.Event,
+    ) -> None:
+        """Run the cleanup and recording steps after ``run`` closes (:meth:`_drive`), then advance its chat queue."""
+        runtime: Runtime = self._runtime
+        status: RunStatus = end.status
+        # Before anything awaits, and with no await since ``_close`` let the handle go: from here until this end is
+        # followed, another task's end must not free this thread's queue (item 3454, :meth:`_free_tasks`). A
+        # delegated run's end decides no queue, and a process that leaves the queues to the daemon follows none.
+        if recorded and not self._stopping and run.parent_run_id is None and not self._leaves_queues:
+            self._ends_to_follow[run.id] = run.thread_id
         try:
             if recorded:
                 await self._tail_step(
-                    run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, result)
+                    run, status, "after_recorded_end", lambda: self._after_recorded_end(run, status, end.result)
                 )
             if not self._stopping:
-                await self._tidy_after_run(run, status, needs)
+                await self._tidy_after_run(run, status, end.needs)
             await self._tail_step(run, status, "unattended", lambda: self._end_unattended(run.thread_id))
             if recorded and status == "done" and not self._stopping:
                 # A schedule's run that ended done records its browser steps for the next firings (item 2742).
@@ -6415,12 +6509,17 @@ class RunManager:
                     run, status, "record_job", lambda: record_job(runtime, run, trail, gate.ever_tainted)
                 )
         finally:
-            if recorded and not self._stopping:
-                # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
-                try:
-                    await self._follow_queue(run, "cancelled" if cancel.is_set() else status)
-                except Exception:
-                    log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+            try:
+                if recorded and not self._stopping:
+                    # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
+                    try:
+                        await self._follow_queue(run, _queue_status(status, cancel.is_set()))
+                    except Exception:
+                        log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+            finally:
+                # Whatever following came to, this end no longer holds the thread's queue back from a free task:
+                # an error there must not leave the thread held for good (item 3454).
+                self._ends_to_follow.pop(run.id, None)
 
     async def _tidy_after_run(self, run: RunRecord, status: RunStatus, needs: str) -> None:
         """The steps after a run's end that tidy the Mac (:meth:`_drive`), each logged on its own (:meth:`_tail_step`).
@@ -6647,6 +6746,8 @@ class RunManager:
         elif await store.list_queued(run.thread_id):
             await store.hold_queue(run.thread_id)
             await self._queue_changed(run.thread_id, None, None, None)
+        # This end has decided its queue, so freeing a task's wait may go on, this thread's own included (item 3454).
+        self._ends_to_follow.pop(run.id, None)
         if self._runtime.config.agent.chat_tasks > 1:
             await self._free_tasks(run.thread_id)
 
@@ -6715,6 +6816,11 @@ class RunManager:
             return None
         try:
             run: RunRecord = await self._start_queued(message)
+        except RestartingError:
+            # Not a failure of the message (item 3439): it stays first, unheld and marked, for the daemon that
+            # comes up to drain.
+            await self._end_claim(thread_id, store.release_claimed)
+            return None
         except DotError as exc:
             log.warning(
                 "queued_message_not_started",
