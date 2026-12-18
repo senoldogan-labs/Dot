@@ -1,12 +1,12 @@
 """An eval measures a run on a program that runs the whole goal itself (the Claude plan, OpenCode) as it measures
 Dot's own loop, and keeps the owner's Claude plan for their own work (item 1220)."""
 
+from dotagent.claude_code.session import LimitWindow, limit_of, window_closed, window_refused
 from dotagent.claude_code.stream import limit_said
 from dotagent.core.types import JsonObject
 from dotagent.evals.metrics import run_metrics, run_trace
 from dotagent.evals.runner import PLAN_WINDOW_MOST, ended_by_plan_limit, plan_window_of, plan_window_spent
 from dotagent.llm.calls import CALL_EVENT
-from dotagent.repair.claude import LimitWindow, limit_of, window_closed, window_refused
 from dotagent.store.models import EventRecord, RunRecord
 
 _RUN: RunRecord = RunRecord(

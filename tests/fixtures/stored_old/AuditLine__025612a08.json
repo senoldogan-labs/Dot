@@ -1,9 +1,0 @@
-{
-  "at": 1.0,
-  "run_id": "id_0001",
-  "version": 1,
-  "event": "saved",
-  "batch": 1,
-  "seconds": 1.0,
-  "detail": "sample-detail"
-}

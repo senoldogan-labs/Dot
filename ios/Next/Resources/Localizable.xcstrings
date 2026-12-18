@@ -969,6 +969,17 @@
         }
       }
     },
+    "%lld failures in a row": {
+      "comment": "Schedule edit: number of consecutive failures that switch a repeating schedule off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst üste %lld başarısızlık"
+          }
+        }
+      }
+    },
     "%lld fps": {
       "comment": "Live picture status: frames a second",
       "localizations": {
@@ -2005,6 +2016,17 @@
         }
       }
     },
+    "A new chat each time": {
+      "comment": "Schedule edit: starts in a fresh chat for every firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her seferinde yeni sohbet"
+          }
+        }
+      }
+    },
     "A note you forget waits here, and can be brought back.": {
       "comment": "Memory: what the trash holds",
       "localizations": {
@@ -2937,6 +2959,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu sohbette hep izin ver"
+          }
+        }
+      }
+    },
+    "Always notify": {
+      "comment": "Schedule edit: tells the owner how every firing ended",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her zaman bildir"
           }
         }
       }
@@ -5710,7 +5743,7 @@
       }
     },
     "Default (%@)": {
-      "comment": "Chat settings: the reasoning choice that leaves the level to the model; the argument is the model's own level",
+      "comment": "Chat settings: the reasoning choice that leaves the level to the model; the argument is the model's own level\nSchedule edit: use the configured choice; the argument is that choice",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7725,6 +7758,17 @@
         }
       }
     },
+    "Earlier tasks it knows": {
+      "comment": "Schedule edit: how many earlier tasks each firing knows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırladığı önceki görevler"
+          }
+        }
+      }
+    },
     "Earlier today": {
       "comment": "Activity: the runs that ended today",
       "localizations": {
@@ -8938,6 +8982,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaklaşık %lld dakika"
+          }
+        }
+      }
+    },
+    "For each run": {
+      "comment": "Schedule edit: the section for choices each firing uses",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her çalıştırma için"
           }
         }
       }
@@ -12511,6 +12566,28 @@
         }
       }
     },
+    "Never notify": {
+      "comment": "Schedule edit: does not notify about a firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiç bildirim gönderme"
+          }
+        }
+      }
+    },
+    "Never switch off": {
+      "comment": "Schedule edit: failures do not switch the schedule off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asla kapatma"
+          }
+        }
+      }
+    },
     "Never type a password, a code, a card number or an account number here.": {
       "comment": "Templates: what the one-job bot's questions never ask for",
       "localizations": {
@@ -13388,7 +13465,7 @@
       }
     },
     "None": {
-      "comment": "Find in chat: no block holds the words\nMaintenance › Performance: no hang, no crash",
+      "comment": "Find in chat: no block holds the words\nMaintenance › Performance: no hang, no crash\nSchedule edit: carries no earlier task history into a firing",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14670,6 +14747,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yalnızca ekip gider. Botları sizin kalır, sohbetleri de; onlar Dot ile sohbet olarak kalır."
+          }
+        }
+      }
+    },
+    "Only when it fails or needs me": {
+      "comment": "Schedule edit: notifies only for problems",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa"
           }
         }
       }
@@ -20363,6 +20451,17 @@
         }
       }
     },
+    "Switch off after": {
+      "comment": "Schedule edit: the threshold of consecutive failures",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu durumda kapat"
+          }
+        }
+      }
+    },
     "Switch off the routine %@ of %@": {
       "comment": "Manager review: a proposal to switch a routine off",
       "localizations": {
@@ -21618,6 +21717,17 @@
         }
       }
     },
+    "The last %lld tasks": {
+      "comment": "Schedule edit: number of earlier tasks a firing knows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son %lld görev"
+          }
+        }
+      }
+    },
     "The last review failed: %@": {
       "comment": "Manager review: the last try failed; the argument is why",
       "localizations": {
@@ -21625,6 +21735,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son inceleme başarısız oldu: %@"
+          }
+        }
+      }
+    },
+    "The last task": {
+      "comment": "Schedule edit: carries the most recent task into a firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son görev"
           }
         }
       }
@@ -21933,6 +22054,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İnceleme riskini orta buldu. Kurmadan önce oku."
+          }
+        }
+      }
+    },
+    "The same chat": {
+      "comment": "Schedule edit: continues in the same chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aynı sohbet"
           }
         }
       }
@@ -23413,6 +23545,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kullan"
+          }
+        }
+      }
+    },
+    "Use Mac setting (value unavailable)": {
+      "comment": "Schedule edit: inherit the Mac's setting without claiming to know its value",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ayarını kullan (değer alınamadı)"
           }
         }
       }
