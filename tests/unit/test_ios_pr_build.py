@@ -9,6 +9,10 @@ from types import ModuleType
 import yaml
 
 _ROOT: Path = Path(__file__).resolve().parents[2]
+_ON_DOTS_MAC: str = (
+    "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository "
+    """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+)
 
 
 def _ui_ci() -> ModuleType:
@@ -60,7 +64,8 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     jobs = workflow["jobs"]
     assert workflow["permissions"] == {"contents": "read"}
     build = jobs["build"]
-    assert build["runs-on"] == "macos-26"
+    # Item 3445: this repository's own pull request builds on Dot's own Mac; any other run on GitHub's macos-26.
+    assert " ".join(str(build["runs-on"]).split()) == _ON_DOTS_MAC
     assert not ({"permissions", "environment", "secrets"} & set(build))
     steps = build["steps"]
     checkout = steps[0]
@@ -100,3 +105,18 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     assert "github.ref" in workflow["concurrency"]["group"]
     assert "'whole' || 'short'" in workflow["concurrency"]["group"]
     assert "github.ref != 'refs/heads/main'" in workflow["concurrency"]["cancel-in-progress"]
+
+
+def test_the_iphone_jobs_of_a_pull_request_run_on_dots_own_mac_without_sudo_or_brew() -> None:
+    """Item 3445: GitHub's macOS runners gave Dot one job at a time on 2026-12-18, so a pull request's iPhone build and
+    test parts run on Dot's own Mac, whose job user has no sudo and which has no brew: there the Xcode step is skipped
+    (one Xcode, already selected) and XcodeGen is the pinned one the Mac's setup installs. The night's run, the manual
+    one and the end-to-end job keep GitHub's runner."""
+    jobs = _workflow()["jobs"]
+    for name in ("build", "tests"):
+        assert " ".join(str(jobs[name]["runs-on"]).split()) == _ON_DOTS_MAC, name
+        xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
+        assert xcode["if"] == "runner.environment == 'github-hosted'", name
+    xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
+    assert xcodegen["run"].startswith("(command -v xcodegen >/dev/null || brew install xcodegen)")
+    assert jobs["e2e"]["runs-on"] == "macos-26"
