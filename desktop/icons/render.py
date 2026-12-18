@@ -3,8 +3,8 @@
 The app icon is a picture, not a drawing: two 1024 px masters in the iPhone app's asset catalogue, the default
 (``AppIcon.appiconset``, the cream hexagon face on graphite) and the one Settings › Appearance › App icon offers beside
 it (``AppIcon-Plush.appiconset``, the plush face on brown). ``sips`` scales them to every size a place asks for: the web
-UI's tab icon (``static/icons/favicon-64.png``), the web app's icons (``icon-96``, ``icon-192``, ``icon-512`` and the
-maskable one: the master's face reaches 0.76 of the half width from the middle, inside the 0.8 circle a phone may
+UI's tab icon (``server/assets/icons/favicon-64.png``), the web app's icons (``icon-96``, ``icon-192``, ``icon-512`` and
+the maskable one: the master's face reaches 0.76 of the half width from the middle, inside the 0.8 circle a phone may
 cut it to, so it is the 512 px picture itself), the home screen's
 ``static/icons/touch-icon-{180,167,152,120}.png`` and the 180 px files at the root (items 410 and 550), the second
 icon's tab, touch and notification icons under ``static/icons/plush``, the two pictures the iPhone's Settings shows
@@ -56,6 +56,7 @@ GLANCE: tuple[str, str] = (
 TRAY_PX: int = 44
 ASSETS: Path = REPO / "ios" / "Next" / "Resources" / "Assets.xcassets"
 ICONS: Path = STATIC / "icons"
+DEFAULT_TAB: Path = STATIC.parent / "assets" / "icons" / "favicon-64.png"
 # The two masters, by the id the web's and the iPhone's Settings name them with.
 MASTERS: dict[str, Path] = {
     "minimal": ASSETS / "AppIcon.appiconset" / "icon-1024.png",
@@ -199,7 +200,10 @@ def app_icons() -> None:
     """Every file of the app icon, from the two masters."""
     for choice, master in MASTERS.items():
         for name, size in SHARED_PX.items():
-            scaled(master, WEB_FOLDERS[choice] / name, size)
+            target: Path = (
+                DEFAULT_TAB if choice == "minimal" and name == DEFAULT_TAB.name else WEB_FOLDERS[choice] / name
+            )
+            scaled(master, target, size)
         scaled(master, PREVIEW_SETS[choice], PREVIEW_PX)
     for name, size in MANIFEST_PX.items():
         scaled(MASTERS["minimal"], ICONS / name, size)

@@ -12,7 +12,8 @@ callable the tool hands in so that this module does not depend on the browser.
 import asyncio
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -234,6 +235,85 @@ def _robots_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
 
 
+@dataclass(frozen=True, slots=True)
+class _Extracted:
+    """A fetched document decoded into readable text and links before any browser render."""
+
+    kind: DocumentKind
+    page: ReadablePage
+    links: tuple[str, ...]
+
+
+async def _extract_html(document: FetchedDocument, max_bytes: int) -> _Extracted:
+    """Decode an HTML document and extract its readable text and links off the event loop."""
+    html: str = decode_body(document.body[:max_bytes], document.charset)
+    page: ReadablePage = await asyncio.to_thread(html_to_text, html, document.url)
+    links: tuple[str, ...] = await asyncio.to_thread(page_links, html, document.url)
+    return _Extracted(kind="html", page=page, links=links)
+
+
+async def _extract_pdf(document: FetchedDocument) -> _Extracted:
+    """Extract a PDF document's text layer off the event loop."""
+    text: str = await asyncio.to_thread(pdf_to_text, document.body, document.url)
+    return _Extracted(kind="pdf", page=ReadablePage(title="", description="", text=text), links=())
+
+
+def _extract_text(document: FetchedDocument) -> _Extracted:
+    """Decode a plain-text document into a readable page with no links."""
+    text: str = decode_body(document.body, document.charset)
+    return _Extracted(kind="text", page=ReadablePage(title="", description="", text=text), links=())
+
+
+async def _extract_document(url: str, document: FetchedDocument, max_bytes: int) -> _Extracted | SkippedPage:
+    """Read ``document`` according to its detected kind; a binary or unreadable body becomes a skipped page."""
+    kind: DocumentKind = document_kind(document.media_type, document.body[:512])
+    # A page that cannot be read (a character set nobody knows, a locked PDF, one cut short) is left out with its
+    # reason, as one that cannot be fetched is: it does not fail the pages read already (item 554).
+    try:
+        match kind:
+            case "html":
+                return await _extract_html(document, max_bytes)
+            case "pdf":
+                return await _extract_pdf(document)
+            case "text":
+                return _extract_text(document)
+            case "binary":
+                return SkippedPage(url=url, reason=f"not a page, a PDF or a text file ({document.media_type})")
+    except WebError as error:
+        return SkippedPage(url=url, reason=error.message)
+
+
+def _needs_render(kind: DocumentKind, mode: RenderMode, body: bytes, text_chars: int) -> bool:
+    """Whether a fetched document should be rendered in a browser under ``mode``."""
+    return kind == "html" and (mode == "always" or (mode == "auto" and looks_like_shell(body, text_chars)))
+
+
+def _crawled_page(
+    document: FetchedDocument,
+    depth: int,
+    extracted: _Extracted,
+    shown: str,
+    problem: str,
+    max_chars: int,
+) -> CrawledPage:
+    """Assemble a :class:`CrawledPage` from ``extracted`` and any browser-rendered text."""
+    rendered: bool = bool(shown)
+    text: str = shown or extracted.page.text
+    return CrawledPage(
+        url=document.url,
+        depth=depth,
+        status=document.status,
+        kind=extracted.kind,
+        title=extracted.page.title,
+        description=extracted.page.description,
+        text=text[:max_chars],
+        links=extracted.links,
+        rendered=rendered,
+        truncated=document.truncated or len(text) > max_chars,
+        problem=problem,
+    )
+
+
 class _Crawl:
     """The state of one crawl: what was seen, the per-host gates, the robots rules per host."""
 
@@ -317,67 +397,32 @@ class _Crawl:
         except BrowserError as error:
             return "", f"the browser could not render the page: {error.message}"
 
-    async def read(self, url: str, depth: int) -> CrawledPage | SkippedPage:
-        """Fetch ``url``, read it as text, render it when it needs JavaScript, and collect its links."""
+    async def _fetch(self, url: str) -> FetchedDocument | SkippedPage:
+        """Fetch ``url`` under the concurrency and per-host gates, turning a fetch error into a skipped page."""
         async with self.slots:
             await self._gate(_host_of(url)).turn()
             try:
-                document: FetchedDocument = await self.web.get(
-                    url, max(self.config.fetch_max_bytes, self.config.pdf_max_bytes)
-                )
+                return await self.web.get(url, max(self.config.fetch_max_bytes, self.config.pdf_max_bytes))
             except WebError as error:
                 return SkippedPage(url=url, reason=error.message)
-        if document.status in REFUSED_STATUS and self.quiet is not None:
-            return await self._read_refused(document, depth)
-        if not 200 <= document.status < 300:
-            return SkippedPage(url=url, reason=f"HTTP {document.status}")
-        kind: DocumentKind = document_kind(document.media_type, document.body[:512])
-        page: ReadablePage
-        links: tuple[str, ...] = ()
-        # A page that cannot be read (a character set nobody knows, a locked PDF, one cut short) is left out with its
-        # reason, as one that cannot be fetched is: it does not fail the pages read already (item 554).
-        try:
-            match kind:
-                case "html":
-                    html: str = decode_body(document.body[: self.config.fetch_max_bytes], document.charset)
-                    page = await asyncio.to_thread(html_to_text, html, document.url)
-                    links = await asyncio.to_thread(page_links, html, document.url)
-                case "pdf":
-                    page = ReadablePage(
-                        title="",
-                        description="",
-                        text=await asyncio.to_thread(pdf_to_text, document.body, document.url),
-                    )
-                case "text":
-                    page = ReadablePage(title="", description="", text=decode_body(document.body, document.charset))
-                case "binary":
-                    return SkippedPage(url=url, reason=f"not a page, a PDF or a text file ({document.media_type})")
-        except WebError as error:
-            return SkippedPage(url=url, reason=error.message)
-        text: str = page.text
-        rendered: bool = False
+
+    async def read(self, url: str, depth: int) -> CrawledPage | SkippedPage:
+        """Fetch ``url``, read it as text, render it when it needs JavaScript, and collect its links."""
+        fetched: FetchedDocument | SkippedPage = await self._fetch(url)
+        if isinstance(fetched, SkippedPage):
+            return fetched
+        if fetched.status in REFUSED_STATUS and self.quiet is not None:
+            return await self._read_refused(fetched, depth)
+        if not 200 <= fetched.status < 300:
+            return SkippedPage(url=url, reason=f"HTTP {fetched.status}")
+        extracted: _Extracted | SkippedPage = await _extract_document(url, fetched, self.config.fetch_max_bytes)
+        if isinstance(extracted, SkippedPage):
+            return extracted
+        shown: str = ""
         problem: str = ""
-        wants_render: bool = kind == "html" and (
-            self.crawl.render == "always"
-            or (self.crawl.render == "auto" and looks_like_shell(document.body, len(text)))
-        )
-        if wants_render:
-            shown, problem = await self._render(document.url)
-            if shown:
-                text, rendered = shown, True
-        return CrawledPage(
-            url=document.url,
-            depth=depth,
-            status=document.status,
-            kind=kind,
-            title=page.title,
-            description=page.description,
-            text=text[: self.crawl.page_max_chars],
-            links=links,
-            rendered=rendered,
-            truncated=document.truncated or len(text) > self.crawl.page_max_chars,
-            problem=problem,
-        )
+        if _needs_render(extracted.kind, self.crawl.render, fetched.body, len(extracted.page.text)):
+            shown, problem = await self._render(fetched.url)
+        return _crawled_page(fetched, depth, extracted, shown, problem, self.crawl.page_max_chars)
 
 
 async def _read_side_by_side(state: _Crawl, urls: Sequence[str], depth: int) -> list[CrawledPage | SkippedPage]:
@@ -391,6 +436,90 @@ async def _read_side_by_side(state: _Crawl, urls: Sequence[str], depth: int) -> 
     except BaseExceptionGroup as failed:
         raise failed.exceptions[0] from None
     return [read.result() for read in reads]
+
+
+type _PageOutcome = CrawledPage | SkippedPage
+
+
+class _BatchOutcome(FrozenModel):
+    """What one batch of reads adds to the crawl, and the ``scope`` after any start redirect."""
+
+    scope: Scope
+    pages: tuple[CrawledPage, ...]
+    skipped: tuple[SkippedPage, ...]
+    notes: tuple[str, ...]
+
+
+async def _robots_batch(state: _Crawl, urls: Sequence[str], mode: RobotsMode) -> tuple[list[str], list[SkippedPage]]:
+    """Split ``urls`` by ``robots.txt`` under ``mode``: the addresses to fetch, and those ``"obey"`` leaves out."""
+    fetchable: list[str] = []
+    skipped: list[SkippedPage] = []
+    for url in urls:
+        if mode == "obey" and not await state.allowed(url):
+            skipped.append(SkippedPage(url=url, reason="robots.txt disallows it"))
+        else:
+            if mode == "report":
+                await state.allowed(url)
+            fetchable.append(url)
+    return fetchable, skipped
+
+
+def _start_scope(scope: Scope, final_url: str) -> tuple[Scope, str]:
+    """The scope after the start address resolved to ``final_url``, and the note when it moved to another origin."""
+    if _origin(final_url) == _origin(scope.url):
+        return scope, ""
+    # The start address ended on another origin after its redirects: on the same site, the crawl goes on from there,
+    # where its links are (example.com -> https://www.example.com/). A start that stayed where it was keeps its scope.
+    moved: Scope | None = rebased(scope, final_url)
+    if moved is None:
+        note: str = (
+            f"The start address redirected to {final_url}, another site: its links are outside the "
+            f"scope ({scope.url}) and were not followed."
+        )
+        return scope, note
+    return moved, f"The start address redirected to {final_url}; the scope moved to {moved.url}."
+
+
+def _place_read(result: _PageOutcome, depth: int, scope: Scope) -> tuple[_PageOutcome, Scope, str]:
+    """Classify one read at ``depth``: keep it, or skip a deeper page whose redirect left ``scope``."""
+    if isinstance(result, SkippedPage):
+        return result, scope, ""
+    if depth == 0:
+        next_scope, note = _start_scope(scope, result.url)
+        return result, next_scope, note
+    if depth > 0 and not in_scope(result.url, scope):
+        reason: str = f"a redirect led to it from inside the scope ({scope.url})"
+        return SkippedPage(url=result.url, reason=reason), scope, ""
+    return result, scope, ""
+
+
+def _partition_reads(results: Sequence[_PageOutcome], depth: int, scope: Scope) -> _BatchOutcome:
+    """Split a batch's reads at ``depth`` into kept pages, skipped pages and start-redirect notes."""
+    pages: list[CrawledPage] = []
+    skipped: list[SkippedPage] = []
+    notes: list[str] = []
+    for result in results:
+        placed, scope, note = _place_read(result, depth, scope)
+        if note:
+            notes.append(note)
+        if isinstance(placed, SkippedPage):
+            skipped.append(placed)
+        else:
+            pages.append(placed)
+    return _BatchOutcome(scope=scope, pages=tuple(pages), skipped=tuple(skipped), notes=tuple(notes))
+
+
+def _outside_hosts(links: Sequence[str], scope: Scope) -> Counter[str]:
+    """How many distinct ``links`` of a level point to each host outside ``scope``."""
+    return Counter(_host_of(link) for link in set(links) if not in_scope(link, scope))
+
+
+def _robots_report(robots: Mapping[str, RobotFileParser | None], disallowed: Sequence[str]) -> RobotsReport:
+    """What ``robots.txt`` said across the hosts visited and the addresses it disallowed, each once."""
+    return RobotsReport(
+        hosts=tuple(host for host, rules in robots.items() if rules is not None),
+        disallowed=tuple(dict.fromkeys(disallowed)),
+    )
 
 
 async def crawl(
@@ -424,42 +553,18 @@ async def crawl(
     while frontier and len(pages) < max_pages and depth <= max_depth:
         batch: list[str] = frontier[: max_pages - len(pages)]
         frontier = frontier[len(batch) :]
-        fetchable: list[str] = []
-        for url in batch:
-            if config.crawl.robots == "obey" and not await state.allowed(url):
-                skipped.append(SkippedPage(url=url, reason="robots.txt disallows it"))
-            else:
-                if config.crawl.robots == "report":
-                    await state.allowed(url)
-                fetchable.append(url)
-        for result in await _read_side_by_side(state, fetchable, depth):
-            if isinstance(result, SkippedPage):
-                skipped.append(result)
-                continue
-            if depth == 0 and _origin(result.url) != _origin(scope.url):
-                # The start address ended on another origin after its redirects: on the same site, the crawl goes on
-                # from there, where its links are (example.com -> https://www.example.com/). A start that stayed
-                # where it was keeps the scope it has.
-                moved: Scope | None = rebased(scope, result.url)
-                if moved is None:
-                    notes.append(
-                        f"The start address redirected to {result.url}, another site: its links are outside the "
-                        f"scope ({scope.url}) and were not followed."
-                    )
-                elif moved != scope:
-                    notes.append(f"The start address redirected to {result.url}; the scope moved to {moved.url}.")
-                    scope = moved
-            elif depth > 0 and not in_scope(result.url, scope):
-                skipped.append(
-                    SkippedPage(url=result.url, reason=f"a redirect led to it from inside the scope ({scope.url})")
-                )
-                continue
-            pages.append(result)
-            seen.setdefault(normalized(result.url), None)
-            next_links.extend(result.links)
+        fetchable, disallowed = await _robots_batch(state, batch, config.crawl.robots)
+        skipped.extend(disallowed)
+        outcome: _BatchOutcome = _partition_reads(await _read_side_by_side(state, fetchable, depth), depth, scope)
+        scope = outcome.scope
+        pages.extend(outcome.pages)
+        skipped.extend(outcome.skipped)
+        notes.extend(outcome.notes)
+        seen.update(dict.fromkeys(normalized(page.url) for page in outcome.pages))
+        next_links.extend(link for page in outcome.pages for link in page.links)
         if not frontier:
             depth += 1
-            outside.update(_host_of(link) for link in set(next_links) if not in_scope(link, scope))
+            outside.update(_outside_hosts(next_links, scope))
             frontier = list(plan_frontier(next_links, scope, tuple(seen)))
             seen.update(dict.fromkeys(frontier))
             next_links = []
@@ -470,10 +575,7 @@ async def crawl(
         scope=scope,
         pages=tuple(pages),
         skipped=tuple(skipped),
-        robots=RobotsReport(
-            hosts=tuple(host for host, rules in state.robots.items() if rules is not None),
-            disallowed=tuple(dict.fromkeys(state.disallowed)),
-        ),
+        robots=_robots_report(state.robots, state.disallowed),
         frontier_left=left,
         seconds=time.monotonic() - started,
         notes=tuple(notes),

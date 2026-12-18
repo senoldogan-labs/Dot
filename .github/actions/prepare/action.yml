@@ -1,6 +1,6 @@
 # What every job of the gate installs, once: the checkout, the locked environment, and the tools that job asks for.
 # Ripgrep and Playwright's browsers are cached, so a run does not download either when a previous run already did.
-# The cache holds those tools, not a build of Dot; a pull request's cache stays on that pull request.
+# The cache holds those tools, not a build of Dot. Only runs outside pull requests save it (see the uv step).
 
 name: Prepare
 description: Check out the tree and install the locked environment, ripgrep and Playwright's browsers when asked
@@ -25,13 +25,17 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+    # A pull request's run only restores caches. A cache saved there is scoped to that pull request, so no other run
+    # could restore it, and saving it cost every macOS job about 47 seconds and pushed the repository past its cache
+    # quota, which evicts main's caches. Runs on main (pushes, the night) save the caches every pull request restores.
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: true
+        save-cache: ${{ github.event_name != 'pull_request' }}
     - name: Install
       shell: bash
       run: uv sync --frozen
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: inputs.node == 'true'
       with:
         node-version: 22
@@ -45,8 +49,9 @@ runs:
     # The archive's own checksum, from the same release. Brew is not asked: it updates itself first, which some
     # runs spent a minute on, for a binary that does not change.
     - name: Ripgrep cache
+      id: ripgrep-cache
       if: inputs.ripgrep == 'true'
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/ripgrep
         key: ripgrep-15.2.0-${{ runner.os }}-${{ runner.arch }}
@@ -54,6 +59,11 @@ runs:
       if: inputs.ripgrep == 'true'
       shell: bash
       run: |
+        # Dot's own Mac (item 3214) has this ripgrep in /usr/local/bin, installed once by root with a pinned checksum:
+        # its jobs run without sudo, and a job never writes a file that outlives it.
+        if [[ "$(/usr/local/bin/rg --version 2>/dev/null | head -1)" == "ripgrep 15.2.0"* ]]; then
+          exit 0
+        fi
         root="${GITHUB_WORKSPACE}/.ci/ripgrep"
         if [[ ! -x "$root/rg" ]]; then
           case "${RUNNER_OS}-${RUNNER_ARCH}" in
@@ -76,14 +86,23 @@ runs:
         # /usr/local/bin is already on PATH. Writing GITHUB_PATH is what zizmor's github-env audit rejects, and the
         # directory above is only the cache.
         sudo install -m 755 "$root/rg" /usr/local/bin/rg
+    - name: Save the ripgrep cache
+      if: >-
+        inputs.ripgrep == 'true' && github.event_name != 'pull_request'
+        && steps.ripgrep-cache.outputs.cache-hit != 'true' && hashFiles('.ci/ripgrep/rg') != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/.ci/ripgrep
+        key: ripgrep-15.2.0-${{ runner.os }}-${{ runner.arch }}
     # Playwright keeps its browsers beside the version of the package. The key follows the lock and the runner's
     # architecture (a browser folder is named by revision alone, so another architecture's restore would look
     # installed to the install below), and a miss falls back to the previous browsers of the same architecture so
     # the install below only fetches what changed. The install always runs, so the browsers always match the
     # locked Playwright even when the restored cache is older.
     - name: Playwright browser cache
+      id: browser-cache
       if: inputs.browsers == 'true'
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/.ci/playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}
@@ -95,3 +114,9 @@ runs:
       env:
         PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       run: uv run playwright install chromium chromium-headless-shell webkit
+    - name: Save the browser cache
+      if: inputs.browsers == 'true' && github.event_name != 'pull_request' && steps.browser-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/.ci/playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}

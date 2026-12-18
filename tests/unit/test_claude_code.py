@@ -4,17 +4,21 @@ variables, the updater and telemetry off), the 0600 file of the door's MCP confi
 stream-json output (an init line that lists anything but the door's tools is refused; the plan's window and a limit
 error say when it resets; a turn's result)."""
 
+import asyncio
 import json
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from dotagent.agent.handover import STOPPED_NOTE, ChatSession, after_stop, resumes_tainted
+from dotagent.agent.attachments import UserInput
+from dotagent.agent.handover import STOPPED_NOTE, ChatSession, SessionSummary, after_stop, resumes_tainted
 from dotagent.agent.limits import LimitReached, RunLimits
 from dotagent.agent.loop import owners_words
 from dotagent.agent.picks import owner_server_groups
 from dotagent.agent.prompt import AgentBrief, team_sections
+from dotagent.claude_code import stream
 from dotagent.claude_code.ask import Answer, Question, reply_of
 from dotagent.claude_code.models import (
     PlanModel,
@@ -24,6 +28,7 @@ from dotagent.claude_code.models import (
     model_labels,
     models_of_line,
 )
+from dotagent.claude_code.renew import Renewal, seeded
 from dotagent.claude_code.run import (
     LOADED_TOOLS,
     answered_all,
@@ -35,20 +40,25 @@ from dotagent.claude_code.run import (
     dot_tool,
     ended_clean,
     fast_off_words,
+    first_text,
     goal_asks_notification,
+    kept_session,
     loaded_tools,
     mcp_config,
     missing_tools,
     opened_bounds,
+    return_unread,
     run_effort,
     run_speed,
     seen_with_answer,
+    starts_tainted,
     system_prompt,
     tools_needed,
     tools_not_given,
     tools_not_listed,
     write_mcp_config,
 )
+from dotagent.claude_code.session import window_refused
 from dotagent.claude_code.stream import (
     MEASURED_BUILT_INS,
     SEARCH_TOOL,
@@ -80,9 +90,9 @@ from dotagent.core.errors import (
 )
 from dotagent.llm.claude_code import model_info_of
 from dotagent.llm.router import ModelRef, offers_fast_mode
-from dotagent.llm.types import Effort, ImageData, ToolSpec
+from dotagent.llm.types import Effort, ImageData, Message, ToolSpec, user_message
 from dotagent.opencode.bridge import Door, new_door
-from dotagent.repair.claude import window_refused
+from dotagent.opencode.run import meanwhile
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
 from dotagent.tools.shell import build_shell_tool
@@ -753,3 +763,51 @@ def test_the_thinking_summary_is_asked_for_on_a_version_that_knows_the_flag() ->
     assert "--thinking-display" not in claude_argv(
         "claude", "opus", "high", "standard", (), PROMPT_FILE, CONFIG, DOOR, None
     )
+
+
+def test_stream_event_helpers_cover_text_redacted_server_and_missing_fields() -> None:
+    assert stream._step_began(None) == StepBegan(input_tokens=0, cached_tokens=0)
+    assert stream._step_began({"usage": "bad"}) == StepBegan(input_tokens=0, cached_tokens=0)
+    assert stream._block_began(2, {"type": "text"}) == BlockBegan(index=2, kind="text", tool="")
+    assert stream._block_began(3, {"type": "redacted_thinking"}) == BlockBegan(index=3, kind="thinking", tool="")
+    server: dict[str, object] = {"type": "server_tool_use", "name": "web"}
+    assert stream._block_began(4, server) == BlockBegan(index=4, kind="tool", tool="web")
+    assert stream._block_began(0, "bad") is None and stream._block_began(0, {"type": "other"}) is None
+    assert stream._block_delta(2, {"type": "text_delta", "text": "hi"}) == Delta(index=2, kind="text", text="hi")
+    assert stream._block_delta(2, "bad") is None
+    assert stream._step_finished(None, None) == StepFinished(stop_reason="", output_tokens=0)
+
+
+def test_session_helpers_keep_taint_first_message_session_record_and_unread_order() -> None:
+    """Item 3306: pure helpers extracted from ``run_in_claude_code`` keep renewal and resumed taint rules, build the
+    first message from seed or unseen history, build kept and stopped sessions, and return unread inputs in order."""
+    summary: SessionSummary = SessionSummary(text="note", covers=2, tainted=True, model="m")
+    resumed: ChatSession = ChatSession(session_id="s1", seen=1, tainted=True, tokens=500, summary=summary)
+    renewal: Renewal = Renewal(seed="SEED", summary=summary, written=True, tainted=True, event={})
+    clean: Renewal = Renewal(seed="SEED", summary=None, written=False, tainted=False, event={})
+    assert starts_tainted(None, renewal, own_words=False) and not starts_tainted(None, renewal, own_words=True)
+    assert not starts_tainted(resumed, clean, own_words=False)
+    assert starts_tainted(resumed, None, own_words=False) and not starts_tainted(resumed, None, own_words=True)
+    history: list[Message] = [user_message("first-turn", ()), user_message("second-turn", ())]
+    assert first_text("Go on.", history, resumed, renewal) == seeded("SEED", "Go on.")
+    assert first_text("Go on.", history, None, None) == meanwhile("Go on.", history)
+    unseen: str = first_text("Go on.", history, resumed, None)
+    assert unseen == meanwhile("Go on.", history[1:]) and "first-turn" not in unseen
+    follow = SimpleNamespace(session_id="s2", heard=4, opened=3, added=1, finish="end_turn", last_input=900, steps=2)
+    saved = kept_session(follow, shares_session=True, resumed=resumed, summary=summary, tainted=True, stopped=False)
+    assert saved == ChatSession(session_id="s2", seen=5, stopped=False, tainted=True, tokens=900, summary=summary)
+    cut = SimpleNamespace(session_id="s2", heard=4, opened=3, added=2, finish="max_tokens", last_input=0, steps=0)
+    assert kept_session(cut, shares_session=True, resumed=resumed, summary=None, tainted=False, stopped=False) is None
+    halted = kept_session(cut, shares_session=True, resumed=resumed, summary=summary, tainted=False, stopped=True)
+    assert halted == ChatSession(session_id="s2", seen=4, stopped=True, tainted=False, tokens=500, summary=summary)
+    assert kept_session(follow, shares_session=False, resumed=None, summary=None, tainted=False, stopped=False) is None
+    assert kept_session(None, shares_session=True, resumed=None, summary=None, tainted=False, stopped=True) is None
+    one: UserInput = UserInput(text="one", files=(), question_id=None, vouches=True, said="one")
+    two: UserInput = UserInput(text="two", files=(), question_id=None, vouches=True, said="two")
+    queue: asyncio.Queue = asyncio.Queue()
+    inbox: asyncio.Queue[UserInput] = asyncio.Queue()
+    queue.put_nowait("stream-line")
+    queue.put_nowait(one)
+    inbox.put_nowait(two)
+    return_unread(queue, inbox)
+    assert queue.empty() and [inbox.get_nowait(), inbox.get_nowait()] == [one, two]

@@ -627,6 +627,49 @@ def _announced(observer: object, element: object, notification: str, refcon: obj
 _ANNOUNCED: object = objc.callbackFor(AS.AXObserverCreate)(_announced)
 
 
+def _quiet_slice(now: float, last: float, quiet_s: float, deadline: float) -> float:
+    """Seconds left to listen before ``quiet_s`` of silence or ``deadline`` is reached."""
+    return min(last + quiet_s, deadline) - now
+
+
+def _remaining_sleep_s(now: float, deadline: float) -> float:
+    """Seconds left to sleep until ``deadline``, never negative."""
+    return max(0.0, deadline - now)
+
+
+def _watch_changes(pid: int, app: AXElement, deadline: float) -> tuple[object, tuple[str, ...], int]:
+    """Create an observer for ``pid`` and register change notifications on ``app`` until ``deadline``."""
+    raw_code, observer = AS.AXObserverCreate(pid, _ANNOUNCED, None)
+    code: int = int(raw_code)
+    if code != 0:
+        return observer, (), code
+    watched: list[str] = []
+    for name in _CHANGE_NOTIFICATIONS:
+        if time.monotonic() >= deadline:
+            break
+        code = int(AS.AXObserverAddNotification(observer, app, name, None))
+        if code == 0:
+            watched.append(name)
+        elif code != _UNSUPPORTED_NOTIFICATION:
+            break  # gone or not answering: every further call would wait out the timeout as well
+    return observer, tuple(watched), code
+
+
+def _drain_until_quiet(quiet_s: float, deadline: float) -> None:
+    """Run this thread's run loop until no source fires for ``quiet_s``, or ``deadline`` arrives."""
+    last: float = time.monotonic()
+    while (left := _quiet_slice(time.monotonic(), last, quiet_s, deadline)) > 0:
+        if CF.CFRunLoopRunInMode(CF.kCFRunLoopDefaultMode, left, True) == CF.kCFRunLoopRunHandledSource:
+            last = time.monotonic()
+
+
+def _unwatch_changes(observer: object, app: AXElement, watched: Sequence[str]) -> None:
+    """Remove ``watched`` notifications from ``app``, stopping if the application no longer answers."""
+    for name in watched:
+        if int(AS.AXObserverRemoveNotification(observer, app, name)) != 0:
+            break  # not answering: the rest would wait as well, and the released observer hears nothing more
+
+
 def wait_until_quiet(pid: int, quiet_s: float, max_s: float) -> None:
     """Return once the application has announced no change of its interface for ``quiet_s`` (a value or a title, an
     element or a window that came, went, moved or resized, the focus, a selection, the layout, a page load), at most
@@ -638,34 +681,19 @@ def wait_until_quiet(pid: int, quiet_s: float, max_s: float) -> None:
     started: float = time.monotonic()
     deadline: float = started + max_s
     app: AXElement = app_element(pid, max_s)
-    code, observer = AS.AXObserverCreate(pid, _ANNOUNCED, None)
-    watched: list[str] = []
-    if int(code) == 0:
-        for name in _CHANGE_NOTIFICATIONS:
-            if time.monotonic() >= deadline:
-                break
-            code = AS.AXObserverAddNotification(observer, app, name, None)
-            if int(code) == 0:
-                watched.append(name)
-            elif int(code) != _UNSUPPORTED_NOTIFICATION:
-                break  # gone or not answering: every further call would wait out the timeout as well
+    observer, watched, code = _watch_changes(pid, app, deadline)
     if not watched:
-        _log.warning("desktop_settle_unwatched", pid=pid, code=int(code), error=error_text(int(code)), wait_s=max_s)
-        time.sleep(max(0.0, deadline - time.monotonic()))
+        _log.warning("desktop_settle_unwatched", pid=pid, code=code, error=error_text(code), wait_s=max_s)
+        time.sleep(_remaining_sleep_s(time.monotonic(), deadline))
         return
     loop: object = CF.CFRunLoopGetCurrent()
     source: object = AS.AXObserverGetRunLoopSource(observer)
     CF.CFRunLoopAddSource(loop, source, CF.kCFRunLoopDefaultMode)
-    last: float = time.monotonic()
     try:
-        while (left := min(last + quiet_s, deadline) - time.monotonic()) > 0:
-            if CF.CFRunLoopRunInMode(CF.kCFRunLoopDefaultMode, left, True) == CF.kCFRunLoopRunHandledSource:
-                last = time.monotonic()
+        _drain_until_quiet(quiet_s, deadline)
     finally:
         CF.CFRunLoopRemoveSource(loop, source, CF.kCFRunLoopDefaultMode)
-        for name in watched:
-            if int(AS.AXObserverRemoveNotification(observer, app, name)) != 0:
-                break  # not answering: the rest would wait as well, and the released observer hears nothing more
+        _unwatch_changes(observer, app, watched)
 
 
 def pid_of(element: AXElement) -> int:

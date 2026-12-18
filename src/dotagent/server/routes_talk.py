@@ -23,7 +23,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import config_path
 from dotagent.secrets import optional_secret
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import PHONE_STATE
+from dotagent.server.guard import PHONE_STATE, mac_only_context
 from dotagent.server.views import TalkOpen, TalkReport, TalkSwitch, TalkTicketView, TalkView
 from dotagent.voice.talk_bridge import TalkBridge
 from dotagent.voice.talk_chat import TalkChat
@@ -58,6 +58,125 @@ _REFUSALS: dict[RefusalCode, str] = {
 }
 
 
+async def _readiness(ctx: ServerContext, state: dict[str, bool], cadence: bool) -> Readiness:
+    key_name: str = ctx.runtime.config.providers.google.api_key_env
+    key: str | None = await asyncio.to_thread(optional_secret, key_name)
+    return Readiness(
+        live=state["live"], cadence=cadence, key=bool(key), unsafe_environment=unsafe_environment(dict(os.environ))
+    )
+
+
+async def _talk_view(ctx: ServerContext, tickets: Tickets, state: dict[str, bool], cadence: bool) -> TalkView:
+    voice: VoiceConfig = ctx.runtime.config.voice
+    return TalkView(
+        live=state["live"],
+        refusal=talk_refusal(await _readiness(ctx, state, cadence)),
+        language=voice.language,
+        talking_in=await tickets.talking_in(),
+    )
+
+
+async def _switch_talk(
+    ctx: ServerContext,
+    tickets: Tickets,
+    state: dict[str, bool],
+    cadence: bool,
+    request: TalkSwitch,
+    http: Request,
+) -> TalkView:
+    if isinstance(getattr(http.state, PHONE_STATE, None), str):
+        raise PhoneRefused(
+            "Talk to Dot is switched on on your Mac, in Settings › General › Voice",
+            mac_only_context("Settings › General › Voice"),
+        )
+    await asyncio.to_thread(set_voice_live, config_path(), request.live)
+    state["live"] = request.live
+    log.info("talk_switched", on=request.live)
+    return await _talk_view(ctx, tickets, state, cadence)
+
+
+async def _open_session(
+    ctx: ServerContext, tickets: Tickets, state: dict[str, bool], cadence: bool, request: TalkOpen
+) -> TalkTicketView:
+    refusal: RefusalCode | None = talk_refusal(await _readiness(ctx, state, cadence))
+    if refusal is not None:
+        raise TalkError(_REFUSALS[refusal], {"code": refusal})
+    await ctx.runtime.store.get_thread(request.thread_id)
+    ticket: str | None = await tickets.issue(request.thread_id, time.time(), request.switch)
+    if ticket is None:
+        raise TalkError(_REFUSALS["talking"], {"code": "talking", "chat": await tickets.talking_in()})
+    log.info("talk_ticket_issued", chat=request.thread_id)
+    return TalkTicketView(ticket=ticket, seconds=TICKET_S)
+
+
+def _report_fields(request: TalkReport) -> dict[str, object]:
+    """The structured log fields of a client's audio report, with levels rounded to three places."""
+    return {
+        "phase": request.phase,
+        "audio_context": request.audio_context,
+        "sample_rate": request.sample_rate,
+        "microphone": request.microphone,
+        "played": request.played,
+        "level": round(request.level, 3),
+        "why": request.why,
+        "input_rate": request.input_rate,
+        "input_channels": request.input_channels,
+        "frames_sent": request.frames_sent,
+        "mic_level": None if request.mic_level is None else round(request.mic_level, 3),
+    }
+
+
+def _bridge_for(ctx: ServerContext, words: TalkWords, thread_id: str) -> TalkBridge:
+    chat: TalkChat = TalkChat(ctx.manager, ctx.runtime.store, ctx.runtime.bus, thread_id)
+    return TalkBridge(
+        ctx.manager,
+        ctx.runtime.store,
+        ctx.runtime.bus,
+        thread_id,
+        words,
+        SPOKEN_CHARS,
+        ctx.runtime.workspace,
+        chat,
+    )
+
+
+async def _serve_live(
+    ctx: ServerContext,
+    tickets: Tickets,
+    state: dict[str, bool],
+    maker: FactoryMaker,
+    read_control: ControlReader,
+    cadence: bool,
+    ws: WebSocket,
+) -> None:
+    voice: VoiceConfig = ctx.runtime.config.voice
+    words: TalkWords = WORDS[voice.language]
+    key_name: str = ctx.runtime.config.providers.google.api_key_env
+    key: str | None = await asyncio.to_thread(optional_secret, key_name) if state["live"] and cadence else None
+    if key is None:
+        # Switched off, no Cadence or no key since the ticket: refused before the socket is accepted.
+        log.warning("talk_socket_refused", live=state["live"], cadence=cadence)
+        await ws.close(1008)
+        return
+
+    # The call screen's voice and pace ride on the socket's address (item 2767); only listed names get through.
+    choice: TalkChoice = parse_choice(ws.query_params.get("voice"))
+
+    async def factory() -> ConversationFactory:
+        return await maker(voice, words, key, choice)
+
+    await serve_talk(
+        ws,
+        tickets,
+        factory,
+        read_control,
+        lambda thread_id: _bridge_for(ctx, words, thread_id),
+        words,
+        TalkLimits(idle_s=voice.idle_minutes * 60, most_s=voice.most_minutes * 60),
+        lambda: state["live"],
+    )
+
+
 def talk_router(
     ctx: ServerContext, make_factory: FactoryMaker | None, read_control: ControlReader, cadence: bool
 ) -> APIRouter:
@@ -68,109 +187,29 @@ def talk_router(
     state: dict[str, bool] = {"live": ctx.runtime.config.voice.live}
     maker: FactoryMaker = real_factory() if make_factory is None else make_factory
 
-    async def readiness() -> Readiness:
-        key_name: str = ctx.runtime.config.providers.google.api_key_env
-        key: str | None = await asyncio.to_thread(optional_secret, key_name)
-        return Readiness(
-            live=state["live"], cadence=cadence, key=bool(key), unsafe_environment=unsafe_environment(dict(os.environ))
-        )
-
-    async def view() -> TalkView:
-        voice: VoiceConfig = ctx.runtime.config.voice
-        return TalkView(
-            live=state["live"],
-            refusal=talk_refusal(await readiness()),
-            language=voice.language,
-            talking_in=await tickets.talking_in(),
-        )
-
     @router.get("/voice/talk")
     async def talk_state() -> TalkView:
-        return await view()
+        return await _talk_view(ctx, tickets, state, cadence)
 
     @router.put("/voice/talk")
     async def switch(request: TalkSwitch, http: Request) -> TalkView:
         """The owner's switch, from the Mac: a phone's key may not send the room's audio to Google."""
-        if isinstance(getattr(http.state, PHONE_STATE, None), str):
-            raise PhoneRefused("Talk to Dot is switched on on your Mac, in Settings › General › Voice", {"phone": True})
-        await asyncio.to_thread(set_voice_live, config_path(), request.live)
-        state["live"] = request.live
-        log.info("talk_switched", on=request.live)
-        return await view()
+        return await _switch_talk(ctx, tickets, state, cadence, request, http)
 
     @router.post("/voice/sessions")
     async def open_session(request: TalkOpen) -> TalkTicketView:
-        refusal: RefusalCode | None = talk_refusal(await readiness())
-        if refusal is not None:
-            raise TalkError(_REFUSALS[refusal], {"code": refusal})
-        await ctx.runtime.store.get_thread(request.thread_id)
-        ticket: str | None = await tickets.issue(request.thread_id, time.time(), request.switch)
-        if ticket is None:
-            raise TalkError(_REFUSALS["talking"], {"code": "talking", "chat": await tickets.talking_in()})
-        log.info("talk_ticket_issued", chat=request.thread_id)
-        return TalkTicketView(ticket=ticket, seconds=TICKET_S)
+        return await _open_session(ctx, tickets, state, cadence, request)
 
     @router.post("/voice/report", status_code=204)
     async def report(request: TalkReport) -> None:
         """What the page saw of its own audio (item 2704): logged beside the session's own counts, so that a session
         nothing came back from shows whether the page's audio never ran or the voice never spoke; Dot Next's also says
         its microphone's format, the frames it sent and how loud it was (item 2743)."""
-        log.info(
-            "talk_page_report",
-            phase=request.phase,
-            audio_context=request.audio_context,
-            sample_rate=request.sample_rate,
-            microphone=request.microphone,
-            played=request.played,
-            level=round(request.level, 3),
-            why=request.why,
-            input_rate=request.input_rate,
-            input_channels=request.input_channels,
-            frames_sent=request.frames_sent,
-            mic_level=None if request.mic_level is None else round(request.mic_level, 3),
-        )
+        log.info("talk_page_report", **_report_fields(request))
 
     @router.websocket("/voice/live")
     async def live(ws: WebSocket) -> None:
-        voice: VoiceConfig = ctx.runtime.config.voice
-        words: TalkWords = WORDS[voice.language]
-        key_name: str = ctx.runtime.config.providers.google.api_key_env
-        key: str | None = await asyncio.to_thread(optional_secret, key_name) if state["live"] and cadence else None
-        if key is None:
-            # Switched off, no Cadence or no key since the ticket: refused before the socket is accepted.
-            log.warning("talk_socket_refused", live=state["live"], cadence=cadence)
-            await ws.close(1008)
-            return
-
-        def bridge_for(thread_id: str) -> TalkBridge:
-            chat: TalkChat = TalkChat(ctx.manager, ctx.runtime.store, ctx.runtime.bus, thread_id)
-            return TalkBridge(
-                ctx.manager,
-                ctx.runtime.store,
-                ctx.runtime.bus,
-                thread_id,
-                words,
-                SPOKEN_CHARS,
-                ctx.runtime.workspace,
-                chat,
-            )
-
-        # The call screen's voice and pace ride on the socket's address (item 2767); only listed names get through.
-        choice: TalkChoice = parse_choice(ws.query_params.get("voice"))
-
-        async def factory() -> ConversationFactory:
-            return await maker(voice, words, key, choice)
-
-        await serve_talk(
-            ws,
-            tickets,
-            factory,
-            read_control,
-            bridge_for,
-            words,
-            TalkLimits(idle_s=voice.idle_minutes * 60, most_s=voice.most_minutes * 60),
-            lambda: state["live"],
-        )
+        await _serve_live(ctx, tickets, state, maker, read_control, cadence, ws)
 
     return router
 

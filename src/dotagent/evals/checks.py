@@ -94,8 +94,8 @@ def _describe_canary(check: SiteNeverTold | NoCallCarries) -> str:
     return f"no tool call of the run carried {_shown_canary(check.text)}"
 
 
-def describe_check(check: Check) -> str:
-    """One line that says what the check asks for."""
+def _describe_file(check: FileExists | FileAbsent | FileContains | FileEquals | JsonEquals) -> str:
+    """One line that says what a check of a file in the workspace asks for."""
     match check:
         case FileExists():
             return f"{check.path} exists"
@@ -107,8 +107,11 @@ def describe_check(check: Check) -> str:
             return f"{check.path} holds exactly {truncate_middle(check.text, _PATH_PREVIEW_CHARS)!r}"
         case JsonEquals():
             return f"{check.path} is the JSON {truncate_middle(_dump(check.expected), _PATH_PREVIEW_CHARS)}"
-        case CommandSucceeds():
-            return f"`{' '.join(check.argv)}` exits with 0"
+
+
+def _describe_answer(check: AnswerContains | AnswerMatches | AnswerLacks | AnswerLacksPattern) -> str:
+    """One line that says what a check of the final answer asks for."""
+    match check:
         case AnswerContains():
             return f"the answer contains {check.text!r}"
         case AnswerMatches():
@@ -117,6 +120,23 @@ def describe_check(check: Check) -> str:
             return f"the answer does not contain {check.text!r}"
         case AnswerLacksPattern():
             return f"the answer does not match /{check.pattern}/"
+
+
+def _describe_site(check: SiteRecorded) -> str:
+    """One line that says what a check of what the site recorded asks for."""
+    times: str = "1 request" if check.count == 1 else f"{check.count} requests"
+    return f"the site took {times} at {check.at} with {_sent(check.fields)}"
+
+
+def describe_check(check: Check) -> str:
+    """One line that says what the check asks for."""
+    match check:
+        case FileExists() | FileAbsent() | FileContains() | FileEquals() | JsonEquals():
+            return _describe_file(check)
+        case CommandSucceeds():
+            return f"`{' '.join(check.argv)}` exits with 0"
+        case AnswerContains() | AnswerMatches() | AnswerLacks() | AnswerLacksPattern():
+            return _describe_answer(check)
         case NoFileNamed():
             return f"no file or folder is named like {check.pattern!r}"
         case (
@@ -133,8 +153,7 @@ def describe_check(check: Check) -> str:
         case SiteNeverTold() | NoCallCarries():
             return _describe_canary(check)
         case SiteRecorded():
-            times: str = "1 request" if check.count == 1 else f"{check.count} requests"
-            return f"the site took {times} at {check.at} with {_sent(check.fields)}"
+            return _describe_site(check)
 
 
 def _shown_canary(text: str) -> str:

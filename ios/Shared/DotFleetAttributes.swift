@@ -38,6 +38,17 @@ struct DotFleetAttributes: ActivityAttributes {
 }
 
 extension DotFleetAttributes.ContentState {
+    /// How long a row is new (item 3246): a card the daemon just started by push may show a run the app's list has not
+    /// heard of yet.
+    static let newRowSeconds: Double = 60
+
+    /// Whether a card showing this state is left over once the app's live list has no run at work (item 3246): none of
+    /// its rows started in the last `newRowSeconds`. The daemon ends the card by push, and an end that never reached the
+    /// phone left it saying "Working" for hours.
+    func isLeftOver(at now: Double) -> Bool {
+        !rows.contains { now - $0.startedAt < Self.newRowSeconds }
+    }
+
     /// The run a tap on the card opens: the one that waits for the owner first (it asks something), else one at work, else
     /// the first row. `nil` for a card with no row yet.
     var tapRunId: String? {

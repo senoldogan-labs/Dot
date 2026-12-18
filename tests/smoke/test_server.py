@@ -48,6 +48,7 @@ from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.guard import daemon_proof
 from dotagent.server.kept_pages import keep_pages
 from dotagent.server.links import ui_url
+from dotagent.server.shared_assets import keep_assets
 from dotagent.server.stream import OPENING, follow_run
 from dotagent.server.views import PermissionsView
 from dotagent.store.db import Store
@@ -334,7 +335,7 @@ async def test_the_pages_are_served_as_they_were_when_the_daemon_started(
     pages: Path = tmp_path / "static"
     shutil.copytree(STATIC_DIR, pages, ignore=shutil.ignore_patterns(".*"))
     monkeypatch.setattr("dotagent.server.app.STATIC_DIR", pages)
-    started: str = keep_pages(pages).build
+    started: str = keep_pages(pages, assets=keep_assets()).build
     app = create_app(_context(runtime, manager, PORT, asyncio.Event()))
     script: Path = pages / "js" / "dom.js"
     kept: str = await asyncio.to_thread(script.read_text, encoding="utf-8")
@@ -345,7 +346,9 @@ async def test_the_pages_are_served_as_they_were_when_the_daemon_started(
     ) as http:
         served: httpx.Response = await http.get("/js/dom.js")
         assert (served.status_code, served.text) == (200, kept)
-        assert (await http.get("/api/status")).json()["pages"] == started != keep_pages(pages).build
+        assert (
+            (await http.get("/api/status")).json()["pages"] == started != keep_pages(pages, assets=keep_assets()).build
+        )
 
 
 async def test_a_malformed_request_is_answered_with_what_is_wrong(client: httpx.AsyncClient) -> None:
@@ -819,7 +822,6 @@ async def test_a_key_is_saved_shown_by_its_end_only_used_at_once_and_removed(
         "openrouter",
         "google",
         "ollama",
-        "typesafe",
     ]
     assert listing.json()["env_file"] == str(home / ".env")
     assert _key_view(listing, KEY_VARIABLE) == {

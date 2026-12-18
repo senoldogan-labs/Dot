@@ -28,9 +28,10 @@ from dotagent.plugins.gallery import (
 )
 from dotagent.plugins.gallery_list import GALLERY
 from dotagent.plugins.types import Plugin, PluginCatalog
+from dotagent.server.shared_assets import ASSET_DIR, MARKS
 
 _TOP: str = "acme-skills-" + "a" * 40
-_LOGOS: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "server" / "static" / "icons" / "plugins"
+_LOGOS: Path = ASSET_DIR / MARKS
 _SKILL: bytes = b"---\nname: alpha\ndescription: Does alpha things.\n---\n\nThe instructions.\n"
 
 # A member of an archive: its bytes, a folder (None), or a link to a path (a tuple).
@@ -196,6 +197,23 @@ class TestUnpack:
             },
         )
         assert len({first.files, changed.files, renamed.files}) == 3
+
+    def test_count_kept_file_refuses_hardlinks_special_entries_and_byte_overflow(self) -> None:
+        hardlink = tarfile.TarInfo("skills/alpha/linked")
+        hardlink.type = tarfile.LNKTYPE
+        with pytest.raises(GalleryError, match="link"):
+            gallery._count_kept_file(hardlink, 0, 0, CopyLimit(files=5, bytes=1024), {})
+
+        fifo = tarfile.TarInfo("skills/alpha/pipe")
+        fifo.type = tarfile.FIFOTYPE
+        with pytest.raises(GalleryError, match="neither a file nor a folder"):
+            gallery._count_kept_file(fifo, 0, 0, CopyLimit(files=5, bytes=1024), {})
+
+        oversized = tarfile.TarInfo("skills/alpha/SKILL.md")
+        oversized.size = 600
+        assert gallery._count_kept_file(oversized, 0, 500, CopyLimit(files=5, bytes=1100), {}) == (1, 1100)
+        with pytest.raises(GalleryError, match="too big"):
+            gallery._count_kept_file(oversized, 0, 501, CopyLimit(files=5, bytes=1100), {})
 
 
 @pytest.fixture

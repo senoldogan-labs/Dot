@@ -3,6 +3,7 @@ way of acting, the ones nobody listed among them, is held to act. No page is ope
 
 import pytest
 
+from dotagent.agent import page_script
 from dotagent.agent.page_script import Token, Unreadable, acts, reads, script_tokens
 
 _READS: tuple[str, ...] = (
@@ -180,3 +181,39 @@ def test_why_a_script_is_held_to_act_names_what_it_did() -> None:
     assert acts("el.value = 'x'") == "assign: a member of el"
     assert acts("fetch(u, {method: 'POST'})") == "fetch: method"
     assert acts("location.replace(u)") == "call: replace with one argument"
+
+
+def test_declared_functions_own_callees_and_timer_callbacks_keep_their_rules() -> None:
+    assert acts("function* items(xs) { yield xs } return [...items([1])]") is None
+    assert acts("function pick(el) { return el.innerText } return pick(document.body)") is None
+    assert acts("const run = fn => fn(1); return run") is None
+    assert acts("step => { setTimeout(() => {}, 0); requestAnimationFrame(step) }") is None
+    assert acts("step => setTimeout(step.bind(el), 0)") == "setTimeout: no function of the script's own"
+    assert acts("'click'()") == "call of a text"
+
+
+def test_template_braces_dot_numbers_and_ambiguous_slashes_scan_cleanly() -> None:
+    assert reads("return `v: ${{a: .5}.a}` // end")
+    assert [token.kind for token in script_tokens(".5 + a.b")] == ["num", "p", "id", "p", "id"]
+    with pytest.raises(Unreadable, match="slash"):
+        script_tokens("a / 'x' / b")
+
+
+def test_own_names_reads_declarations_functions_catches_and_arrows() -> None:
+    declared = page_script.read_script("let empty, n = 1; const pick = x => x, box = new Map(), {a: v} = box; let;")
+    assert page_script.own_names(declared) == page_script.Names(
+        variables=frozenset({"empty", "n", "pick", "box", "v"}),
+        parameters=frozenset({"x"}),
+        functions=frozenset({"pick"}),
+        made=frozenset({"box"}),
+    )
+    routine = page_script.read_script("function* items(step = 1) { try { items(step) } catch ({message: err}) {} }")
+    assert page_script.own_names(routine) == page_script.Names(
+        variables=frozenset({"err"}),
+        parameters=frozenset({"step"}),
+        functions=frozenset({"items"}),
+        made=frozenset(),
+    )
+    assert page_script._declared_entry(page_script.read_script("const return"), "const", 1) is None
+    assert page_script._arrow_parameters(page_script.read_script("1 => 2"), 1) == frozenset()
+    assert reads("const pick = el => el.innerText; return [...document.querySelectorAll('h2')].map(pick)")

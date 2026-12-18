@@ -11,17 +11,41 @@ from old_merges import old_merge
 
 from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import (
+    DoctorCommand,
+    MemoryAddCommand,
     MemoryForgetCommand,
     MemoryKeepCommand,
     MemoryListCommand,
     MemoryPinCommand,
     MemoryProposalsCommand,
     MemoryPurgeCommand,
+    MemoryReindexCommand,
     MemoryRestoreCommand,
+    MemorySearchCommand,
     MemoryTrashCommand,
     MemoryUnmergeCommand,
 )
-from dotagent.cli_memory import _count, dispatch
+from dotagent.cli_memory import (
+    _command_runner,
+    _count,
+    _lifecycle_runner,
+    _note_runner,
+    _trash_runner,
+    cmd_memory_add,
+    cmd_memory_forget,
+    cmd_memory_keep,
+    cmd_memory_list,
+    cmd_memory_pin,
+    cmd_memory_proposals,
+    cmd_memory_purge,
+    cmd_memory_reindex,
+    cmd_memory_restore,
+    cmd_memory_search,
+    cmd_memory_trash,
+    cmd_memory_unmerge,
+    dispatch,
+)
+from dotagent.core.errors import InvalidValueError
 from dotagent.core.paths import db_path, screenshots_dir
 from dotagent.memory.service import REST_TAG
 from dotagent.store.db import Store
@@ -204,3 +228,47 @@ async def test_the_trash_says_how_many_more_notes_it_holds_than_it_lists(
     shown = capsys.readouterr()
     assert len(shown.out.splitlines()) == 200
     assert "200 of 201 notes in the trash, the newest first" in shown.err
+
+
+async def test_command_runners_bind_each_memory_command_and_refuse_other_commands() -> None:
+    note_cases = (
+        (MemoryListCommand(name="memory-list", limit=10, order="changed"), cmd_memory_list),
+        (MemoryAddCommand(name="memory-add", text=["remember"], tags=[]), cmd_memory_add),
+        (MemorySearchCommand(name="memory-search", query=["remember"], limit=5), cmd_memory_search),
+        (MemoryReindexCommand(name="memory-reindex"), cmd_memory_reindex),
+    )
+    lifecycle_cases = (
+        (MemoryForgetCommand(name="memory-forget", memory_id="mem_1", proposed=False), cmd_memory_forget),
+        (MemoryProposalsCommand(name="memory-proposals"), cmd_memory_proposals),
+        (MemoryKeepCommand(name="memory-keep", memory_ids=["mem_1"]), cmd_memory_keep),
+        (MemoryPinCommand(name="memory-pin", memory_id="mem_1"), cmd_memory_pin),
+        (MemoryPinCommand(name="memory-unpin", memory_id="mem_1"), cmd_memory_pin),
+    )
+    trash_cases = (
+        (MemoryTrashCommand(name="memory-trash"), cmd_memory_trash),
+        (MemoryRestoreCommand(name="memory-restore", memory_id="mem_1"), cmd_memory_restore),
+        (MemoryPurgeCommand(name="memory-purge", memory_id="mem_1"), cmd_memory_purge),
+        (MemoryUnmergeCommand(name="memory-unmerge", memory_id="mem_1"), cmd_memory_unmerge),
+    )
+    for group_runner, own_cases, other_command in (
+        (_note_runner, note_cases, lifecycle_cases[0][0]),
+        (_lifecycle_runner, lifecycle_cases, trash_cases[0][0]),
+        (_trash_runner, trash_cases, note_cases[0][0]),
+    ):
+        assert group_runner(other_command) is None
+        for command, handler in own_cases:
+            bound = group_runner(command)
+            assert bound is not None and bound.func is handler and bound.args == (command,)
+            chosen = _command_runner(command)
+            assert chosen.func is handler and chosen.args == (command,)
+
+    foreign = DoctorCommand(name="doctor")
+    assert _note_runner(foreign) is None
+    assert _lifecycle_runner(foreign) is None
+    assert _trash_runner(foreign) is None
+    with pytest.raises(InvalidValueError, match="not a command of this module") as runner_exc:
+        _command_runner(foreign)
+    assert runner_exc.value.context == {"name": "doctor"}
+    with pytest.raises(InvalidValueError, match="not a command of this module") as dispatch_exc:
+        await dispatch(foreign)
+    assert dispatch_exc.value.context == {"name": "doctor"}

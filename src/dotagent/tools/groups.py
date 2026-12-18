@@ -81,10 +81,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "pass_reply": REPLIES_GROUP,
     "todo_add": TODOS_GROUP,
     "todo_drop": TODOS_GROUP,
-    # What the owner wants moved forward over time, which Dot's own runs keep beside the list (item 908).
-    "objective_add": "todos",
-    "objective_update": "todos",
-    "objectives": "todos",
     # The public face of a site, the ports of the owner's own (item 776), and the forms of that host (item 781).
     "recon": "recon",
     "security_scan": "recon",
@@ -97,14 +93,10 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "skill_save": "skills",
     # A video of the Mac or of a link, seen and heard (item 1212).
     "watch_video": "video",
-    # A check that must pass before the run counts as done (item 1853): asked for, so out of core.
-    "add_proof": "proof",
-    # TypeSafe's list judge and the one-time code of a message: each only offered once configured, and used by few runs,
+    # The list judge and the one-time code of a message: each only offered once configured, and used by few runs,
     # so neither costs every run its schema in core (item 2769).
     "judge_items": "judge",
     "code_fetch": "codes",
-    # Flight quotes are looked up on demand (items 2145 and 2146), so the core group does not carry their schema.
-    "search_flights": "travel",
 }
 _PURPOSES: dict[str, str] = {
     "mcp_resources": "list and read resources from connected MCP servers",
@@ -131,13 +123,11 @@ _PURPOSES: dict[str, str] = {
     "images": "making a picture as a PNG: drawn from an SVG or HTML you write, or a photo from Google's picture model",
     "accounts": "the owner's mail and calendars in the Google and Microsoft accounts they signed in",
     "vault": "the owner's saved contact details (name, address, phone, email) to type into forms",
-    "todos": "your own list of work to do for the owner later, on your own while the Mac is idle, and their objectives",
+    "todos": "your own list of work to do for the owner later, on your own while the Mac is idle",
     "skills": "saving how the owner tells you to do a kind of work as a skill, so later runs do it the same way",
     "video": "watching a video file or a video link: frames of what it shows and a transcript of what is said",
-    "travel": "flight quotes from Kiwi.com for exact dates, airports, passengers, bags and cabin",
     "judge": "have a small typed model answer one question about every item of a list and rank it",
     "codes": "the one-time code of the newest message in the owner's Mail or Messages, for a sign-in that asks for one",
-    "proof": "a check (a test run, a command) that must exit 0 before the run counts as done, when the owner names one",
     "recon": (
         "a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open "
         "ports, a form's payload check, and registering a program's scope from its page"

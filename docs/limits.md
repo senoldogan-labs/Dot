@@ -51,7 +51,7 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   read through the `mcp_resource` tool, a prompt is expanded into composer text without starting a run, and a server at
   a URL may sign in with OAuth (see [MCP servers](extending.md#mcp-servers)).
 - All conversation threads share one Chrome window.
-- Dot has over a hundred built-in tools (116 with the desktop on). With `tool_surface = "full"` every model call
+- Dot has over a hundred built-in tools (107 with the desktop on). With `tool_surface = "full"` every model call
   carries the schemas of all of them, several thousand tokens; the default `grouped` surface starts with the core tools
   and adds a group when a run turns it on ([Runs](runs.md)). A model with a small context window or a metered key feels
   it; `allow` lists keep the MCP part short.

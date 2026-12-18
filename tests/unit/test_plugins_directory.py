@@ -12,11 +12,21 @@ from pathlib import Path
 import pytest
 
 from dotagent.connections.catalogue import FOLDER_APPS, MAC_APPS, WEB_APPS
-from dotagent.connections.directory import PLUGINS, PluginListing, PluginWay, plugin_view, plugin_views
-from dotagent.mcp.catalogue import MCP_SERVICES
+from dotagent.connections.directory import (
+    PLUGINS,
+    PluginListing,
+    PluginWay,
+    _mcp_way_data,
+    _mcp_way_how,
+    plugin_view,
+    plugin_views,
+)
+from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
 _STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
-_LOGOS: Path = _STATIC / "icons" / "plugins"
+_LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
+# The logos' licence stays in the web tree for now (item 3400).
+_LOGO_LICENCE: Path = _STATIC / "icons" / "plugins" / "LICENSE"
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",
@@ -104,7 +114,7 @@ def test_each_mark_is_a_logo_file_an_icon_of_the_interface_or_the_plug() -> None
 
 
 def test_the_logo_files_are_svg_pictures_that_run_nothing_and_reach_nothing_each_named_in_the_licence() -> None:
-    licence: str = (_LOGOS / "LICENSE").read_text(encoding="utf-8")
+    licence: str = _LOGO_LICENCE.read_text(encoding="utf-8")
     assert "CC0 1.0" in licence and "trademarks of their owners" in licence
     full: set[str] = _logo_names(_licence_paragraph(licence, "gilbarbara/logos"))
     simple: set[str] = _logo_names(_licence_paragraph(licence, "Simple Icons"))
@@ -134,3 +144,72 @@ def test_the_pages_script_names_only_logo_files_that_are_there() -> None:
         named |= set(_LOGO_REFERENCE.findall(script.read_text(encoding="utf-8")))
     assert {"google-icon.svg", "microsoft-icon.svg"} <= named
     assert all((_LOGOS / name).is_file() for name in named), named
+
+
+def test_unknown_refs_for_mac_folder_and_web_catalogues_are_refused() -> None:
+    for kind, message in (
+        ("mac", "the Mac's catalogue has no application nowhere"),
+        ("folder", "the folders' catalogue has no application nowhere"),
+        ("web", "the web's catalogue has no application nowhere"),
+    ):
+        listing: PluginListing = PLUGINS[0].model_copy(update={"ways": (PluginWay(kind=kind, ref="nowhere"),)})
+        with pytest.raises(LookupError, match=message):
+            plugin_view(listing)
+
+
+def test_mcp_way_helpers_describe_each_service_kind() -> None:
+    secret = ServiceSecret(name="TOKEN", label="Token", help=None)
+    remote_open = McpService(id="open", name="Open", does="d", url="https://open.example/mcp")
+    remote_key = McpService(
+        id="key",
+        name="Key",
+        does="d",
+        url="https://key.example/mcp",
+        headers={"Authorization": "Bearer ${TOKEN}"},
+        secrets=(secret,),
+    )
+    remote_oauth = McpService(id="oauth", name="OAuth", does="d", url="https://oauth.example/mcp", signs_in=True)
+    remote_own = McpService(
+        id="own",
+        name="Own",
+        does="d",
+        url="https://own.example/mcp",
+        headers={"X-Client": "${TOKEN}"},
+        secrets=(secret,),
+        signs_in=True,
+        setup="Register a client.",
+    )
+    local_open = McpService(id="loc", name="Loc", does="d", command="npx")
+    local_key = McpService(
+        id="lockey",
+        name="LocKey",
+        does="d",
+        command="npx",
+        env={"K": "${TOKEN}"},
+        secrets=(secret,),
+    )
+    local_adc = McpService(
+        id="adc",
+        name="ADC",
+        does="d",
+        command="/usr/bin/python3",
+        env={"GOOGLE_APPLICATION_CREDENTIALS": "${TOKEN}"},
+        secrets=(secret,),
+        setup="Run gcloud.",
+    )
+
+    assert "open to all" in _mcp_way_how(remote_open)
+    assert "Between Dot and open.example" in _mcp_way_data(remote_open)
+    assert "with a key of yours" in _mcp_way_how(remote_key)
+    assert "Your key is kept on this Mac" in _mcp_way_data(remote_key)
+    assert "you sign in on the service's page" in _mcp_way_how(remote_oauth)
+    assert "Dot keeps your sign-in in its own folder." in _mcp_way_data(remote_oauth)
+    assert _mcp_way_how(remote_own).endswith("Register a client.")
+    assert "Your client's ID and secret are kept on this Mac" in _mcp_way_data(remote_own)
+    assert "starts on this Mac with npx" in _mcp_way_how(local_open)
+    assert "It takes a key of yours" not in _mcp_way_how(local_open)
+    assert "It takes a key of yours" in _mcp_way_how(local_key)
+    assert "Your key is kept on this Mac" in _mcp_way_data(local_key)
+    assert "starts on this Mac with python3" in _mcp_way_how(local_adc)
+    assert _mcp_way_how(local_adc).endswith("Run gcloud.")
+    assert "ADC file path on this Mac" in _mcp_way_data(local_adc)

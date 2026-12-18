@@ -266,76 +266,107 @@ def _fenced(head: str, source: str, body: str) -> ToolResult:
     return mark_untrusted(ok("\n".join((head, fence_account(source, body, secrets.token_hex(_NONCE_BYTES))))))
 
 
-def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
-    def classify_search(args: MailSearchArgs, ctx: ToolContext) -> ActionInfo:
-        words: str = f" for {args.query.strip()!r}" if args.query.strip() else ", the newest of the inbox"
-        return _action(MAIL_SEARCH_TOOL, f"Search the mail of {args.account}{words}", args.account)
+def search_result(source: str, query: str, found: MailList, zone: ZoneInfo) -> ToolResult:
+    """Format ``mail_search``'s result: a plain line when nothing matched, else fenced summaries."""
+    what: str = f"for {query.strip()!r}" if query.strip() else "in the inbox"
+    if not found.messages:
+        return ok(f"{source}: no message {what}.")
+    body: str = "\n".join(
+        line for at, summary in enumerate(found.messages, 1) for line in summary_lines(at, summary, zone)
+    )
+    cut: str = (
+        f" More match than these: narrow the search, or raise limit (up to {_MOST_MESSAGES})." if found.more else ""
+    )
+    return _fenced(
+        f"{source}: {_counted(len(found.messages), 'message')} {what}, times in {zone.key}.{cut} Read one whole "
+        f"with {MAIL_READ_TOOL}, its id as message_id.",
+        source,
+        body,
+    )
 
-    async def run_search(args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
-        api: AccountApi = await _api(ctx, args.account)
-        found: MailList = await _search(api, args.query, args.limit)
-        zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
-        source: str = f"{_MAIL_NAMES[api.provider]} of {api.address}"
-        what: str = f"for {args.query.strip()!r}" if args.query.strip() else "in the inbox"
-        if not found.messages:
-            return ok(f"{source}: no message {what}.")
-        body: str = "\n".join(
-            line for at, summary in enumerate(found.messages, 1) for line in summary_lines(at, summary, zone)
-        )
-        cut: str = (
-            f" More match than these: narrow the search, or raise limit (up to {_MOST_MESSAGES})." if found.more else ""
-        )
-        return _fenced(
-            f"{source}: {_counted(len(found.messages), 'message')} {what}, times in {zone.key}.{cut} Read one whole "
-            f"with {MAIL_READ_TOOL}, its id as message_id.",
-            source,
-            body,
-        )
 
-    def classify_read(args: MailReadArgs, ctx: ToolContext) -> ActionInfo:
-        return _action(MAIL_READ_TOOL, f"Read the message {args.message_id} of {args.account}", args.account)
+def read_result(source: str, message: MailMessage, zone: ZoneInfo) -> ToolResult:
+    """Format ``mail_read``'s result with the message's header and text inside an account fence."""
+    return _fenced(
+        f"{source}: the message {message.summary.id}, times in {zone.key}. Nothing was marked read.",
+        source,
+        message_text(message, zone),
+    )
 
-    async def run_read(args: MailReadArgs, ctx: ToolContext) -> ToolResult:
-        api: AccountApi = await _api(ctx, args.account)
-        message: MailMessage = await _read(api, args.message_id)
-        zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
-        source: str = f"{_MAIL_NAMES[api.provider]} of {api.address}"
-        return _fenced(
-            f"{source}: the message {message.summary.id}, times in {zone.key}. Nothing was marked read.",
-            source,
-            message_text(message, zone),
+
+def calendar_window(start_text: str, end_text: str, zone: dt.tzinfo) -> tuple[dt.datetime, dt.datetime]:
+    """Resolve ``calendar_events``'s ``start`` and ``end`` in ``zone`` and refuse an end not after ``start``."""
+    start: dt.datetime = moment_of(start_text, zone)
+    end: dt.datetime = moment_of(end_text, zone)
+    if end <= start:
+        raise ToolInputError(
+            f"{CALENDAR_EVENTS_TOOL}: end ({end_text}) must come after start ({start_text})",
+            {"start": start_text, "end": end_text},
         )
+    return start, end
 
-    def classify_events(args: CalendarEventsArgs, ctx: ToolContext) -> ActionInfo:
-        return _action(
-            CALENDAR_EVENTS_TOOL, f"Read the calendar of {args.account} from {args.start} to {args.end}", args.account
-        )
 
-    async def run_events(args: CalendarEventsArgs, ctx: ToolContext) -> ToolResult:
-        api: AccountApi = await _api(ctx, args.account)
-        zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
-        start: dt.datetime = moment_of(args.start, zone)
-        end: dt.datetime = moment_of(args.end, zone)
-        if end <= start:
-            raise ToolInputError(
-                f"{CALENDAR_EVENTS_TOOL}: end ({args.end}) must come after start ({args.start})",
-                {"start": args.start, "end": args.end},
+def events_result(
+    source: str,
+    start: dt.datetime,
+    end: dt.datetime,
+    query: str,
+    found: EventList,
+    zone: ZoneInfo,
+) -> ToolResult:
+    """Format ``calendar_events``'s result: a plain line when empty, else fenced events."""
+    span: str = f"from {_moment_text(start, zone)} to {_moment_text(end, zone)} ({zone.key})"
+    words: str = f" with {query.strip()!r}" if query.strip() else ""
+    if not found.events:
+        if found.more:
+            return ok(
+                f"{source}: no event{words} among the events read {span}, but the time holds more than are read "
+                "at once: narrow it."
             )
-        found: EventList = await _events(api, start, end, args.query, args.limit)
-        source: str = f"{_CALENDAR_NAMES[api.provider]} of {api.address}"
-        span: str = f"from {_moment_text(start, zone)} to {_moment_text(end, zone)} ({zone.key})"
-        words: str = f" with {args.query.strip()!r}" if args.query.strip() else ""
-        if not found.events:
-            if found.more:
-                return ok(
-                    f"{source}: no event{words} among the events read {span}, but the time holds more than are read "
-                    "at once: narrow it."
-                )
-            return ok(f"{source}: no event{words} {span}.")
-        body: str = "\n".join(line for at, event in enumerate(found.events, 1) for line in event_lines(at, event, zone))
-        cut: str = f" The time may hold more: narrow it, or raise limit (up to {_MOST_EVENTS})." if found.more else ""
-        return _fenced(f"{source}: {_counted(len(found.events), 'event')}{words} {span}.{cut}", source, body)
+        return ok(f"{source}: no event{words} {span}.")
+    body: str = "\n".join(line for at, event in enumerate(found.events, 1) for line in event_lines(at, event, zone))
+    cut: str = f" The time may hold more: narrow it, or raise limit (up to {_MOST_EVENTS})." if found.more else ""
+    return _fenced(f"{source}: {_counted(len(found.events), 'event')}{words} {span}.{cut}", source, body)
 
+
+def _classify_search(args: MailSearchArgs, ctx: ToolContext) -> ActionInfo:
+    words: str = f" for {args.query.strip()!r}" if args.query.strip() else ", the newest of the inbox"
+    return _action(MAIL_SEARCH_TOOL, f"Search the mail of {args.account}{words}", args.account)
+
+
+async def _run_search(args: MailSearchArgs, ctx: ToolContext) -> ToolResult:
+    api: AccountApi = await _api(ctx, args.account)
+    found: MailList = await _search(api, args.query, args.limit)
+    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
+    return search_result(f"{_MAIL_NAMES[api.provider]} of {api.address}", args.query, found, zone)
+
+
+def _classify_read(args: MailReadArgs, ctx: ToolContext) -> ActionInfo:
+    return _action(MAIL_READ_TOOL, f"Read the message {args.message_id} of {args.account}", args.account)
+
+
+async def _run_read(args: MailReadArgs, ctx: ToolContext) -> ToolResult:
+    api: AccountApi = await _api(ctx, args.account)
+    message: MailMessage = await _read(api, args.message_id)
+    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
+    return read_result(f"{_MAIL_NAMES[api.provider]} of {api.address}", message, zone)
+
+
+def _classify_events(args: CalendarEventsArgs, ctx: ToolContext) -> ActionInfo:
+    return _action(
+        CALENDAR_EVENTS_TOOL, f"Read the calendar of {args.account} from {args.start} to {args.end}", args.account
+    )
+
+
+async def _run_events(args: CalendarEventsArgs, ctx: ToolContext) -> ToolResult:
+    api: AccountApi = await _api(ctx, args.account)
+    zone: ZoneInfo = await asyncio.to_thread(resolve_zone, "")
+    start, end = calendar_window(args.start, args.end, zone)
+    found: EventList = await _events(api, start, end, args.query, args.limit)
+    return events_result(f"{_CALENDAR_NAMES[api.provider]} of {api.address}", start, end, args.query, found, zone)
+
+
+def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
     return (
         make_tool(
             name=MAIL_SEARCH_TOOL,
@@ -347,8 +378,8 @@ def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
             modes=ALL_MODES,
             parallel_safe=True,
             timeout_s=_TIMEOUT_S,
-            classify=classify_search,
-            run=run_search,
+            classify=_classify_search,
+            run=_run_search,
         ),
         make_tool(
             name=MAIL_READ_TOOL,
@@ -360,8 +391,8 @@ def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
             modes=ALL_MODES,
             parallel_safe=True,
             timeout_s=_TIMEOUT_S,
-            classify=classify_read,
-            run=run_read,
+            classify=_classify_read,
+            run=_run_read,
         ),
         make_tool(
             name=CALENDAR_EVENTS_TOOL,
@@ -373,7 +404,7 @@ def build_mail_calendar_tools() -> tuple[RegisteredTool, ...]:
             modes=ALL_MODES,
             parallel_safe=True,
             timeout_s=_TIMEOUT_S,
-            classify=classify_events,
-            run=run_events,
+            classify=_classify_events,
+            run=_run_events,
         ),
     )

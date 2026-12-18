@@ -55,7 +55,6 @@ KEY_HOSTS: tuple[str, ...] = (
     "microsoftonline.com",
     "microsoft.com",
     "apple.com",
-    "typesafe.ai",
 )
 _URL: re.Pattern[str] = re.compile(r"https?://[^\s<>'\"`]+", re.IGNORECASE)
 

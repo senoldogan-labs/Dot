@@ -174,12 +174,6 @@ export function codeProblem(text) {
   return text === "" || /^[0-9]{3,4}$/.test(text) ? null : t("vaultcard.aSecurityCodeHas3");
 }
 
-/** How a card is named for a list: `Travel · Visa •••• 4242`, without the nickname when it has none. */
-export function cardLabel(nickname, brand, lastFour) {
-  const name = `${BRAND_NAMES[brand] ?? BRAND_NAMES.other} •••• ${lastFour}`;
-  return nickname === "" ? name : `${nickname} · ${name}`;
-}
-
 /**
  * The text of a number box after the owner typed in it, and where the caret goes: the digits grouped as a card prints
  * them, the caret kept after the same number of digits it was after.

@@ -1,15 +1,18 @@
 """The registered daemon routes and the phone boundary, without opening a real runtime."""
 
 import asyncio
+import base64
 from collections import Counter
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
+from starlette.routing import Mount
 
+from dotagent.oauth.accounts import CameBack
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import from_a_phone
@@ -21,7 +24,9 @@ TOKEN: str = "test-installation-token"
 PORT: int = 18766
 
 
-async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, dict[str, str]]:
+async def _app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, callback: CameBack | None = None
+) -> tuple[FastAPI, dict[str, str]]:
     for name in ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR"):
         folder: Path = tmp_path / name.lower()
         await asyncio.to_thread(folder.mkdir)
@@ -34,6 +39,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI
     runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
+    runtime.accounts.come_back = AsyncMock(return_value=callback)
     ctx: ServerContext = ServerContext(
         runtime=runtime,
         manager=MagicMock(),
@@ -79,7 +85,10 @@ async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installat
         for path in ("/api/health", "/api/new-route"):
             refused = client.post(path, headers=phone)
             assert refused.status_code == 403
-            assert refused.json() == {"message": "a phone cannot use this route: do it on your Mac", "context": {}}
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["where"] == "your Mac"
+            assert body["detail"] == body["message"] == "a phone cannot use this route: do it on your Mac"
+            assert body["context"] == {"phone": True, "code": "mac_only", "where": "your Mac"}
             assert refused.headers["Cache-Control"] == "no-store"
             main = client.post(path, headers={"Authorization": f"Bearer {TOKEN}"})
             assert main.status_code == 200 and main.json() == {"phone": False}
@@ -96,9 +105,12 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert client.get("/").status_code == client.get("/", headers=phone).status_code == 200
         # These entry points refused before reading a body, even for an unsupported method.
         old = client.post("/api/phone/pairing", headers=phone, content=b"not a request")
-        assert old.status_code == 403 and old.json()["context"] == {}
+        assert old.status_code == 403 and old.json()["code"] == "mac_only"
+        assert old.json()["where"] == "Settings › Devices"
         assert client.patch("/api/phone/phones", headers=phone).json() == old.json()
-        assert client.post("/api/hooks/preview", headers=phone).json() == old.json()
+        hooks = client.post("/api/hooks/preview", headers=phone).json()
+        assert hooks["message"] == old.json()["message"] and hooks["code"] == "mac_only"
+        assert hooks["where"] == "your Mac"
         # A hook call retains its own authentication, not the phone's refusal for managing hooks.
         unsigned = client.post("/api/hooks/0123456789ab", headers=phone, json={})
         anonymous = client.post("/api/hooks/0123456789ab", json={})
@@ -106,10 +118,112 @@ async def test_phone_keeps_legacy_refusals_validation_and_public_assets(
         assert unsigned.json() == anonymous.json() != old.json()
         # Handler-only checks keep their particular words/contexts and do not conceal invalid inputs.
         talk = client.put("/api/voice/talk", headers=phone, json={"live": True})
-        assert talk.status_code == 403 and talk.json()["context"] == {"phone": True}
+        assert talk.status_code == 403 and talk.json()["code"] == "mac_only"
+        assert talk.json()["where"] == "Settings › General › Voice"
+        assert talk.json()["context"]["phone"] is True
         assert "switched on on your Mac" in talk.json()["message"]
         assert client.put("/api/voice/talk", headers=phone, json={}).status_code == 422
         rule = client.post("/api/rules/abc/move", headers=phone, json={"direction": "up"})
         assert rule.status_code == 403 and "change the order" in rule.json()["message"]
-        judge = client.put("/api/judge", headers=phone, json={"provider": "none"})
-        assert judge.status_code == 403 and "extra checker off" in judge.json()["message"]
+        assert rule.json()["code"] == "mac_only"
+        # Switching the extra checker off from the phone is allowed (item 3191); the served-daemon case is in
+        # tests/smoke/test_phone_limits.py, since this app's runtime is a mock.
+
+
+async def test_every_mac_at_guard_route_refuses_a_phone_key_in_the_mac_only_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, phone = await _app(tmp_path, monkeypatch)
+    guarded = sorted(key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.MAC_AT_GUARD)
+    assert len(guarded) == 13
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        for key in guarded:
+            method, _, template = key.partition(" ")
+            path = template.replace("{phone_id}", "phone-1").replace("{hook_id}", "0123456789ab")
+            refused = client.request(method, path, headers=phone, json={})
+            assert refused.status_code == 403, (key, refused.status_code, refused.text)
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], key
+            assert body["context"] == {"phone": True, "code": "mac_only", "where": body["where"]}, key
+
+
+async def test_handler_mac_only_refusals_answer_the_same_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, phone = await _app(tmp_path, monkeypatch)
+    cases = [
+        ("POST", "/api/accounts/google/start", None),
+        ("POST", "/api/accounts/google/a@example.com/drafts", None),
+        ("POST", "/api/vault/connect", None),
+        ("POST", "/api/vault/token", {"token": "ops_" + "x" * 24}),
+        ("POST", "/api/vault/items/item-1/reveal", {"part": "password"}),
+        ("POST", "/api/voice/allow", {"pane": "microphone"}),
+        ("GET", "/api/phone/pair-qr", None),
+    ]
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        for method, path, payload in cases:
+            refused = client.request(method, path, headers=phone, json=payload)
+            assert refused.status_code == 403, (path, refused.status_code, refused.text)
+            body = refused.json()
+            assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], path
+
+
+@pytest.mark.parametrize(
+    ("with_index", "with_mount"),
+    [(True, True), (False, True), (False, False)],
+    ids=("with-index", "no-index", "no-ui-mount"),
+)
+async def test_sign_in_assets_outlive_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_index: bool, with_mount: bool
+) -> None:
+    static = tmp_path / "static"
+    if with_index:
+        static.mkdir()
+        (static / "index.html").write_text("Dot", encoding="utf-8")
+        notice = static / "icons" / "plugins" / "LICENSE"
+        notice.parent.mkdir(parents=True)
+        notice.write_text("Fixture notice", encoding="utf-8")
+    monkeypatch.setattr("dotagent.server.app.STATIC_DIR", static)
+    outcome = CameBack(kind="declined", provider="google", address=None, reason=None)
+    app, phone = await _app(tmp_path, monkeypatch, callback=outcome)
+    if not with_mount:
+        # Exercise the assets when the last, optional UI mount is entirely removed.
+        app.routes[:] = [route for route in app.routes if not (isinstance(route, Mount) and route.name == "ui")]
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        index = client.get("/")
+        assert index.status_code == (200 if with_index else 404)
+        for path, media in (
+            ("/icons/favicon-64.png", "image/png"),
+            ("/icons/plugins/google-icon.svg", "image/svg+xml"),
+            ("/icons/plugins/microsoft-icon.svg", "image/svg+xml"),
+            ("/icons/plugins/notion-icon.svg", "image/svg+xml"),
+            ("/fonts/InterVariable.woff2", "font/woff2"),
+            ("/fonts/GeistMono-Variable.woff2", "font/woff2"),
+        ):
+            response = client.get(path)
+            assert response.status_code == 200 and response.headers["content-type"] == media
+            paired = client.get(path, headers=phone)
+            assert (paired.status_code, paired.content) == (200, response.content)
+            assert response.headers["cache-control"] == "no-cache"
+            assert response.headers["x-content-type-options"] == "nosniff"
+            assert response.headers["cross-origin-resource-policy"] == (
+                "cross-origin" if path.startswith("/icons/") else "same-origin"
+            )
+            if with_index:
+                assert response.headers["x-dot-pages"] == index.headers["x-dot-pages"]
+            head = client.head(path, headers=phone)
+            assert head.status_code == 200 and not head.content
+            assert head.headers["content-length"] == str(len(response.content))
+            held = client.get(path, headers={"if-none-match": response.headers["etag"]})
+            assert held.status_code == 304 and held.headers["x-dot-pages"] == response.headers["x-dot-pages"]
+        favicon = client.get("/icons/favicon-64.png")
+        callback = client.get("/oauth/callback", params={"state": "test-declined-sign-in"})
+        assert callback.status_code == 200 and "Google" in callback.text
+        mark = client.get("/icons/plugins/google-icon.svg")
+        assert base64.b64encode(mark.content).decode("ascii") in callback.text
+        assert base64.b64encode(favicon.content).decode("ascii") in callback.text
+        assert "style-src 'sha256-" in callback.headers["content-security-policy"]
+        assert (client.get("/fonts/InterVariable-Italic.woff2")).status_code == 404
+        notice_response = client.get("/icons/plugins/LICENSE")
+        assert notice_response.status_code == (200 if with_index else 404)
+        if with_index:
+            assert notice_response.text == "Fixture notice"
+            assert client.post("/icons/favicon-64.png").status_code == 405

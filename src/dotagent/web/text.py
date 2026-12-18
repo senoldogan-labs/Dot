@@ -14,6 +14,7 @@ from dotagent.core.text import without_trailing_blanks
 from dotagent.core.types import FrozenModel
 
 type DocumentKind = Literal["html", "pdf", "text", "binary"]
+type _PieceKind = Literal["text", "raw", "marker", "break"]
 type _TokenKind = Literal["text", "raw", "marker", "break", "link_open", "link_close"]
 
 
@@ -27,6 +28,16 @@ class ReadablePage(FrozenModel):
 class _Token:
     kind: _TokenKind
     value: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RenderState:
+    # The index of the last part that holds more than white space: a link has words when one stands after its own part,
+    # which is asked once per link without joining what follows it (item 692).
+    last_words: int = -1
+    last: str = ""
+    newlines: int = 0
+    at_marker: bool = False
 
 
 _HTML_TYPES: frozenset[str] = frozenset({"text/html", "application/xhtml+xml"})
@@ -102,7 +113,14 @@ _LINE_TAGS: frozenset[str] = frozenset(
     {"div", "header", "hgroup", "summary", "figcaption", "dt", "dd", "caption", "thead", "tbody", "tfoot", "form"}
 )
 _HEADINGS: frozenset[str] = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_HEADING_ENDERS: frozenset[str] = _PARAGRAPH_TAGS | {"ul", "ol", "li", "tr", "pre", "hr"}
+_HEADING_ENDERS: frozenset[str] = _PARAGRAPH_TAGS | _HEADINGS | {"ul", "ol", "li", "tr", "pre", "hr"}
+_BLOCK_TAGS: frozenset[str] = _HEADINGS | _PARAGRAPH_TAGS | _LINE_TAGS | {"br", "hr", "pre"}
+_LIST_TAGS: frozenset[str] = frozenset({"ul", "ol", "li"})
+_TABLE_TAGS: frozenset[str] = frozenset({"tr", "td", "th"})
+_INLINE_TAGS: frozenset[str] = frozenset({"a", "img", "code"})
+_METADATA_TAGS: frozenset[str] = frozenset({"title", "base", "meta"})
+_CLOSE_DOUBLE_BREAKS: frozenset[str] = _PARAGRAPH_TAGS | _HEADINGS
+_CLOSE_SINGLE_BREAKS: frozenset[str] = _LINE_TAGS | _LIST_TAGS | {"tr"}
 _MAIN_TAGS: frozenset[str] = frozenset({"main", "article"})
 _UNUSABLE_LINKS: tuple[str, ...] = ("#", "javascript:", "data:", "tel:", "sms:", "about:", "vbscript:")
 _LINK_SCHEMES: frozenset[str] = frozenset({"http", "https", "mailto"})
@@ -201,6 +219,41 @@ def _usable_link(base: str, target: str) -> str:
     return absolute if scheme in _LINK_SCHEMES and len(absolute) <= _MAX_LINK_CHARS else ""
 
 
+def _tag_break(tag: str) -> int:
+    """The line breaks a plain block or break tag asks for when it opens, or ``0`` for other tags."""
+    if tag in _PARAGRAPH_TAGS or tag == "hr":
+        return 2
+    if tag in _LINE_TAGS or tag == "br":
+        return 1
+    return 0
+
+
+def _close_break(tag: str) -> int:
+    """The line breaks a closing block, heading, row or list tag asks for, or ``0`` for other tags."""
+    if tag in _CLOSE_DOUBLE_BREAKS:
+        return 2
+    if tag in _CLOSE_SINGLE_BREAKS:
+        return 1
+    return 0
+
+
+def _close_code(tag: str, pre_depth: int) -> tuple[int, _Token | None, int]:
+    """Updated ``pre`` depth, closing token and trailing break count for ``</pre>`` or ``</code>``."""
+    if tag == "pre" and pre_depth > 0:
+        return pre_depth - 1, _Token("raw", "\n```"), 2
+    if tag == "code" and pre_depth == 0:
+        return 0, _Token("text", "`"), 0
+    return pre_depth, None, 0
+
+
+def _meta_description(attributes: dict[str, str]) -> str:
+    """The page description carried by a ``<meta>`` tag, or an empty string when it carries none."""
+    wanted: str = (attributes.get("name") or attributes.get("property") or "").lower()
+    if wanted not in ("description", "og:description"):
+        return ""
+    return _SPACES.sub(" ", attributes.get("content", "")).strip()[:_MAX_DESCRIPTION_CHARS]
+
+
 def _trailing_newlines(value: str, before: int) -> int:
     """The number of line breaks at the end of the output once ``value`` is appended to output that ended in
     ``before`` of them."""
@@ -208,55 +261,79 @@ def _trailing_newlines(value: str, before: int) -> int:
     return before + len(value) if not stripped else len(value) - len(stripped)
 
 
+def _closed_link(href: str, start: int, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """The closing Markdown tail for a link opened at ``start``, or ``None`` when no words stood inside it."""
+    if state.last_words <= start:
+        return None, state
+    return f"]({href})", _RenderState(last_words=index, last=state.last, newlines=0, at_marker=state.at_marker)
+
+
+def _render_break(value: str, state: _RenderState) -> tuple[str | None, _RenderState]:
+    """The missing line breaks ``value`` asks for at this point, suppressed right after a list marker."""
+    missing: int = int(value) - state.newlines
+    if missing <= 0 or state.at_marker:
+        return None, state
+    newlines: int = state.newlines + missing
+    return "\n" * missing, _RenderState(last_words=state.last_words, last="\n", newlines=newlines, at_marker=False)
+
+
+def _render_marker(value: str, state: _RenderState, index: int) -> tuple[str, _RenderState]:
+    """A list item marker and the state that keeps the item's first line on the marker's line."""
+    last_words: int = index if value.strip() else state.last_words
+    return value, _RenderState(last_words=last_words, last=" ", newlines=0, at_marker=True)
+
+
+def _render_raw(value: str, state: _RenderState, index: int) -> tuple[str, _RenderState]:
+    """Literal preformatted or structural text and the state after appending it."""
+    last_words: int = index if value.strip() else state.last_words
+    newlines: int = _trailing_newlines(value, state.newlines)
+    last: str = value[-1:] or state.last
+    return value, _RenderState(last_words=last_words, last=last, newlines=newlines, at_marker=False)
+
+
+def _render_text(value: str, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """Normalised inline text with leading spaces dropped at the start or after whitespace."""
+    trimmed: str = value.lstrip(" ") if state.last in ("", " ", "\n") else value
+    if not trimmed:
+        return None, state
+    last_words: int = index if trimmed.strip() else state.last_words
+    return trimmed, _RenderState(last_words=last_words, last=trimmed[-1], newlines=0, at_marker=False)
+
+
+def _render_piece(kind: _PieceKind, value: str, state: _RenderState, index: int) -> tuple[str | None, _RenderState]:
+    """The piece a non-link token appends at ``index`` and the state after it."""
+    match kind:
+        case "break":
+            return _render_break(value, state)
+        case "marker":
+            return _render_marker(value, state, index)
+        case "raw":
+            return _render_raw(value, state, index)
+        case "text":
+            return _render_text(value, state, index)
+
+
 def _render(tokens: Sequence[_Token]) -> str:
     """Text from tokens. A break asks for at least that many line breaks at this point rather than adding them, and
     the first line of a list item stays on the line of its marker."""
     parts: list[str] = []
     open_links: list[int] = []
-    # The index of the last part that holds more than white space: a link has words when one stands after its own part,
-    # which is asked once per link without joining what follows it (item 692).
-    last_words: int = -1
-    last: str = ""
-    newlines: int = 0
-    at_marker: bool = False
+    state: _RenderState = _RenderState()
     for token in tokens:
-        match token.kind:
-            case "link_open":
-                open_links.append(len(parts))
-                parts.append("")
-            case "link_close":
-                if open_links:
-                    start: int = open_links.pop()
-                    if last_words > start:
-                        parts[start] = "["
-                        parts.append(f"]({token.value})")
-                        last_words = len(parts) - 1
-                        newlines = 0
-            case "break":
-                missing: int = int(token.value) - newlines
-                if missing > 0 and not at_marker:
-                    parts.append("\n" * missing)
-                    newlines += missing
-                    last = "\n"
-            case "marker":
-                parts.append(token.value)
-                if token.value.strip():
-                    last_words = len(parts) - 1
-                newlines, last, at_marker = 0, " ", True
-            case "raw":
-                parts.append(token.value)
-                if token.value.strip():
-                    last_words = len(parts) - 1
-                newlines = _trailing_newlines(token.value, newlines)
-                last = token.value[-1:] or last
-                at_marker = False
-            case "text":
-                value: str = token.value.lstrip(" ") if last in ("", " ", "\n") else token.value
-                if value:
-                    parts.append(value)
-                    if value.strip():
-                        last_words = len(parts) - 1
-                    newlines, last, at_marker = 0, value[-1], False
+        if token.kind == "link_open":
+            open_links.append(len(parts))
+            parts.append("")
+        elif token.kind == "link_close":
+            if open_links:
+                start: int = open_links.pop()
+                tail, state = _closed_link(token.value, start, state, len(parts))
+                if tail is not None:
+                    parts[start] = "["
+                    parts.append(tail)
+        else:
+            piece, state = _render_piece(token.kind, token.value, state, len(parts))
+            if piece is not None:
+                parts.append(piece)
     joined: str = "".join(parts)
     return _BLANK_RUNS.sub("\n\n", without_trailing_blanks(joined)).strip()
 
@@ -320,50 +397,62 @@ class _Reader(HTMLParser):
             self._main_stack.append(tag)
 
     def _open(self, tag: str, attributes: dict[str, str]) -> None:
-        if tag in _HEADING_ENDERS or tag in _HEADINGS:
+        if tag in _HEADING_ENDERS:
             self._in_heading = False
-        if tag in _HEADINGS:
+        if tag in _BLOCK_TAGS:
+            self._open_block(tag)
+        elif tag in _LIST_TAGS:
+            self._open_list(tag)
+        elif tag in _TABLE_TAGS:
+            self._open_table(tag)
+        elif tag in _INLINE_TAGS:
+            self._open_inline(tag, attributes)
+        elif tag in _METADATA_TAGS:
+            self._open_metadata(tag, attributes)
+
+    def _open_block(self, tag: str) -> None:
+        if lines := _tag_break(tag):
+            self._break(lines)
+        elif tag in _HEADINGS:
             self._break(2)
             self._emit(_Token("raw", "#" * int(tag[1]) + " "))
             self._in_heading = True
-        elif tag in _PARAGRAPH_TAGS:
-            self._break(2)
-        elif tag in _LINE_TAGS:
-            self._break(1)
-        elif tag in ("ul", "ol"):
-            self._break(1)
-            self._list_stack.append(-1 if tag == "ul" else 0)
-        elif tag == "li":
-            self._open_item()
-        elif tag == "tr":
-            self._break(1)
-            self._row_cells = 0
-        elif tag in ("td", "th"):
-            if self._row_cells:
-                self._emit(_Token("text", " | "))
-            self._row_cells += 1
-        elif tag == "br":
-            self._break(1)
-        elif tag == "hr":
-            self._break(2)
         elif tag == "pre":
             self._break(2)
             self._emit(_Token("raw", "```\n"))
             self._pre_depth += 1
-        elif tag == "code" and not self._pre_depth:
-            self._emit(_Token("text", "`"))
-        elif tag == "a":
+
+    def _open_list(self, tag: str) -> None:
+        if tag == "li":
+            self._open_item()
+            return
+        self._break(1)
+        self._list_stack.append(-1 if tag == "ul" else 0)
+
+    def _open_table(self, tag: str) -> None:
+        if tag == "tr":
+            self._break(1)
+            self._row_cells = 0
+            return
+        if self._row_cells:
+            self._emit(_Token("text", " | "))
+        self._row_cells += 1
+
+    def _open_inline(self, tag: str, attributes: dict[str, str]) -> None:
+        if tag == "a":
             self._open_link(attributes.get("href", ""))
         elif tag == "img":
             self._image(attributes.get("alt", ""))
-        elif tag == "title" and not self._title_done:
+        elif not self._pre_depth:
+            self._emit(_Token("text", "`"))
+
+    def _open_metadata(self, tag: str, attributes: dict[str, str]) -> None:
+        if tag == "title" and not self._title_done:
             self._in_title = True
         elif tag == "base" and attributes.get("href"):
             self._base = urljoin(self._base, attributes["href"])
         elif tag == "meta" and not self.description:
-            wanted: str = (attributes.get("name") or attributes.get("property") or "").lower()
-            if wanted in ("description", "og:description"):
-                self.description = _SPACES.sub(" ", attributes.get("content", "")).strip()[:_MAX_DESCRIPTION_CHARS]
+            self.description = _meta_description(attributes)
 
     def _open_item(self) -> None:
         self._pending_item = None  # the previous item had no content, so its marker is dropped
@@ -399,32 +488,35 @@ class _Reader(HTMLParser):
             self._main_stack.pop()
 
     def _close(self, tag: str) -> None:
-        if tag in ("li", "ul", "ol"):
-            self._pending_item = None
-        if tag in _HEADINGS:
-            self._in_heading = False
-            self._break(2)
-        elif tag in _PARAGRAPH_TAGS:
-            self._break(2)
-        elif tag in _LINE_TAGS or tag in ("tr", "li"):
-            self._break(1)
-        elif tag in ("ul", "ol"):
-            if self._list_stack:
-                self._list_stack.pop()
-            self._break(1)
-        elif tag == "pre" and self._pre_depth:
-            self._pre_depth -= 1
-            self._emit(_Token("raw", "\n```"))
-            self._break(2)
-        elif tag == "code" and not self._pre_depth:
-            self._emit(_Token("text", "`"))
-        elif tag == "a" and self._link_stack:
-            href: str = self._link_stack.pop()
-            if href:
-                self._emit(_Token("link_close", href))
+        if lines := _close_break(tag):
+            self._close_structure(tag, lines)
+        elif tag in ("pre", "code"):
+            self._close_code_tag(tag)
+        elif tag == "a":
+            self._close_link()
         elif tag == "title" and self._in_title:
             self._in_title = False
             self._title_done = True
+
+    def _close_structure(self, tag: str, lines: int) -> None:
+        if tag in _LIST_TAGS:
+            self._pending_item = None
+            if tag in ("ul", "ol") and self._list_stack:
+                self._list_stack.pop()
+        elif tag in _HEADINGS:
+            self._in_heading = False
+        self._break(lines)
+
+    def _close_code_tag(self, tag: str) -> None:
+        self._pre_depth, token, lines = _close_code(tag, self._pre_depth)
+        if token is not None:
+            self._emit(token)
+        if lines:
+            self._break(lines)
+
+    def _close_link(self) -> None:
+        if self._link_stack and (href := self._link_stack.pop()):
+            self._emit(_Token("link_close", href))
 
     def handle_data(self, data: str) -> None:
         visible: str = _INVISIBLE.sub("", data)
