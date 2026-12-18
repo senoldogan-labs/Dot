@@ -7282,7 +7282,9 @@ class Store:
     async def take_restart_drain(self, thread_id: str) -> bool:
         """Take a chat's restart-drain marks (item 3439), as its queue is drained at the daemon's start: whether
         there was one."""
-        return await self._forget_restart_drain(thread_id)
+        taken: bool = await self._forget_restart_drain(thread_id)
+        await self._db.commit()
+        return taken
 
     async def _forget_restart_drain(self, thread_id: str) -> bool:
         """Drop the restart-drain marks of a chat's queued messages; the caller commits."""
