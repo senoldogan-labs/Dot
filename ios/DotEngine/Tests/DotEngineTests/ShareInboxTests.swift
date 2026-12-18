@@ -153,6 +153,48 @@ final class ShareInboxTests: XCTestCase {
         await outbox.quiesce()
     }
 
+    func testUnreadableQueueAnswerKeepsTheAttemptButARefusalRemovesIt() async throws {
+        let path = "/api/threads/thr_1/queue"
+        let clock = ManualClock(at: 20)
+        let files = [(name: "note.txt", mediaType: "text/plain", data: Data([77]))]
+        let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "One share", files: files, now: 10)
+        daemon.failNext("POST", path: path, status: 201, body: "{}")
+        do {
+            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+            XCTFail("the queue receipt is unreadable")
+        } catch {
+            guard case .undecodable(let route, _) = error else { return XCTFail("unexpected error: \(error)") }
+            XCTAssertEqual(route, path)
+            XCTAssertEqual(keptForTheApp(error), .noAnswer)
+        }
+        XCTAssertEqual(inbox.pending().first?.firstAttemptAt, 20)
+        XCTAssertEqual(try Data(contentsOf: inbox.folder.appending(path: share.files[0].stored)), Data([77]))
+        XCTAssertEqual(keptForTheApp(.undecodable(path: "/api/runs", detail: "missing receipt")), .noAnswer)
+        XCTAssertNil(keptForTheApp(.undecodable(path: "/api/attachments/stream", detail: "missing attachment")))
+        let next = try inbox.keep(id: newMessageKey(), target: share.target, text: "Refused", files: files, now: 11)
+        daemon.failNext("POST", path: path, status: 422, body: #"{"detail":"too long"}"#)
+        do {
+            _ = try await deliver(next, inbox: inbox, api: daemon.api(), clock: clock)
+            XCTFail("the queue request is refused")
+        } catch { XCTAssertEqual(error.statusCode, 422) }
+        XCTAssertEqual(inbox.pending().map(\.id), [share.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.folder.appending(path: next.files[0].stored).path))
+    }
+
+    func testSheetReturnsFalseWithoutAPostWhenTheAppTookTheShare() async throws {
+        let clock = ManualClock(at: 10)
+        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "One share", files: [], now: 1)
+        let outbox = box(clock: clock, online: false)
+        let taken = await outbox.adopt(from: inbox)
+        XCTAssertEqual(taken, 1)
+        let posted = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+        XCTAssertFalse(posted)
+        XCTAssertEqual(daemon.count("POST", "/api/runs"), 0)
+        let pending = await outbox.current
+        XCTAssertEqual(pending.map(\.id), [share.id])
+        await outbox.quiesce()
+    }
+
     func testOlderBuildsUnmarkedRecordIsAmbiguousNotANeverSentShare() async throws {
         let key = newMessageKey()
         let created: Double = 10

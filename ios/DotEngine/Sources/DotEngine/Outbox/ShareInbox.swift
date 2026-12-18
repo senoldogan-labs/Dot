@@ -70,9 +70,13 @@ public struct ShareInbox: Sendable {
         return next
     }
 
-    fileprivate func take(_ send: SharedSend) throws -> SharedSend {
+    fileprivate func take(_ send: SharedSend) throws -> SharedSend? {
         guard send.suffix == "ready" else { return send }
-        return try move(send, to: "app")
+        do {
+            return try move(send, to: "app")
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil // The sheet won the rename race; do not hide errors copying files after a successful claim.
+        }
     }
 
     /// Keeps a message for `target`: its files first, then its record, so that a record never names a file the disk
@@ -142,16 +146,40 @@ public func outboxAction(of send: SharedSend) -> OutboxItem.Action {
     }
 }
 
-/// Sends only while the sheet still owns the share. A failed proof or upload never marks the key attempted.
-/// The timestamp in the atomic rename is when the first keyed POST becomes possible, including after a crash.
-public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock: any EngineClock) async throws(DaemonRequestError) -> Bool {
-    try await api.proveDaemon()
-    var ids: [String] = []
-    for file in send.files {
-        ids.append(try await api.uploadAttachment(inbox.attachment(file), folder: inbox.folder) { _ in })
+/// Why a shared message was kept for Dot Next to send rather than sent.
+public enum ShareKeptReason: Sendable, Equatable {
+    /// The Mac did not answer, or answered with a failure that passes.
+    case noAnswer
+    /// The address did not prove it holds this phone's key, so nothing was sent (item 2957): the app sends it once it does.
+    case unproven
+    /// The Mac's Dot has no `/api/proof`: the app sends it once Dot on the Mac is updated.
+    case daemonTooOld
+}
+
+/// Whether a failed send is kept for Dot Next to send, and why (pure); `nil` for a refusal. Nothing went out when the
+/// proof stopped it (item 2957), so a moved address or an old Dot keeps the copy, as no answer does.
+public func keptForTheApp(_ error: DaemonRequestError) -> ShareKeptReason? {
+    switch error {
+    case .undecodable(let path, _) where path == "/api/runs" || path.hasSuffix("/queue"): .noAnswer
+    case .unproven: .unproven
+    case .daemonTooOld: .daemonTooOld
+    case .status(_, 409, _) where error.detail.range(of: "being sent already", options: .caseInsensitive) != nil: .noAnswer
+    default: error.isRetryable ? .noAnswer : nil
     }
-    guard let posting = inbox.beginPost(send, at: clock.now()) else { return false }
+}
+
+/// Sends only while the sheet still owns the share. A failed proof or upload never marks the key attempted.
+public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock: any EngineClock) async throws(DaemonRequestError) -> Bool {
+    var record = send
     do throws(DaemonRequestError) {
+        try await api.proveDaemon()
+        var ids: [String] = []
+        for file in send.files {
+            ids.append(try await api.uploadAttachment(inbox.attachment(file), folder: inbox.folder) { _ in })
+        }
+        // Keep the correct record for cleanup; the rename records the earliest possible keyed POST.
+        guard let posting = inbox.beginPost(send, at: clock.now()) else { return false }
+        record = posting
         switch send.target {
         case .newChat(let agent):
             _ = try await api.startChat(NewChatMessage(goal: send.text, key: send.id, attachments: ids, start: .daemons, agentId: agent))
@@ -159,13 +187,10 @@ public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock
             _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil), thread: thread)
         }
     } catch {
-        // A refusal is final; a lost or unreadable receipt leaves the attempt in place.
-        if case .status(_, let code, _) = error, !error.isRetryable, !(code == 409 && error.detail.localizedCaseInsensitiveContains("being sent already")) {
-            inbox.remove(posting)
-        }
+        if keptForTheApp(error) == nil { inbox.remove(record) }
         throw error
     }
-    inbox.remove(posting)
+    inbox.remove(record)
     return true
 }
 
@@ -199,7 +224,7 @@ extension Outbox {
         var taken: Int = 0
         for found in inbox.pending() {
             do {
-                let send = try inbox.take(found)
+                guard let send = try inbox.take(found) else { continue }
                 // Taken already (the app ended before the inbox let it go): the outbox's own item stands.
                 if try !alreadyAdopted(send.id) {
                     try enqueue(outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment), firstAttemptAt: send.firstAttemptAt)
