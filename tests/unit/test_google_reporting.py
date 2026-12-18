@@ -1,13 +1,16 @@
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
 import httpx
 import pytest
 
+import dotagent.mcp.catalogue as catalogue
 from dotagent.core.errors import AccountApiError
-from dotagent.mcp.catalogue import MCP_SERVICES
+from dotagent.mcp.catalogue import MCP_SERVICES, on_this_install
 from dotagent.mcp.connected import ConnectedServers
+from dotagent.mcp.hub import open_hub
 from dotagent.mcp.search_console import _read_token, query_search_analytics, search_request
 from dotagent.server.routes_mcp import service_of
 
@@ -112,3 +115,41 @@ def test_a_stored_server_naming_a_removed_google_connector_still_loads() -> None
     assert [server.name for server in record.servers] == list(_REMOVED)
     # None of them is a catalogue service any more: each stands as the owner's own server.
     assert [service_of(server) for server in record.servers] == [None, None, None]
+
+
+@pytest.mark.asyncio
+async def test_a_stored_search_console_server_starts_here_and_offers_only_a_read_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adapter stays for servers saved before item 3416: one saved with another install's Python starts on this
+    one's and still offers only its read tool (kept from the catalogue-based test the removal dropped)."""
+    console = ConnectedServers.model_validate_json(_STORED).servers[2]
+    started = on_this_install(console)
+    assert started.command == sys.executable
+    adc = tmp_path / "adc.json"
+    adc.write_text("{}", encoding="utf-8")
+    fake_gcloud = tmp_path / "gcloud"
+    fake_gcloud.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    fake_gcloud.chmod(0o700)
+    monkeypatch.setenv("MCP_GOOGLE_SEARCH_CONSOLE_ADC_FILE", str(adc))
+    hub = await open_hub([started.model_copy(update={"cwd": str(tmp_path)})], {"PATH": str(tmp_path)})
+    try:
+        assert hub.failures == ()
+        (tool,) = hub.tools
+        assert tool.remote_name == "search_analytics"
+        assert tool.hints.read_only is True
+        assert tool.hints.destructive is False
+    finally:
+        await hub.close()
+
+
+def test_a_stored_google_ads_server_reads_this_installs_read_only_tools_file() -> None:
+    """A saved Google Ads server names the read-only tools file of the install that added it: each start reads this
+    install's, and a tools file of the owner's own is left as theirs (kept from the test the removal dropped)."""
+    ads = ConnectedServers.model_validate_json(_STORED).servers[0]
+    here = str(Path(catalogue.__file__).with_name("google_ads_read_only.yaml"))
+    assert on_this_install(ads).env["GOOGLE_ADS_MCP_TOOLS_CONFIG"] == here
+    current = ads.model_copy(update={"env": {**ads.env, "GOOGLE_ADS_MCP_TOOLS_CONFIG": here}})
+    assert on_this_install(current) is current, "a config of this install is left as it is"
+    other = ads.model_copy(update={"env": {"GOOGLE_ADS_MCP_TOOLS_CONFIG": "/owner/own.yaml"}})
+    assert on_this_install(other) is other, "a tools file of the owner's own is theirs"
