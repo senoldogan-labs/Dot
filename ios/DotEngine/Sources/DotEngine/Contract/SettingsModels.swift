@@ -310,55 +310,6 @@ public struct PushSettings: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/standing-orders` (item 2848): something Dot was told to do later or when something happens, as a row: a
-/// schedule, a loop, the morning brief, the evening check-in, a watcher or a hook (never one for a phone's key). `ref` is
-/// the id of its record in its own list; `kind`, `trigger`, `action` and `state` are the daemon's words (`schedule`,
-/// `web_change`, `tell` or `run`, `on`, `paused` or `failing`). Read-only.
-public struct StandingOrder: Codable, Sendable, Hashable, Identifiable {
-    public let ref: String
-    public let kind: String
-    public let name: String
-    public let trigger: String
-    public let cron: String?
-    public let runAt: Double?
-    public let minutes: Int?
-    public let action: String
-    public let bot: String?
-    public let state: String
-    public let lastAt: Double?
-    public let nextAt: Double?
-    public let note: String
-
-    public var id: String { "\(kind):\(ref)" }
-
-    public init(
-        ref: String, kind: String, name: String, trigger: String, cron: String?, runAt: Double?, minutes: Int?, action: String, bot: String?,
-        state: String, lastAt: Double?, nextAt: Double?, note: String
-    ) {
-        self.ref = ref
-        self.kind = kind
-        self.name = name
-        self.trigger = trigger
-        self.cron = cron
-        self.runAt = runAt
-        self.minutes = minutes
-        self.action = action
-        self.bot = bot
-        self.state = state
-        self.lastAt = lastAt
-        self.nextAt = nextAt
-        self.note = note
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case kind, name, trigger, cron, minutes, action, bot, state, note
-        case ref = "id"
-        case runAt = "run_at"
-        case lastAt = "last_at"
-        case nextAt = "next_at"
-    }
-}
-
 /// `GET /api/standing-orders/unscheduled` (item 2851): a thing with no trigger, as a row: on Dot's list (`todo`) or an
 /// objective, with `status` (`open` or `doing` for a thing, `active` for an objective) and who wrote it (`written_by`:
 /// `owner` or `dot`). Read-only.
@@ -385,79 +336,6 @@ public struct UnscheduledItem: Codable, Sendable, Hashable, Identifiable {
         case id, kind, title, why, status
         case writtenBy = "written_by"
         case updatedAt = "updated_at"
-    }
-}
-
-/// A run to come in the routine agenda (items 2859 and 2875): a schedule's firing time, with its bot (`nil` is Dot) and clock time
-/// in the agenda's zone. `state` is the daemon's word (`scheduled`), `cautions` what may stop it starting (`watch`,
-/// `check`, `asleep`) and `overlaps` the names of the other schedules with a run within `overlapS` seconds of it.
-public struct AgendaRun: Codable, Sendable, Hashable, Identifiable {
-    public let scheduleId: String
-    public let name: String
-    public let bot: String?
-    public let at: Double
-    public let time: String
-    public let state: String
-    public let cautions: [String]
-    public let overlaps: [String]
-
-    public var id: String { "\(scheduleId)@\(at)" }
-
-    public init(scheduleId: String, name: String, bot: String?, at: Double, time: String, state: String, cautions: [String], overlaps: [String]) {
-        self.scheduleId = scheduleId
-        self.name = name
-        self.bot = bot
-        self.at = at
-        self.time = time
-        self.state = state
-        self.cautions = cautions
-        self.overlaps = overlaps
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case name, bot, at, time, state, cautions, overlaps
-        case scheduleId = "schedule_id"
-    }
-}
-
-/// The runs of one day of the routine agenda: `date` is `YYYY-MM-DD` in the agenda's zone.
-public struct AgendaDay: Codable, Sendable, Hashable, Identifiable {
-    public let date: String
-    public let runs: [AgendaRun]
-
-    public var id: String { date }
-
-    public init(date: String, runs: [AgendaRun]) {
-        self.date = date
-        self.runs = runs
-    }
-}
-
-/// `GET /api/standing-orders/agenda` (items 2859 and 2875): the coming week's runs of every enabled schedule, grouped by day,
-/// read-only. `more` names the schedules with more runs than the daemon lists, `heldAwake` says whether Dot keeps the Mac
-/// awake around its work and `catchUpS` how late a firing missed while it slept may still start.
-public struct RoutineAgenda: Codable, Sendable, Hashable {
-    public let zone: String
-    public let days: [AgendaDay]
-    public let more: [String]
-    public let heldAwake: Bool
-    public let catchUpS: Int
-    public let overlapS: Int
-
-    public init(zone: String, days: [AgendaDay], more: [String], heldAwake: Bool, catchUpS: Int, overlapS: Int) {
-        self.zone = zone
-        self.days = days
-        self.more = more
-        self.heldAwake = heldAwake
-        self.catchUpS = catchUpS
-        self.overlapS = overlapS
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case zone, days, more
-        case heldAwake = "held_awake"
-        case catchUpS = "catch_up_s"
-        case overlapS = "overlap_s"
     }
 }
 

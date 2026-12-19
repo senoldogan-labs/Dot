@@ -29,6 +29,11 @@ struct RunEndCard: View {
 
     private var view: ThreadView? { model.chat(thread)?.view }
     private var run: RunRecord? { runOfEndCard(item).flatMap { id in view?.runs.first { $0.id == id } } }
+    private var recordedFailure: (id: String, line: String)? {
+        guard case .ended("failed", _) = ending, let run, run.status == "failed", let line = run.failureReason else { return nil }
+        return ("end.failureReason.\(run.id)", line)
+    }
+
     private var offer: EndOffer {
         guard let run else { return EndOffer(resume: false, retry: false, cutOff: nil) }
         let offer: EndOffer = endOffer(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
@@ -62,12 +67,28 @@ struct RunEndCard: View {
         return endStandsAsAttention(status: status, partial: partial, unverified: unverified, cutOff: offer.cutOff != nil)
     }
 
-    private func attentionBlock(_ offer: EndOffer) -> some View {
-        AttentionBlock(symbol: glyph(offer), title: title(offer), words: line(offer)) {
+    @ViewBuilder private func attentionBlock(_ offer: EndOffer) -> some View {
+        if let reason = recordedFailure {
+            // The heading is the status in the phone's language; its id must not replace the reason child's id.
+            attentionContents(offer, reason: reason)
+        } else {
+            attentionContents(offer, reason: nil).accessibilityIdentifier("end.line")
+        }
+    }
+
+    private func attentionContents(_ offer: EndOffer, reason: (id: String, line: String)?) -> some View {
+        AttentionBlock(symbol: glyph(offer), title: title(offer), words: line(offer), titleIdentifier: reason == nil ? nil : "end.line") {
+            if let reason { reasonText(reason) }
             if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
             actions(offer)
         }
-        .accessibilityIdentifier("end.line")
+    }
+
+    private func reasonText(_ reason: (id: String, line: String)) -> some View {
+        Text(verbatim: reason.line)
+            .textRole(.footnote).foregroundStyle(Tone.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(reason.id)
     }
 
     private func plainRow(_ offer: EndOffer) -> some View {
@@ -82,10 +103,21 @@ struct RunEndCard: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 // The whole reason stands, wrapped to the width the row has left: a cause cut at four lines hid what
                 // the goal check refused (the owner's report of 2026-11-30).
-                Text([title(offer), line(offer)].compactMap { $0 }.joined(separator: " · "))
-                    .textRole(.footnote).foregroundStyle(Tone.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("end.line")
+                if let reason = recordedFailure {
+                    Text(title(offer))
+                        .textRole(.footnote).foregroundStyle(Tone.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("end.line")
+                    reasonText(reason)
+                    if offer.cutOff != nil, let hint = line(offer) {
+                        Text(hint).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    }
+                } else {
+                    Text([title(offer), line(offer)].compactMap { $0 }.joined(separator: " · "))
+                        .textRole(.footnote).foregroundStyle(Tone.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("end.line")
+                }
                 if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
                 if dynamicTypeSize.isAccessibilitySize { actions(offer) }
             }

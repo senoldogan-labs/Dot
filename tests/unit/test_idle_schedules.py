@@ -135,7 +135,6 @@ def test_what_a_run_read_is_told_from_its_tool_calls() -> None:
         ("browser_eval", {"script": "1"}),
         ("delegate", {"goal": "look"}),
         ("mcp__gmail__list_drafts", {}),
-        ("safari_read", {}),
         ("desktop_read", {}),
         ("apple_script", {"script": 'tell application "Mail" to get messages'}),
         ("phone_calendar_events", {}),

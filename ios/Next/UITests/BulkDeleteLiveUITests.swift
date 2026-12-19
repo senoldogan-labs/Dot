@@ -33,7 +33,7 @@ final class BulkDeleteLiveUITests: XCTestCase {
         }
         XCTAssertTrue(all.exists, "the profile opens Dot's chats")
         all.tap()
-        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "chats.row")
+        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
         // The list draws the rows on screen only: the newest is there once all twenty were read.
         XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS 'chat number 20'")).firstMatch.waitForExistence(timeout: 30))
         app.buttons["chats.select"].tap()

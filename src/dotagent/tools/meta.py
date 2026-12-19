@@ -784,6 +784,8 @@ def _use_tools_tool() -> RegisteredTool:
             return ok("The core tools are always on.")
         if args.group == "proof":
             return fail("The proof tool was removed (item 3242); the owner sets a check with --proof instead.")
+        if args.group == "safari":
+            return fail("Safari control was removed (item 3241); use the browser or desktop tools instead.")
         members: tuple[str, ...] = tools_in(tools, args.group)
         if not members:
             return fail(

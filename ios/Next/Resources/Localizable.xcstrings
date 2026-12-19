@@ -1162,6 +1162,17 @@
         }
       }
     },
+    "%lld of %lld newer": {
+      "comment": "Maintenance: how many pinned packages have a newer upstream release",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld paketten %1$lld tanesi yeni"
+          }
+        }
+      }
+    },
     "%lld of %lld on": {
       "comment": "Activity: how many watchers are switched on, of all",
       "localizations": {
@@ -1884,6 +1895,17 @@
         }
       }
     },
+    "A full check was already running.": {
+      "comment": "Health checks: the Mac refused a second run",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapsamlı bir denetim zaten çalışıyordu."
+          }
+        }
+      }
+    },
     "A group chat's routines are made in its chats: ask Dot for one there.": {
       "comment": "Schedules: where a group chat's routines are made",
       "localizations": {
@@ -2067,6 +2089,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotoğraflar'dan bir resim okunamadı."
+          }
+        }
+      }
+    },
+    "A restart is waiting for Dot to be idle.": {
+      "comment": "System: the Mac says a deferred restart is waiting",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart is waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, işleri bitince yeniden başlatılmak üzere sırada."
+          }
+        }
+      }
+    },
+    "A restart was already waiting for Dot to be idle.": {
+      "comment": "System: another request was already waiting; this one scheduled nothing new",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart was already waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var."
           }
         }
       }
@@ -2285,17 +2341,6 @@
         }
       }
     },
-    "A watcher is changed on your Mac: Settings › Scheduled tasks.": {
-      "comment": "Standing orders: where a watcher is changed",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İzleyici Mac'inizde değiştirilir: Ayarlar › Zamanlanmış görevler."
-          }
-        }
-      }
-    },
     "AI programs": {
       "comment": "Maintenance section: claude and opencode on the Mac",
       "localizations": {
@@ -2369,6 +2414,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erişilebilirlik"
+          }
+        }
+      }
+    },
+    "Account": {
+      "comment": "Watcher form: the account it looks in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap"
           }
         }
       }
@@ -2604,6 +2660,17 @@
         }
       }
     },
+    "Add to Dot": {
+      "comment": "Skills elsewhere: the switch that adds a skill to Dot or takes it back",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a ekle"
+          }
+        }
+      }
+    },
     "Add to the list": {
       "comment": "Own initiative: the field of a new thing",
       "localizations": {
@@ -2798,6 +2865,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tüm modeller"
+          }
+        }
+      }
+    },
+    "All quick checks passed": {
+      "comment": "This Mac: every quick setup check on the Mac passed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm hızlı denetimler geçti"
           }
         }
       }
@@ -3799,13 +3877,13 @@
         }
       }
     },
-    "Before an event": {
-      "comment": "Standing orders: it starts before a calendar event",
+    "Backups": {
+      "comment": "Settings page listing the Mac's database copies",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etkinlikten önce"
+            "value": "Yedekler"
           }
         }
       }
@@ -3997,6 +4075,17 @@
         }
       }
     },
+    "Built in": {
+      "comment": "Connect apps: section header for capabilities included with Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik"
+          }
+        }
+      }
+    },
     "Built-in microphone": {
       "comment": "Settings › Voice: the phone's own microphone",
       "localizations": {
@@ -4164,6 +4253,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bağlıyken Dot’u kullanabilir. Eşleşen telefonları yalnızca Mac yönetir."
+          }
+        }
+      }
+    },
+    "Can't check setup while your Mac is unreachable": {
+      "comment": "This Mac: quick setup checks cannot run because the Mac did not answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inize ulaşılamazken kurulum denetlenemiyor"
           }
         }
       }
@@ -4421,6 +4521,17 @@
         }
       }
     },
+    "Changes take effect after Dot restarts.": {
+      "comment": "Memory: changing memory embeddings requires restarting Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
+          }
+        }
+      }
+    },
     "Changes vs. current files": {
       "comment": "Inspector history: these diffs compare files tracked through this run with the files on the Mac now",
       "localizations": {
@@ -4587,7 +4698,7 @@
       }
     },
     "Check again": {
-      "comment": "This Mac: runs the diagnosis again",
+      "comment": "Health checks: read the latest result without starting a check\nThis Mac: runs the diagnosis again",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4641,6 +4752,28 @@
         }
       }
     },
+    "Checked %@": {
+      "comment": "Maintenance: when updates were last checked (relative)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ denetlendi"
+          }
+        }
+      }
+    },
+    "Checked at %@": {
+      "comment": "This Mac: when the quick setup checks ran; the argument is the time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ saatinde denetlendi"
+          }
+        }
+      }
+    },
     "Checked at %@ · trace %@": {
       "comment": "This Mac: when the diagnosis ran and its trace id",
       "localizations": {
@@ -4670,6 +4803,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notlarına bakıyor"
+          }
+        }
+      }
+    },
+    "Checking setup on your Mac…": {
+      "comment": "This Mac: the quick setup checks are running",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inizdeki kurulum denetleniyor…"
+          }
+        }
+      }
+    },
+    "Checking your Mac…": {
+      "comment": "Health checks: the full check is running",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’iniz denetleniyor…"
           }
         }
       }
@@ -4971,6 +5126,17 @@
         }
       }
     },
+    "Comes with Dot: searches the web, reads pages and maps sites.": {
+      "comment": "Connect apps: what built-in web research does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
+          }
+        }
+      }
+    },
     "Command": {
       "comment": "Background work kind: a shell command still running",
       "localizations": {
@@ -5143,6 +5309,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uygulamaları bağla"
+          }
+        }
+      }
+    },
+    "Connect to your Mac above, then tap Recheck.": {
+      "comment": "This Mac: what to do when quick setup checks cannot reach the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yukarıdan Mac'inize bağlanın, ardından Tekrar denetle'ye dokunun."
           }
         }
       }
@@ -5379,6 +5556,17 @@
         }
       }
     },
+    "Copies kept": {
+      "comment": "Backups: total count, including copies not listed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanan kopyalar"
+          }
+        }
+      }
+    },
     "Copy": {
       "comment": "Change sheet: copies the change's text\nCode block header button that copies the code\nContext menu of a tool call: copies its line and detail\nContext menu: copies the text\nDiagnostics: copies the shown log lines",
       "localizations": {
@@ -5430,6 +5618,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Talimatı kopyala"
+          }
+        }
+      }
+    },
+    "Copy link": {
+      "comment": "Chat menu: copies the link that opens this chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantıyı kopyala"
           }
         }
       }
@@ -6884,6 +7083,23 @@
         }
       }
     },
+    "Dot can’t check its record because its scheduler isn’t running.": {
+      "comment": "Problems: a manual check was refused because the scheduler is off",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot can’t check its record because its scheduler isn’t running."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor."
+          }
+        }
+      }
+    },
     "Dot comes to you": {
       "comment": "Activity: the brief, the check-in, its own initiative and the watchers",
       "localizations": {
@@ -6906,6 +7122,40 @@
         }
       }
     },
+    "Dot could not verify it can restart automatically. It was not stopped.": {
+      "comment": "System: the Mac could not check that Dot can start again",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot could not verify it can restart automatically. It was not stopped."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı."
+          }
+        }
+      }
+    },
+    "Dot couldn’t check its record. See Diagnostics for details.": {
+      "comment": "Problems: a manual check failed; the Mac’s log has the details",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot couldn’t check its record. See Diagnostics for details."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın."
+          }
+        }
+      }
+    },
     "Dot decides: it only looks when you ask it to look, and otherwise does the job": {
       "comment": "Chat mode Auto, its hint",
       "localizations": {
@@ -6924,6 +7174,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kayıtlı anahtarı Mac'inden siler. Anahtarın kendisi, sen orada iptal edene kadar %@ adresinde geçerli kalır."
+          }
+        }
+      }
+    },
+    "Dot did not confirm the restart request.": {
+      "comment": "System: the restart request lost its connection before any answer",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot did not confirm the restart request."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, yeniden başlatma isteğini doğrulamadı."
           }
         }
       }
@@ -7039,17 +7306,6 @@
         }
       }
     },
-    "Dot is set not to keep the Mac awake. A run due while it sleeps starts late when it wakes, within %@, or not at all.": {
-      "comment": "Next 7 days: what a sleeping Mac does to a run; the argument is how late it may still start",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un Mac'i uyanık tutmaması ayarlı. Mac uykudayken gelen çalışma, uyanınca %@ içinde geç başlar ya da hiç başlamaz."
-          }
-        }
-      }
-    },
     "Dot is waiting for you": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -7081,17 +7337,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot onu Mac'inde, yalnızca senin okuyabildiğin bir dosyada tutar. Bu telefon ondan hiçbir şey saklamaz."
-          }
-        }
-      }
-    },
-    "Dot keeps the Mac awake around its work, but a Mac that is already asleep, or has its lid closed, stays asleep: a run due then starts late when it wakes, within %@, or not at all.": {
-      "comment": "Next 7 days: what a sleeping Mac does to a run while Dot holds it awake; the argument is how late it may still start",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot, işi sırasında Mac'i uyanık tutar ama zaten uykudaki ya da kapağı kapalı bir Mac uykuda kalır: o sırada gelen çalışma Mac uyanınca %@ içinde geç başlar ya da hiç başlamaz."
           }
         }
       }
@@ -7350,13 +7595,13 @@
         }
       }
     },
-    "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": {
-      "comment": "Watchers: where notifications appear, where to switch watchers, and where to edit their rules",
+    "Dot tells you when a mail, an event or a GitHub notification you care about comes.": {
+      "comment": "Watchers: what one does",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac’inde Ayarlar › Zamanlanmış görevler › İzleyiciler’i aç."
+            "value": "Önem verdiğin bir posta, etkinlik ya da GitHub bildirimi geldiğinde Dot sana haber verir."
           }
         }
       }
@@ -7456,6 +7701,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kendi yüzünü taşır; diğer ajanlar yalın bir daire."
+          }
+        }
+      }
+    },
+    "Dot will restart when its tasks and background work finish.": {
+      "comment": "System: what a deferred restart waits for",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot will restart when its tasks and background work finish."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak."
           }
         }
       }
@@ -8352,6 +8614,23 @@
         }
       }
     },
+    "Evidence": {
+      "comment": "Problems: recorded evidence for this problem",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evidence"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanıtlar"
+          }
+        }
+      }
+    },
     "Expanded": {
       "comment": "VoiceOver value of an open disclosure\nVoiceOver: a folded section of This chat is open",
       "localizations": {
@@ -8891,17 +9170,6 @@
         }
       }
     },
-    "Fired %@": {
-      "comment": "Standing orders: when it fired last (relative)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ çalıştı"
-          }
-        }
-      }
-    },
     "First word of an answer": {
       "comment": "Speed: the time to a model's first token",
       "localizations": {
@@ -9250,17 +9518,6 @@
         }
       }
     },
-    "From other AI apps": {
-      "comment": "Skills: the skills and connected apps of the Mac's other agents (item 2212)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diğer yapay zekâ uygulamalarından"
-          }
-        }
-      }
-    },
     "From outside content": {
       "comment": "Memory proposal: the run had read outside content",
       "localizations": {
@@ -9356,6 +9613,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub"
+          }
+        }
+      }
+    },
+    "GitHub is not connected on your Mac.": {
+      "comment": "Watcher form: a GitHub watcher needs the connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub Mac'inde bağlı değil."
           }
         }
       }
@@ -9660,17 +9928,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metin akarken titreşim"
-          }
-        }
-      }
-    },
-    "Has not fired yet": {
-      "comment": "Standing orders: it never fired",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Henüz çalışmadı"
           }
         }
       }
@@ -10045,17 +10302,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ev"
-          }
-        }
-      }
-    },
-    "Hook": {
-      "comment": "Standing orders: the kind of a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanca"
           }
         }
       }
@@ -11012,6 +11258,17 @@
         }
       }
     },
+    "Last completed check: %@": {
+      "comment": "Health checks: date and time of the last finished check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son tamamlanan denetim: %@"
+          }
+        }
+      }
+    },
     "Last connected": {
       "comment": "Devices: last successful connection to the Mac",
       "localizations": {
@@ -11041,6 +11298,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son sonuç"
+          }
+        }
+      }
+    },
+    "Last successful backup": {
+      "comment": "Backups: date of the most recent confirmed copy",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son başarılı yedekleme"
           }
         }
       }
@@ -11250,6 +11518,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld. satırdan itibaren"
+          }
+        }
+      }
+    },
+    "Link copied": {
+      "comment": "Toast: the chat's link is on the pasteboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantı kopyalandı"
           }
         }
       }
@@ -11492,6 +11771,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önce ajan projelerine bak"
+          }
+        }
+      }
+    },
+    "Look now": {
+      "comment": "Problems: checks Dot’s record now",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look now"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi denetle"
           }
         }
       }
@@ -12027,39 +12323,6 @@
         }
       }
     },
-    "May not start: Mac asleep": {
-      "comment": "Next 7 days: a run due while the Mac sleeps starts late or not at all",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: Mac uykuda"
-          }
-        }
-      }
-    },
-    "May not start: watched sources": {
-      "comment": "Next 7 days: the schedule looks at its watched sources first and may start no run",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: izlenen kaynaklar"
-          }
-        }
-      }
-    },
-    "May not start: your check": {
-      "comment": "Next 7 days: the schedule runs the owner's check first, which may say not to start a run",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: denetiminiz"
-          }
-        }
-      }
-    },
     "Measured with Dot": {
       "comment": "Maintenance: Dot was measured on this version",
       "localizations": {
@@ -12100,6 +12363,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "En yüksek bellek"
+          }
+        }
+      }
+    },
+    "Memory embeddings": {
+      "comment": "Memory: switch for finding notes by meaning",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bellek gömmeleri"
           }
         }
       }
@@ -12430,17 +12704,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu gönderi için diğer seçenekler"
-          }
-        }
-      }
-    },
-    "More runs of %@ are not listed: it fires very often.": {
-      "comment": "Next 7 days: a schedule that fires very often has more runs than are listed; the argument names the schedules",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ için daha fazla çalışma listelenmedi: çok sık çalışıyor."
           }
         }
       }
@@ -12973,17 +13236,6 @@
         }
       }
     },
-    "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.": {
-      "comment": "Maintenance: why there is no switch to check provider updates",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni modeller bir model listesi açılınca görünür: Dot o an her yapay zekâ hizmetine sorar. Dot bir yapay zekâ programını kendi başına asla güncellemez; Claude Code kendini günceller."
-          }
-        }
-      }
-    },
     "New note": {
       "comment": "Memory: adds a note",
       "localizations": {
@@ -13013,6 +13265,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni görev"
+          }
+        }
+      }
+    },
+    "New watcher": {
+      "comment": "Title of the new watcher sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni izleyici"
           }
         }
       }
@@ -13057,6 +13320,28 @@
         }
       }
     },
+    "Newer waiting: %@": {
+      "comment": "Maintenance: managed programs with a newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sürüm bekliyor: %@"
+          }
+        }
+      }
+    },
+    "Newest copies": {
+      "comment": "Backups: recent copies returned by the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yeni kopyalar"
+          }
+        }
+      }
+    },
     "Next": {
       "comment": "Find in chat: the find after",
       "localizations": {
@@ -13075,17 +13360,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sonraki %@"
-          }
-        }
-      }
-    },
-    "Next 7 days": {
-      "comment": "Settings row and page: the coming week's runs of the schedules",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 gün"
           }
         }
       }
@@ -13134,6 +13408,17 @@
         }
       }
     },
+    "No account is signed in on your Mac.": {
+      "comment": "Watcher form: a mail or calendar watcher needs an account",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde oturum açılmış bir hesap yok."
+          }
+        }
+      }
+    },
     "No apps here": {
       "comment": "Connect apps: a chip lists nothing",
       "localizations": {
@@ -13152,6 +13437,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Listelenen uygulama yok"
+          }
+        }
+      }
+    },
+    "No backups yet": {
+      "comment": "Backups: the Mac found no copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz yedek yok"
           }
         }
       }
@@ -13255,6 +13551,17 @@
         }
       }
     },
+    "No confirmed time": {
+      "comment": "Backups: copies exist but none is dated in the past",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulanmış bir zaman yok"
+          }
+        }
+      }
+    },
     "No diff to show": {
       "comment": "Change sheet: the daemon has no diff of the file",
       "localizations": {
@@ -13284,6 +13591,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosya seçilmedi"
+          }
+        }
+      }
+    },
+    "No full check since Dot started.": {
+      "comment": "Health checks: there is no stored result",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot başladığından beri kapsamlı denetim yapılmadı."
           }
         }
       }
@@ -13453,6 +13771,23 @@
         }
       }
     },
+    "No problems recorded": {
+      "comment": "Problems: Dot’s problem book is empty",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No problems recorded"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı sorun yok"
+          }
+        }
+      }
+    },
     "No ready-made bot matches “%@”.": {
       "comment": "Templates: a search found nothing; the argument is the search",
       "localizations": {
@@ -13508,17 +13843,6 @@
         }
       }
     },
-    "No run in the next 7 days": {
-      "comment": "Next 7 days: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 günde çalışma yok"
-          }
-        }
-      }
-    },
     "No saved items yet": {
       "comment": "Saved: empty",
       "localizations": {
@@ -13530,17 +13854,6 @@
         }
       }
     },
-    "No schedule is switched on to run in the next 7 days.": {
-      "comment": "Next 7 days: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 günde çalışacak açık bir zamanlama yok."
-          }
-        }
-      }
-    },
     "No scheduled tasks": {
       "comment": "Schedules: empty",
       "localizations": {
@@ -13548,17 +13861,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlanmış görev yok"
-          }
-        }
-      }
-    },
-    "No standing orders": {
-      "comment": "Standing orders: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalıcı talimat yok"
           }
         }
       }
@@ -13706,13 +14008,13 @@
         }
       }
     },
-    "None yet: make one on your Mac": {
-      "comment": "Activity: no watcher; they are made on the Mac",
+    "None yet: add one in Watchers": {
+      "comment": "Activity: no watcher; one is added on the Watchers page",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Henüz yok: Mac'inde bir tane oluştur"
+            "value": "Henüz yok: İzleyiciler'den bir tane ekle"
           }
         }
       }
@@ -13757,6 +14059,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anahtar değiştiğinden ya da Dot başladığından beri denetlenmedi"
+          }
+        }
+      }
+    },
+    "Not checked yet": {
+      "comment": "Maintenance: before the daemon's first daily update check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz denetlenmedi"
           }
         }
       }
@@ -14212,17 +14525,6 @@
         }
       }
     },
-    "Nothing is set up to run later or when something happens.": {
-      "comment": "Standing orders: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sonra ya da bir şey olduğunda çalışacak hiçbir şey kurulmamış."
-          }
-        }
-      }
-    },
     "Nothing measured": {
       "comment": "Speed: no runs in the window",
       "localizations": {
@@ -14476,6 +14778,23 @@
         }
       }
     },
+    "Occurrences: %@ · First seen: %@ · Last seen: %@": {
+      "comment": "Problems: occurrence count, first and last time the problem was seen",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Occurrences: %@ · First seen: %@ · Last seen: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görülme sayısı: %1$@ · İlk görülme: %2$@ · Son görülme: %3$@"
+          }
+        }
+      }
+    },
     "Ocean": {
       "comment": "Appearance › Theme: cool greys with a teal accent",
       "localizations": {
@@ -14619,17 +14938,6 @@
         }
       }
     },
-    "On GitHub news": {
-      "comment": "Standing orders: it starts on a GitHub notification",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub'da haber olunca"
-          }
-        }
-      }
-    },
     "On a plan": {
       "comment": "Inspector: the run ran on a subscription, no dollars",
       "localizations": {
@@ -14637,17 +14945,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir planda"
-          }
-        }
-      }
-    },
-    "On a time": {
-      "comment": "Standing orders: it starts at a time",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanı gelince"
           }
         }
       }
@@ -14692,17 +14989,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde"
-          }
-        }
-      }
-    },
-    "On your Mac, Settings › Scheduled tasks › Watchers makes one: Dot then tells you when a mail, an event or a GitHub notification you care about comes.": {
-      "comment": "Watchers: where one is made",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde Ayarlar › Zamanlanmış görevler › İzleyiciler bir tane oluşturur: sonra Dot, önemsediğin bir e-posta, etkinlik ya da GitHub bildirimi geldiğinde sana haber verir."
           }
         }
       }
@@ -15522,17 +15808,6 @@
         }
       }
     },
-    "Overlaps %@": {
-      "comment": "Next 7 days: runs of other schedules fall within a few minutes of this one; the argument names them",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ ile çakışıyor"
-          }
-        }
-      }
-    },
     "Overloaded": {
       "comment": "VoiceOver: a bot that carries too much",
       "localizations": {
@@ -15837,17 +16112,6 @@
         }
       }
     },
-    "Pause %@": {
-      "comment": "VoiceOver: a standing order's switch; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ öğesini duraklat"
-          }
-        }
-      }
-    },
     "Pause bot": {
       "comment": "Bot profile menu: its routines stop starting by themselves",
       "localizations": {
@@ -16130,6 +16394,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sabitlendi"
+          }
+        }
+      }
+    },
+    "Pinned packages": {
+      "comment": "Maintenance: catalogue and lock packages pinned to fixed versions",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitlenen paketler"
           }
         }
       }
@@ -16454,8 +16729,14 @@
       }
     },
     "Problems": {
-      "comment": "General section: reporting a problem (item 3138)",
+      "comment": "General section: reporting a problem (item 3138)\nSettings: Dot’s book of detected problems",
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problems"
+          }
+        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -16560,6 +16841,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Profiller"
+          }
+        }
+      }
+    },
+    "Program updater": {
+      "comment": "Maintenance: the Mac daemon's daily program update schedule and check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Program güncelleyici"
           }
         }
       }
@@ -17225,7 +17517,7 @@
       }
     },
     "Recheck": {
-      "comment": "Mac permissions: read the grants again without asking for access",
+      "comment": "Mac permissions: read the grants again without asking for access\nThis Mac: runs the quick setup checks again",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -17341,6 +17633,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son denetimde reddedildi · ••••%@"
+          }
+        }
+      }
+    },
+    "Release the emergency stop before checking for problems.": {
+      "comment": "Problems: a manual check was refused because the emergency stop is on",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release the emergency stop before checking for problems."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorunları denetlemeden önce acil durdurmayı kaldırın."
           }
         }
       }
@@ -17719,6 +18028,17 @@
         }
       }
     },
+    "Restart Dot on your Mac for this change to take effect.": {
+      "comment": "Memory: memory embeddings changed and waits for a daemon restart",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
+          }
+        }
+      }
+    },
     "Restart now?": {
       "comment": "System: confirm restarting Dot",
       "localizations": {
@@ -17730,6 +18050,17 @@
         }
       }
     },
+    "Restart waiting until Dot is idle": {
+      "comment": "Maintenance: a deferred restart of Dot waits on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot boşa çıkana kadar yeniden başlatma bekliyor"
+          }
+        }
+      }
+    },
     "Restart warnings — open Logs below to inspect dotx.log, or check Health and version.": {
       "comment": "Diagnostics: worst finding and next step after unexpected restarts",
       "localizations": {
@@ -17737,6 +18068,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i açın ya da Sağlık ve sürüm'ü kontrol edin."
+          }
+        }
+      }
+    },
+    "Restart when idle": {
+      "comment": "System: ask Dot to restart after its work",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlat"
+          }
+        }
+      }
+    },
+    "Restart when idle?": {
+      "comment": "System: confirm a deferred restart",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlatılsın mı?"
           }
         }
       }
@@ -17763,6 +18128,17 @@
         }
       }
     },
+    "Restore on your Mac": {
+      "comment": "Backups: directions only; restoration is done on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inizde geri yükleme"
+          }
+        }
+      }
+    },
     "Restored as revision %lld": {
       "comment": "Saved: after a restore; the argument is the new current revision",
       "localizations": {
@@ -17770,17 +18146,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sürüm %lld olarak geri yüklendi"
-          }
-        }
-      }
-    },
-    "Resume %@": {
-      "comment": "VoiceOver: a standing order's switch while paused; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ öğesini sürdür"
           }
         }
       }
@@ -18060,6 +18425,17 @@
         }
       }
     },
+    "Run full check": {
+      "comment": "Health checks: start the Mac's full check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapsamlı denetimi çalıştır"
+          }
+        }
+      }
+    },
     "Run now": {
       "comment": "Schedule menu: runs it at once",
       "localizations": {
@@ -18144,6 +18520,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Düzeltmeyle birim testlerini yeniden çalıştırıyor"
+          }
+        }
+      }
+    },
+    "Runs Dot's quick checks on your Mac. For the full browser launch check, run dotx doctor on your Mac.": {
+      "comment": "This Mac: what the quick setup checks cover and where the full check runs",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inizde Dot'un hızlı denetimlerini çalıştırır. Tarayıcı başlatma dahil tam denetim için Mac'inizde dotx doctor komutunu çalıştırın."
           }
         }
       }
@@ -18419,28 +18806,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki kodu tara"
-          }
-        }
-      }
-    },
-    "Schedule": {
-      "comment": "Standing orders: the kind of a schedule",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlama"
-          }
-        }
-      }
-    },
-    "Scheduled": {
-      "comment": "Next 7 days: a run that has not started, only a time",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlandı"
           }
         }
       }
@@ -19149,6 +19514,23 @@
         }
       }
     },
+    "Set up Dot to start automatically on your Mac first.": {
+      "comment": "System: the Mac refused a deferred restart without a managed Dot service",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up Dot to start automatically on your Mac first."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın."
+          }
+        }
+      }
+    },
     "Set up on your Mac": {
       "comment": "Access step: mail accounts are signed in on the Mac",
       "localizations": {
@@ -19453,6 +19835,45 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaldırılanlar"
+          }
+        }
+      }
+    },
+    "Settled problems": {
+      "comment": "Problems: section of previously resolved or closed problems",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settled problems"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonuçlanan sorunlar"
+          }
+        }
+      }
+    },
+    "Setup checks": {
+      "comment": "This Mac section: the Mac's quick setup checks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum denetimleri"
+          }
+        }
+      }
+    },
+    "Setup rechecked": {
+      "comment": "Toast: the Mac's quick setup checks ran again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum yeniden denetlendi"
           }
         }
       }
@@ -20263,17 +20684,6 @@
         }
       }
     },
-    "Standing orders": {
-      "comment": "Settings row and page: everything Dot does later or when something happens",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalıcı talimatlar"
-          }
-        }
-      }
-    },
     "Start a follow-up": {
       "comment": "Reaction setting: start a new task after reacting to an ended task",
       "localizations": {
@@ -20403,17 +20813,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir iş başlatır"
-          }
-        }
-      }
-    },
-    "Starts a task as %@": {
-      "comment": "Standing orders: it starts a task as a bot; the argument is the bot's name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ olarak bir iş başlatır"
           }
         }
       }
@@ -21442,17 +21841,6 @@
         }
       }
     },
-    "Tells you": {
-      "comment": "Standing orders: it tells the owner",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Size bildirir"
-          }
-        }
-      }
-    },
     "Templates": {
       "comment": "New bot: the bots to start from",
       "localizations": {
@@ -21878,6 +22266,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un çalıştığı uygulamalar ve hizmetler"
+          }
+        }
+      }
+    },
+    "The backup folder could not be read.": {
+      "comment": "Backups: the Mac cannot list copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedek klasörü okunamadı."
+          }
+        }
+      }
+    },
+    "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": {
+      "comment": "Activity: where the brief's and the check-in's times are set, and where a watcher is set up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
           }
         }
       }
@@ -22406,6 +22816,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rapor hazır: üç dosya değişti ve testler geçiyor."
+          }
+        }
+      }
+    },
+    "The request was not confirmed. No second check was started.": {
+      "comment": "Health checks: a readback does not confirm the requested run",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
           }
         }
       }
@@ -22960,6 +23381,17 @@
         }
       }
     },
+    "This link is for another Mac, not the one this phone is paired with.": {
+      "comment": "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlantı, bu telefonun eşlendiği Mac'e değil, başka bir Mac'e ait."
+          }
+        }
+      }
+    },
     "This message only": {
       "comment": "Chat settings row: a choice for the next message alone (Ultrathink, Ultracode)",
       "localizations": {
@@ -23083,6 +23515,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu zamanlama son %2$lld görevinde %1$lld kez yeni bir şey bulmadı; yalnızca bir şey değişince çalışsın mı?"
+          }
+        }
+      }
+    },
+    "This takes a while and opens a browser on your Mac.": {
+      "comment": "Health checks: what the owner confirms before a full check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
           }
         }
       }
@@ -23516,6 +23959,17 @@
         }
       }
     },
+    "Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search.": {
+      "comment": "Connect apps: what turning off built-in web research does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
+          }
+        }
+      }
+    },
     "Type on the page": {
       "comment": "Live viewer: shows the keyboard that types on the page",
       "localizations": {
@@ -23802,6 +24256,17 @@
         }
       }
     },
+    "Up to date": {
+      "comment": "Maintenance: checked items have no newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel"
+          }
+        }
+      }
+    },
     "Update Claude Code on the Mac with 'claude update'.": {
       "comment": "Maintenance: how to update an old Claude Code",
       "localizations": {
@@ -23919,6 +24384,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncellemeler"
+          }
+        }
+      }
+    },
+    "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.": {
+      "comment": "Maintenance: updates are installed on the Mac only and pins move with Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeler bu iPhone'dan değil, Mac'inde kurulur; sabitlenen paketler yalnızca Dot güncellemesiyle değişir."
           }
         }
       }
@@ -24062,17 +24538,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevi devraldığımda sayfayı ekrandan kullan"
-          }
-        }
-      }
-    },
-    "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": {
-      "comment": "Activity: the brief and check-in switches are here; their timing is edited on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç."
           }
         }
       }
@@ -24535,6 +25000,17 @@
         }
       }
     },
+    "Warning": {
+      "comment": "This Mac: an optional setup check warned",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarı"
+          }
+        }
+      }
+    },
     "Was working at %@ · syncing…": {
       "comment": "Chat subtitle: a cached copy saved while a run worked; the argument is the clock time",
       "localizations": {
@@ -24579,17 +25055,6 @@
         }
       }
     },
-    "Watcher": {
-      "comment": "Standing orders: the kind of a watcher",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İzleyici"
-          }
-        }
-      }
-    },
     "Watchers": {
       "comment": "Activity: what Dot keeps an eye on for the owner",
       "localizations": {
@@ -24608,6 +25073,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Web"
+          }
+        }
+      }
+    },
+    "Web research": {
+      "comment": "Connect apps: switch for the built-in web research connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web araştırması"
           }
         }
       }
@@ -24740,17 +25216,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un yapacağı"
-          }
-        }
-      }
-    },
-    "What Dot does later or when something happens. Pause one here.": {
-      "comment": "Standing orders: what the list is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un sonra ya da bir şey olduğunda yaptıkları. Burada duraklatabilirsiniz."
           }
         }
       }
@@ -24997,6 +25462,17 @@
         }
       }
     },
+    "What you want to hear of": {
+      "comment": "Watcher form: the owner's words for what it tells of",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelerden haber almak istersin"
+          }
+        }
+      }
+    },
     "When": {
       "comment": "New schedule: when it runs",
       "localizations": {
@@ -25074,57 +25550,13 @@
         }
       }
     },
-    "When a page changes": {
-      "comment": "Standing orders: it starts when a watched page changes",
+    "When off, search falls back to words only and nothing is deleted.": {
+      "comment": "Memory: what turning off memory embeddings changes",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir sayfa değişince"
-          }
-        }
-      }
-    },
-    "When a service calls": {
-      "comment": "Standing orders: it starts when a service calls a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir hizmet çağırınca"
-          }
-        }
-      }
-    },
-    "When called": {
-      "comment": "Standing orders: a hook fires when it is called",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çağrıldığında"
-          }
-        }
-      }
-    },
-    "When mail comes": {
-      "comment": "Standing orders: it starts on new mail",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posta gelince"
-          }
-        }
-      }
-    },
-    "When your check says so": {
-      "comment": "Standing orders: it starts when the owner's check script says to wake",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Denetiminiz isteyince"
+            "value": "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
           }
         }
       }
@@ -26224,13 +26656,13 @@
         }
       }
     },
-    "as %@": {
-      "comment": "Next 7 days: the bot a run runs as; the argument is its name",
+    "backup copies restore recovery": {
+      "comment": "Settings search synonyms of Backups (space separated)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ olarak"
+            "value": "yedek kopyalar geri yükleme kurtarma"
           }
         }
       }

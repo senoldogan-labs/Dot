@@ -14,17 +14,14 @@ from typing import Any, cast
 
 import pytest
 
-from dotagent.agent.progress import SingleAction, single_action_steer
 from dotagent.config import load_default_config
 from dotagent.core.errors import DesktopError, ToolExecutionError
 from dotagent.core.types import JsonObject
 from dotagent.policy.types import ActionInfo, ApprovalMode
 from dotagent.safari.desk import JAVASCRIPT_SETTING, PageRule, SafariDesk, explained, parsed
 from dotagent.safari.types import PageElement, PageRead, PlaceReply, ReadReply, StepAnswer, TabPin
-from dotagent.store.stats import ACT_TOOLS
 from dotagent.tools import safari as safari_tools
 from dotagent.tools.base import ToolResult
-from dotagent.tools.channels import channel_of
 from dotagent.tools.context import ToolContext
 from dotagent.tools.safari import build_safari_tools, render_read
 
@@ -284,8 +281,3 @@ async def test_a_batch_whose_time_runs_out_or_whose_page_refuses_it_keeps_its_re
     refusing: _Refusing = _Refusing(_FORM, _FORM, moves=None)
     _, kept = await _act(_context(refusing, "yolo", _Gate(), ""), steps)
     assert "1 done, 1 failed, 0 skipped" in kept.text and "the Safari tab this chat worked in is closed" in kept.text
-
-
-def test_the_safari_tools_are_the_browsers_channel_and_count_as_acts() -> None:
-    assert channel_of("safari_act") == "browser" and "safari_act" in ACT_TOOLS
-    assert "on this page" in single_action_steer(SingleAction(tool="safari_act", target="https://a.example/"))

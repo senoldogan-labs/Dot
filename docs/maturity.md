@@ -23,9 +23,7 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 
 **Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
-every row below that says unproven: proof checks, custom providers, the seven added connectors
-(Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid),
-Safari read and act, the Cua background driver,
+every row below that says unproven: proof checks, custom providers, the Cua background driver,
 webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
 and pages shown in chat.
@@ -80,14 +78,6 @@ content of a run is copied here, only counts and dates.
 | Dollar estimates (item 1856) | 2026-12-03 | The owner's Dot priced 7 days of its runs from the price list it fetched on 2026-12-02 (`GET /api/usage`: about $40 on 2026-11-30), the plan's models named as on a plan | Not compared with a provider's bill |
 | Proof checks (`--proof`, item 1853) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Custom providers (`[providers.*]`, item 1949) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Google Ads connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Google Analytics 4 connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Google Search Console connector (item 2147) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Canva connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Higgsfield connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Datadog connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Plaid Dashboard connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Safari read and act (item 1959) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Cua background driver (items 2007 and 2489) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Command schedules (item 2323) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Webhook routines (`POST /api/hooks/<id>`, item 1970) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |

@@ -278,5 +278,6 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
             update={**fixed, "mode": mode, "style": style, "preset": "balanced", "goal_mode": True, "agent": agent}
         )
         digest.update((build_system_prompt(inputs) + "\0" + rules_digest(rules_text(inputs), "")).encode())
-    # Captured on 03d553e before these four optional preferences were rendered.
-    assert digest.hexdigest() == "0d0dff2eca8bbe4aaf7a590a34deaf85cb9cc3bcfc326b015bfcf4fd62c9452b"
+    # Captured on 03d553e before these four optional preferences were rendered, and recaptured when item 3241 removed
+    # the two Safari lines from the prompt (the safari group line and the safari_read, safari_act mention).
+    assert digest.hexdigest() == "297a75cdcfd2c1b237e57b973154d8f41e755d7950328ce9cbbcb9f8c3208c5e"

@@ -355,6 +355,8 @@ struct ChatScreen: View {
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { chrome(work) }
+            // No bar of its own colour over the chat: each header control sits in its own glass (item 3273).
+            .toolbarBackground(.hidden, for: .navigationBar)
             // The call screen covers the chat while Talk is on (item 2744); the chat stays open under it, so a task the
             // voice starts streams in as for a typed message and is there when the call ends.
             .overlay {

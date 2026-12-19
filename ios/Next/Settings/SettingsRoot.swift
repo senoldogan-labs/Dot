@@ -30,8 +30,20 @@ struct SettingsSheet: View {
         _connectApps = State(initialValue: start.connectApps)
     }
 
+    private var navigationPath: Binding<[SettingsPage]> {
+        #if DEBUG
+            if VaultOpenMeter.enabled {
+                return Binding(get: { path }, set: { next, transaction in
+                    VaultOpenMeter.shared.transition(from: path, to: next)
+                    $path.transaction(transaction).wrappedValue = next
+                })
+            }
+        #endif
+        return $path
+    }
+
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: navigationPath) {
             Group {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty { root } else { results }
             }
@@ -44,6 +56,9 @@ struct SettingsSheet: View {
                 }
             }
         }
+        #if DEBUG
+            .overlay(alignment: .topTrailing) { if VaultOpenMeter.enabled { VaultOpenReadout() } }
+        #endif
         .task { failsafe = await model.read { api throws(DaemonRequestError) in try await api.failsafe() } }
         .task { await readOwner() }
         .task { await readToCheck() }
@@ -105,7 +120,8 @@ struct SettingsSheet: View {
             }
             GroupedSection(header: String(localized: "Bot", comment: "Settings section: how Dot and the bots work"), footer: nil) {
                 PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
-                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)"), description: nil, detail: nil)
+                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "Skills", comment: "Skills elsewhere: skills section"), description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.skills")
                 PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
                 PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: String(localized: "iMessage and progress messages", comment: "Settings: the line under Channels"), detail: nil)
                 PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
@@ -121,9 +137,13 @@ struct SettingsSheet: View {
             }
             GroupedSection(header: String(localized: "System", comment: "Settings section: health, version"), footer: nil) {
                 PageRow(page: .maintenance, systemImage: "arrow.triangle.2.circlepath", title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), description: nil, detail: nil)
+                PageRow(page: .backups, systemImage: "externaldrive", title: BackupsPage.title, description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.backups")
                 // Health and version is developer mode's (item 3020); the emergency stop's release stays below.
                 if model.developerMode {
                     PageRow(page: .system, systemImage: "heart.text.square", title: String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), description: nil, detail: nil)
+                    PageRow(page: .problems, systemImage: "exclamationmark.bubble", title: ProblemsPage.title, description: nil, detail: nil)
+                        .accessibilityIdentifier("settings.problems")
                 }
             }
             stopBlock
@@ -212,11 +232,9 @@ struct SettingsDestination: View {
         case .chat: ChatSettingsPage()
         case .voice: VoicePage()
         case .schedules: SchedulesPage(editsFirst: start.editsFirstSchedule, scope: .all)
-        case .standingOrders: StandingOrdersPage()
         case .unscheduled: UnscheduledPage()
         case .saved: SavedPage()
         case .savedOutput(let id): SavedViewerPage(id: id)
-        case .routineAgenda: RoutineAgendaPage()
         case .rules: RulesPage()
         case .memory: MemoryPage()
         case .memoryTrash: MemoryTrashPage()
@@ -224,7 +242,9 @@ struct SettingsDestination: View {
         case .agents: AgentsHome()
         case .system: SystemPage()
         case .usage: UsagePage()
+        case .backups: BackupsPage()
         case .maintenance: MaintenancePage()
+        case .problems: ProblemsPage()
         case .keys: KeysPage()
         case .key(let name): KeyPage(name: name)
         case .channels: ChannelsPage()
@@ -277,7 +297,7 @@ func transportWord(_ transport: Transport) -> String {
 /// app's language, as the web's words) and in the app's language.
 /// The pages only developer mode lists (item 3020): off, their rows and their search entries are left out. Diagnostics is
 /// a row of Maintenance, which leaves it out itself.
-let developerPages: Set<SettingsPage> = [.system, .speed]
+let developerPages: Set<SettingsPage> = [.system, .speed, .problems]
 
 /// Whether Settings lists `page` while developer mode is `developerMode`. Pure.
 func listsPage(_ page: SettingsPage, developerMode: Bool) -> Bool {
@@ -348,6 +368,9 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "usage", String(localized: "Usage", comment: "Settings row: the tokens of the last days"), "", "usage tokens days stats",
             String(localized: "usage word pieces tokens days", comment: "Settings search synonyms of Usage (space separated)"), .usage),
         entry(
+            "backups", BackupsPage.title, system, "backup copies restore recovery",
+            String(localized: "backup copies restore recovery", comment: "Settings search synonyms of Backups (space separated)"), .backups),
+        entry(
             "maintenance", String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), system,
             developerMode
                 ? "updates versions resume restart continue claude opencode cli performance battery hangs crashes data desktop app login menu language"
@@ -365,9 +388,10 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "web search engine google duckduckgo brave tavily exa serper searxng order key",
             String(localized: "web search engine order key", comment: "Settings search synonyms of Web search (space separated)"), .webSearch),
         entry(
-            "skills-elsewhere", String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)"), agents,
+            "skills-elsewhere", String(localized: "Skills", comment: "Skills elsewhere: skills section"), agents,
             "skills other agents claude code codex import found elsewhere",
             String(localized: "skills other ai apps import", comment: "Settings search synonyms of From other agents (space separated)"), .skillsElsewhere),
+        entry("problems", ProblemsPage.title, system, "repair failures errors", "", .problems),
         entry(
             "snapshots", String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), system,
             "snapshots capture screenshot window command double tap shortcut",
