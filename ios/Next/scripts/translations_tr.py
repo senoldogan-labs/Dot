@@ -2942,6 +2942,24 @@ TR["No chats are working."] = "Çalışan sohbet yok."
 TR["Today's handoffs"] = "Bugünkü görev devirleri"
 TR["No handoffs today"] = "Bugün görev devri yok"
 TR["%@ to %@"] = "Gönderen: %1$@, alan: %2$@"
+# Item 3138: shake to report a problem, with pictures of the screen.
+TR.update(
+    {
+        "A picture from Photos could not be read.": "Fotoğraflar'dan bir resim okunamadı.",
+        "Add from Photos": "Fotoğraflar'dan ekle",
+        "Could not send: %@": "Gönderilemedi: %@",
+        "Describe what went wrong": "Neyin ters gittiğini yaz",
+        "Pictures": "Resimler",
+        "Problems": "Sorunlar",
+        "Remove picture": "Resmi kaldır",
+        "Report %@ is kept on your Mac. Thank you.": "%@ numaralı rapor Mac'ine kaydedildi. Teşekkürler.",
+        "Report a problem": "Sorun bildir",
+        "Shake the iPhone on another screen to add a picture of it. The report and its pictures are kept on your Mac.": "Başka bir ekranın resmini eklemek için o ekranda iPhone'u salla. Rapor ve resimleri Mac'inde saklanır.",
+        "Shake to report a problem": "Sallayınca sorun bildir",
+        "Shaking the iPhone opens a report with a picture of the screen.": "iPhone'u sallamak, ekranın resmiyle bir rapor açar.",
+        "What happened?": "Ne oldu?",
+    }
+)
 # Item 3123: pairing says what went wrong; forgetting this Mac.
 TR["That code is wrong; tries left: %lld. Check the code on your Mac: Settings › Devices."] = "Bu kod yanlış; kalan deneme: %lld. Mac’indeki kodu kontrol et: Ayarlar › Cihazlar."
 TR["That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices."] = "Bu kod artık çalışmıyor: kullanılmış, denemeleri bitmiş ya da süresi geçmiş. Mac’inde yenisini göster: Ayarlar › Cihazlar."
