@@ -160,6 +160,7 @@
     /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
+        private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
@@ -429,6 +430,12 @@
                 return (200, #"{"state":"ok","last_made_at":1797500000,"kept":1,"copies":[{"name":"dot-20261217-093320.sqlite3.gz","made_at":1797500000,"size":65536}],"recovery":"Restore the database on the Mac.","problem":null}"#)
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
+            case ("GET", "/api/system/restart/when-idle"), ("POST", "/api/system/restart/when-idle"):
+                return Self.deferredRestart.withLock { waiting in
+                    let already = method == "POST" && waiting
+                    if method == "POST" { waiting = true }
+                    return (200, #"{"waiting":\#(waiting),"already":\#(already),"message":"Fixture restart status"}"#)
+                }
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
             case ("GET", "/api/diagnostics/health"):
                 return (200, #"{"read_at":\#(now),"started":14,"done":14,"failed":0,"tool_calls":88,"tool_errors":1,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)

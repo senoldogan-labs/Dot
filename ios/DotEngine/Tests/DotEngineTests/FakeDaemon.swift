@@ -51,6 +51,7 @@ final class FakeDaemon: @unchecked Sendable {
     /// The failures a test asked for, each with the requests it answers (by method and path), in order.
     private var failures: [(matches: @Sendable (String, String) -> Bool, status: Int, body: String)] = []
     private var lostAnswers: Int = 0
+    private var deferredRestartWaiting = false
     /// The router's verdict on the next steers (item 2441): `true` starts each as a task of its own, `false` keeps it here.
     private var steersStartApart: Bool = false
     /// The router's verdict on the next plain messages (item 2012): `true` starts each as a task of its own, a lane, as
@@ -674,6 +675,14 @@ final class FakeDaemon: @unchecked Sendable {
             let flash: Bool = key == "flash" ? (fields["value"]?.bool ?? false) : false
             return ok(
                 #"{"enabled":true,"app_text":true,"sound":"\#(sound)","animations":true,"flash":\#(flash),"open_dot":true,"double_tap":true,"shortcut":"⌘S","listening":true,"problem":null,"pending":[]}"#)
+        case ("GET", ["api", "system", "restart", "when-idle"]), ("POST", ["api", "system", "restart", "when-idle"]):
+            let (waiting, already) = lock.withLock {
+                let already = method == "POST" && deferredRestartWaiting
+                if method == "POST" { deferredRestartWaiting = true }
+                return (deferredRestartWaiting, already)
+            }
+            let message = waiting ? "a restart waits for the runs to end" : "no restart waits for the runs to end"
+            return ok(#"{"waiting":\#(waiting),"already":\#(already),"message":"\#(message)"}"#)
         case ("GET", ["api", "diagnostics", "speed"]):
             return ok(#"{"window":"7d","since":0,"until":1,"runs":3,"rows":[{"stage":"tool","name":"shell","n":5,"p50":0.5,"p95":1.5,"p99":2,"max":3,"over_3s":0}]}"#)
         case ("GET", ["api", "licences"]):

@@ -2956,6 +2956,20 @@ TR["Open the affected chat on Home to check why work stopped."] = "İşin neden 
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
+# Item 3423: deferred restart on the phone.
+TR.update(
+    {
+        "Restart when idle": "İşler bitince yeniden başlat",
+        "Restart when idle?": "İşler bitince yeniden başlatılsın mı?",
+        "Dot will restart when its tasks and background work finish.": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak.",
+        "A restart is waiting for Dot to be idle.": "Dot, işleri bitince yeniden başlatılmak üzere sırada.",
+        "Set up Dot to start automatically on your Mac first.": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın.",
+        "Dot could not verify it can restart automatically. It was not stopped.": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı.",
+        "A restart was already waiting for Dot to be idle.": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var.",
+        "Dot did not confirm the restart request.": "Dot, yeniden başlatma isteğini doğrulamadı.",
+    }
+)
+
 # Item 3397: built-in web research switch in Connect apps.
 TR["Built in"] = "Yerleşik"
 TR["Web research"] = "Web araştırması"
