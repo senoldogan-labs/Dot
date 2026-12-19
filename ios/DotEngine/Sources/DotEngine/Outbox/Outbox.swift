@@ -147,11 +147,15 @@ public actor Outbox {
                 names.append(name)
             }
         }
-        try enqueue(action, id: id, names: names)
+        try enqueue(action, id: id, names: names, firstAttemptAt: nil)
     }
 
     /// Stores typed attachments alongside legacy JPEGs without changing the outbox's message format.
     public func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment]) throws {
+        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil)
+    }
+
+    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?) throws {
         var names: [String] = []
         do {
             if !attachments.isEmpty {
@@ -171,7 +175,7 @@ public actor Outbox {
                 try data.write(to: imageFolder.appending(path: name), options: [.atomic])
                 names.append(name)
             }
-            try enqueue(action, id: id, names: names)
+            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt)
         } catch {
             for name in names { removeImage(named: name) }
             // The copy that was being made when the failure came has no record yet.
@@ -180,7 +184,7 @@ public actor Outbox {
         }
     }
 
-    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String]) throws {
+    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?) throws {
         let kept: OutboxItem.Action =
             switch action {
             case .message(let thread, let text, _, _, let picks): names.isEmpty ? action : .message(thread: thread, text: text, images: names, uploaded: [], picks: picks)
@@ -190,11 +194,21 @@ public actor Outbox {
             default: action
             }
         try takeInDisk()
-        let next: [OutboxItem] = items + [OutboxItem(id: id, action: kept, createdAt: clock.now())]
+        let now = clock.now()
+        var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
+        if firstAttemptAt != nil { item.attempts = 1 }
+        item.holdIfExpired(at: now)
+        let next: [OutboxItem] = items + [item]
         try persist(next)
         items = next
         publishChanges()
         start()
+    }
+
+    /// Protected storage may have become readable since launch; deduplicate against the durable item first.
+    func alreadyAdopted(_ id: String) throws -> Bool {
+        try takeInDisk()
+        return items.contains { $0.id == id }
     }
 
     /// Takes an item back (Edit on a message that was not sent): the item and its photos, for the composer.
@@ -311,7 +325,7 @@ public actor Outbox {
     public func retry(_ id: String) {
         guard !claimed.contains(id), let at: Int = items.firstIndex(where: { $0.id == id }) else { return }
         if items[at].phase == .failed {
-            if items[at].isMessage, clock.now() - items[at].createdAt > OutboxItem.keyKept {
+            if items[at].isExpired(at: clock.now()) {
                 items[at] = renewed(items[at], action: items[at].action)
             } else {
                 items[at].phase = .waiting
@@ -341,20 +355,14 @@ public actor Outbox {
         return fresh.id
     }
 
-    /// The item made again under a new key, its photos renamed to it and to be uploaded again.
+    /// The new message owns the same attachment files. Their names are storage handles, not sending keys.
     private func renewed(_ old: OutboxItem, action: OutboxItem.Action) -> OutboxItem {
-        let key: String = newMessageKey()
-        var renamed: [String] = []
-        for name in old.images {
-            let target: String = name.replacingOccurrences(of: old.id, with: key)
-            try? FileManager.default.moveItem(at: imageFolder.appending(path: name), to: imageFolder.appending(path: target))
-            renamed.append(target)
-        }
+        let key = newMessageKey()
         let next: OutboxItem.Action =
             switch action {
-            case .message(let thread, let text, _, _, let picks): .message(thread: thread, text: text, images: renamed, uploaded: [], picks: picks)
-            case .steer(let run, let thread, let text, _, _): .steer(run: run, thread: thread, text: text, images: renamed, uploaded: [])
-            case .newChat(let text, _, _, let start, let agent): .newChat(text: text, images: renamed, uploaded: [], start: start, agent: agent)
+            case .message(let thread, let text, _, _, let picks): .message(thread: thread, text: text, images: old.images, uploaded: [], picks: picks)
+            case .steer(let run, let thread, let text, _, _): .steer(run: run, thread: thread, text: text, images: old.images, uploaded: [])
+            case .newChat(let text, _, _, let start, let agent): .newChat(text: text, images: old.images, uploaded: [], start: start, agent: agent)
             default: action
             }
         return OutboxItem(id: key, action: next, createdAt: clock.now())
@@ -425,9 +433,7 @@ public actor Outbox {
             let at: Int = items[head].receiptDeadline == nil
                 ? head
                 : items[(head + 1)...].firstIndex(where: { $0.phase == .waiting && Self.isUrgent($0.action) }) ?? head
-            if items[at].isMessage, clock.now() - items[at].createdAt > OutboxItem.keyKept, items[at].attempts > 0 {
-                items[at].phase = .failed
-                items[at].failure = .tooOld
+            if items[at].holdIfExpired(at: clock.now()) {
                 save()
                 continue
             }
@@ -445,6 +451,11 @@ public actor Outbox {
                 continue
             }
             guard let now: Int = items.firstIndex(where: { $0.id == candidate.id && $0.phase != .failed }) else { continue }
+            // The async eligibility check may have spanned a sleep or a day boundary.
+            if items[now].holdIfExpired(at: clock.now()) {
+                save()
+                continue
+            }
             if let deadline: Double = items[now].receiptDeadline {
                 let current: Double = clock.now()
                 if let check = receiptCheck, check.id == candidate.id, current < min(check.at, deadline) {
@@ -466,7 +477,8 @@ public actor Outbox {
             }
             do {
                 let outcome: OutboxOutcome = try await perform(item)
-                finish(item.id, outcome)
+                if case .refused(_, let failure) = outcome { refuse(item, failure: failure) }
+                else { finish(item.id, outcome) }
             } catch {
                 let failure: DaemonRequestError = error
                 if case .transport(_, let error) = failure, error.code == .cancelled,
@@ -618,14 +630,15 @@ public actor Outbox {
     /// One doing, once. A failure that may go away is thrown for the loop to wait out; the answers that say a doing is
     /// moot (a card closed, a message already gone, a run already over) are outcomes, not failures.
     private func perform(_ item: OutboxItem) async throws(DaemonRequestError) -> OutboxOutcome {
+        let ids: [String] = item.isMessage ? try await upload(item) : []
+        // Preparing attachments may span the cutoff. The in-flight attempt is included in attempts here.
+        if item.attempts > 1, item.isExpired(at: clock.now()) { return .refused(item, failure: .tooOld) }
         switch item.action {
         case .message(let thread, let text, _, _, let picks):
-            let ids: [String] = try await upload(item)
             let message: QueueMessage = QueueMessage(
                 text: text, key: item.id, attachments: ids, skills: picks.skills, accounts: picks.accounts, planFirst: picks.planFirst, once: picks.once)
             return .delivered(item, queue: try await api.queue(message, thread: thread))
         case .steer(let run, let thread, let text, _, _):
-            let ids: [String] = try await upload(item)
             guard item.routesSteer == true else {
                 try await api.steer(SteerMessage(text: text, key: item.id, attachments: ids), run: run)
                 return .steered(item)
@@ -637,7 +650,6 @@ public actor Outbox {
             guard let into: String = queue.steeredRunId else { return .delivered(item, queue: queue) }
             return .steered(into == run ? item : item.steering(into))
         case .newChat(let text, _, _, let start, let agent):
-            let ids: [String] = try await upload(item)
             return .started(
                 item, run: try await api.startChat(NewChatMessage(goal: text, key: item.id, attachments: ids, start: start ?? .daemons, agentId: agent)))
         case .decision(let approval, _, _, let approve, let note, let remember):
@@ -824,11 +836,27 @@ public actor Outbox {
 
     /// A kept image or attachment record, and the media file its record names.
     private func removeImage(named name: String) {
-        try? FileManager.default.removeItem(at: imageFolder.appending(path: name))
-        if name.hasSuffix(Self.recordSuffix) { try? FileManager.default.removeItem(at: imageFolder.appending(path: Self.mediaName(of: name))) }
+        let record: URL = imageFolder.appending(path: name)
+        let kept: String? = name.hasSuffix(Self.recordSuffix) ? Self.keptMediaName(in: record) : nil
+        try? FileManager.default.removeItem(at: record)
+        if let kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: kept)) }
+        if name.hasSuffix(Self.recordSuffix) {
+            let derived: String = Self.mediaName(of: name)
+            if derived != kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: derived)) }
+        }
     }
 
     private static let recordSuffix: String = ".attachment"
+
+    /// The media basename an attachment record names (`.kept`), or `nil` for inline bytes or an unreadable record.
+    private static func keptMediaName(in record: URL) -> String? {
+        guard let data: Data = try? Data(contentsOf: record),
+            let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data),
+            case .kept(let kept) = stored.content,
+            !kept.isEmpty, kept != ".", kept != "..", !kept.contains(where: { $0 == "/" || $0 == "\\" })
+        else { return nil }
+        return kept
+    }
 
     /// The name of the media file a record ``<id>-<n>.attachment`` names.
     private static func mediaName(of record: String) -> String { String(record.dropLast(recordSuffix.count)) + ".media" }

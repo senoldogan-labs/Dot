@@ -27,4 +27,22 @@ final class MacMaintenanceRoutesTests: XCTestCase {
         let checked: BrowserProfileCheck = try await api.checkBrowserProfile("work")
         XCTAssertEqual(checked.readable, 2)
     }
+
+    func testDiagnosticHealthDecodesAndPicksWorstFindingByPriority() async throws {
+        let daemon = FakeDaemon(version: "1")
+        daemon.failNext(
+            "GET", path: "/api/diagnostics/health", status: 200,
+            body: #"{"read_at":1800000000,"started":12,"done":12,"failed":0,"tool_calls":60,"tool_errors":2,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)
+        let quiet: DiagnosticHealth = try await daemon.api().diagnosticHealth()
+        XCTAssertEqual(quiet.readAt, 1_800_000_000)
+        XCTAssertEqual(diagnosticWorstFinding(quiet), .healthy)
+        func sample(failed: Int = 0, tools: Int = 0, schedules: Int = 0, skipping: Int = 0, stalls: Int = 0, stuck: Int = 0, unclean: Int = 0, restarts: Int = 0, log: Int = 0, worse: Int = 0) -> DiagnosticHealth {
+            DiagnosticHealth(readAt: 1, started: 5, done: 5 - failed, failed: failed, toolCalls: 20, toolErrors: tools, scheduleFailures: schedules, skippingSchedules: skipping, stalls: stalls, stuck: stuck, uncleanStarts: unclean, watchdogRestarts: restarts, logErrors: log, outliers: 0, worseCount: worse)
+        }
+        XCTAssertEqual(diagnosticWorstFinding(sample(failed: 2, tools: 8, unclean: 1, restarts: 2, log: 4)), .unexpectedRestarts)
+        XCTAssertEqual(diagnosticWorstFinding(sample(failed: 1, stalls: 2, stuck: 1)), .stalledTasks)
+        XCTAssertEqual(diagnosticWorstFinding(sample(failed: 1, schedules: 1, skipping: 2)), .scheduleTrouble)
+        XCTAssertEqual(diagnosticWorstFinding(sample(failed: 2, tools: 8, log: 4)), .failedTasks)
+        XCTAssertEqual(diagnosticWorstFinding(sample(tools: 6, log: 2, worse: 1)), .errorsOrHighUse)
+    }
 }

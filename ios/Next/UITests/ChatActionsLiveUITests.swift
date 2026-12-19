@@ -46,6 +46,25 @@ final class ChatActionsLiveUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
     }
 
+    func testAnUnsentQuoteSurvivesReopeningTheApp() throws {
+        let app = try launch()
+        XCTAssertTrue(app.buttons["New chat"].waitForExistence(timeout: 20))
+        openChat(app, "write: e2e")
+        let bubble = app.scrollViews.staticTexts["You: write: e2e"].firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 15))
+        bubble.press(forDuration: 1.2)
+        app.buttons["Quote"].tap()
+        let chip = app.descendants(matching: .any).matching(identifier: "composer.quote").firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["New chat"].waitForExistence(timeout: 20))
+        openChat(app, "write: e2e")
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "the unsent quote returned without sending")
+        XCTAssertTrue(chip.label.contains("write: e2e"))
+        app.buttons["composer.quote.remove"].tap()
+    }
+
     func testEveryActionReachesTheMac() throws {
         let app: XCUIApplication = try launch()
         XCTAssertTrue(app.buttons["New chat"].waitForExistence(timeout: 20))

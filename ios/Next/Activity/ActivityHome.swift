@@ -244,7 +244,7 @@ struct ActivityHome: View {
     private var comesToYouSection: some View {
         GroupedSection(
             header: String(localized: "Dot comes to you", comment: "Activity: the brief, the check-in, its own initiative and the watchers"),
-            footer: String(localized: "Their times and choices are set on your Mac.", comment: "Activity: where the brief's time and the watchers' choices are set")
+            footer: String(localized: "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.", comment: "Activity: the brief and check-in switches are here; their timing is edited on the Mac")
         ) {
             if let brief = picture.brief.value {
                 SwitchItem(

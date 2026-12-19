@@ -107,7 +107,6 @@ curl -fsS -H "$main" "$base/api/runs?limit=5" | python3 -c '
 import json,sys
 for r in json.load(sys.stdin):
     if r["goal"].startswith("[test] Reply"): print("      run", r["id"], r["model"], r["effort"], r["approvals"], r["status"])'
-run_test testANewChatsSuggestionFillsAnEditableDraftWithoutSending
 run_test testTheMicrophoneTurnsTheComposerIntoARecorder
 # The "[test]" chats go with the throwaway home; deleted here too, as the owner asked of test chats.
 ids=$(curl -fsS -H "$main" "$base/api/threads" | python3 -c "

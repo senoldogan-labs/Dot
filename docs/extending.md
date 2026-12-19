@@ -379,8 +379,8 @@ The ways a service connects:
   own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
   Mac's own address alone (`mac_callback_only`: Canva, Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
-  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site,
-  Plaid's dashboard, Railway, Otter.ai and Ahrefs, each seen to open its sign-in page to Dot's own client on 2026-12-02;
+  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site
+  and Plaid's dashboard, each seen to open its sign-in page to Dot's own client on 2026-12-02;
   what is still left out, and why, is in `mcp/catalogue.py`.
 
   This is MCP's own authorization: OAuth with PKCE, Dot registering itself with the service as a client without a
@@ -645,9 +645,8 @@ it a refresh token and it keeps going past the hour.
 
 **Resources and prompts.** Settings › Connect apps on the web and Settings › Connect apps on the phone list the
 resources and prompts each connected server advertised. Dot discovers these lists when the server connects. A run
-can use the experimental `mcp_resource` tool to list servers and their resources, and read a listed URI as context. Dot fetches the content
-through the MCP server and treats the result as untrusted. The resource group is available when a connected server
-lists a resource. Resource contents stay out of the prompt until a run reads them.
+has no tool that reads a resource: the list is for you to see what a server offers, and resource contents stay out
+of the prompt.
 
 The composer's `/` menu lists MCP prompts by server and name. Pick a prompt, fill in the arguments it asks for, and
 insert its text into the draft. Review and edit the draft before sending it as a message. Text and embedded text
@@ -793,8 +792,8 @@ evals use that to measure what the words change
 
 `dotx mcp list` starts the servers of `[[mcp]]` tables, those of plugins and the one that comes with Dot, which it
 marks `built-in` (not the ones added on Connectors), and shows the tools each offers, or why one does not start.
-Tools, resources and prompts are used (no sampling): a resource a server lists is read through the `mcp_resource`
-tool, and a prompt it lists is a starter in the composer, expanded into editable text without starting a run.
+Tools and prompts are used (no sampling): the resources a server lists are shown on Connect apps, and a prompt it
+lists is a starter in the composer, expanded into editable text without starting a run.
 A server at a URL may
 sign in as MCP's authorization asks (OAuth): `oauth = true` has
 Dot send the token it keeps for it, which **Authorize** on [Settings › Connect apps](#settings--connectors) gets, and the servers added

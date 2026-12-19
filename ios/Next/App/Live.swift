@@ -114,7 +114,7 @@ func failureWords(_ failure: OutboxItem.Failure) -> String {
         String(localized: "Not sent: \(detail)", comment: "Under an owner's message the Mac refused; the argument is the Mac's own words")
     case .refused: String(localized: "Not sent: the Mac refused it", comment: "Under an owner's message the Mac refused without a reason")
     case .runEnded: String(localized: "Not sent: the task had ended", comment: "Under a message meant for a run that ended before it arrived")
-    case .tooOld: String(localized: "Not sent: it waited more than a day", comment: "Under an owner's message too old to send again safely")
+    case .tooOld: String(localized: "Delivery is uncertain. Check your chat before sending again.", comment: "Under an older message whose first send may have reached the Mac")
     case .unreadable: String(localized: "Not sent: the Mac's answer could not be read", comment: "Under an owner's message whose answer was unreadable")
     case .attachmentMissing: String(localized: "Not sent: an attachment could not be read on this phone", comment: "Under a message whose attachment is gone")
     case .uploadCancelled: String(localized: "Upload cancelled", comment: "Under a message after the owner stops its attachment upload")
@@ -133,6 +133,33 @@ func helperState(_ status: String) -> HelperState {
 }
 
 // MARK: The chat list
+
+/// A share for a new chat has no server chat to open if its first answer was lost.
+struct PendingChatRow: View {
+    let pending: PendingMessage
+    let retry: (String) -> Void
+    let dismiss: (String) async -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
+            Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                .accessibilityIdentifier("owner.delivery")
+            if pending.delivery == .rejected(.tooOld) {
+                Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { retry(pending.key) }
+                    .textRole(.label)
+                    .accessibilityIdentifier("owner.retry.\(pending.key)")
+                Menu(String(localized: "Dismiss", comment: "Outbox: opens the option to discard an uncertain local message")) {
+                    Button(String(localized: "Discard", comment: "Outbox: discards only this local copy"), role: .destructive) { Task { await dismiss(pending.key) } }
+                        .accessibilityIdentifier("owner.discard.\(pending.key)")
+                }
+                .accessibilityIdentifier("owner.dismiss.\(pending.key)")
+            }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .contain)
+    }
+}
 
 /// Which chats a list shows: all of them, or one bot's (Dot's own, `agent` nil, or an agent's), as a bot's profile will
 /// (PLAN §27).
@@ -183,6 +210,7 @@ struct ChatListView: View {
     @State private var selecting: Bool = false
     @State private var picked: Set<String> = []
     @State private var deletingPicked: Bool = false
+    @State private var marking: Set<String> = []
     /// What the daemon refused to delete, said once; a chat just hidden, with its Undo.
     @State private var toast: ToastMessage?
     /// The chat each Hidden toast brings back on its Undo (item 2465).
@@ -225,6 +253,9 @@ struct ChatListView: View {
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
         }
         .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope) }
+        .onChange(of: selection) { _, thread in
+            if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
+        }
         .onChange(of: model.refusedDeletes) { _, refused in
             guard let detail = refused.values.first else { return }
             // The Mac deletes the chats sent together all or none (item 1964): one at work keeps them all.
@@ -327,11 +358,8 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.link")
             }
             ForEach(model.pendingChats) { pending in
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
-                    Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
-                }
-                .listRowBackground(Tone.ground)
+                PendingChatRow(pending: pending, retry: model.retry, dismiss: model.release)
+                    .listRowBackground(Tone.ground)
             }
             let grouped: ChatListSections = chatListSections(rows)
             section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
@@ -437,6 +465,36 @@ struct ChatListView: View {
         return lines.joined(separator: " ")
     }
 
+    @ViewBuilder private func readMark(_ row: ThreadRow) -> some View {
+        if let mark = chatReadMark(row.summary) {
+            switch mark {
+            case .read:
+                Button(String(localized: "Mark as read", comment: "Chat menu: marks this chat and its unread tasks read"), systemImage: "envelope.open") { markChat(row.summary.id, mark) }
+            case .unread:
+                Button(String(localized: "Mark as unread", comment: "Chat menu: marks this chat unread"), systemImage: "envelope.badge") { markChat(row.summary.id, mark) }
+            }
+        }
+    }
+
+    private func markChat(_ id: String, _ mark: ChatReadMark) {
+        guard marking.insert(id).inserted else { return }
+        Task {
+            defer { marking.remove(id) }
+            let failure: SettingsFailure
+            if let engine = model.engine {
+                do throws(DaemonRequestError) {
+                    try await engine.supervisor.applyChatReadMark(mark)
+                    return
+                } catch {
+                    failure = settingsFailure(error)
+                }
+            } else {
+                failure = .unreachable
+            }
+            toast = ToastMessage(id: UUID(), text: failureWords(failure, macPlace: String(localized: "Chats", comment: "Title of the chat list")), systemImage: "exclamationmark.triangle", actionTitle: nil)
+        }
+    }
+
     /// A row, with its check in select mode (a tap checks it there and opens nothing).
     @ViewBuilder private func selectableRow(_ row: ThreadRow) -> some View {
         if selecting {
@@ -494,6 +552,7 @@ struct ChatListView: View {
                         }
                         .contextMenu {
                             if !selecting {
+                                readMark(row).disabled(marking.contains(row.summary.id))
                                 Button(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "pencil") {
                                     newTitle = row.summary.title
                                     renaming = row
@@ -639,13 +698,15 @@ struct ChatRowModel: Equatable {
     /// Where it stands (item 1920).
     let state: RowState
 
-    init(row: ThreadRow, now: Date, bots: [Bot]) {
+    /// `owner` is whose chat it is on the home (a bot's or a group chat's id, item 3272): the row then wears that
+    /// owner's face, as the home's own rows do. Without it the face is the chat's actor's, as a chat list reads it.
+    init(row: ThreadRow, now: Date, bots: [Bot], owner: String? = nil, groups: [GroupChat] = []) {
         id = row.summary.id
         title = row.summary.title
         preview = row.summary.lastMessage
         time = rowTime(row.summary.latestCreatedAt, now: now)
         status = chatStatus(of: row)
-        face = rowFace(actor: row.summary.actorId, bots: bots)
+        face = owner.map { ownerFace(owner: $0, bots: bots, groups: groups) } ?? rowFace(actor: row.summary.actorId, bots: bots)
         state = rowState(row)
     }
 
@@ -657,10 +718,11 @@ struct ChatRowModel: Equatable {
 
 }
 
-/// Whose face a chat row wears: Dot's, a bot's in its look, or the neutral avatar of a team (item 2129).
+/// Whose face a chat row wears: Dot's, a bot's in its look, a team's bots, or the neutral avatar (item 2129).
 enum RowFace: Equatable {
     case dot
     case bot(id: String, look: AgentLook?)
+    case team(members: [TeamMember])
     case other
 }
 
@@ -672,39 +734,62 @@ func rowFace(actor: String?, bots: [Bot]) -> RowFace {
     return .bot(id: bot.id, look: bot.record.look)
 }
 
+/// The face of a chat the home lists under `owner` (item 3272): the owner's own, as its row in the whole list
+/// wears it — Dot's, the bot's in its look, or the group chat's bots. The chat's actor is not asked: a group
+/// chat's actor is its team's id, which no bot wears, and a bot's chat may last have run under another agent, so
+/// reading the actor left filtered rows with the neutral person glyph. Pure.
+func ownerFace(owner: String, bots: [Bot], groups: [GroupChat]) -> RowFace {
+    if let group = groups.first(where: { $0.id == owner }) { return .team(members: group.team.members ?? []) }
+    if owner == dotAgentId { return .dot }
+    guard let bot = bots.first(where: { $0.id == owner }) else { return .other }
+    return .bot(id: bot.id, look: bot.record.look)
+}
+
 /// A chat in the list: the agent's face, the title (two lines at most), one status word by priority, the last line and
 /// a tabular time. VoiceOver reads one label. Every face lives while its chat works (item 2129, the owner's test of
 /// 2026-11-28: a bot's working chat stood still in the list), on the faces' one clock.
 struct ChatRow: View {
     let chat: ChatRowModel
+    /// On the home's filtered lists (Unread, Needs you, Working) the row is the home's own row (item 3272): the
+    /// 44 pt face, `Space.m` to the words, one line each and the 72 pt pitch of a bot's or group chat's row, the
+    /// page gutter inside it. In a chat list it keeps that list's smaller pitch.
+    var onHome: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
+    private var faceSize: CGFloat { onHome ? 44 : 32 }
+
     var body: some View {
-        HStack(alignment: .top, spacing: Space.s) {
-            if !dynamicTypeSize.isAccessibilitySize {
+        HStack(alignment: onHome ? .center : .top, spacing: onHome ? Space.m : Space.s) {
+            if onHome || !dynamicTypeSize.isAccessibilitySize {
                 switch chat.face {
                 case .dot:
-                    LivingFace(alive: chat.state.isLive, seed: hueHash(chat.id), size: 32) { DotFaceDrawing(size: 32, pose: $0) }
+                    LivingFace(alive: chat.state.isLive, seed: hueHash(dotAgentId), size: faceSize) { DotFaceDrawing(size: faceSize, pose: $0) }
                 case .bot(let id, let look):
-                    LivingFace(alive: chat.state.isLive, seed: hueHash(chat.id), size: 32) { BotFaceDrawing(id: id, look: look, size: 32, pose: $0) }
+                    LivingFace(alive: chat.state.isLive, seed: hueHash(id), size: faceSize) { BotFaceDrawing(id: id, look: look, size: faceSize, pose: $0) }
+                case .team(let members):
+                    TeamFaces(members: members, size: onHome ? 27 : 20, most: 2)
+                        .frame(width: faceSize, height: faceSize)
                 case .other:
-                    LivingFace(alive: chat.state.isLive, seed: hueHash(chat.id), size: 32) { _ in AgentAvatar(size: 32) }
+                    LivingFace(alive: chat.state.isLive, seed: hueHash(chat.id), size: faceSize) { _ in AgentAvatar(size: faceSize) }
                 }
             }
-            VStack(alignment: .leading, spacing: Space.xxs) {
+            VStack(alignment: .leading, spacing: onHome ? 2 : Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
+                    Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(onHome ? 1 : 2)
                     Spacer(minLength: Space.xs)
                     if !dynamicTypeSize.isAccessibilitySize { RowTrailing(state: chat.state, time: chat.time) }
                 }
                 if let outcome = chat.outcome { StatusWord(status: outcome) }
                 if chat.state != .rest || !chat.preview.isEmpty {
-                    RowStateLine(state: chat.state, preview: chat.preview, lineLimit: 2)
+                    RowStateLine(
+                        state: chat.state, preview: chat.preview,
+                        lineLimit: onHome ? (dynamicTypeSize.isAccessibilitySize ? 3 : 1) : 2)
                 }
                 if dynamicTypeSize.isAccessibilitySize { RowTrailing(state: chat.state, time: chat.time) }
             }
         }
-        .frame(minHeight: Metric.rowWithDescription)
+        .padding(.horizontal, onHome ? Space.gutter : 0)
+        .frame(minHeight: onHome ? 72 : Metric.rowWithDescription)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
@@ -729,6 +814,7 @@ struct BotNewChat: View {
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var text: String = ""
     @State private var attachments: [ComposerAttachment] = []
+    @State private var loadedDraft: String?
     @State private var keepingMessage: Bool = false
     @State private var settings: ChatSettingsDraft = ChatSettingsDraft(choices: .daemons, planFirst: false, once: nil)
     @State private var choosing: Bool = false
@@ -788,9 +874,6 @@ struct BotNewChat: View {
             Spacer(minLength: 0)
             if let team { teamGreeting(team) } else if let bot { greeting(bot) }
             Spacer(minLength: 0)
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty {
-                ChatStarterList(cards: chatStarters) { text = $0 }
-            }
             if notKept {
                 Notice(
                     tone: .failure, message: messageStorageFailure(),
@@ -821,8 +904,16 @@ struct BotNewChat: View {
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
-        .onAppear { text = model.draft(of: draftKey) }
-        .onChange(of: text) { _, words in model.keep(draft: words, of: draftKey) }
+        .onChange(of: draftKey, initial: true) { _, key in
+            let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
+            loadedDraft = key
+            text = draft.words
+            attachments = files
+        }
+        .onChange(of: text) { _, words in if loadedDraft == draftKey { model.keep(draft: words, of: draftKey) } }
+        .onChange(of: attachments) { _, files in
+            if loadedDraft == draftKey, !model.keepExtras(quote: nil, files: files, of: draftKey) { notKept = true }
+        }
         .sheet(isPresented: $choosing) {
             ChatSettingsSheet(
                 initial: settings, providers: model.models, defaults: model.chatDefaults, problem: model.modelsProblem,
@@ -872,12 +963,6 @@ struct BotNewChat: View {
         .accessibilityIdentifier("newChat.greeting")
     }
 
-    private var chatStarters: [ChatStarter] {
-        let deck = team == nil && model.list.freshness == .live ? model.palette?.chatStarters?[botId] : nil
-        let mode = settings.choices.mode
-        return ChatStarter.cards(deck, light: mode == "chat" || mode == "research")
-    }
-
     private func send() {
         let typed: String = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let files: [OutgoingAttachment] = attachments.compactMap(\.outgoing)
@@ -893,13 +978,15 @@ struct BotNewChat: View {
         let once: String? = messageOnce(armed: settings.once, typed: words, efforts: efforts)
         let start: ChatStart = (team.map { ChatStart(team: $0.record.id, choices: settings.choices, planFirst: planFirst, once: once) }
             ?? ChatStart(choices: settings.choices, planFirst: planFirst, once: once)).with(picks: typedPicks)
+        let sentWords = text
+        let sentFiles = attachments
         keepingMessage = true
         Task {
             defer { keepingMessage = false }
             if let key = await model.startChat(words, files: files, start: start, agent: agent) {
-                model.keepSentFiles(key, attachments)
+                model.keepSentFiles(key, sentFiles)
                 notKept = false
-                model.keep(draft: "", of: draftKey)
+                model.sentDraft(sentWords, quote: nil, files: sentFiles, in: draftKey)
                 opened(key)
             } else {
                 notKept = true

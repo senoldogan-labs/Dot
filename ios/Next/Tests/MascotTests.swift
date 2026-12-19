@@ -36,14 +36,52 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(mascotStatusWords(.tool(HelperStep(tool: "browser_click", target: "", line: "", at: 0))), "🌐 Browsing")
         XCTAssertEqual(mascotStatusWords(.tool(HelperStep(tool: "shell", target: "ls", line: "", at: 0))), "⚙️ Working")
         XCTAssertEqual(mascotStatusWords(.waitingForYou), "🙋 Waiting for you")
-        XCTAssertTrue(typingShown(.typing, showsMascot: true))
-        XCTAssertFalse(typingShown(.typing, showsMascot: false))
         let working: WorkNow = .tool(HelperStep(tool: "shell", target: "ls", line: "", at: 0))
-        XCTAssertTrue(typingShown(working, showsMascot: true))
-        XCTAssertFalse(typingShown(working, showsMascot: false))
+        for now: WorkNow in [.queued, .typing, .thinking, working, .handoff(agent: ""), .told("Checking")] {
+            XCTAssertFalse(typingShown(now, showsMascot: true, line: .live), "\(now)")
+            XCTAssertFalse(typingShown(now, showsMascot: false, line: .live), "\(now)")
+            for line: ChatWorkLine in [.none, .fold] {
+                XCTAssertTrue(typingShown(now, showsMascot: true, line: line), "\(now)")
+                XCTAssertFalse(typingShown(now, showsMascot: false, line: line), "\(now)")
+            }
+        }
         for now: WorkNow in [.writing, .waitingForYou, .waitingAway, .stopping] {
-            XCTAssertFalse(typingShown(now, showsMascot: true), "\(now)")
-            XCTAssertFalse(typingShown(now, showsMascot: false), "\(now)")
+            for line: ChatWorkLine in [.none, .fold, .live] {
+                XCTAssertFalse(typingShown(now, showsMascot: true, line: line), "\(now)")
+                XCTAssertFalse(typingShown(now, showsMascot: false, line: line), "\(now)")
+            }
+        }
+    }
+
+    func testOnlyTheLiveLineTakesOverTheThinkingCaption() {
+        for now: WorkNow in [.queued, .typing, .thinking] {
+            let head = MascotAtWork(now, line: .live)
+            XCTAssertFalse(head.showsWords)
+            XCTAssertEqual(head.state, .thinking)
+            XCTAssertEqual(head.words, mascotStatusWords(now))
+            XCTAssertTrue(MascotAtWork(now, line: .none).showsWords)
+        }
+        XCTAssertTrue(MascotAtWork(.thinking, line: .fold).showsWords)
+        let search = HelperStep(tool: "web_search", target: "", line: "", at: 0)
+        for now: WorkNow in [.tool(search), .waitingForYou, .waitingAway, .stopping, .writing] {
+            XCTAssertTrue(MascotAtWork(now, line: .live).showsWords, "\(now)")
+        }
+    }
+
+    func testTheLineReflectsTheActualRowNotJustTheStepPreference() {
+        for now: WorkNow in [.queued, .typing] {
+            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false), .live)
+            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: true, stepsOpen: true), .live)
+        }
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: false), .live)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: true), .fold)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: false, stepsOpen: false), .none)
+        XCTAssertEqual(chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false), .none)
+        let wait = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
+        let line = chatWorkLine(.tool(wait), activity: .tool(wait), linesTheWork: true, stepsOpen: true)
+        guard case .waiting(_, true) = line else { return XCTFail("An active wait has priority over the fold button") }
+        for now: WorkNow in [.waitingForYou, .stopping] {
+            XCTAssertEqual(chatWorkLine(now, activity: .tool(wait), linesTheWork: true, stepsOpen: true), .live)
         }
     }
 

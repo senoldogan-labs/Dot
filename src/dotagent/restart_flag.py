@@ -8,7 +8,9 @@ waiting for Dot to be idle, once more). The job writes the flag through a plain 
 removes it when the daemon restarted; the daemon tells the owner at :data:`NOTICE_AFTER_S`
 (:mod:`dotagent.restart_notice`) and keeps what it told in a key of its own, so that the two never write one value."""
 
+import math
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -18,14 +20,17 @@ from dotagent.core.errors import ServiceError
 from dotagent.core.types import FrozenModel
 
 FLAG_KEY: str = "service.restart_pending"
-# The restart fence of item 3439: its value is the epoch second the fence ends at. A message queued while it is
-# up is marked for the daemon that comes up to drain, and that daemon clears a leftover fence at its own start.
+# The admission fence of item 3439: while its value (the epoch second it ends at) is still ahead, the store admits
+# no new run. It is a lease: a waiter that dies leaves admissions closed for at most FENCE_LEASE_S. The restart
+# itself can outlast the lease; that is harmless, as the old daemon is down by then and admits nothing.
 FENCE_KEY: str = "service.restart_fence"
+FENCE_LEASE_S: float = 180.0
 # The key in which the daemon keeps the ``since`` of the flag it told the owner about.
 TOLD_KEY: str = "service.restart_told"
 # How long a restart waits before the owner is told which run holds it.
 NOTICE_AFTER_S: float = 30 * 60.0
 _DB_TIMEOUT_S: float = 5.0
+_LOCKED_RETRY_DELAYS_S: tuple[float, ...] = (0.2, 0.5, 1.0, 2.0)
 
 
 class RestartFlag(FrozenModel):
@@ -94,6 +99,43 @@ def clear_flag(database: Path) -> None:
             "the restart that waits cannot be removed from the database",
             {"database": str(database), "error": str(exc)},
         ) from exc
+
+
+def fence_active(raw: str | None, now: float) -> bool:
+    """Whether the fence value ``raw`` closes admissions at ``now``: a value that is no epoch second, not finite,
+    or ending more than a lease from now closes nothing, so a stored ``inf`` cannot close admissions for good."""
+    if raw is None:
+        return False
+    try:
+        until: float = float(raw)
+    except ValueError:
+        return False
+    return math.isfinite(until) and now < until <= now + FENCE_LEASE_S
+
+
+def raise_fence(database: Path, now: float) -> float:
+    """Close admissions until ``now`` + :data:`FENCE_LEASE_S` and return that moment. The waiter runs against the
+    live daemon, so a locked database is waited out with retries and backoff (each try waits no time itself).
+    Raises :class:`ServiceError` when it cannot be written: a restart that cannot fence must not restart."""
+    until: float = now + FENCE_LEASE_S
+    for delay in (*_LOCKED_RETRY_DELAYS_S, None):
+        try:
+            with closing(sqlite3.connect(database, timeout=0)) as connection, connection:
+                connection.execute(
+                    "INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (FENCE_KEY, repr(until)),
+                )
+            return until
+        except sqlite3.Error as exc:
+            text: str = str(exc).lower()
+            locked: bool = isinstance(exc, sqlite3.OperationalError) and ("locked" in text or "busy" in text)
+            if not locked or delay is None:
+                raise ServiceError(
+                    "the restart fence cannot be written to the database",
+                    {"database": str(database), "error": str(exc)},
+                ) from exc
+            time.sleep(delay)
+    raise AssertionError("unreachable: the last try returns or raises")
 
 
 def clear_fence(database: Path) -> None:

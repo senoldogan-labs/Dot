@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import Message, ToolSpec
 from dotagent.mcp.naming import PREFIX
-from dotagent.mcp.types import RESOURCE_TOOL, McpPurpose
+from dotagent.mcp.types import McpPurpose
 
 CORE_GROUP: str = "core"
 # The browser tools, which Settings › Browser can keep from every run (item 354).
@@ -49,7 +49,6 @@ _PREFIX_GROUPS: tuple[tuple[str, str], ...] = (
     ("phone_", "phone"),
 )
 _GROUP_OF_TOOL: dict[str, str] = {
-    RESOURCE_TOOL: "mcp_resources",
     "apple_script": "desktop",
     # A draft is rare, and its card in the conversation is the whole of it (item 314).
     "draft_message": "drafts",
@@ -99,7 +98,6 @@ _GROUP_OF_TOOL: dict[str, str] = {
     "code_fetch": "codes",
 }
 _PURPOSES: dict[str, str] = {
-    "mcp_resources": "list and read resources from connected MCP servers",
     "worktree": "link the coding run to its Git worktree and pull request",
     "browser": "Chrome, for pages that need JavaScript, a log-in or clicking",
     "phone": "the owner's iPhone over WebDriverAgent: its screen, taps, typing and apps, once they hand it over",
