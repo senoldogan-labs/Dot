@@ -270,7 +270,7 @@ Source census: 397 explicit default assignments in P/defaults.toml, cross-checke
 | policy.free, recon.runs_add_scopes, shell.sandbox, judge.provider | R/routes_system:535–585,604–610,513–525,629–640; I/FreeModeSheet:83 and I/RulesPages:157,166,176,187. Some changes are directional; sandbox or judge off is not equivalent to turning it on from the phone. |
 | channels | R/routes_channels:49–60, I/ChannelsPage:73,78: progress; R/phone_routes:42–45 restricts setup/switch of imessage to Mac. |
 | reactions | I/PreferencePages:602, FW/Settings:107–110, R/routes_reactions:62–73: follow_ups switch, not six individual action edits. |
-| voice.live, builtin_mcp.web_research, memory.embed_enabled | R/routes_talk:91–96, R/phone_routes:66 Mac-only; I/VoicePage:9–32 preference is different. R/routes_mcp:780–815 vs FW/Connect:85–113 no matching built-in toggle found. P/cli_setup:178–190 can disable embeddings at setup; I/MemoryPages:26,484 notes are not that switch. |
+| voice.live, builtin_mcp.web_research, memory.embed_enabled | R/routes_talk:91–96, R/phone_routes:66 Mac-only; I/VoicePage:9–32 preference is different. Item 3397 adds the built-in `web-research` toggle in I/ConnectAppsSheet and FW/Connect (`PUT /api/mcp/servers/{name}/switch`, R/routes_mcp:905–943). P/cli_setup:178–190 can disable embeddings at setup; I/MemoryPages:26,484 notes are not that switch. |
 
 #### File-configured default keys without a matching typed single-setting editor
 

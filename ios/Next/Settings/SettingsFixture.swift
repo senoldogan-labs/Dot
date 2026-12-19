@@ -127,6 +127,7 @@
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
+            FixtureDaemonProtocol.webResearchOn = true
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -164,6 +165,8 @@
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
         nonisolated(unsafe) static var deskFresh: Bool = false
+        /// Whether Dot's built-in web research server is switched on in Connect apps (item 3397).
+        nonisolated(unsafe) static var webResearchOn: Bool = true
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
@@ -413,6 +416,11 @@
             case ("DELETE", let route) where route.hasPrefix("/api/mcp/servers/"): return (200, connectServers)
             case ("PUT", "/api/mcp/servers/github/read-only"):
                 return (200, #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":true}"#)
+            case ("PUT", "/api/mcp/servers/web-research/switch"):
+                if let data = sentBody(), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let on = json["on"] as? Bool {
+                    Self.webResearchOn = on
+                }
+                return (200, connectServers)
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
             case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
@@ -515,9 +523,12 @@
         }
 
         private var connectServers: String {
-            #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
+            let builtinState: String = Self.webResearchOn ? "ready" : "disabled"
+            let builtinTools: String = Self.webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+            return #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
                 + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
-                + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null}],"#
+                + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
+                + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
                 + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false},{"id":"google-search-console","added":false}]}"#
         }
 

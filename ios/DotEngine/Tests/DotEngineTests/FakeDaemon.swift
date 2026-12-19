@@ -573,6 +573,7 @@ final class FakeDaemon: @unchecked Sendable {
 
     private var heldAsks: [String] = []
     private var takenAnswers: [String: Data] = [:]
+    private var builtinWebResearchOn: Bool = true
 
     /// An ask the next `GET /api/phone/asks/next` gives, as the daemon writes it.
     func queueAsk(_ json: String) { lock.withLock { heldAsks.append(json) } }
@@ -600,7 +601,15 @@ final class FakeDaemon: @unchecked Sendable {
         func ok(_ json: String) -> Reply { Reply(status: 200, body: Data(json.utf8), stream: false, lost: false) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "pause"]) { return ok(Self.agentJSON(found[0], pausedAt: "1795750115.4")) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "resume"]) { return ok(Self.agentJSON(found[0], pausedAt: "null")) }
+        if method == "PUT", let found: [String] = Self.match(parts, ["api", "mcp", "servers", "*", "switch"]) {
+            let on: Bool = fields["on"]?.bool ?? true
+            lock.withLock { if found[0] == "web-research" { builtinWebResearchOn = on } }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
+        }
         switch (method, parts) {
+        case ("GET", ["api", "mcp", "servers"]):
+            let on: Bool = lock.withLock { builtinWebResearchOn }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
         case ("POST", ["api", "agents", "instructions"]):
             let name: String = fields["name"]?.string ?? ""
             return ok(
@@ -654,6 +663,12 @@ final class FakeDaemon: @unchecked Sendable {
         default:
             return nil
         }
+    }
+
+    private static func mcpServersJSON(webResearchOn: Bool) -> String {
+        let state: String = webResearchOn ? "ready" : "disabled"
+        let tools: String = webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+        return #"{"servers":[{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(state)","tools":\#(tools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null,"owner_client":false,"read_only":null}],"services":[]}"#
     }
 
     /// Web search's engines with `order` on, in that order, and the others of the two off (item 2210).
