@@ -108,10 +108,14 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
     public let sameChat: Bool?
     public let stopAfterFailures: Int?
     public let notify: String?
+    /// The check file each firing runs first, and the sources it reads first (item 3516); each left `nil` is left out,
+    /// so a schedule with neither sends neither. The daemon refuses the two together.
+    public let precheck: String?
+    public let watch: [String]?
 
     public init(
         name: String, goal: String, rhythm: ScheduleRhythm, zone: TimeZone, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, agentId: String?,
-        runChoices: ScheduleRunChoices = ScheduleRunChoices()
+        runChoices: ScheduleRunChoices = ScheduleRunChoices(), precheck: String? = nil, watch: [String]? = nil
     ) {
         self.name = name
         self.goal = goal
@@ -127,10 +131,12 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
         self.sameChat = runChoices.sameChat
         self.stopAfterFailures = runChoices.stopAfterFailures
         self.notify = runChoices.notify
+        self.precheck = precheck
+        self.watch = watch
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, goal, cron, at, mode, model, effort, approvals
+        case name, goal, cron, at, mode, model, effort, approvals, precheck, watch
         case goalMode = "goal_mode"
         case agentId = "agent_id"
         case historyRuns = "history_runs"

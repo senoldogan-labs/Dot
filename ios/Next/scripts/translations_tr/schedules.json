@@ -1,3 +1,6 @@
 {
+  "A script in Dot's “checks” folder that runs first, without a model. A last line of {\"wake\": true} starts the task; {\"wake\": false} skips it.": "Dot'un “checks” klasöründe önce, model olmadan çalışan bir betik. Son satırı {\"wake\": true} ise görev başlar, {\"wake\": false} ise atlanır.",
+  "Check file": "Denetim dosyası",
+  "Check first": "Önce denetle",
   "Use Mac setting": "Mac ayarını kullan"
 }

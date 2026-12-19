@@ -72,6 +72,45 @@ final class ScheduleCreateTests: XCTestCase {
         XCTAssertEqual(Set(one.keys), ["name", "goal", "cron", "mode", "notify"], "only the picked choice is sent")
     }
 
+    /// Item 3516: the check decodes from the record's options, a create carries the check or the watched sources it
+    /// was given and leaves both out when given neither, and an edit sends the check only when it changed, with an
+    /// explicit null to clear it.
+    func testTheCheckAndWatchedSourcesRideTheWire() throws {
+        let view: ScheduleView = try JSONDecoder().decode(ScheduleView.self, from: Data("""
+            {"record":{"id":"s","name":"Prices","cron":"0 9 * * *","goal":"Look","mode":"task","enabled":true,
+             "last_status":"","runs_failed_in_row":0,"options":{"precheck":"price-drop.sh","watch":["mail"]}},
+             "zone":"Europe/Helsinki","when":"daily","agent":null}
+            """.utf8))
+        XCTAssertEqual(view.record.options.precheck, "price-drop.sh")
+        XCTAssertEqual(view.record.options.watch, ["mail"])
+
+        func create(precheck: String?, watch: [String]?) throws -> [String: Any] {
+            try object(
+                ScheduleCreate(
+                    name: "Prices", goal: "Look", rhythm: .daily(hour: 9, minute: 0), zone: .gmt, mode: "task", model: nil, effort: nil,
+                    approvals: nil, goalMode: nil, agentId: nil, precheck: precheck, watch: watch))
+        }
+        let checked: [String: Any] = try create(precheck: "price-drop.sh", watch: nil)
+        XCTAssertEqual(checked["precheck"] as? String, "price-drop.sh")
+        XCTAssertNil(checked["watch"], "no watched sources picked sends none")
+        let watched: [String: Any] = try create(precheck: nil, watch: ["https://example.com/jobs", "mail"])
+        XCTAssertEqual(watched["watch"] as? [String], ["https://example.com/jobs", "mail"])
+        XCTAssertNil(watched["precheck"])
+        let plain: [String: Any] = try create(precheck: nil, watch: nil)
+        XCTAssertNil(plain["precheck"])
+        XCTAssertNil(plain["watch"])
+
+        func edit(precheck: String?) throws -> [String: Any] {
+            try object(
+                ScheduleEdit(
+                    name: "Prices", goal: "Look", cron: "0 9 * * *", at: nil, mode: "task", model: nil, effort: nil, approvals: nil,
+                    goalMode: nil, timezone: nil, watch: nil, precheck: precheck, originalPrecheck: view.record.options.precheck))
+        }
+        XCTAssertNil(try edit(precheck: "price-drop.sh")["precheck"], "an unchanged check is left out and the daemon keeps it")
+        XCTAssertEqual(try edit(precheck: "other.sh")["precheck"] as? String, "other.sh")
+        XCTAssertTrue(try edit(precheck: nil)["precheck"] is NSNull, "an explicit null clears the check")
+    }
+
     func testACommandScheduleDecodesWithItsCommandAndLastResult() throws {
         let json: String = """
             [{"record":{"id":"s1","name":"Games","cron":"0 9 * * *","run_at":null,"goal":"Run the command","mode":"task","enabled":true,

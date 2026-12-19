@@ -2116,6 +2116,17 @@
         }
       }
     },
+    "A script in Dot's “checks” folder that runs first, without a model. A last line of {\"wake\": true} starts the task; {\"wake\": false} skips it.": {
+      "comment": "Schedule: what the check file does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un “checks” klasöründe önce, model olmadan çalışan bir betik. Son satırı {\"wake\": true} ise görev başlar, {\"wake\": false} ise atlanır."
+          }
+        }
+      }
+    },
     "A second AI answers for you; you are asked only what it is unsure about": {
       "comment": "Approval mode auto, its hint",
       "localizations": {
@@ -4759,6 +4770,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden denetle"
+          }
+        }
+      }
+    },
+    "Check file": {
+      "comment": "Schedule: the check file's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denetim dosyası"
+          }
+        }
+      }
+    },
+    "Check first": {
+      "comment": "Schedule: the check file that runs before the task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce denetle"
           }
         }
       }
