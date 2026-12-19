@@ -94,10 +94,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   since edited only `scripts/complexity_baseline.tsv` or `scripts/function_size_baseline.json` (item 3254): two edits
   at the same place conflict and the merge refuses, and a bad combination of two clean ones shows on main at once.
 - New Turkish strings for the phone go in a per-feature JSON fragment under
-  `ios/Next/scripts/translations_tr/` (its README has the shape), not into `translations_tr.py`: that file
+  `ios/Next/scripts/translations_tr/` (its README has the shape), not into `ios/Next/scripts/translations_tr.py`: that file
   merges the fragments into its table in sorted order on import, a conflicting duplicate fails naming both
-  files, and the strings already in the table stay there (item 3462). `apply_translations.py` and
-  `check_strings.sh` read the merged table as before.
+  files, and the strings already in the table stay there (item 3462). `ios/Next/scripts/apply_translations.py` and
+  `ios/Next/scripts/check_strings.sh` read the merged table as before.
 - Tests prefer real calls to mocks; unit tests cover pure functions. A scripted or fixture pass proves the harness, not
   a model: only `live` runs and the model evaluations of [Measuring the agent](operations.md#measuring-the-agent) do.
 - A browser test makes what it needs, as the browser suite runs on several workers and a file runs alone on one; one that saves a note sets
