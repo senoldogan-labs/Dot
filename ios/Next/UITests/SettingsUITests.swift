@@ -426,6 +426,26 @@ final class SettingsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "switched back on")
     }
 
+    func testRoutineViewsOpenInsideScheduledTasks() {
+        let app: XCUIApplication = launch("settings-home")
+        let schedules: XCUIElement = app.buttons["Scheduled tasks"]
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
+        let views: [String] = ["Standing orders", "Next 7 days", "Unscheduled"]
+        for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
+        schedules.tap()
+        for title in views {
+            XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+            let row: XCUIElement = app.buttons[title]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            let bar: XCUIElement = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), title)
+            bar.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+    }
+
     func testAScheduleIsPausedWithItsSwitch() {
         let app: XCUIApplication = launch("settings-schedules")
         XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
