@@ -400,7 +400,8 @@ struct ChatScreen: View {
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { chrome(work) }
-            // No bar of its own colour over the chat: each header control sits in its own glass (item 3273).
+            // No bar of its own colour over the chat, scrolled or not (items 3273 and 3504): only the header
+            // icons sit in their own glass, and the mascot stands on the chat itself.
             .toolbarBackground(.hidden, for: .navigationBar)
             // The call screen covers the chat while Talk is on (item 2744); the chat stays open under it, so a task the
             // voice starts streams in as for a typed message and is there when the call ends.
@@ -615,6 +616,9 @@ struct ChatScreen: View {
         // one on iOS 27, so a test's swipe on "the first scroll view" moved the strip, not the chat.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.transcript")
+        // Scrolled or not, the top bar draws no background or material over the chat (item 3504): the system's
+        // scroll-edge effect at the top stays off, in light and dark alike.
+        .scrollEdgeEffectHidden(true, for: .top)
         .overlay {
             if items.isEmpty, chat?.freshness != .deleted {
                 LoadingState(message: String(localized: "Syncing…", comment: "Chat subtitle: the chat is being brought up to date"))

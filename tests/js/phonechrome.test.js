@@ -32,3 +32,21 @@ test("content cards do not draw decorative separator outlines", () => {
   }
   assert.match(source("Components/ShownChartCard"), /AxisGridLine\(\)/);
 });
+
+test("the chat header mascot stands on the chat, and the top bar draws no background (item 3504)", () => {
+  const head = source("Components/MascotView").split("struct MascotHead")[1].split("struct TypingBubble")[0];
+  assert.doesNotMatch(head, /interactiveGlass|glassEffect|\.background\(/);
+  assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
+  assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
+  const tokens = source("Design/Tokens");
+  const side = Number(tokens.match(/headerMascot: CGFloat = (\d+)/)[1]);
+  assert.ok(side > 40, "the header mascot is bigger than the 40 pt it was in its glass circle");
+  const chat = source("App/ChatScreen");
+  assert.match(chat, /\.toolbarBackground\(\.hidden, for: \.navigationBar\)/);
+  assert.match(chat, /\.scrollEdgeEffectHidden\(true, for: \.top\)/);
+  const header = source("App/BotChat");
+  assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);
+  assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)/);
+  assert.equal(header.match(/\.sharedBackgroundVisibility\(\.hidden\)/g).length, 2);
+  assert.match(header, /frame\(width: Metric\.hit, height: Metric\.hit\)\s*\n\s*\.interactiveGlass\(in: Circle\(\)\)/);
+});
