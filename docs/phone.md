@@ -421,6 +421,13 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    has none. The toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
    (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
 
+   **Icons** (item 3269): Dot Next carries the Lucide SVG outline set of the old Max app (ISC licence in
+   `ios/Next/Resources/LICENSE-lucide.txt`), kept in `ios/Next/Resources/Assets.xcassets` as template images.
+   `DotIcon` (`ios/Next/Design/DotIcon.swift`) names every icon by its imageset; each SVG carries a 2.25 pt stroke on
+   its 24 pt grid, so it reads bold beside semibold words and takes the ink of the control it sits in. Gallery ›
+   Symbols shows the whole set. The screens still draw SF Symbols; they move to the set in later items, and SF
+   Symbols stay only where the set has no match.
+
    **Its look** (items 2282 and 2283): by default one neutral graphite family taken from the web app's Graphite theme,
    in two looks that follow the system. Settings › Appearance › Theme offers the web's fifteen themes by the web's names
    in one sideways slider of cards (item 2325), the cards of Color scheme above it: a small phone in the theme, in the

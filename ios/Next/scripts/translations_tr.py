@@ -2936,6 +2936,9 @@ TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
 TR["Unknown"] = "Bilinmiyor"
 
+# Item 3269: the Lucide icon set heading in Gallery › Symbols.
+TR["Lucide"] = "Lucide"
+
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
 

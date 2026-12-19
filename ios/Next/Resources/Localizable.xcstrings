@@ -11591,6 +11591,17 @@
         }
       }
     },
+    "Lucide": {
+      "comment": "Component gallery (debug builds): the Lucide icon set heading",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lucide"
+          }
+        }
+      }
+    },
     "MM/YY": {
       "comment": "Vault form: the expiry's placeholder",
       "localizations": {
