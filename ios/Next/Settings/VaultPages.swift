@@ -423,7 +423,7 @@ private struct VaultLoginSheet: View {
         ) {
             GroupedSection(
                 header: nil,
-                footer: String(localized: "A site and the account you sign in with. Dot types it for you where you ask, only on that site.", comment: "Vault: what a login is")
+                footer: String(localized: "A site and the account you sign in with. Dot types it for you where you ask, on that site, a page under it, or where that site signs you in.", comment: "Vault: what a login is")
             ) {
                 VaultField(label: String(localized: "Website", comment: "Vault form: a login's site"), trailing: nil, problem: nil) {
                     TextField(String("example.com"), text: $website).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()

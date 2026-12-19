@@ -58,10 +58,11 @@ enum SettingsPage: Hashable, Sendable {
 /// open them, and Settings' list no longer has rows of its own for them. Devices now stands in Settings itself.
 let accessPages: Set<SettingsPage> = [.plugins, .memory, .rules, .vault, .browser]
 
-/// The stack a search result opens (pure): a page Access holds over Access, so Back leads where its row stands; any
-/// other page alone.
+/// Search opens the same stack as tapping the rows so Back returns to the containing page.
 func settingsTrail(_ page: SettingsPage) -> [SettingsPage] {
-    accessPages.contains(page) ? [.access, page] : [page]
+    if accessPages.contains(page) { return [.access, page] }
+    if ScheduleLink.links.contains(where: { $0.page == page }) { return [.schedules, page] }
+    return [page]
 }
 
 /// What a page read from the Mac: still on its way, there, or why not.

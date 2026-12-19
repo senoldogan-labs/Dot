@@ -12,6 +12,8 @@ let answersLogger: Logger = Logger(subsystem: "dev.dotagent.phone.next", categor
 struct AnswerBody: View {
     let markdown: String
     let writing: Bool
+    /// The chat this answer is in, so a file it names by its bare name opens where the chat's runs made it (item 3307).
+    var thread: String? = nil
     @State private var openedLink: OpenedLink?
     @State private var openedFile: OpenedFile?
 
@@ -30,7 +32,7 @@ struct AnswerBody: View {
                 }
             )
             .sheet(item: $openedLink) { link in SafariSheet(url: link.url).ignoresSafeArea() }
-            .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }) }
+            .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }, thread: thread) }
     }
 }
 

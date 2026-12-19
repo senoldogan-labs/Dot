@@ -35,9 +35,6 @@ class McpAnswer(FrozenModel):
     elicitations: tuple[ElicitationRecord, ...]
 
 
-RESOURCE_TOOL: str = "mcp_resource"
-
-
 class McpResource(FrozenModel):
     name: str
     uri: str

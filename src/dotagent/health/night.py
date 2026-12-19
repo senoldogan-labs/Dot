@@ -13,13 +13,13 @@ from dotagent.core.errors import NotFoundError, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import db_path, log_dir
 from dotagent.health.logread import LogFacts, read_log_facts
-from dotagent.health.report import TITLE, Health, HealthReport, compose
+from dotagent.health.report import TITLE, Health, HealthReport, HealthSummary, compose, summarize_health
 from dotagent.notify.owner import tell_owner
 from dotagent.proactive import NOTICE_SOURCE
 from dotagent.repair.look import LOG_NAME
 from dotagent.runtime import Runtime
 from dotagent.scheduler.timing import daily_due
-from dotagent.store.health import Skipping, WindowFacts, read_health, read_skipping
+from dotagent.store.health import SkippedSchedules, WindowFacts, read_health, read_skipping
 
 log = get_logger(__name__)
 
@@ -32,16 +32,26 @@ DIAGNOSTICS_ROUTE: str = "#/settings/diagnostics"
 WINDOW_S: float = 86_400.0
 
 
-def report_of(database: Path, log_file: Path, now: float, zone: ZoneInfo) -> HealthReport:
-    """The report of the 24 hours before ``now``, against the 24 hours before them, from the database at ``database``
-    (read-only) and the log at ``log_file``. Blocking."""
+def _windows(database: Path, log_file: Path, now: float) -> tuple[Health, Health, SkippedSchedules]:
     before: tuple[float, float] = (now - 2 * WINDOW_S, now - WINDOW_S)
     window: tuple[float, float] = (now - WINDOW_S, now)
     logs: tuple[LogFacts, ...] = read_log_facts(log_file, (before, window))
     earlier: WindowFacts = read_health(database, *before)
     current: WindowFacts = read_health(database, *window)
-    skipping: tuple[Skipping, ...] = read_skipping(database)
-    return compose(Health(store=current, log=logs[1]), Health(store=earlier, log=logs[0]), skipping, window, zone)
+    return Health(store=current, log=logs[1]), Health(store=earlier, log=logs[0]), read_skipping(database)
+
+
+def report_of(database: Path, log_file: Path, now: float, zone: ZoneInfo) -> HealthReport:
+    """The report of the 24 hours before ``now``, against the 24 hours before them, from the database at ``database``
+    (read-only) and the log at ``log_file``. Blocking."""
+    current, earlier, skipping = _windows(database, log_file, now)
+    return compose(current, earlier, skipping.examples, (now - WINDOW_S, now), zone)
+
+
+def summary_of(database: Path, log_file: Path, now: float) -> HealthSummary:
+    """Read the same rolling windows as :func:`report_of`, returning only totals and the read timestamp. Blocking."""
+    current, earlier, skipping = _windows(database, log_file, now)
+    return summarize_health(current, earlier, skipping.total, now)
 
 
 def report_due(report_time: str, last_at: float, now: float, zone: ZoneInfo) -> bool:

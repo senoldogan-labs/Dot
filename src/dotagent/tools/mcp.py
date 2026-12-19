@@ -25,7 +25,7 @@ from dotagent.mcp.elicitation import ElicitationRecord, elicitation_note
 from dotagent.mcp.hub import McpHub, tool_parameters
 from dotagent.mcp.masking import masked_error, masked_mcp_result, masked_mcp_text
 from dotagent.mcp.naming import PREFIX
-from dotagent.mcp.types import RESOURCE_TOOL, McpAnswer, McpTool
+from dotagent.mcp.types import McpAnswer, McpTool
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.tools.base import (
     ACTING_MODES,
@@ -38,7 +38,6 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp_held import DECLINED_SEND, REFUSED_SEND, kept_send
-from dotagent.tools.mcp_resource import build_resource_tool
 from dotagent.tools.mcp_result import FENCE_OVERHEAD_CHARS, SERVER_WORD_FIELDS, fence_mcp, render_call_result
 from dotagent.tools.registry import ToolRegistry
 from dotagent.tools.web import checked_address, search_flags
@@ -614,12 +613,12 @@ def _register(hub: McpHub, tool: McpTool) -> RegisteredTool:
 
 
 def build_mcp_tools(hub: McpHub) -> tuple[RegisteredTool, ...]:
-    return (*(_register(hub, tool) for tool in hub.tools), *build_resource_tool(hub))
+    return tuple(_register(hub, tool) for tool in hub.tools)
 
 
 def refresh_mcp_tools(registry: ToolRegistry, hub: McpHub) -> None:
     """Make the registry's MCP tools those of ``hub`` now, after a server joined or left it (item 279): the runs that
     start after are offered them, and a run keeps the tools it started with."""
-    for name in [name for name in registry.tools if name.startswith(PREFIX) or name == RESOURCE_TOOL]:
+    for name in [name for name in registry.tools if name.startswith(PREFIX)]:
         del registry.tools[name]
     registry.tools.update({tool.spec.name: tool for tool in build_mcp_tools(hub)})

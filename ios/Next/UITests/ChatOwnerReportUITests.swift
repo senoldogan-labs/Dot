@@ -26,6 +26,24 @@ extension ChatUITests {
         XCTAssertEqual(apart.label, "Start as a separate task")
     }
 
+    @MainActor
+    func testTheQueueOffersSteerOnlyWhileTheChatWorksOnline() {
+        for (scene, offersSteer) in [("n2-queue", true), ("n2-queue-idle", false), ("n2-queue-offline", false)] {
+            let app: XCUIApplication = launchScene(scene)
+            XCTAssertTrue(app.buttons.matching(identifier: "queue.row").firstMatch.waitForExistence(timeout: 10), scene)
+            XCTAssertTrue(app.buttons.matching(identifier: "queue.now").firstMatch.exists, scene)
+            let steer: XCUIElement = app.buttons.matching(identifier: "queue.steer").firstMatch
+            XCTAssertEqual(steer.exists, offersSteer, scene)
+            if offersSteer {
+                XCTAssertTrue(steer.isEnabled, scene)
+                steer.tap()
+                XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "queue.steer.failure").firstMatch.waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons.matching(identifier: "queue.row").firstMatch.exists, "the refusal keeps the message visible")
+            }
+            app.terminate()
+        }
+    }
+
     /// A swipe's Remove takes the message out at once, with no Undo that held the removal back (item 2134).
     @MainActor
     func testRemoveTakesAQueuedMessageOutAtOnce() {

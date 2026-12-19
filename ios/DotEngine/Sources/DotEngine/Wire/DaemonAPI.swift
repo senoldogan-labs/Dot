@@ -631,8 +631,8 @@ extension DaemonAPI {
         try await sendVoid("PATCH", "/api/threads/\(thread)", body: Self.json(HideBody(hidden: hidden)))
     }
 
-    public func markSeen(thread: String) async throws(DaemonRequestError) {
-        try await sendVoid("PATCH", "/api/threads/\(thread)", body: Self.json(SeenBody(seen: true)))
+    public func markSeen(thread: String, seen: Bool = true) async throws(DaemonRequestError) {
+        try await sendVoid("PATCH", "/api/threads/\(thread)", body: Self.json(SeenBody(seen: seen)))
     }
 
     public func delete(threads: [String]) async throws(DaemonRequestError) {
