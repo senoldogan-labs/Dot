@@ -2373,6 +2373,17 @@
         }
       }
     },
+    "Accessibility": {
+      "comment": "Mac grant: accessibility access",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erişilebilirlik"
+          }
+        }
+      }
+    },
     "Accounts": {
       "comment": "Composer picker header: the accounts signed in",
       "localizations": {
@@ -9404,6 +9415,17 @@
         }
       }
     },
+    "Granted": {
+      "comment": "Mac permission: the program has access",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verildi"
+          }
+        }
+      }
+    },
     "Graphite": {
       "comment": "Appearance › Theme: neutral greys with a white action, the default",
       "localizations": {
@@ -11614,6 +11636,28 @@
         }
       }
     },
+    "Mac permissions": {
+      "comment": "Health checks: desktop permissions reported by the paired Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac izinleri"
+          }
+        }
+      }
+    },
+    "Mac program": {
+      "comment": "Health checks: the program macOS holds responsible for Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’teki program"
+          }
+        }
+      }
+    },
     "Made an image.": {
       "comment": "Private notification: a task produced an image",
       "localizations": {
@@ -12144,6 +12188,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Asgari"
+          }
+        }
+      }
+    },
+    "Missing": {
+      "comment": "Mac permission: the program does not have access",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksik"
           }
         }
       }
@@ -13735,6 +13790,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz okunmadı"
+          }
+        }
+      }
+    },
+    "Not reported": {
+      "comment": "Mac permissions: this Mac did not report this field",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirilmedi"
           }
         }
       }
@@ -16189,6 +16255,17 @@
         }
       }
     },
+    "Posting input events": {
+      "comment": "Mac grant: sending keyboard and pointer input",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş olayları gönderme"
+          }
+        }
+      }
+    },
     "Posts": {
       "comment": "VoiceOver: a row of social post cards in the chat",
       "localizations": {
@@ -16817,6 +16894,17 @@
         }
       }
     },
+    "Read on this iPhone": {
+      "comment": "Mac permissions: time the phone received the Mac's answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone’da okunma zamanı"
+          }
+        }
+      }
+    },
     "Read only": {
       "comment": "Connect apps detail: GitHub's switch that leaves its read tools alone",
       "localizations": {
@@ -17055,6 +17143,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son kullanılanlar"
+          }
+        }
+      }
+    },
+    "Recheck": {
+      "comment": "Mac permissions: read the grants again without asking for access",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denetle"
           }
         }
       }
@@ -18298,6 +18397,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapsam eklendi: %@"
+          }
+        }
+      }
+    },
+    "Screen Recording": {
+      "comment": "Mac grant: reading screen contents",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekran Kaydı"
           }
         }
       }
@@ -23237,6 +23347,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aç"
+          }
+        }
+      }
+    },
+    "Turn on missing permissions in System Settings on your Mac.": {
+      "comment": "Mac permissions: changing grants stays on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksik izinleri Mac’inizde Sistem Ayarları’ndan açın."
           }
         }
       }
