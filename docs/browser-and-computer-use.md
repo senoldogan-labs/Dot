@@ -522,7 +522,8 @@ Both modes share what follows.
   site and username alone. It fills only on the login's own site: the host the login names, a host under it, or a
   sign-in host of the same domain by the Public Suffix List (item 2318: a login of `appstoreconnect.apple.com` fills on
   `idmsa.apple.com` and `account.apple.com`, where Apple signs in; two sites of GitHub Pages or Heroku are two domains,
-  since anyone may have a name there). A sign-in host is one label right before the domain (`idmsa.apple.com`, never a
+  since anyone may have a name there). A website that is itself a public suffix (`github.io`, `co.uk`) names no
+  site of its own, so a host under it never fills (item 3465). A sign-in host is one label right before the domain (`idmsa.apple.com`, never a
   name under another host), and that label is `idmsa`, `appleid`, `account`, `accounts`, `login`, `signin`, `sign-in`,
   `auth` or `sso`, names a platform keeps for itself: the list misses some domains that host anyone's pages (a blog of
   `wordpress.com`, a Zendesk tenant, a Google Site), and those never get a login saved for the provider's own site. A

@@ -148,6 +148,7 @@ GET /api/desktop-app
 GET /api/desktop/permissions
 GET /api/diagnostics/daily
 GET /api/diagnostics/disk
+GET /api/diagnostics/health
 GET /api/diagnostics/logs
 GET /api/diagnostics/logs/{name}
 GET /api/diagnostics/processes

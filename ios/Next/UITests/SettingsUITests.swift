@@ -140,6 +140,28 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(seen.contains { $0.hasPrefix("From other AI apps") }, "the rows were read: \(seen.sorted())")
     }
 
+    func testMacPermissionsRecheckReadsTheGrantAgain() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"]
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let rows = app.descendants(matching: .any)
+        let input = rows["system.grant.input_events"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.label, "Posting input events, Missing")
+        XCTAssertEqual(rows["system.grant.accessibility"].firstMatch.label, "Accessibility, Granted")
+        XCTAssertEqual(rows["system.grant.screen_recording"].firstMatch.label, "Screen Recording, Granted")
+
+        let recheck = app.buttons["system.grants.recheck"]
+        for _ in 0..<4 where !recheck.isHittable { app.swipeUp() }
+        XCTAssertTrue(recheck.isHittable)
+        recheck.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Posting input events, Granted"), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    }
+
     func testDevicesOpensStraightFromSettings() {
         let app: XCUIApplication = launch("settings-home")
         let devices: XCUIElement = app.buttons["settings.devices"]
@@ -154,7 +176,7 @@ final class SettingsUITests: XCTestCase {
 
     func testSystemShowsHealthChecksAndConfirmsARestart() {
         let app: XCUIApplication = launch("settings-system")
-        let checks: XCUIElement = app.buttons["Health checks"].firstMatch
+        let checks: XCUIElement = app.buttons["system.checks"].firstMatch
         XCTAssertTrue(checks.waitForExistence(timeout: 10))
         checks.tap()
         let chrome: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Google Chrome")).firstMatch
