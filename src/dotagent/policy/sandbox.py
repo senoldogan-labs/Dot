@@ -553,6 +553,17 @@ class SwitchedSandbox:
             return self._paths_open
         return self._built
 
+    def confines_as_far(self, session: tuple[str, ...], run: tuple[str, ...]) -> bool:
+        """Whether a terminal session started by the words ``session`` keeps its lines in at least as far as the
+        commands of a run that start with ``run`` do (item 3479): the same profile, or a run with no sandbox (yolo, or
+        the switch off), which may run anything itself; else the session's profile is no more open than the run's, the
+        full one over the one with its file rules left out. A session with no sandbox, or in a profile this switch did
+        not build, takes no line from a confined run."""
+        if session == run or run == UNSANDBOXED.commands:
+            return True
+        closed: dict[tuple[str, ...], int] = {self._paths_open.commands: 1, self._built.commands: 2}
+        return session in closed and run in closed and closed[session] >= closed[run]
+
     async def switch(self, on: bool) -> None:
         """Start the processes of the owner's runs outside yolo in the sandbox, or without it, from the next one on; a
         process or a terminal session already started keeps where it started, and the runs nobody started keep the

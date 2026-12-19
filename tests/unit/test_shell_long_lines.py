@@ -103,7 +103,8 @@ async def test_a_terminal_line_typed_over_several_calls_is_refused_when_it_is_su
         **vars(ctx.runtime),
         terminals=SimpleNamespace(get=lambda thread_id, session_id: session),
         sandbox=SimpleNamespace(
-            for_run=lambda approvals, unattended, *, free: SimpleNamespace(commands=("sandbox-exec", "-p", "full"))
+            for_run=lambda approvals, unattended, *, free: SimpleNamespace(commands=("sandbox-exec", "-p", "full")),
+            confines_as_far=lambda session, run: session == run,
         ),
     )
     with pytest.raises(PolicyDenied):

@@ -393,7 +393,7 @@ async def test_a_terminal_of_a_run_starts_in_the_sandbox_and_one_of_a_yolo_run_t
     match: re.Match[str] | None = re.match(r"\[session (t\d+): ", repl)
     assert match is not None, repl
     try:
-        with pytest.raises(ToolInputError, match="was opened in a different sandbox profile"):
+        with pytest.raises(ToolInputError, match="was opened in a sandbox profile more open than"):
             await runtime.registry.tools["terminal_send"].prepare({"session": match.group(1), "text": "1 + 1\n"}, ctx)
     finally:
         await _run(yolo, "terminal_close", {"session": match.group(1)})
@@ -426,7 +426,8 @@ async def test_the_login_shell_dot_reads_at_its_start_is_kept_out_of_dots_own_fi
 
 async def test_a_start_checks_its_sandbox_once(runtime: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 351: the login shell and the services of a start take the same sandbox, so ``sandbox-exec`` is tried once
-    a start; it was built and tried again for the services."""
+    a start for each profile, the full one and the one free mode starts in (item 3479); it was built and tried again
+    for the services."""
     checked: list[Sandbox] = []
     check: Callable[[Sandbox], Awaitable[None]] = dotagent.runtime.check_sandbox
 
@@ -437,6 +438,6 @@ async def test_a_start_checks_its_sandbox_once(runtime: Runtime, monkeypatch: py
     monkeypatch.setattr(dotagent.runtime, "check_sandbox", counted)
     started: Runtime = await build_runtime(runtime.config)
     try:
-        assert started.sandbox.on and len(checked) == 1, checked
+        assert started.sandbox.on and len(checked) == 2 and checked[0] != checked[1], checked
     finally:
         await close_runtime(started)

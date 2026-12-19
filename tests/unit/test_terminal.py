@@ -161,14 +161,15 @@ def _send_context(tmp_path: Path, session: _ProfileSession, *, free: bool, unatt
     return replace(ctx, unattended=unattended)
 
 
-async def test_a_session_takes_no_line_from_a_run_in_another_sandbox_profile(tmp_path: Path) -> None:
+async def test_a_session_takes_no_line_from_a_run_in_a_more_closed_sandbox_profile(tmp_path: Path) -> None:
     """Item 3479, the security review of its pull request: a session opened in free mode keeps the profile with
     its file rules left out, so a later run with free mode off, and a run nobody started, must not type into it
-    with the seal off; the same profile still takes a line, and a full-profile session takes none from free mode."""
+    with the seal off. The same profile still takes a line; and as the owner's freedom is a contract, a free-mode
+    run types into a full-profile session and a yolo run into any session, their own commands reaching as far."""
     send: RegisteredTool = {tool.spec.name: tool for tool in build_terminal_tools()}["terminal_send"]
     free_session: _ProfileSession = _ProfileSession(_PATHS_OPEN.commands, tmp_path)
     for free, unattended in ((False, False), (True, True), (False, True)):
-        with pytest.raises(ToolInputError, match="different sandbox profile"):
+        with pytest.raises(ToolInputError, match="more open than"):
             await send.prepare(
                 {"session": "t1", "text": "echo hi"},
                 _send_context(tmp_path, free_session, free=free, unattended=unattended),
@@ -179,8 +180,12 @@ async def test_a_session_takes_no_line_from_a_run_in_another_sandbox_profile(tmp
     )
     assert prepared.action.tool == "terminal_send"
     full_session: _ProfileSession = _ProfileSession(_FULL.commands, tmp_path)
-    with pytest.raises(ToolInputError, match="different sandbox profile"):
-        await send.prepare(
-            {"session": "t1", "text": "echo hi"},
-            _send_context(tmp_path, full_session, free=True, unattended=False),
-        )
+    taken = await send.prepare(
+        {"session": "t1", "text": "echo hi"},
+        _send_context(tmp_path, full_session, free=True, unattended=False),
+    )
+    assert taken.action.tool == "terminal_send"
+    for session in (free_session, full_session, _ProfileSession((), tmp_path)):
+        yolo: ToolContext = replace(_send_context(tmp_path, session, free=False, unattended=False), approvals="yolo")
+        typed = await send.prepare({"session": "t1", "text": "echo hi"}, yolo)
+        assert typed.action.tool == "terminal_send"

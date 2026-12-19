@@ -221,15 +221,15 @@ def _open_header(session_id: str, command: str, *, background: bool) -> str:
     return f"[session {session_id}: {command}]"
 
 
-def _require_session_sandbox(session: TerminalSession, *, confinement: tuple[str, ...]) -> None:
-    """Refuse typing into a session opened in another sandbox profile than this run's commands start in
-    (items 2016 and 3479): a session keeps the profile it started in, so one opened outside the sandbox, or
-    in free mode with the file rules left out, takes no line from a run whose own profile holds the seal, and
-    a session in the full profile takes none from a run in another. The profile applies from the next process
-    on; a shell already running keeps its own."""
-    if session.confinement != confinement:
+def _require_session_sandbox(session: TerminalSession, ctx: ToolContext) -> None:
+    """Refuse typing into a session that keeps its lines in less than this run's commands are kept (items 2016 and
+    3479, :meth:`dotagent.policy.sandbox.SwitchedSandbox.confines_as_far`): one opened outside the sandbox, or in
+    free mode with the file rules left out, takes no line from a run whose own profile holds the seal. A run with no
+    sandbox (yolo, or the switch off) types into any session, and a free-mode run into a full-profile one, as their
+    own commands reach as far. The profile applies from the next process on; a shell already running keeps its own."""
+    if not ctx.runtime.sandbox.confines_as_far(session.confinement, run_sandbox(ctx).commands):
         raise ToolInputError(
-            f"{session.id} was opened in a different sandbox profile than the one the commands of this run "
+            f"{session.id} was opened in a sandbox profile more open than the one the commands of this run "
             "start in, and a session keeps the profile it started in: open a terminal of this run with "
             "terminal_open.",
             {"session": session.id, "command": session.command},
@@ -266,9 +266,9 @@ def _classify_secret_send(
     # The owner's free mode is yolo here too (item 922).
     _validate_secret_send(session, lines, rest, allow_secret=ctx.approvals == "yolo" or ctx.runtime.approvals.free)
     # A line typed at a prompt that only looks like a password's still runs in that session: one opened in
-    # another sandbox profile than this run's commands start in takes none (the security reviews of items
+    # sandbox profile more open than this run's commands start in takes none (the security reviews of items
     # 2016 and 3479).
-    _require_session_sandbox(session, confinement=run_sandbox(ctx).commands)
+    _require_session_sandbox(session, ctx)
     # Flagged as a credential, so that the gate waives it with that reason in the step's record (item 443), as
     # the browser's secret fields are.
     return _action(
@@ -314,7 +314,7 @@ def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
     lines, rest = typed_lines(session.pending_line, args.text)
     if session.awaiting_secret:
         return _classify_secret_send(session, lines, rest, ctx)
-    _require_session_sandbox(session, confinement=run_sandbox(ctx).commands)
+    _require_session_sandbox(session, ctx)
     if not lines:
         preview: str = truncate_middle(rest if rest is not None else repr(args.text), _PREVIEW_CHARS)
         return _action("terminal_send", "shell", "low", f"Type into {session.id}: {preview}", session.command, ())
@@ -330,7 +330,7 @@ def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
 async def _run_send(args: SendArgs, ctx: ToolContext) -> ToolResult:
     session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
     # Judged again as it runs: free mode or the sandbox switch may have changed while the step waited.
-    _require_session_sandbox(session, confinement=run_sandbox(ctx).commands)
+    _require_session_sandbox(session, ctx)
     session.send(args.text)
     return mark_untrusted(ok(await _read(session, args.wait_s, ctx)))
 

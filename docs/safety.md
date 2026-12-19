@@ -1463,8 +1463,9 @@ checks hold for such a run, and neither asks you:
   registered a bundle it made can give it too. Settings › Rules switches it while the daemon runs (under Advanced, "Keep
   Dot's commands in a safe box", `PUT /api/shell/sandbox`): from the next command on, with no restart, and the config
   file keeps it. The profile applies from the next process on: a shell already running keeps the profile it started
-  in, and a terminal session takes a line only from a run whose own commands start in that same profile, so a session
-  opened in free mode takes none from a later run with free mode off or from a run nobody started (item 3479).
+  in, and a terminal session takes no line from a run whose own commands start in a more closed profile, so a session
+  opened in free mode takes none from a later run with free mode off or from a run nobody started (item 3479); a yolo
+  run, or one with the sandbox off, types into any session, and a free-mode run into a full-profile one.
   Switching it on where `sandbox-exec` does not start, or while a sealed file has another name outside the sealed
   places, is refused, and nothing changes.
 - **A run nobody started keeps the sandbox in every mode** (item 2016, `[shell] sandbox_unattended`, on by default):
