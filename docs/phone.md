@@ -1650,11 +1650,14 @@ web uses:
 - **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=` read as long as the viewer is open, in the format of
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `hd` is the page's (1920 pixels on the longest
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
-  frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic quality
+  frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row
   came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal (no
-  Screen Recording on the Mac) is said in the daemon's words with Try again.
+  Screen Recording on the Mac) is said in the daemon's words with Try again. The status is said once: in the header
+  while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
+  "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture's
+  VoiceOver hint names the zoom only while watching and says "You control this page." while the page is held.
 - **Following a run** (a chat): a mini player floats at the top of the chat after a frame arrives from the run's
   browser (`GET /api/runs/{id}/screencast`) or from the Mac's screen during a desktop call. It closes when the task
   ends, the browser loses its page, the desktop call ends, the run waits for you or is queued, or five seconds pass
