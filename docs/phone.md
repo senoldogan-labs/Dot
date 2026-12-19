@@ -144,7 +144,9 @@ In **Health checks**, confirm **Run full check** to include the Mac’s browser 
 With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
 counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
 If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
-the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
+the version replaced by a revert to the Mac's Trash. Below them, the gallery's plugins that are not installed each have
+Install, which asks first, naming what the plugin adds and its repository @ short commit (item 3449). Remove, Revert and
+Install ask first.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
@@ -1559,7 +1561,7 @@ again every 30 seconds while it is on screen and when it is pulled down.
   list.
 - **Plugins** (item 2062): the plugins the scout proposes (`GET /api/plugin-scout`), each with what it
   does, why it fits, what it needs, its publisher and its review's risk; Install (asking first when its review rates it
-  medium or high risk) and Skip (`POST /api/plugin-scout/{id}/install|skip?kind=`). Settings › Access › Plugins lists installed plugins and offers Revert or Remove.
+  medium or high risk) and Skip (`POST /api/plugin-scout/{id}/install|skip?kind=`). Settings › Access › Plugins lists installed plugins and offers Revert or Remove, and installs a gallery plugin that is not installed (item 3449).
 - **Needs you, Working, Later today, Earlier today**: the sections of `GET /api/activity`; a row of a run
   opens its chat (a delegated run the chat at the top of its chain), where an ask is answered with its whole card.
   A notification's tap, a `dotnext://run/<run id>` link and a row of Activity open a run through one resolver (item 2845):
