@@ -38,6 +38,8 @@ struct ConnectAppsSheet: View {
     /// The services whose step the owner started here and finishes on the Mac.
     @State private var finishing: Set<String> = []
     @State private var stepProblem: SettingsFailure?
+    @State private var switchingBuiltin: Bool = false
+    @State private var builtinProblem: SettingsFailure?
     @State private var showsAddByAddressHelp: Bool = false
     @FocusState private var searching: Bool
 
@@ -119,11 +121,14 @@ struct ConnectAppsSheet: View {
     }
 
     private var macPlace: String { String(localized: "Settings › Connect apps", comment: "Where on the Mac: the Connect apps page") }
+    private var builtinHeader: String { String(localized: "Built in", comment: "Connect apps: section header for capabilities included with Dot") }
+    private var builtinTitle: String { String(localized: "Web research", comment: "Connect apps: switch for the built-in web research connection") }
 
     private func list(_ apps: [ConnectApp], servers: [McpServerView]) -> some View {
         let words: String = query.trimmingCharacters(in: .whitespaces)
         let skills: [PaletteSkill] = filterSkills(model.palette?.skills ?? [], query: words)
         let found: [GalleryPlugin] = filterPlugins(plugins, query: words)
+        let builtin: BuiltinServerSwitch? = builtinWebResearchSwitch(servers)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                 Button { showsAddByAddressHelp = true } label: {
@@ -144,7 +149,12 @@ struct ConnectAppsSheet: View {
                     PhoneAppAccess().padding(.horizontal, Space.gutter)
                 }
                 if !words.isEmpty || onlyConnected || (section != nil && section != phoneAppsSection) {
-                    filtered(filterConnectApps(apps, section: section, onlyConnected: onlyConnected, query: words), skills: skills, plugins: found, words: words)
+                    let filteredBuiltin: BuiltinServerSwitch? =
+                        matchesBuiltinWebResearch(builtin, section: section, onlyConnected: onlyConnected, query: words, extraWords: [builtinHeader, builtinTitle])
+                        ? builtin : nil
+                    filtered(
+                        filterConnectApps(apps, section: section, onlyConnected: onlyConnected, query: words),
+                        skills: skills, plugins: found, builtin: filteredBuiltin, words: words)
                 } else if section != phoneAppsSection {
                     NavigationLink(value: SettingsPage.plugins) {
                         ListRow(systemImage: "puzzlepiece", title: String(localized: "Manage plugins", comment: "Connect apps: opens plugin management"),
@@ -153,7 +163,7 @@ struct ConnectAppsSheet: View {
                     .buttonStyle(RowPressStyle())
                     .accessibilityIdentifier("connect.managePlugins")
                     .padding(.horizontal, Space.gutter)
-                    whole(apps)
+                    whole(apps, builtin: builtin)
                     mcpCatalogues(servers)
                 }
             }
@@ -163,6 +173,37 @@ struct ConnectAppsSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
         .safeAreaInset(edge: .bottom) { searchCapsule }
+    }
+
+    @ViewBuilder private func builtinSection(_ builtin: BuiltinServerSwitch) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if let builtinProblem {
+                FailureBanner(failure: builtinProblem, macPlace: macPlace, retry: nil)
+            }
+            GroupedSection(
+                header: builtinHeader,
+                footer: String(
+                    localized: "Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search.",
+                    comment: "Connect apps: what turning off built-in web research does"
+                )
+            ) {
+                ToggleRow(
+                    systemImage: "globe",
+                    title: builtinTitle,
+                    description: builtin.error ?? String(
+                        localized: "Comes with Dot: searches the web, reads pages and maps sites.",
+                        comment: "Connect apps: what built-in web research does"
+                    ),
+                    isOn: Binding(
+                        get: { builtin.isOn },
+                        set: { on in Task { await switchBuiltin(builtin, on) } })
+                )
+                .disabled(switchingBuiltin || builtin.isBusy)
+                .accessibilityIdentifier("connect.webResearch")
+            }
+        }
+        .padding(.horizontal, Space.gutter)
+        .padding(.vertical, Space.xs)
     }
 
     @ViewBuilder private func mcpCatalogues(_ servers: [McpServerView]) -> some View {
@@ -188,10 +229,10 @@ struct ConnectAppsSheet: View {
         }
     }
 
-    /// No chip, no search: Featured, then every section of the catalogue but Featured's.
-    @ViewBuilder private func whole(_ apps: [ConnectApp]) -> some View {
+    /// No chip, no search: Featured, Dot's built-in web research switch, then every section of the catalogue but Featured's.
+    @ViewBuilder private func whole(_ apps: [ConnectApp], builtin: BuiltinServerSwitch?) -> some View {
         let featured: [ConnectApp] = Array(apps.filter { $0.section == featuredSection }.prefix(featuredLimit))
-        if apps.isEmpty {
+        if apps.isEmpty && builtin == nil {
             EmptyState(
                 title: String(localized: "No apps listed", comment: "Connect apps: the Mac lists no service"),
                 systemImage: "square.grid.2x2",
@@ -203,13 +244,16 @@ struct ConnectAppsSheet: View {
         if !featured.isEmpty {
             group(featuredSection, apps: featured)
         }
+        if let builtin {
+            builtinSection(builtin)
+        }
         ForEach(connectSections(apps).filter { $0 != featuredSection }, id: \.self) { one in
             group(one, apps: apps.filter { $0.section == one })
         }
     }
 
-    @ViewBuilder private func filtered(_ apps: [ConnectApp], skills: [PaletteSkill], plugins: [GalleryPlugin], words: String) -> some View {
-        if apps.isEmpty && skills.isEmpty && plugins.isEmpty {
+    @ViewBuilder private func filtered(_ apps: [ConnectApp], skills: [PaletteSkill], plugins: [GalleryPlugin], builtin: BuiltinServerSwitch?, words: String) -> some View {
+        if apps.isEmpty && skills.isEmpty && plugins.isEmpty && builtin == nil {
             if words.isEmpty && onlyConnected {
                 EmptyState(
                     title: String(localized: "Nothing connected yet", comment: "Connect apps: no service is connected"),
@@ -241,6 +285,9 @@ struct ConnectAppsSheet: View {
                         : String(localized: "Apps", comment: "Connect apps: the header of the apps a search or a filter found"),
                     opens: nil)
                 ForEach(apps) { app in row(app) }
+            }
+            if let builtin {
+                builtinSection(builtin)
             }
             if !skills.isEmpty {
                 header(String(localized: "Skills", comment: "Composer picker header: the skills a run can use"), opens: nil)
@@ -412,7 +459,7 @@ struct ConnectAppsSheet: View {
     }
 
     private func directory(_ sources: ConnectSources) -> [ConnectApp] {
-        let custom = sources.servers.servers.filter { $0.service == nil }.map { server in
+        let custom = sources.servers.servers.filter { $0.service == nil && $0.origin != "builtin" }.map { server in
             let action: ConnectAction = switch server.state {
             case "ready": .connected
             case "trying", "signing_in": .waiting
@@ -575,12 +622,33 @@ struct ConnectAppsSheet: View {
         }
     }
 
+    /// Switches Dot's built-in server on or off (`PUT /api/mcp/servers/{name}/switch`, items 583 and 3397).
+    private func switchBuiltin(_ builtin: BuiltinServerSwitch, _ on: Bool) async {
+        switchingBuiltin = true
+        builtinProblem = nil
+        defer { switchingBuiltin = false }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.setMcpServerSwitch(builtin.server, on: on) }) {
+        case .success(let updated):
+            if let loaded = sources.value {
+                sources = .loaded(ConnectSources(
+                    plugins: loaded.plugins, connections: loaded.connections, servers: updated,
+                    vault: loaded.vault, providers: loaded.providers))
+            } else {
+                await load()
+            }
+        case .failure(let box):
+            builtinProblem = box.failure
+            await load()
+        }
+    }
+
     /// Whether a service waits on the Mac, so the sheet reads again by itself: the daemon says it waits (macOS asks,
     /// Dot tries a server or waits for its sign-in), or the owner started its step here and it is not connected yet,
     /// so that "Finish on your Mac" turns into Connected without a pull to refresh. The web asks again then too.
     private var waitsOnTheMac: Bool {
         guard let loaded = sources.value else { return false }
-        return !signingIn.isEmpty || directory(loaded).contains { $0.action == .waiting || (finishing.contains($0.id) && !$0.isConnected) }
+        let builtinWaiting: Bool = builtinWebResearchSwitch(loaded.servers.servers)?.isBusy == true
+        return !signingIn.isEmpty || builtinWaiting || directory(loaded).contains { $0.action == .waiting || (finishing.contains($0.id) && !$0.isConnected) }
     }
 
     /// Reads again every five seconds while a service waits on the Mac; the task ends with the sheet.
@@ -630,8 +698,6 @@ func sectionTitle(_ id: String) -> String {
 
 // The services listed as unproven in docs/maturity.md, also marked in the web's experimental.js.
 private let experimentalConnectors: Set<String> = [
-    "google-ads", "google-analytics", "google-search-console",
-    "canva", "higgsfield", "datadog", "plaid",
 ]
 
 /// One service: its logo, name and one line, and its pill.

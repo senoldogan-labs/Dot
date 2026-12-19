@@ -292,6 +292,7 @@ async def _open_rules(page: Page, address: str) -> None:
     await page.locator("main .set-section-title").first.wait_for(state="attached", timeout=_SECTION_READY_MS)
 
 
+@pytest.mark.browser
 async def test_free_mode_is_switched_on_the_rules_page_and_kept(login_env: dict[str, str], tmp_path: Path) -> None:
     """Item 922: the owner's one switch for every chat. The API says it is off, the Rules page shows it first and moves
     it, wide and on a phone, the gates of the runs read it at once, and the config file keeps ``[policy] free``."""
@@ -326,6 +327,7 @@ async def test_free_mode_is_switched_on_the_rules_page_and_kept(login_env: dict[
                 await browser.close()
 
 
+@pytest.mark.browser
 async def test_a_phone_switches_free_mode_on_after_the_dialog_and_off_with_one_tap(
     login_env: dict[str, str], tmp_path: Path
 ) -> None:

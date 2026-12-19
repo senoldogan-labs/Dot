@@ -102,19 +102,6 @@ TR: dict[str, str] = {
     "Save this page": "Bu sayfayı kaydet",
     "The page was not saved": "Sayfa kaydedilmedi",
     "The page was not removed": "Sayfa kaldırılamadı",
-    # Item 2875: Settings › Next 7 days, the coming week's runs of the schedules (the web's agenda, item 2859).
-    "Next 7 days": "Önümüzdeki 7 gün",
-    "No run in the next 7 days": "Önümüzdeki 7 günde çalışma yok",
-    "No schedule is switched on to run in the next 7 days.": "Önümüzdeki 7 günde çalışacak açık bir zamanlama yok.",
-    "May not start: watched sources": "Başlamayabilir: izlenen kaynaklar",
-    "May not start: your check": "Başlamayabilir: denetiminiz",
-    "May not start: Mac asleep": "Başlamayabilir: Mac uykuda",
-    "as %@": "%@ olarak",
-    "Scheduled": "Zamanlandı",
-    "Overlaps %@": "%@ ile çakışıyor",
-    "More runs of %@ are not listed: it fires very often.": "%@ için daha fazla çalışma listelenmedi: çok sık çalışıyor.",
-    "Dot keeps the Mac awake around its work, but a Mac that is already asleep, or has its lid closed, stays asleep: a run due then starts late when it wakes, within %@, or not at all.": "Dot, işi sırasında Mac'i uyanık tutar ama zaten uykudaki ya da kapağı kapalı bir Mac uykuda kalır: o sırada gelen çalışma Mac uyanınca %@ içinde geç başlar ya da hiç başlamaz.",
-    "Dot is set not to keep the Mac awake. A run due while it sleeps starts late when it wakes, within %@, or not at all.": "Dot'un Mac'i uyanık tutmaması ayarlı. Mac uykudayken gelen çalışma, uyanınca %@ içinde geç başlar ya da hiç başlamaz.",
     # Item 2865: Try on a skill in Connect apps' search, the example as a draft in the new chat.
     "Try": "Dene",
     "Try %@": "%@ becerisini dene",
@@ -130,29 +117,6 @@ TR: dict[str, str] = {
     "%@ in all": "toplam %@",
     "Not read yet": "Henüz okunmadı",
     "The Mac's load could not be read.": "Mac'in yükü okunamadı.",
-    # Item 2848: Settings › Standing orders, the web's list of what Dot does later or when something happens.
-    "Standing orders": "Kalıcı talimatlar",
-    "No standing orders": "Kalıcı talimat yok",
-    "Nothing is set up to run later or when something happens.": "Sonra ya da bir şey olduğunda çalışacak hiçbir şey kurulmamış.",
-    "What Dot does later or when something happens. Pause one here.": "Dot'un sonra ya da bir şey olduğunda yaptıkları. Burada duraklatabilirsiniz.",
-    "A watcher is changed on your Mac: Settings › Scheduled tasks.": "İzleyici Mac'inizde değiştirilir: Ayarlar › Zamanlanmış görevler.",
-    "Schedule": "Zamanlama",
-    "Watcher": "İzleyici",
-    "Hook": "Kanca",
-    "On a time": "Zamanı gelince",
-    "When mail comes": "Posta gelince",
-    "Before an event": "Etkinlikten önce",
-    "On GitHub news": "GitHub'da haber olunca",
-    "When your check says so": "Denetiminiz isteyince",
-    "When a service calls": "Bir hizmet çağırınca",
-    "When a page changes": "Bir sayfa değişince",
-    "Tells you": "Size bildirir",
-    "Starts a task as %@": "%@ olarak bir iş başlatır",
-    "When called": "Çağrıldığında",
-    "Fired %@": "%@ çalıştı",
-    "Has not fired yet": "Henüz çalışmadı",
-    "Resume %@": "%@ öğesini sürdür",
-    "Pause %@": "%@ öğesini duraklat",
     # Item 2851: Settings › Unscheduled, what Dot keeps for the owner that no time or event starts, and who wrote it.
     "Unscheduled": "Zamanlanmamış",
     "Nothing unscheduled": "Zamanlanmamış bir şey yok",
@@ -465,7 +429,7 @@ TR: dict[str, str] = {
     "One fact, like: I work from Oulu": "Tek bir bilgi, örneğin: Oulu'dan çalışıyorum",
     "Up to 300 characters.": "En fazla 300 karakter.",
     "notes remember proposals pin trash restore forget about me": "notlar hatırla öneriler sabitle çöp geri yükle unut hakkımda",
-    "From other AI apps": "Diğer yapay zekâ uygulamalarından",
+    "Add to Dot": "Dot'a ekle",
     "skills other ai apps import": "beceriler diğer yapay zekâ uygulamaları içe aktar",
     "No other AI app on your Mac has a skill Dot does not.": "Mac'indeki başka hiçbir yapay zekâ uygulamasının Dot'ta olmayan bir becerisi yok.",
     "An added skill is copied into Dot's skills and offered to its tasks from their next look.": "Eklenen beceri Dot'un becerilerine kopyalanır ve görevlerine bir sonraki bakışlarından itibaren sunulur.",
@@ -974,6 +938,8 @@ TR: dict[str, str] = {
     "Invoices and the books": "Faturalar ve defterler",
     "Lesson 2 of 5: proposals go down, sizes come up.": "Ders 2/5: öneriler aşağı iner, boyutlar yukarı çıkar.",
     "Light": "Açık",
+    "Link copied": "Bağlantı kopyalandı",
+    "This link is for another Mac, not the one this phone is paired with.": "Bu bağlantı, bu telefonun eşlendiği Mac'e değil, başka bir Mac'e ait.",
     "List rows": "Liste satırları",
     "List rows · regular": "Liste satırları · normal",
     "Loading": "Yükleniyor",
@@ -1106,6 +1072,7 @@ TR: dict[str, str] = {
     "Context, effort and providers": "Bağlam, çaba ve sağlayıcılar",
     "Copy diagnostics": "Tanıyı kopyala",
     "Copy instructions": "Talimatı kopyala",
+    "Copy link": "Bağlantıyı kopyala",
     "Diagnose": "Tanıla",
     "Diagnostics": "Tanılama",
     "Diagnostics copied": "Tanı kopyalandı",
@@ -1409,7 +1376,16 @@ TR: dict[str, str] = {
     "Maintenance": "Bakım",
     "Measured with Dot": "Dot ile ölçüldü",
     "More settings are on your Mac.": "Diğer ayarlar Mac'inde.",
-    "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.": "Yeni modeller bir model listesi açılınca görünür: Dot o an her yapay zekâ hizmetine sorar. Dot bir yapay zekâ programını kendi başına asla güncellemez; Claude Code kendini günceller.",
+    # Item 3394: Maintenance update and pin freshness, pending restart, and Mac-only install boundary.
+    "%lld of %lld newer": "%2$lld paketten %1$lld tanesi yeni",
+    "Checked %@": "%@ denetlendi",
+    "Newer waiting: %@": "Yeni sürüm bekliyor: %@",
+    "Not checked yet": "Henüz denetlenmedi",
+    "Pinned packages": "Sabitlenen paketler",
+    "Program updater": "Program güncelleyici",
+    "Restart waiting until Dot is idle": "Dot boşa çıkana kadar yeniden başlatma bekliyor",
+    "Up to date": "Güncel",
+    "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.": "Güncellemeler bu iPhone'dan değil, Mac'inde kurulur; sabitlenen paketler yalnızca Dot güncellemesiyle değişir.",
     "Not installed": "Kurulu değil",
     "Not measured": "Ölçülmedi",
     "Older than measured": "Ölçülenden eski",
@@ -2916,6 +2892,21 @@ TR.update({
 })
 
 
+# Item 3414: the read-only backup inventory.
+TR.update(
+    {
+        "Backups": "Yedekler",
+        "Last successful backup": "Son başarılı yedekleme",
+        "No confirmed time": "Doğrulanmış bir zaman yok",
+        "No backups yet": "Henüz yedek yok",
+        "The backup folder could not be read.": "Yedek klasörü okunamadı.",
+        "Copies kept": "Saklanan kopyalar",
+        "Newest copies": "En yeni kopyalar",
+        "Restore on your Mac": "Mac’inizde geri yükleme",
+        "backup copies restore recovery": "yedek kopyalar geri yükleme kurtarma",
+    }
+)
+
 # Item 2996: the Memory document.
 TR.update(
     {
@@ -2941,6 +2932,14 @@ TR["Can use Dot when connected. Only the Mac manages paired phones."] = "Bağlı
 
 TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
+
+TR["Run full check"] = "Kapsamlı denetimi çalıştır"
+TR["Checking your Mac…"] = "Mac’iniz denetleniyor…"
+TR["A full check was already running."] = "Kapsamlı bir denetim zaten çalışıyordu."
+TR["The request was not confirmed. No second check was started."] = "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
+TR["Last completed check: %@"] = "Son tamamlanan denetim: %@"
+TR["No full check since Dot started."] = "Dot başladığından beri kapsamlı denetim yapılmadı."
+TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
 
 TR["Unknown"] = "Bilinmiyor"
 
@@ -2972,6 +2971,45 @@ TR.update(
     }
 )
 
+# Item 3398: memory embeddings switch on the phone.
+TR["Memory embeddings"] = "Bellek gömmeleri"
+TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
+TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
+TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
+# Item 3415: the problems page and manual check results.
+TR.update(
+    {
+        "Problems": "Sorunlar",
+        "Look now": "Şimdi denetle",
+        "No problems recorded": "Kayıtlı sorun yok",
+        "Settled problems": "Sonuçlanan sorunlar",
+        "Occurrences: %@ · First seen: %@ · Last seen: %@": "Görülme sayısı: %1$@ · İlk görülme: %2$@ · Son görülme: %3$@",
+        "Evidence": "Kanıtlar",
+        "Dot can’t check its record because its scheduler isn’t running.": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor.",
+        "Release the emergency stop before checking for problems.": "Sorunları denetlemeden önce acil durdurmayı kaldırın.",
+        "Dot couldn’t check its record. See Diagnostics for details.": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın.",
+    }
+)
+
+# Item 3423: deferred restart on the phone.
+TR.update(
+    {
+        "Restart when idle": "İşler bitince yeniden başlat",
+        "Restart when idle?": "İşler bitince yeniden başlatılsın mı?",
+        "Dot will restart when its tasks and background work finish.": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak.",
+        "A restart is waiting for Dot to be idle.": "Dot, işleri bitince yeniden başlatılmak üzere sırada.",
+        "Set up Dot to start automatically on your Mac first.": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın.",
+        "Dot could not verify it can restart automatically. It was not stopped.": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı.",
+        "A restart was already waiting for Dot to be idle.": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var.",
+        "Dot did not confirm the restart request.": "Dot, yeniden başlatma isteğini doğrulamadı.",
+    }
+)
+
+# Item 3397: built-in web research switch in Connect apps.
+TR["Built in"] = "Yerleşik"
+TR["Web research"] = "Web araştırması"
+TR["Comes with Dot: searches the web, reads pages and maps sites."] = "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
+TR["Turning this off stops built-in web research now, removes its page-reading and site-crawling actions from new tasks, and skips it in web search."] = "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
 # Item 3138: shake to report a problem, with pictures of the screen.
 TR.update(
     {
@@ -3012,3 +3050,55 @@ TR.update({
     "Never switch off": "Asla kapatma",
     "%lld failures in a row": "Üst üste %lld başarısızlık",
 })
+
+
+# Item 3462: new Turkish strings go in per-feature JSON fragments under translations_tr/, so phone pull
+# requests stop colliding in this file. The table above stays as it is; a fragment is one JSON object of
+# English source string to Turkish, named for its feature (chat.json, settings.json). Fragments merge
+# into TR in sorted file order. The same key with the same Turkish in two fragments is fine; the same
+# key with different Turkish fails the import, naming both files, so the clash is settled by a person
+# instead of by merge order. A fragment key that disagrees with the table above fails the same way.
+def load_translation_fragments(directory: object) -> dict[str, str]:
+    """The merged per-feature fragments in ``directory``, in sorted file order; empty when it is absent."""
+    import json
+    from pathlib import Path
+
+    folder = Path(str(directory))
+    if not folder.is_dir():
+        return {}
+    merged: dict[str, str] = {}
+    owner: dict[str, str] = {}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path.name}: not a JSON object of English to Turkish ({error})") from error
+        if not isinstance(entries, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in entries.items()
+        ):
+            raise ValueError(f"{path.name}: not a JSON object of English to Turkish")
+        for key, value in entries.items():
+            if key in merged and merged[key] != value:
+                raise ValueError(
+                    f"conflicting Turkish for {key!r}: {owner[key]} and {path.name} disagree; "
+                    "keep one translation in one fragment"
+                )
+            merged.setdefault(key, value)
+            owner.setdefault(key, path.name)
+    return merged
+
+
+def _merge_translation_fragments() -> None:
+    from pathlib import Path
+
+    fragments = load_translation_fragments(Path(__file__).resolve().parent / "translations_tr")
+    for key, value in fragments.items():
+        if key in TR and TR[key] != value:
+            raise ValueError(
+                f"conflicting Turkish for {key!r}: translations_tr.py and a translations_tr/ fragment disagree; "
+                "keep one translation in one place"
+            )
+    TR.update(fragments)
+
+
+_merge_translation_fragments()

@@ -51,12 +51,14 @@ final class FakeDaemon: @unchecked Sendable {
     /// The failures a test asked for, each with the requests it answers (by method and path), in order.
     private var failures: [(matches: @Sendable (String, String) -> Bool, status: Int, body: String)] = []
     private var lostAnswers: Int = 0
+    private var deferredRestartWaiting = false
     /// The router's verdict on the next steers (item 2441): `true` starts each as a task of its own, `false` keeps it here.
     private var steersStartApart: Bool = false
     /// The router's verdict on the next plain messages (item 2012): `true` starts each as a task of its own, a lane, as
     /// `/new` or the fast model's `0` does; `false` (the start) keeps them in the chat they were sent to.
     private var messagesStartApart: Bool = false
     private(set) var acceptedTexts: [String] = []
+    private var doctorRan = false
     private var uploads: Int = 0
     private var decided: [String: String] = [:]
     private var voiceBytes: [String: Int] = [:]
@@ -438,6 +440,21 @@ final class FakeDaemon: @unchecked Sendable {
             let proof: String = expectedProof(key: provedKey, nonce: query["nonce"] ?? "")
             return Reply(status: 200, body: Data("{\"proof\":\"\(proof)\"}".utf8), stream: false, lost: false)
         }
+        if path == "/api/doctor/full", method == "GET" || method == "POST" {
+            return lock.withLock {
+                if method == "POST" {
+                    doctorRan = true
+                    if lostAnswers > 0 {
+                        lostAnswers -= 1
+                        return Reply(status: 0, body: Data(), stream: false, lost: true)
+                    }
+                }
+                let json = doctorRan
+                    ? #"{"state":"done","ran_at":22,"started_at":20,"checks":[{"name":"Browser","ok":true,"required":true,"detail":"A fresh browser started."}],"problem":null}"#
+                    : #"{"state":"never","ran_at":null,"started_at":null,"checks":[],"problem":null}"#
+                return Reply(status: 200, body: Data(json.utf8), stream: false, lost: false)
+            }
+        }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "status"]) {
             _ = found
             return Reply(status: 200, body: Self.json(DaemonStatus(version: version, storeId: store)), stream: false, lost: false)
@@ -573,6 +590,7 @@ final class FakeDaemon: @unchecked Sendable {
 
     private var heldAsks: [String] = []
     private var takenAnswers: [String: Data] = [:]
+    private var builtinWebResearchOn: Bool = true
 
     /// An ask the next `GET /api/phone/asks/next` gives, as the daemon writes it.
     func queueAsk(_ json: String) { lock.withLock { heldAsks.append(json) } }
@@ -600,11 +618,21 @@ final class FakeDaemon: @unchecked Sendable {
         func ok(_ json: String) -> Reply { Reply(status: 200, body: Data(json.utf8), stream: false, lost: false) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "pause"]) { return ok(Self.agentJSON(found[0], pausedAt: "1795750115.4")) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "resume"]) { return ok(Self.agentJSON(found[0], pausedAt: "null")) }
+        if method == "PUT", let found: [String] = Self.match(parts, ["api", "mcp", "servers", "*", "switch"]) {
+            let on: Bool = fields["on"]?.bool ?? true
+            lock.withLock { if found[0] == "web-research" { builtinWebResearchOn = on } }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
+        }
         switch (method, parts) {
+        case ("GET", ["api", "mcp", "servers"]):
+            let on: Bool = lock.withLock { builtinWebResearchOn }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
         case ("POST", ["api", "agents", "instructions"]):
             let name: String = fields["name"]?.string ?? ""
             return ok(
                 #"{"instructions":"Role\nYou are \#(name).","model":"m:writer","prompt_version":1,"problems":[],"calls":1,"input_tokens":900,"output_tokens":400}"#)
+        case ("GET", ["api", "system", "backups"]):
+            return ok(#"{"state":"none","last_made_at":null,"kept":0,"copies":[],"recovery":"Restore on the Mac.","problem":null}"#)
         case ("GET", ["api", "shell", "sandbox"]):
             return ok(#"{"sandbox":false}"#)
         case ("PUT", ["api", "shell", "sandbox"]):
@@ -647,13 +675,30 @@ final class FakeDaemon: @unchecked Sendable {
             let flash: Bool = key == "flash" ? (fields["value"]?.bool ?? false) : false
             return ok(
                 #"{"enabled":true,"app_text":true,"sound":"\#(sound)","animations":true,"flash":\#(flash),"open_dot":true,"double_tap":true,"shortcut":"⌘S","listening":true,"problem":null,"pending":[]}"#)
+        case ("GET", ["api", "system", "restart", "when-idle"]), ("POST", ["api", "system", "restart", "when-idle"]):
+            let (waiting, already) = lock.withLock {
+                let already = method == "POST" && deferredRestartWaiting
+                if method == "POST" { deferredRestartWaiting = true }
+                return (deferredRestartWaiting, already)
+            }
+            let message = waiting ? "a restart waits for the runs to end" : "no restart waits for the runs to end"
+            return ok(#"{"waiting":\#(waiting),"already":\#(already),"message":"\#(message)"}"#)
         case ("GET", ["api", "diagnostics", "speed"]):
             return ok(#"{"window":"7d","since":0,"until":1,"runs":3,"rows":[{"stage":"tool","name":"shell","n":5,"p50":0.5,"p95":1.5,"p99":2,"max":3,"over_3s":0}]}"#)
+        case ("GET", ["api", "repair"]), ("POST", ["api", "repair", "look"]):
+            let lookedAt = method == "POST" ? "1700000002.5" : "null"
+            return ok(#"{"time":"off","least_seen":3,"looked_at":\#(lookedAt),"problems":[{"id":"prb_open","kind":"daemon","title":"Dot paused","evidence":["Synthetic log entry"],"count":3,"first_at":1700000000.5,"last_at":1700000001.5,"open":true,"note":""},{"id":"prb_settled","kind":"stall","title":"Earlier pause","evidence":[],"count":1,"first_at":1700000000.5,"last_at":1700000000.5,"open":false,"note":"No longer seen."}]}"#)
         case ("GET", ["api", "licences"]):
             return ok(#"{"packages":[{"name":"fastapi","version":"1","licence":"MIT","url":"https://x"}],"bundled":[],"tools":[]}"#)
         default:
             return nil
         }
+    }
+
+    private static func mcpServersJSON(webResearchOn: Bool) -> String {
+        let state: String = webResearchOn ? "ready" : "disabled"
+        let tools: String = webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+        return #"{"servers":[{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(state)","tools":\#(tools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null,"owner_client":false,"read_only":null}],"services":[]}"#
     }
 
     /// Web search's engines with `order` on, in that order, and the others of the two off (item 2210).

@@ -122,41 +122,49 @@ def _night_parts() -> list[str]:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     select = loaded["jobs"]["select"]
     whole = next(step for step in select["steps"] if step.get("id") == "whole")
-    line = next(row for row in whole["run"].splitlines() if row.startswith("echo 'matrix="))
-    include = json.loads(line.removeprefix("echo 'matrix=").split("' >>")[0])["include"]
+    line = next(row for row in whole["run"].splitlines() if row.startswith("matrix='"))
+    include = json.loads(line.removeprefix("matrix='").removesuffix("'"))["include"]
     return [entry["part"] for entry in include]
 
 
 def test_the_night_s_run_holds_every_part_and_every_chat_shard() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     strategy = loaded["jobs"]["tests"]["strategy"]
+    walks = loaded["jobs"]["walks"]
     part = _night_parts()
 
     assert strategy["matrix"] == "${{ fromJSON(needs.select.outputs.matrix) }}"
     assert len(part) == len(set(part)), "a part named twice"
     assert set(part) == {"controls", "rows", "settings", "chat-detail", "settings-detail", *shards.SHARDS}
     assert strategy["max-parallel"] == 2 and strategy["fail-fast"] is False
-    assert part.index("rows") > part.index("chat3"), "queue the slower chat shard before the short settings rows"
+    assert walks["strategy"]["max-parallel"] == 2
+    assert "dot-mac" in walks["runs-on"]
+    assert walks["steps"] == loaded["jobs"]["tests"]["steps"]
+    batch = loaded["jobs"]["batch"]
+    assert batch["strategy"]["matrix"]["part"] == ["chat1", "settings"]
+    assert batch["if"] == "${{ github.event_name == 'repository_dispatch' }}"
+    assert batch["steps"] == walks["steps"]
 
 
 def test_the_repository_s_own_shards_cover_every_chat_test() -> None:
     assert shards.check(_ROOT) == []
 
 
-def test_ios_workflow_runs_the_parts_a_pull_request_reaches_and_the_whole_at_night() -> None:
-    """A review-ready pull request compiles and runs the parts `select` names; main's push and the whole run keep their
-    earlier jobs, and `e2e` stays at night."""
+def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     triggers = loaded[True]
-    assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch"}
+    assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch", "repository_dispatch"}
+    assert triggers["repository_dispatch"]["types"] == ["ios-ten-merges"]
     jobs = loaded["jobs"]
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
-    assert jobs["engine"]["if"] == "${{ github.event_name != 'pull_request' }}"
+    assert jobs["engine"]["if"] == (
+        "${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}"
+    )
     tests = " ".join(jobs["tests"]["if"].split())
     assert "needs.build.result == 'success'" in tests
     assert "needs.engine.result == 'success'" in tests
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in tests
-    assert "github.event_name == 'pull_request' && needs.select.outputs.parts != '0'" in tests
+    assert "pull_request" not in tests
     assert set(jobs["tests"]["needs"]) == {"select", "build", "engine"}
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in jobs["e2e"]["if"]
     assert jobs["ios"]["if"] == "${{ always() && github.event_name != 'pull_request' }}"
