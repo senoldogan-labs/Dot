@@ -106,6 +106,19 @@ func maintenanceUpdateRows(dotVersion: String, appVersion: String, freshness: Ma
     ]
 }
 
+/// The update rows Maintenance shows (pure): off, developer mode (item 3020) leaves out the two version rows, and the
+/// restart-waiting note they carried moves to the updater row so it stays in sight.
+func maintenanceVisibleRows(_ rows: [MaintenanceUpdateRow], developerMode: Bool) -> [MaintenanceUpdateRow] {
+    if developerMode { return rows }
+    let versionIds: Set<String> = ["dotVersion", "appVersion"]
+    let note: String? = rows.first { $0.id == "dotVersion" }?.description
+    return rows.filter { !versionIds.contains($0.id) }.map { row in
+        guard row.id == "programUpdater", let note else { return row }
+        let description: String = [note, row.description].compactMap { $0 }.joined(separator: " · ")
+        return MaintenanceUpdateRow(id: row.id, symbol: row.symbol, title: row.title, description: description, detail: row.detail)
+    }
+}
+
 /// Settings › System › Maintenance: versions, updater check, pinned packages, Mac-only install note, and `[agent] resume`.
 struct MaintenancePage: View {
     @Environment(AppModel.self) private var model: AppModel
@@ -133,7 +146,7 @@ struct MaintenancePage: View {
                     header: String(localized: "Updates", comment: "Maintenance section: updates and restarts"),
                     footer: maintenanceUpdateInstallWords(locale)
                 ) {
-                    ForEach(maintenanceUpdateRows(dotVersion: picture.health?.version ?? picture.status.version, appVersion: appVersionWords(), freshness: maintenanceFreshness(picture.programs?.updates), now: Date(), locale: locale)) { row in
+                    ForEach(maintenanceVisibleRows(maintenanceUpdateRows(dotVersion: picture.health?.version ?? picture.status.version, appVersion: appVersionWords(), freshness: maintenanceFreshness(picture.programs?.updates), now: Date(), locale: locale), developerMode: model.developerMode)) { row in
                         ListRow(systemImage: row.symbol, title: row.title, description: row.description, accessory: .detail(row.detail))
                             .accessibilityIdentifier("updates.\(row.id)")
                     }

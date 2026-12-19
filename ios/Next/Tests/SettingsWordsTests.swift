@@ -215,5 +215,16 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertTrue(rows[2].detail == "04:30" && rows[2].description?.contains("Claude Code") == true && rows[2].description?.contains("1 hour ago") == true)
         XCTAssertEqual(rows[3].detail, "1 of 5 newer")
         XCTAssertTrue(maintenanceUpdateInstallWords(english).contains("Mac"))
+        let plain = maintenanceVisibleRows(rows, developerMode: false)
+        XCTAssertEqual(plain.map(\.id), ["programUpdater", "pinnedPackages"], "developer mode off leaves out the versions")
+        XCTAssertTrue(plain[0].description?.hasPrefix(rows[0].description ?? "-") == true, "the restart-waiting note stays in sight")
+        XCTAssertEqual(maintenanceVisibleRows(rows, developerMode: true), rows)
+        let quiet = maintenanceUpdateRows(
+            dotVersion: "0.2.0", appVersion: "0.1.0 (1)",
+            freshness: maintenanceFreshness(UpdatesFreshness(
+                scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
+                newerPrograms: [], pinnedTotal: 5, pinnedNewer: 0, restartPending: false)),
+            now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
+        XCTAssertEqual(maintenanceVisibleRows(quiet, developerMode: false)[0], quiet[2], "no restart note leaves the updater row as it was")
     }
 }
