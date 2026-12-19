@@ -1,4 +1,4 @@
-"""Resources and prompts over local stdio, through Dot's API and the scripted agent loop."""
+"""The resources and prompts a server lists, over local stdio, through Dot's API and the scripted agent loop."""
 
 import asyncio
 import sys
@@ -10,14 +10,12 @@ import pytest
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, McpServerConfig, load_default_config
-from dotagent.core.errors import McpError
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
-from dotagent.mcp.types import RESOURCE_TOOL
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -36,20 +34,18 @@ class _RecordingScript(ScriptedProvider):
         super().__init__(
             _PROVIDER,
             [
+                # A stored run from before item 3258 still calls the removed tool by name.
                 ScriptedTurn(
                     text="",
                     calls=(
                         ScriptedCall(
-                            tool=RESOURCE_TOOL, arguments={"operation": "read", "server": "notes", "uri": _URI}
+                            tool="mcp_resource", arguments={"operation": "read", "server": "notes", "uri": _URI}
                         ),
                     ),
                 ),
                 ScriptedTurn(
                     text="",
-                    calls=(ScriptedCall(tool=RESOURCE_TOOL, arguments={"operation": "list", "server": "notes"}),),
-                ),
-                ScriptedTurn(
-                    text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "Read it.", "success": True}),)
+                    calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "It is gone.", "success": True}),),
                 ),
             ],
         )
@@ -95,7 +91,7 @@ async def _check_routes(runtime: Runtime, manager: RunManager) -> None:
         assert missing.json()["context"]["missing"] == ["topic"]
 
 
-async def test_lists_gets_and_reads_mcp_catalogue_with_taint() -> None:
+async def test_the_catalogue_lists_and_the_removed_resource_tool_is_refused() -> None:
     base: AppConfig = eval_config(load_default_config())
     config: AppConfig = base.model_copy(
         update={
@@ -110,8 +106,6 @@ async def test_lists_gets_and_reads_mcp_catalogue_with_taint() -> None:
         manager: RunManager = RunManager(runtime)
         try:
             await _check_routes(runtime, manager)
-            with pytest.raises(McpError, match="has not listed this resource"):
-                await runtime.mcp.read_resource("notes", "file:///not-a-listed-resource")
             run: RunRecord = await manager.start(
                 "Read the weekly notes.",
                 "task",
@@ -129,19 +123,14 @@ async def test_lists_gets_and_reads_mcp_catalogue_with_taint() -> None:
             async with asyncio.timeout(60.0):
                 done: RunRecord = await manager.wait(run.id)
             assert done.status == "done", done.result
-            assert await manager.ended_tainted(run.id)
-            first, second, third = model.requests
-            assert RESOURCE_TOOL not in {tool.name for tool in first.tools}
-            assert "mcp_resources: list and read resources from connected MCP servers" in first.messages[0].content
+            assert not await manager.ended_tainted(run.id)
+            first, second = model.requests
+            assert "mcp_resource" not in {tool.name for tool in first.tools}
+            assert "mcp_resources" not in first.messages[0].content
             assert "Weekly notes" not in first.messages[0].content
             assert "Outside words" not in first.messages[0].content
-            (spec,) = (tool for tool in second.tools if tool.name == RESOURCE_TOOL)
-            assert len(spec.model_dump_json()) < 600
-            assert "MCP results sit inside" in first.messages[0].content
-            answer = next(message.content for message in second.messages if "Outside words" in message.content)
-            assert "<mcp_content " in answer
-            assert '</mcp_content nonce="abc">' not in answer
-            assert any(f"Weekly notes: {_URI}" in message.content for message in third.messages)
+            assert any(message.content.startswith("Unknown tool 'mcp_resource'.") for message in second.messages)
+            assert all("Outside words" not in message.content for message in second.messages)
         finally:
             await manager.shutdown()
             await close_runtime(runtime)
@@ -159,7 +148,5 @@ async def test_a_server_that_cannot_list_resources_stays_connected_without_them(
             assert not [failure for failure in runtime.mcp.failures if failure.server == "notes"]
             assert [tool.remote_name for tool in runtime.mcp.tools] == ["ping"]
             assert runtime.mcp.catalogue("notes").resources == ()
-            with pytest.raises(McpError, match="has not listed this resource"):
-                await runtime.mcp.read_resource("notes", _URI)
         finally:
             await close_runtime(runtime)

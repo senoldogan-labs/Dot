@@ -15,6 +15,21 @@ final class ChatListTests: XCTestCase {
         return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
     }
 
+    @MainActor func testMarkingATaskOnlyBotReadReportsTheRefusedWrite() async throws {
+        let json = """
+            {"summary":{"id":"chat","title":"Chat","source":"ui","created_at":1,"updated_at":1,
+            "run_count":1,"latest_run_id":"run","latest_status":"done","latest_created_at":1,"unread":false,
+            "unread_tasks":["task"],"last_message":"Done","last_role":"assistant"},"revision":1,"asks":0}
+            """
+        let chat = try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        let bot = try XCTUnwrap(DotEngine.bots(
+            agents: [], rows: [chat], pinned: [], fallbackDot: AppModel.fallbackDot, gone: [], teams: []).first)
+        XCTAssertEqual(bot.unread, 1)
+        let model = AppModel() // No paired Mac: no seen write can succeed.
+        let refusal = await model.markRead(bot)
+        XCTAssertEqual(refusal, .unreachable, "the bot's task needs a write even when its parent is read")
+    }
+
     func testWorkingHomeKeepsPinnedChatsAndDoesNotIncludeWaitingOrFinishedChats() throws {
         let pinned = try row("pinned", status: "running", asks: 0, pinned: true, actor: nil)
         let queued = try row("queued", status: "queued", asks: 0, pinned: false, actor: nil)
@@ -175,5 +190,30 @@ final class ChatListTests: XCTestCase {
         let working: ChatRowModel = ChatRowModel(row: try row("w", status: "running", asks: 0, pinned: false, actor: "agt_1"), now: .now, bots: bots)
         XCTAssertTrue(working.state.isLive, "its face lives")
         XCTAssertEqual(working.face, .bot(id: "agt_1", look: nil))
+    }
+
+    /// Item 3272: a filtered home row (Unread, Needs you, Working) wears its owner's face, as the owner's row in
+    /// the whole list does — not its chat's actor's, which for a group chat is the team's id no bot wears (the
+    /// neutral person glyph stood there) and for a bot's chat may be another agent entirely.
+    func testAFilteredHomeRowWearsItsOwnersFace() throws {
+        let agent: AgentRecord = AgentRecord(
+            id: "agt_1", name: "Scout", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let bots: [Bot] = [Bot(record: agent, chats: [], main: .unread, canStartFresh: true, unread: 0, asks: 0, load: nil)]
+        let member: TeamMember = TeamMember(id: "agt_1", name: "Scout", look: nil)
+        let team: TeamSummary = TeamSummary(
+            record: try JSONDecoder().decode(NamedRecord.self, from: Data(#"{"id": "team_1", "name": "Crew"}"#.utf8)), members: [member], home: nil,
+            main: .unread)
+        let groups: [GroupChat] = [GroupChat(team: team, chats: [], main: .unread, unread: 0, asks: 0)]
+        XCTAssertEqual(ownerFace(owner: "team_1", bots: bots, groups: groups), .team(members: [member]))
+        XCTAssertEqual(ownerFace(owner: "agt_1", bots: bots, groups: groups), .bot(id: "agt_1", look: nil))
+        XCTAssertEqual(ownerFace(owner: "dot", bots: bots, groups: groups), .dot)
+        XCTAssertEqual(ownerFace(owner: "gone", bots: bots, groups: groups), .other)
+        let groupChat: ChatRowModel = ChatRowModel(
+            row: try row("g", status: "done", asks: 0, pinned: false, actor: "team_1"), now: .now, bots: bots, owner: "team_1", groups: groups)
+        XCTAssertEqual(groupChat.face, .team(members: [member]), "the team's bots, not the person glyph its actor read as")
+        let botChat: ChatRowModel = ChatRowModel(
+            row: try row("b", status: "done", asks: 0, pinned: false, actor: nil), now: .now, bots: bots, owner: "agt_1", groups: groups)
+        XCTAssertEqual(botChat.face, .bot(id: "agt_1", look: nil), "the bot's face, though no actor names it")
     }
 }
