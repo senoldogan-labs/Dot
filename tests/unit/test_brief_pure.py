@@ -11,6 +11,7 @@ from dotagent.proactive.brief import (
     BriefRequest,
     brief_cron,
     clean_lines,
+    kept_cron,
     parse_cron,
 )
 from dotagent.proactive.text import one_line, quoted
@@ -40,6 +41,17 @@ def test_the_cron_of_the_brief_is_read_back_as_the_time_and_days_it_was_made_fro
 )
 def test_a_cron_the_card_did_not_write_reads_back_as_none(cron: str | None) -> None:
     assert parse_cron(cron) is None
+
+
+def test_a_save_that_does_not_change_the_shown_time_keeps_a_custom_cron() -> None:
+    """Item 3411: the switch sends the shown time and days back; only a real change replaces a custom schedule."""
+    shown: tuple[str, BriefDays] = ("08:00", "every")
+    assert kept_cron("15 8 * * 0", shown, shown) == "15 8 * * 0"
+    assert kept_cron("15 8 * * 0", shown, ("09:00", "every")) == "0 9 * * *"
+    assert kept_cron("15 8 * * 0", shown, ("08:00", "weekdays")) == "0 8 * * 1-5"
+    # A cron the card itself wrote, and no schedule yet, follow the time asked for.
+    assert kept_cron("0 8 * * *", shown, ("09:00", "every")) == "0 9 * * *"
+    assert kept_cron(None, shown, shown) == "0 8 * * *"
 
 
 def test_the_owners_lines_are_kept_one_each_and_a_long_or_a_crowd_of_them_is_refused() -> None:

@@ -407,9 +407,6 @@ class _FailingHub:
     async def call(self, tool: McpTool, arguments: JsonObject) -> CallToolResult:
         raise self._error
 
-    def resource_catalogues(self) -> tuple[()]:
-        return ()
-
 
 class _ReturningHub:
     def __init__(self, tool: McpTool, answer: McpAnswer) -> None:
@@ -418,9 +415,6 @@ class _ReturningHub:
 
     async def call(self, tool: McpTool, arguments: JsonObject) -> McpAnswer:
         return self._answer
-
-    def resource_catalogues(self) -> tuple[()]:
-        return ()
 
 
 def _context_of_a_run() -> ToolContext:

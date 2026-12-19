@@ -34,6 +34,10 @@ private enum SmokeFailure: Error {
     let listener = Task { await workspace.listen() }
     defer { listener.cancel() }
     try await until("live sidebar") { workspace.transport == .up && !workspace.rows.isEmpty }
+    let all = ChatGroups(rows: workspace.rows, query: "")
+    #expect(!all.searching)
+    #expect(ChatGroups(rows: workspace.rows, query: "  \n") == all)
+    #expect(all.waiting.count + all.pinned.count + all.recent.count == workspace.rows.count)
     #expect(try await !engine.api.agents().isEmpty)
     #expect(try await !engine.api.teams().isEmpty)
     #expect(try await !engine.api.schedules().isEmpty)

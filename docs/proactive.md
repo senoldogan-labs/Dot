@@ -44,7 +44,9 @@ the daemon was off or the Mac asleep is skipped, not replayed; its failures coun
 stop_after_failures`). Its row has no form of its own: **Edit the brief's settings**, in its **…**, opens them, since
 its goal is not text
 you edit. A brief that was never switched on makes no schedule, and one switched off keeps its schedule (switched off)
-and what you set.
+and what you set. When its schedule was changed in the list to times the card cannot show, the card and the phone say
+so instead of showing the card's time; switching the brief off or on, or saving its settings unchanged, keeps those
+times, and only changing the time or the days on the card replaces them with the card's (item 3411).
 
 **It only reads.** Its run mode is `research`, whatever its row says (the mode is set again at every firing, so a change
 of the schedule through the API does not make a brief that acts): it can read, search, browse and look at the screen,
@@ -109,8 +111,8 @@ to follow up on what is open and offer the next step. Scheduled tasks › Evenin
 switch (`GET` and `PUT /api/checkin`, `{enabled, time, days}`; off at 18:00 every day until you switch it on). As the
 brief's does, the answer of `GET /api/checkin` also has `custom` and `cron`: when the check-in's schedule was changed in
 the schedules list to times the card cannot show, the card and the phone's line say it runs at other times instead of
-showing the card's time, so you see it before a change on the card replaces that schedule with the card's time
-(item 3133). On, Dot
+showing the card's time (item 3133); switching it off or on, or saving it unchanged, keeps those times, and only
+changing the time or the days on the card replaces them with the card's (item 3411). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
 (what waits for you, the objectives and work orders, the runs that failed), and one part of its

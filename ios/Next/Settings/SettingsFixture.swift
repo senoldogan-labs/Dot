@@ -154,6 +154,8 @@
     }
 
     /// Serves the fixture daemon. Every answer is the JSON the daemon's routes give (`server/views.py`).
+    /// Fixture only (previews and UI tests, never a live daemon): the statics below are set by the launching test
+    /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
@@ -163,6 +165,23 @@
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
+
+        private static let grantLock = NSLock()
+        nonisolated(unsafe) private static var checkedGrants = false
+
+        /// The first read finds one missing grant; a later GET sees the owner's change on the Mac.
+        private static func permissions() -> String {
+            let checked = grantLock.withLock {
+                defer { checkedGrants = true }
+                return checkedGrants
+            }
+            let panes = checked ? "[]" : #"["accessibility"]"#
+            return #"""
+            {"program":"/Applications/Dot.app","accessibility":true,"input_events":\#(checked),"screen_recording":true,
+             "panes":\#(panes),"titles":{"accessibility":"Accessibility","screen_recording":"Screen & System Audio Recording",
+             "input_monitoring":"Input Monitoring","automation":"Automation","full_disk_access":"Full Disk Access"},"service":true,"service_problem":null}
+            """#
+        }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -234,6 +253,8 @@
                 return (200, status(engaged: behaviour == .stopped))
             case ("GET", "/api/failsafe"): return (200, #"{"engaged":\#(behaviour == .stopped),"cancelled_runs":[]}"#)
             case ("DELETE", "/api/failsafe"): return (200, #"{"engaged":false,"cancelled_runs":[]}"#)
+            case ("POST", "/api/queue/q1/steer"), ("POST", "/api/queue/q2/steer"):
+                return (409, #"{"message":"no run works on the chat to steer"}"#)
             case ("GET", "/api/assistant"), ("PUT", "/api/assistant"):
                 if method == "PUT", let body = sentBody(), let change = try? JSONDecoder().decode(DeveloperModeChange.self, from: body) {
                     Self.developerMode = change.developerMode
@@ -392,10 +413,12 @@
                 return (200, #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":true}"#)
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
-            case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
+            case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
+            case ("GET", "/api/diagnostics/health"):
+                return (200, #"{"read_at":\#(now),"started":14,"done":14,"failed":0,"tool_calls":88,"tool_errors":1,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)
             case ("GET", "/api/diagnostics/logs"):
                 return (200, #"{"folder":"/tmp/logs","files":[{"name":"dotx.log","bytes":48,"modified_at":1}]}"#)
             case ("GET", "/api/diagnostics/logs/dotx.log"):

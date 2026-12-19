@@ -620,9 +620,8 @@ it a refresh token and it keeps going past the hour.
 
 **Resources and prompts.** Settings › Connect apps on the web and Settings › Connect apps on the phone list the
 resources and prompts each connected server advertised. Dot discovers these lists when the server connects. A run
-can use the experimental `mcp_resource` tool to list servers and their resources, and read a listed URI as context. Dot fetches the content
-through the MCP server and treats the result as untrusted. The resource group is available when a connected server
-lists a resource. Resource contents stay out of the prompt until a run reads them.
+has no tool that reads a resource: the list is for you to see what a server offers, and resource contents stay out
+of the prompt.
 
 The composer's `/` menu lists MCP prompts by server and name. Pick a prompt, fill in the arguments it asks for, and
 insert its text into the draft. Review and edit the draft before sending it as a message. Text and embedded text
@@ -768,8 +767,8 @@ evals use that to measure what the words change
 
 `dotx mcp list` starts the servers of `[[mcp]]` tables, those of plugins and the one that comes with Dot, which it
 marks `built-in` (not the ones added on Connectors), and shows the tools each offers, or why one does not start.
-Tools, resources and prompts are used (no sampling): a resource a server lists is read through the `mcp_resource`
-tool, and a prompt it lists is a starter in the composer, expanded into editable text without starting a run.
+Tools and prompts are used (no sampling): the resources a server lists are shown on Connect apps, and a prompt it
+lists is a starter in the composer, expanded into editable text without starting a run.
 A server at a URL may
 sign in as MCP's authorization asks (OAuth): `oauth = true` has
 Dot send the token it keeps for it, which **Authorize** on [Settings › Connect apps](#settings--connectors) gets, and the servers added

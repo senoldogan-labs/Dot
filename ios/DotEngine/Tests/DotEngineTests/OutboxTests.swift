@@ -400,6 +400,102 @@ final class OutboxTests: XCTestCase {
         XCTAssertNotEqual(sent?.key, key, "with a new key")
     }
 
+    func testARenewedVideoUploadsItsExactBytesAndRemovesBothRecordAndMediaAfterDeliveryAndRelease() async throws {
+        let bytes: Data = Data((0..<8_000).map { UInt8($0 % 251) })
+        let source: URL = folder.appending(path: "renew-movie.mp4")
+        try bytes.write(to: source)
+        let video: OutgoingAttachment = OutgoingAttachment(name: "Walk.mp4", mediaType: "video/mp4", file: source, byteCount: bytes.count)
+        let images: URL = folder.appending(path: "outbox-images")
+
+        daemon.offline = true
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        let firstKey: String = newMessageKey()
+        try await outbox.enqueue(message("old video"), id: firstKey, attachments: [video])
+        try await clock.advancePastSleep(of: 0.5, count: 1, since: 0)
+        clock.advance(25 * 3600)
+        try await items(outbox, "failed as too old") { $0.first?.phase == .failed && $0.first?.failure == .tooOld }
+        daemon.offline = false
+        await outbox.retry(firstKey)
+        try await items(outbox, "renewed video delivered") { $0.isEmpty }
+        let upload: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.last { $0.path == "/api/attachments/stream" })
+        XCTAssertEqual(upload.method, "PUT")
+        XCTAssertEqual(upload.query, ["name": "Walk.mp4", "media_type": "video/mp4"])
+        XCTAssertEqual(upload.body, bytes)
+        let post: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.last { $0.path == "/api/threads/thr_1/queue" })
+        let sent: QueueMessage = try JSONDecoder().decode(QueueMessage.self, from: XCTUnwrap(post.body))
+        XCTAssertNotEqual(sent.key, firstKey)
+        XCTAssertEqual(sent.attachments.count, 1)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: images.path)) ?? [], [])
+
+        let sleeps: Int = clock.askedCount
+        daemon.offline = true
+        let secondKey: String = newMessageKey()
+        try await outbox.enqueue(message("released video"), id: secondKey, attachments: [video])
+        try await clock.advancePastSleep(of: 0.5, count: 1, since: sleeps)
+        clock.advance(25 * 3600)
+        try await items(outbox, "second failed as too old") { $0.first?.phase == .failed && $0.first?.failure == .tooOld }
+        daemon.offline = false
+        daemon.failNext("/api/threads/thr_1/queue", status: 422, body: #"{"detail":"no"}"#)
+        await outbox.retry(secondKey)
+        try await items(outbox, "renewed video refused") { $0.first?.phase == .failed && $0.first?.id != secondKey }
+        let current: [OutboxItem] = await outbox.current
+        let renewedId: String = try XCTUnwrap(current.first?.id)
+        let released: Bool = await outbox.release(renewedId)
+        XCTAssertTrue(released)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: images.path)) ?? [], [])
+    }
+
+    func testALegacyRenewedVideoOnDiskUploadsItsExactBytesAndRemovesItsOriginalMediaOnDeliveryAndRelease() async throws {
+        let bytes: Data = Data((0..<6_000).map { UInt8($0 % 251) })
+        let images: URL = folder.appending(path: "outbox-images", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+
+        func writeLegacyRenewed(text: String, failed: Bool) throws -> (item: OutboxItem, record: URL, media: URL) {
+            let oldKey: String = newMessageKey()
+            let newKey: String = newMessageKey()
+            let mediaName: String = "\(oldKey)-0.media"
+            let recordName: String = "\(newKey)-0.attachment"
+            let media: URL = images.appending(path: mediaName)
+            let record: URL = images.appending(path: recordName)
+            try bytes.write(to: media)
+            let stored: OutgoingAttachment = OutgoingAttachment(
+                name: "Walk.mp4", mediaType: "video/mp4", file: media, byteCount: bytes.count
+            ).kept(as: mediaName)
+            try PropertyListEncoder().encode(stored).write(to: record, options: [.atomic])
+            var item: OutboxItem = OutboxItem(
+                id: newKey,
+                action: .message(thread: "thr_1", text: text, images: [recordName], uploaded: [], picks: .none),
+                createdAt: clock.now())
+            if failed {
+                item.phase = .failed
+                item.failure = .refused(code: 422, detail: "no")
+            }
+            return (item, record, media)
+        }
+
+        let delivered = try writeLegacyRenewed(text: "legacy deliver", failed: false)
+        let released = try writeLegacyRenewed(text: "legacy release", failed: true)
+        try JSONEncoder().encode(OutboxFile(items: [delivered.item, released.item]))
+            .write(to: folder.appending(path: "outbox.json"), options: [.atomic])
+
+        let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+        await outbox.start()
+        let releasedId: String = released.item.id
+        try await items(outbox, "legacy delivered, failed one stays") { $0.map(\.id) == [releasedId] }
+        let upload: FakeDaemon.Seen = try XCTUnwrap(daemon.requests.last { $0.path == "/api/attachments/stream" })
+        XCTAssertEqual(upload.query, ["name": "Walk.mp4", "media_type": "video/mp4"])
+        XCTAssertEqual(upload.body, bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: delivered.record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: delivered.media.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: released.media.path))
+
+        let didRelease: Bool = await outbox.release(releasedId)
+        XCTAssertTrue(didRelease)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: released.record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: released.media.path))
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: images.path)) ?? [], [])
+    }
+
     func testPhotosAreKeptBesideTheFileUploadedOnceAndLetGoWhenSent() async throws {
         daemon.loseNextAnswers(1)
         let link: LinkWatcher = LinkWatcher(initial: .down)
