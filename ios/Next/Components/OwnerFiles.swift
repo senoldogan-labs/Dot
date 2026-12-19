@@ -42,7 +42,7 @@ struct MediaTile: View {
             if let preview {
                 Image(uiImage: preview).resizable().scaledToFill()
             } else {
-                Image(systemName: icon).foregroundStyle(Tone.secondary).imageScale(.large).accessibilityHidden(true)
+                AppGlyph(name: icon, size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
             }
             if playable && progress == nil {
                 Image(systemName: "play.fill")

@@ -156,7 +156,7 @@ struct MacPage: View {
                 }
                 ListRow(systemImage: "network", title: String(localized: "Address", comment: "This Mac: the Mac's tailnet address"), description: nil, accessory: .detail(host))
                     .contextMenu {
-                        Button(String(localized: "Copy", comment: "Context menu: copies the text"), systemImage: "doc.on.doc") { UIPasteboard.general.string = host }
+                        Button { UIPasteboard.general.string = host } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu: copies the text"), systemImage: "doc.on.doc") }
                     }
                 if let name = model.macName {
                     ListRow(systemImage: "desktopcomputer", title: String(localized: "Name", comment: "This Mac: the Mac's name"), description: nil, accessory: .detail(name))
@@ -266,14 +266,14 @@ struct MacPage: View {
     }
 
     @ViewBuilder private var diagnosisButtons: some View {
-                Button(String(localized: "Check again", comment: "This Mac: runs the diagnosis again"), systemImage: "arrow.clockwise") { Task { await diagnoseNow() } }
+                Button { Task { await diagnoseNow() } } label: { AppLabel(String(localized: "Check again", comment: "This Mac: runs the diagnosis again"), systemImage: "arrow.clockwise", textStyle: .body) }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(diagnosing)
-                Button(String(localized: "Copy diagnostics", comment: "This Mac: copies the diagnosis report"), systemImage: "doc.on.doc") {
+                Button {
                     guard let run else { return }
                     UIPasteboard.general.string = diagnosisReport(run, host: host, appVersion: appVersionWords(), system: "iOS \(UIDevice.current.systemVersion)")
                     toast = ToastMessage(id: UUID(), text: String(localized: "Diagnostics copied", comment: "Toast: the diagnosis report is on the pasteboard"), systemImage: "checkmark.circle", actionTitle: nil)
-                }
+                } label: { AppLabel(String(localized: "Copy diagnostics", comment: "This Mac: copies the diagnosis report"), systemImage: "doc.on.doc", textStyle: .body) }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(run == nil)
     }

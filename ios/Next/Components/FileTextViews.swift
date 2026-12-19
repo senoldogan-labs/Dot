@@ -64,10 +64,7 @@ private struct LongTable: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .background(Tone.sheet)
             } label: {
-                Label(
-                    String(localized: "Show all \(rows.count) rows", comment: "File preview: opens a long table whole; the argument is its row count"),
-                    systemImage: "tablecells"
-                )
+                AppLabel(String(localized: "Show all \(rows.count) rows", comment: "File preview: opens a long table whole; the argument is its row count"), systemImage: "tablecells", textStyle: .footnote)
                 .textRole(.label)
                 .frame(minHeight: Metric.hit)
             }

@@ -3668,6 +3668,17 @@
         }
       }
     },
+    "Asleep": {
+      "comment": "VoiceOver, the mascot's state: the Mac is not reachable",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyuyor"
+          }
+        }
+      }
+    },
     "At %@": {
       "comment": "Activity: when a schedule fires later today",
       "localizations": {
@@ -3921,6 +3932,17 @@
         }
       }
     },
+    "Blocked": {
+      "comment": "VoiceOver, the mascot's state: a run ended blocked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engellendi"
+          }
+        }
+      }
+    },
     "Blue": {
       "comment": "Bot colour",
       "localizations": {
@@ -4082,6 +4104,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarayıcı denetimi kapalı. Dot Next’te Ayarlar › Erişim › Tarayıcı’yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç."
+          }
+        }
+      }
+    },
+    "Browsing": {
+      "comment": "VoiceOver, the mascot's state: Dot works in the browser",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarayıcıda geziniyor"
           }
         }
       }
@@ -5827,6 +5860,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Oluştur"
+          }
+        }
+      }
+    },
+    "Creating": {
+      "comment": "VoiceOver, the mascot's state: Dot makes a picture or a file",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturuyor"
           }
         }
       }
@@ -7932,6 +7976,17 @@
         }
       }
     },
+    "DotType roles": {
+      "comment": "Component gallery (debug builds): a heading or sample text",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DotType rolleri"
+          }
+        }
+      }
+    },
     "Double tap of ⌘ too": {
       "comment": "Snapshots: a double tap of Command also captures",
       "localizations": {
@@ -9668,6 +9723,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cam"
+          }
+        }
+      }
+    },
+    "Goal achieved": {
+      "comment": "VoiceOver, the mascot's state: a goal was reached",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedefe ulaşıldı"
           }
         }
       }
@@ -12924,6 +12990,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Karttaki ad (isteğe bağlı)"
+          }
+        }
+      }
+    },
+    "Named by meaning; today's points, body 16/23.": {
+      "comment": "Component gallery (debug builds): a heading or sample text",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlamlarıyla adlandırılır; bugünkü punto değerleri, gövde 16/23."
           }
         }
       }
@@ -17698,6 +17775,17 @@
         }
       }
     },
+    "Remembering": {
+      "comment": "VoiceOver, the mascot's state: Dot works on its notes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırlıyor"
+          }
+        }
+      }
+    },
     "Remove": {
       "comment": "AI services: removes the saved key\nChat: takes the hosts a task added back out of the program's scope\nConfirmation button that removes a group chat\nOwn initiative: takes a thing off the list\nPlugins: sends the installed plugin to the Mac's Trash\nQueue sheet: removes a queued message\nWeb search: removes the key",
       "localizations": {
@@ -18535,6 +18623,17 @@
         }
       }
     },
+    "Running a scheduled task": {
+      "comment": "VoiceOver, the mascot's state: a scheduled task runs",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış görevi çalıştırıyor"
+          }
+        }
+      }
+    },
     "Running for %@": {
       "comment": "Inspector: how long a background command has run; the argument is a duration",
       "localizations": {
@@ -19048,6 +19147,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "\"unterminated string\" arandı"
+          }
+        }
+      }
+    },
+    "Searching": {
+      "comment": "VoiceOver, the mascot's state: Dot searches or reads",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arıyor"
           }
         }
       }
@@ -24641,6 +24751,17 @@
         }
       }
     },
+    "Using the Mac": {
+      "comment": "VoiceOver, the mascot's state: Dot works on the Mac's screen",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i kullanıyor"
+          }
+        }
+      }
+    },
     "Value": {
       "comment": "VoiceOver: the value of a chart's point",
       "localizations": {
@@ -24963,6 +25084,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtını bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your approval": {
+      "comment": "VoiceOver, the mascot's state: an approval ask waits on the owner",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayını bekliyor"
           }
         }
       }

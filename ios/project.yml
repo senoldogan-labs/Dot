@@ -278,6 +278,8 @@ targets:
       - path: Next/Tests
     dependencies:
       - target: DotNext
+      - package: DotEngine
+      - package: DotLook
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.dotagent.phone.next.tests

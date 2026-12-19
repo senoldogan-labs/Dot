@@ -127,11 +127,11 @@ struct VaultPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button(String(localized: "Login", comment: "Vault: a new login"), systemImage: vaultKindSymbol(.login)) { form = .new(.login) }
-                    Button(String(localized: "Card", comment: "Vault: a new card"), systemImage: vaultKindSymbol(.card)) { form = .new(.card) }
-                    Button(String(localized: "Contact", comment: "Vault: new contact details"), systemImage: vaultKindSymbol(.contact)) { form = .new(.contact) }
+                    Button { form = .new(.login) } label: { AppMenuLabel(String(localized: "Login", comment: "Vault: a new login"), systemImage: vaultKindSymbol(.login)) }
+                    Button { form = .new(.card) } label: { AppMenuLabel(String(localized: "Card", comment: "Vault: a new card"), systemImage: vaultKindSymbol(.card)) }
+                    Button { form = .new(.contact) } label: { AppMenuLabel(String(localized: "Contact", comment: "Vault: new contact details"), systemImage: vaultKindSymbol(.contact)) }
                 } label: {
-                    Label(String(localized: "New item", comment: "Vault: adds a login, a card or a contact"), systemImage: "plus")
+                    AppLabel(String(localized: "New item", comment: "Vault: adds a login, a card or a contact"), systemImage: "plus", textStyle: .body)
                 }
                 .accessibilityIdentifier("vault.new")
             }
@@ -159,8 +159,8 @@ struct VaultPage: View {
         .buttonStyle(RowPressStyle())
         .accessibilityIdentifier("vault.row")
         .contextMenu {
-            Button(String(localized: "Edit", comment: "Vault: opens an item's form"), systemImage: "pencil") { form = .edit(item) }
-            Button(String(localized: "Delete", comment: "Vault: removes an item"), systemImage: "trash", role: .destructive) { asked = item }
+            Button { form = .edit(item) } label: { AppMenuLabel(String(localized: "Edit", comment: "Vault: opens an item's form"), systemImage: "pencil") }
+            Button(role: .destructive) { asked = item } label: { AppMenuLabel(String(localized: "Delete", comment: "Vault: removes an item"), systemImage: "trash") }
         }
     }
 
@@ -370,10 +370,10 @@ private struct VaultFormFrame<Fields: View>: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") { if dirty { discardAsked = true } else { dismiss() } }
+                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") { Task { await run(commit) } }
+                    Button { Task { await run(commit) } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(working || !complete || (existing != nil && !dirty))
                         .accessibilityIdentifier("vaultForm.save")
                 }

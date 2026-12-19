@@ -231,7 +231,7 @@ struct MessageFocusView<Preview: View>: View {
                 ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                     if index > 0 { Divider() }
                     menuRow(
-                        icon: Image(systemName: action.systemImage).font(.body), title: action.title, enabled: action.enabled, note: action.note,
+                        icon: AppGlyph(name: action.systemImage, size: 20), title: action.title, enabled: action.enabled, note: action.note,
                         selected: false
                     ) { leave(action.run) }
                 }

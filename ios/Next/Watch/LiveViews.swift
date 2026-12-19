@@ -94,8 +94,7 @@ struct ChromeButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(.body, weight: .medium))
+            AppGlyph(name: systemImage, size: 20, font: .system(.body, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
         }
@@ -202,7 +201,7 @@ struct LiveViewer<Foot: View>: View {
                         Button {
                             item.action()
                         } label: {
-                            if item.chosen { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
+                            if item.chosen { AppMenuLabel(item.title, systemImage: "checkmark") } else { Text(item.title) }
                         }
                     }
                 } label: {

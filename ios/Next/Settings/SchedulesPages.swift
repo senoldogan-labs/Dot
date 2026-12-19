@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // MARK: Scheduled tasks
@@ -230,7 +231,7 @@ struct SchedulesPage: View {
                 } else {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         if let mac = model.macName {
-                            Label(mac, systemImage: "laptopcomputer").textRole(.footnote).foregroundStyle(Tone.secondary).padding(.horizontal, Space.xs)
+                            AppLabel(mac, systemImage: "laptopcomputer", textStyle: .footnote).textRole(.footnote).foregroundStyle(Tone.secondary).padding(.horizontal, Space.xs)
                         }
                         let shown: [IdleSchedule] = offers.filter { offer in schedules.contains { $0.id == offer.scheduleId } }
                         if !shown.isEmpty {
@@ -282,7 +283,7 @@ struct SchedulesPage: View {
         .toolbar {
             if scope.makesNew {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), systemImage: "plus") { creating = true }
+                    Button { creating = true } label: { AppLabel(String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), systemImage: "plus", textStyle: .body) }
                         .accessibilityIdentifier("schedules.new")
                 }
             }
@@ -321,10 +322,10 @@ struct SchedulesPage: View {
                 .accessibilityLabel(String(localized: "\(schedule.record.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
                 .disabled(switching.contains(schedule.id))
             Menu {
-                Button(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") { editing = schedule }
-                Button(String(localized: "Run now", comment: "Schedule menu: runs it at once"), systemImage: "play") { Task { await runNow(schedule) } }
-                Button(String(localized: "History", comment: "Schedule: its last runs"), systemImage: "clock.arrow.circlepath") { history = schedule }
-                Button(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash", role: .destructive) { deleting = schedule }
+                Button { editing = schedule } label: { AppMenuLabel(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") }
+                Button { Task { await runNow(schedule) } } label: { AppMenuLabel(String(localized: "Run now", comment: "Schedule menu: runs it at once"), systemImage: "play") }
+                Button { history = schedule } label: { AppMenuLabel(String(localized: "History", comment: "Schedule: its last runs"), systemImage: "clock.arrow.circlepath") }
+                Button(role: .destructive) { deleting = schedule } label: { AppMenuLabel(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
             }
@@ -615,10 +616,10 @@ struct ScheduleEditSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark") { if dirty { discardAsked = true } else { dismiss() } }
+                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") { Task { await commit() } }
+                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(!dirty || saving || !editable || !timingComplete || name.trimmingCharacters(in: .whitespaces).isEmpty || goal.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -692,13 +693,13 @@ struct ScheduleEditSheet: View {
             command.cwd.map { String(localized: "In \($0), stopped after \(command.timeoutS) s", comment: "Schedule edit: a command's folder and time limit") }
             ?? String(localized: "In the working folder, stopped after \(command.timeoutS) s", comment: "Schedule edit: a command run in Dot's workspace, and its time limit")
         GroupedSection(header: String(localized: "Command, no model", comment: "Schedule edit: the command each time runs"), footer: "\(folder) · \(rhythm)", experimental: true) {
-            Text(command.command).textRole(.code).foregroundStyle(Tone.text).textSelection(.enabled)
+            Text(command.command).dotRole(.code).foregroundStyle(Tone.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
                 .accessibilityIdentifier("schedule.command")
         }
         if let last = schedule.lastResult {
             GroupedSection(header: String(localized: "Last result", comment: "Schedule edit: how a command's newest run ended"), footer: nil) {
-                Text(last).textRole(.code).foregroundStyle(schedule.record.lastStatus == "failed" ? Tone.failure : Tone.text).textSelection(.enabled)
+                Text(last).dotRole(.code).foregroundStyle(schedule.record.lastStatus == "failed" ? Tone.failure : Tone.text).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
                     .accessibilityIdentifier("schedule.lastResult")
             }
