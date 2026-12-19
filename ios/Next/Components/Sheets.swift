@@ -139,6 +139,17 @@ struct SymbolSampleSheet: View {
                         .padding(Space.groupedGutter)
                     }
                 }
+                GroupedSection(header: String(localized: "Lucide", comment: "Component gallery (debug builds): the Lucide icon set heading"), footer: nil) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: Space.xs)], spacing: Space.s) {
+                        ForEach(DotIcon.allCases, id: \.self) { icon in
+                            icon.view(size: 24)
+                                .foregroundStyle(Tone.text)
+                                .frame(width: Metric.hit, height: Metric.hit)
+                                .accessibilityLabel(Text(icon.rawValue))
+                        }
+                    }
+                    .padding(Space.groupedGutter)
+                }
             }
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.groupedGutter)

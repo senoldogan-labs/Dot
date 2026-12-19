@@ -68,7 +68,13 @@ every setting and where it stands is in [roadmap/2205.md](https://github.com/sen
 is shown read only, with the place on the Mac where it is set. Developer mode (item 3020, Settings › General, the
 same setting as the web's; [The Dot interface](dot-ui.md) says what it shows) leaves the technical pages and rows out
 until it is on. Until the last of them is there the Settings list ends
-with "More settings are on your Mac"; its pages are native (item 1791). **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
+with "More settings are on your Mac"; its pages are native (item 1791).
+
+On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
+Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
+still show only its tasks.
+
+**Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
 it is the former **Connectors** page; existing bookmarks still open it. In Dot Next it is available from Settings, the
 home and the composer. It brings the service catalogue and custom connections together with a **Manage plugins**
 link and an **iPhone apps** section. Calendar, Contacts and Location still use iOS permissions. The web shows the
@@ -119,7 +125,7 @@ and a bar a day.
 **Health and version** shows the Mac's **Health checks** and offers **Restart Dot** when Dot runs as a Mac service. The app asks you to confirm and shows its connection status while Dot starts again.
 The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
-**Maintenance › Diagnostics** shows Dot's processes, disk use,
+**Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
 use the browser. Sign in opens Chrome on the Mac. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
@@ -318,7 +324,8 @@ check from the simulator with no Google key. The same by hand:
    One rule decides what needs you and what counts as unread, here and on the web (item 2843, `Sync/Bots.swift`,
    `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
    run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
-   chats you hid and the chats of a muted bot or group add no unread count.
+   chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
+   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering and a small live mark for its time while a run works,
@@ -339,10 +346,13 @@ check from the simulator with no Google key. The same by hand:
    item 1966. The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, **Working**, or **Unread**.
-**All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat.
+**All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
+as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
+bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
 The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
-A bot’s profile shows its face, role and status, its connected apps and skills, and up to five recent chats.
+A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens
+to the names, item 3268), and up to five recent chats.
 Tap a chat to open it. Technical settings are under **Advanced** on the bot’s page in Agents.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
@@ -352,11 +362,12 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    plain text that wraps), a CSV or TSV file as a grid whose header stays in sight, or a file's facts (for a kind
    neither shows, "Files of this kind are not shown here." in the phone's language), each drawn as it
    scrolls into sight so a file of 200 KB or 5,000 rows opens at once, its end scrolling clear of the floating Open on
-   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
+   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it, so a file made outside the workspace opens too, under the same place rules (item 3307): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
-   table's long cells wrap inside their rows and its columns fit the screen. The chat shows what Dot needs from you
+   table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
+   makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
    above the composer; a run that ended waiting on you, partly done or not verified says so once, after its answer, in the
    attention block (item 2777: a quiet tint of the theme's own card with a trace of its warning tone, read at 4.5:1 in every
    theme, the same block the web draws, holding every line of what Dot asks, item 2835); the small marks that say
@@ -379,12 +390,6 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 
-   **New chat suggestions (item 3003).** In an empty chat, **What I can do for you** shows four to six examples.
-   Dot and each bot suggest what their available tools and signed-in accounts support. If the Mac's list is unavailable,
-   only conversation examples appear. Tap an example to put the words in the box. Nothing goes until you send it.
-   The examples do not animate or call a model. Dot's first welcome still greets you once, without an animation
-   when Reduce Motion is on.
-
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Messages and supported queue changes go into a durable outbox and
@@ -400,7 +405,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
-   Settings › **Saved** opens the same collection as the web.
+   Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark in its
+   own glass, on its card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
+   a second tap on the filled bookmark removes it from **Saved** again.
 
    **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite (the default) and Neutral, a chat is drawn on
    white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in light, the ground's in
@@ -411,6 +418,13 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    has none. The toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
    (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
 
+   **Icons** (item 3269): Dot Next carries the Lucide SVG outline set of the old Max app (ISC licence in
+   `ios/Next/Resources/LICENSE-lucide.txt`), kept in `ios/Next/Resources/Assets.xcassets` as template images.
+   `DotIcon` (`ios/Next/Design/DotIcon.swift`) names every icon by its imageset; each SVG carries a 2.25 pt stroke on
+   its 24 pt grid, so it reads bold beside semibold words and takes the ink of the control it sits in. Gallery ›
+   Symbols shows the whole set. The screens still draw SF Symbols; they move to the set in later items, and SF
+   Symbols stay only where the set has no match.
+
    **Its look** (items 2282 and 2283): by default one neutral graphite family taken from the web app's Graphite theme,
    in two looks that follow the system. Settings › Appearance › Theme offers the web's fifteen themes by the web's names
    in one sideways slider of cards (item 2325), the cards of Color scheme above it: a small phone in the theme, in the
@@ -419,8 +433,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it. VoiceOver reads
    a button per card, its name and "selected"; a name wraps between words and grows with the text size up to AX1 (a long
    press shows it large). A theme brings its page,
-   cards, inks and its action's colour, made from the web's own palettes by `ios/Next/scripts/theme_palettes.mjs`
-   (`tests/js/phonethemes.test.js` fails when the web's palettes change and the phone's do not), every one held to the
+   cards, inks and its action's colour, made by `ios/Next/scripts/theme_palettes.mjs` from the phone's own seed colours
+   in `ios/Next/scripts/themes/` (item 3404; it reads no web file, and while the web ships
+   `tests/js/phonethemes.test.js` fails when the two sets of seeds part), every one held to the
    same contrast as Graphite's in light, dark and Increase Contrast; the choice takes at once, with no relaunch, and stays
    on this phone (the share sheet keeps Graphite). Settings › Appearance › Dot's messages draws Dot's words in a bubble
    (the default) or plain on the page at the full width.
@@ -430,8 +445,10 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    or one of your agents, or into one of your eight most recent chats (the list Dot Next keeps, read again from the Mac
    when it answers). The message is kept first in Dot Next's app group (`v2/share-inbox/`), then sent at once with the
    phone's key (`POST /api/runs`, or `POST /api/threads/{id}/queue` for a chat, its pictures through the attachment
-   upload) under a key of its own; when your Mac does not answer, the sheet says so and Dot Next sends it from its
-   outbox once it reaches the Mac, as any message you type there, with the same key, so it starts once. A refusal
+   upload) under a key of its own. If the sheet never got as far as sending, Dot Next sends it once connected, even
+   days later. If an answer was lost, Dot Next retries with the original key for up to 23 hours from the sheet's
+   attempt. After that it keeps the words and files and shows delivery as uncertain. Check your chat first; choose
+   **Try again** only to send a new copy. Older saved shares use the time the sheet kept them. A refusal
    (the key no longer taken, a message too long) is said in the sheet, and nothing is kept.
 
 On a phone Dot works as an iPhone app does (item 1079): a menu (a chat's "…", a row's "…") is a sheet from the foot
@@ -590,9 +607,10 @@ under that line, drawn open when one failed. If the task itself fails, its end l
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): a round picture
 of the plush character with the bot's name under it and, while a task works, a word of what it does ("🔎 Searching",
 "✍️ Writing"); it thinks, works, listens while you write, waits for you and is done as the task is, and a tap opens
-Dot's profile as the pill did. While Dot works, its side of the transcript ends in a bubble of typing dots. Settings ›
-Chat › **Show Dot in chats** turns off the mascot and that extra typing bubble, brings the pill back, and leaves the
-ordinary live work line in place.
+Dot's profile as the pill did. When the live line says what the task is doing, Dot Next leaves out the typing bubble
+and the header's “Thinking” caption (item 3139). The picture still moves and a screen reader still gets the status.
+Opening the steps can replace the live line with **Hide steps**; then the dots can show again. Settings › Chat ›
+**Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back, and leaves the live line in place.
 
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
@@ -689,12 +707,22 @@ and tears the page down when a later proof fails. The daemon is not proven befor
 nothing that cannot be a code: a token pasted into the code's field stays on the phone. A
 code is as good as a key while it lasts: whoever reads it and reaches the port first is let in, so it is asked for when
 the phone is at hand, and a phone that the code then refuses means that someone else used it. `POST /api/phone/pairing`
-gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. Twenty phones at most hold a key;
+gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. When pairing fails, Dot Next
+says which way it failed (item 3123): a wrong code with the tries left on it (the refusal's `tries_left`), a code
+that no longer works (used, used up by wrong tries or out of date — the daemon answers all three the same, so the
+phone cannot tell them apart), too many tries, no network on this iPhone, a fault in Dot on the Mac, a Mac that
+cannot be reached, or a Dot too old for the app. A phone that is already paired is not refused: pairing again
+gives it a new key. Twenty phones at most hold a key;
 the twenty-first pairing is refused until one is removed, and its code stays good. A `phones.json` the daemon cannot
 read keeps it from starting, and says so: a fault is never taken for no phones, which would pass for a removal; deleting
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+The declaration is one of: public (no phone credential), signed by a hook's own secret, paired, Mac-only at the
+guard, Mac-only in the handler (so its own words answer after the request is read), or conditional. A conditional
+route carries the condition its handler enforces (item 3467): the narrowing half of a switch, a rule that asks, a
+skill rather than a connected app, free mode on only with `confirmed`. The extra checker is paired, not
+conditional: a phone may switch it on or off (the owner's decision, item 3191).
 Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
 the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
 narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
@@ -754,8 +782,10 @@ the name out of `[server] reach`, then restarting the daemon, stops it answering
 
 In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
-**Disconnect this iPhone** asks first, then forgets the pairing on that iPhone; to revoke its key on the server, use
-**Remove** on the Mac. The old web Phone address opens the same Devices page.
+**Disconnect this iPhone** asks first — the question says the Mac still lists this phone until it is removed in
+Settings › Devices on the Mac — then forgets the address and key on that iPhone and returns to pairing; it does
+not ask the daemon to unpair, so to revoke its key on the server, use **Remove** on the Mac. The old web Phone
+address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
 again**, which forgets the key, the address and the saved chats and opens the pairing screen at once, whether or not the
@@ -911,6 +941,20 @@ on the same Mac when the browser reports that the network is down.
   message on the sign-in screen.
 
 Dot keeping a link to the phone from the Mac is another thing: see [Dot and your iPhone](phone-control.md).
+
+## Reporting a problem from the iPhone
+
+Shake the iPhone anywhere in Dot Next and **Report a problem** opens with a picture of the screen you were on (item 3138).
+Write what happened in the box. To show more than one screen, close the sheet (the report is kept), go to the other
+screen and shake again: its picture is added. **Add from Photos** adds screenshots from the library. Up to five pictures go
+with one report; each has a remove button. **Send** uploads the pictures as attachments and then sends the report to
+`POST /api/reports` with the words, the titles of the screens the pictures were taken on, the app's version and build,
+iOS and the phone model. The sheet shows the report's id; **Discard** throws the draft away.
+
+The Mac keeps each report in its own folder, `<dot home>/problem-reports/<id>/`, as `report.json` beside `picture-1.jpg`
+and the rest. The id starts with the time (`20261217-0412-3fa9`), so the folders sort by when they came. The pictures can
+show your chats, so Dot never sends a report anywhere; it stays on the Mac. Turn the shake off in Settings › General ›
+Problems › **Shake to report a problem**.
 
 ## Dot Pair, the Mac's pairing window (item 3137)
 
@@ -1679,6 +1723,10 @@ An **alert** (`alert_payload`):
   Dot's pages, always starting `#/`: `#/runs/<run id>`, `#/settings/schedules`,
   `#/settings/memory` or `#/runs`. DotNext task alerts use `title-loc-key` and `loc-key` so iOS resolves the
   title and body in the app's language.
+- `#/runs/<run id>` and `#/runs` in push `route` fields and `/api/activity` row `href`s are a phone wire contract
+  independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
+  `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
+  queued notifications and activity rows keep opening the right chat when the web interface is removed.
 - With a non-Dot Next topic, the daemon can also send a low- or medium-risk approval with
   `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`. Dot Next opens the chat for approval and
   question alerts.

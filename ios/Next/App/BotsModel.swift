@@ -260,7 +260,7 @@ extension AppModel {
 
     /// Marks every unread chat of a bot seen; the first refusal, or `nil` when every chat was marked.
     func markRead(_ bot: Bot) async -> SettingsFailure? {
-        if let failure = await markSeen(bot.chats) { return failure }
+        if let failure = await markSeen(threadsToMarkRead(bot.chats, group: false)) { return failure }
         // A home chat outside the list's window is the agents list's copy: read it again so its dot goes.
         await loadAgents()
         return nil
@@ -268,13 +268,18 @@ extension AppModel {
 
     /// Marks every unread chat of a group chat seen (item 2326); the first refusal, or `nil` when every chat was marked.
     func markRead(_ group: GroupChat) async -> SettingsFailure? {
-        await markSeen(group.chats)
+        if let failure = await markSeen(threadsToMarkRead(group.chats, group: true)) { return failure }
+        // A group home outside the list's window comes from the teams response, not the live list.
+        if let home = group.team.home, home.hasUnread, !list.rows.contains(where: { $0.summary.id == home.id }) {
+            await loadTeams()
+        }
+        return nil
     }
 
-    /// Marks the unread ones of `chats` seen, one by one; the first refusal stops it.
-    private func markSeen(_ chats: [ThreadRow]) async -> SettingsFailure? {
-        for row in chats where row.summary.unread {
-            if case .failure(let box) = await write({ api throws(DaemonRequestError) in try await api.markSeen(thread: row.summary.id) }) {
+    /// Marks the selected parents and tasks seen, one by one; the first refusal stops it.
+    private func markSeen(_ threads: [String]) async -> SettingsFailure? {
+        for id in threads {
+            if case .failure(let box) = await write({ api throws(DaemonRequestError) in try await api.markSeen(thread: id) }) {
                 return box.failure
             }
         }

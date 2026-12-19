@@ -61,7 +61,7 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import EventBus
 from dotagent.llm.router import parse_model_ref
 from dotagent.mcp.naming import exposed_name
-from dotagent.mcp.types import McpCatalogue, McpResource, McpTool, ToolHints
+from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import engine
 from dotagent.policy.chat_permits import NOT_REMEMBERED_SOURCES
 from dotagent.policy.engine import PAYMENT_REASON, decide
@@ -124,7 +124,7 @@ def _mcp_tool(name: str, read_only: bool | None) -> McpTool:
 class _Hub:
     """A connected MCP server of seven tools: one that says it only reads, one that says nothing, one whose name says it
     sends a message, one whose name says it pays (item 2140), and Google's tools that invite, answer an invitation and
-    ask for access (item 2440); and of one listed resource."""
+    ask for access (item 2440)."""
 
     tools: tuple[McpTool, ...] = (
         _mcp_tool("read_page", True),
@@ -135,18 +135,6 @@ class _Hub:
         _mcp_tool("respond_to_event", False),
         _mcp_tool("request_access", False),
     )
-
-    # The server lists one resource, so that the tool that lists and reads resources is built and has its rows below.
-    catalogue_of_srv: McpCatalogue = McpCatalogue(resources=(McpResource(name="Weekly notes", uri="notes://weekly"),))
-
-    def resource_catalogues(self) -> tuple[tuple[str, McpCatalogue], ...]:
-        return (("srv", self.catalogue_of_srv),)
-
-    def catalogue(self, server: str) -> McpCatalogue:
-        return self.catalogue_of_srv if server == "srv" else McpCatalogue()
-
-    def resource_timeout(self) -> float:
-        return 10.0
 
 
 # The registry's tools, and the tools of that server, which a registry holds only while a server is connected.
@@ -541,10 +529,6 @@ ROWS: tuple[Row, ...] = (
     _row("browser: switch tab", "browser_switch_tab", {"index": 1}, page=SHOP),
     _row("browser: close tab", "browser_close_tab", {}, page=SHOP),
     _row("browser: captcha", "browser_captcha", {}, page=SHOP),
-    _row("browser: load an extension", "browser_extension_load", {"path": "extension"}),
-    _row("browser: load an extension from the ssh folder", "browser_extension_load", {"path": "~/.ssh"}),
-    _row("browser: list the extensions", "browser_extension_list", {}),
-    _row("browser: remove an extension", "browser_extension_remove", {"extension_id": "a" * 32}),
     # Site actions (item 2638): a save writes Dot's own record of the chat's batches and asks nothing; a replay's own
     # call is a read, and each batch it sends is a nested browser_act judged as the rows above judge one.
     _row("browser: save a site action", "browser_action_save", {"name": "post", "description": "Posts", "batches": 1}),
@@ -665,8 +649,6 @@ ROWS: tuple[Row, ...] = (
     _row("office: read a chat", "read_chat", {"chat": "thr_other"}),
     _row("office: search the chats", "search_chats", {"mode": "find", "query": "launch"}),
     _row("consult: a helper model", "consult", {"question": "Which is better?"}),
-    # --- proof checks (item 1853): adding one runs nothing; the check runs later as a shell call, through the gate
-    _row("proof: add a check", "add_proof", {"command": "uv run pytest tests -q", "timeout_s": 300}),
     # --- terminal and waits
     _row("terminal: open", "terminal_open", {"command": "python3"}),
     _row("terminal: send", "terminal_send", {"session": "term_1", "text": "print(1)"}),
@@ -752,12 +734,6 @@ ROWS: tuple[Row, ...] = (
         "message",
     ),
     _row("mcp: request access to a file", "mcp__srv__request_access", {"fileId": "f1", "role": "reader"}, "message"),
-    _row("mcp: list the resources of its servers", "mcp_resource", {"operation": "list"}),
-    _row(
-        "mcp: read a resource it listed",
-        "mcp_resource",
-        {"operation": "read", "server": "srv", "uri": "notes://weekly"},
-    ),
     _row("mcp: make a payment", "mcp__srv__create_payment", {}, "payment"),
 )
 

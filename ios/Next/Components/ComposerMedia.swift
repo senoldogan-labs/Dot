@@ -187,6 +187,8 @@ struct ComposerAttachment: Identifiable, Equatable {
 }
 
 /// Hands an export's progress to the main actor, a step of 2 % at a time: a frame at 30 a second is not a change of the ring.
+/// `@unchecked` because `progress` is the main actor's observable, touched only through a main-actor task below;
+/// `last` itself is touched only under `lock`.
 private final class Ring: @unchecked Sendable {
     private let progress: ExportProgress?
     private let lock: NSLock = NSLock()

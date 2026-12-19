@@ -98,7 +98,7 @@ steps over the text size for the chat, the chat list and the details, as the web
 message box, its sidebar and its details panel, items 2778 and 2779; Terminal and Code and diffs with a preview, a size of their
 own and word break, the tool calls in chat, response streaming, the reading width), Chat (haptics, reactions'
 follow-ups), Unscheduled (read-only: Dot's list and the objectives, each saying whether you or Dot wrote it, item 2851), Saved (the pages you saved from a chat, pinned first, searched by title; a row opens the page with a picker of its revisions and Restore, which publishes an earlier one as the new current one and says so when the page changed meanwhile, its context menu pins or removes it, item 2871; a page shown in a chat has a Save bookmark beside its full-screen mark, item 2870), Scheduled tasks (next or last run, paused, failed; a
-switch on each row; edit, run now, delete; + makes a new one, item 1911, and a schedule's History lists its runs,
+switch on each row; edit when a task or research schedule runs, its agent, mode, model, reasoning level and time zone (item 3446); run now, delete; + makes a new one (item 1911), and History lists its runs,
 each opening its chat), Rules (saved rules and their recent use, draft and preview a rule that asks or leaves the step
 to you, the starting approval mode and the switch to turn free mode off), Memory (the runs' proposed rewrites with Use and Drop, search, a new note, every note to read, edit, pin or
 forget, and the Trash to restore from), Agents (`Agents/`: the list, an agent's page, a chat with it, its model),

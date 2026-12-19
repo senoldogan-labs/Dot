@@ -58,6 +58,7 @@ from dotagent.claude_code.run import (
     tools_not_listed,
     write_mcp_config,
 )
+from dotagent.claude_code.session import window_refused
 from dotagent.claude_code.stream import (
     MEASURED_BUILT_INS,
     SEARCH_TOOL,
@@ -92,7 +93,6 @@ from dotagent.llm.router import ModelRef, offers_fast_mode
 from dotagent.llm.types import Effort, ImageData, Message, ToolSpec, user_message
 from dotagent.opencode.bridge import Door, new_door
 from dotagent.opencode.run import meanwhile
-from dotagent.repair.claude import window_refused
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
 from dotagent.tools.shell import build_shell_tool
@@ -498,6 +498,29 @@ def test_every_measured_built_in_plugin_passes() -> None:
     ]
     assert "cc-plugin-verbs" in MEASURED_BUILT_INS and "cc-plugin-telemetry" in MEASURED_BUILT_INS
     assert init_problem(_init(own, connected, {"plugins": shipped}), DOOR) is None
+
+
+def test_claude_code_2_1_352s_init_line_passes() -> None:
+    """Item 3481: Claude Code 2.1.352 (auto-updated on the owner's Mac on 2026-12-19 at 04:30) lists two more built-in
+    plugins, cc-plugin-flag-gate and cc-plugin-flag, and the init check ended every run on the Claude plan, the
+    pre-push review's among them. The plugin list is the one the program wrote with a run's own flags."""
+    own: list[str] = [f"mcp__{DOOR}__notify"]
+    connected: list[dict[str, str]] = [{"name": DOOR, "status": "connected"}]
+    names: list[str] = [
+        "cc-plugin-sec-default",
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-flag-gate",
+        "cc-plugin-flag",
+        "cc-plugin-verbs",
+    ]
+    shipped: list[dict[str, str]] = [{"name": name, "path": "builtin", "source": f"{name}@builtin"} for name in names]
+    assert init_problem(_init(own, connected, {"plugins": shipped}), DOOR) is None
+    # A plugin of that name from anywhere but the program itself still ends the run.
+    planted: list[dict[str, str]] = [{"name": "cc-plugin-flag", "path": "/tmp/p", "source": "cc-plugin-flag@market"}]
+    assert init_problem(_init(own, connected, {"plugins": planted}), DOOR) == "plugins: cc-plugin-flag"
 
 
 def test_a_runs_effort_and_fast_mode_reach_the_program() -> None:

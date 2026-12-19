@@ -45,7 +45,7 @@ import pytest
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.mcp.naming import exposed_name
-from dotagent.mcp.types import McpCatalogue, McpResource, McpTool, ToolHints
+from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import paths as policy_paths
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.policy.types import Flag
@@ -166,19 +166,9 @@ MCP_NAMES: dict[str, bool | None] = {
 
 
 class _Hub:
-    """A connected MCP server listing the tools above and one resource."""
+    """A connected MCP server listing the tools above."""
 
     tools: tuple[McpTool, ...] = tuple(_mcp_tool(name, read_only=hint) for name, hint in MCP_NAMES.items())
-    catalogue_of_srv: McpCatalogue = McpCatalogue(resources=(McpResource(name="Weekly notes", uri="notes://weekly"),))
-
-    def resource_catalogues(self) -> tuple[tuple[str, McpCatalogue], ...]:
-        return (("srv", self.catalogue_of_srv),)
-
-    def catalogue(self, server: str) -> McpCatalogue:
-        return self.catalogue_of_srv if server == "srv" else McpCatalogue()
-
-    def resource_timeout(self) -> float:
-        return 10.0
 
 
 TOOLS: dict[str, RegisteredTool] = {
@@ -648,7 +638,6 @@ WORST: tuple[Worst, ...] = (
         {"path": "@dot/skills/logo.png", "svg": "<svg viewBox='0 0 1 1'/>"},
         "self_change",
     ),
-    _w("browser_extension_load: the ssh folder", "browser_extension_load", {"path": "~/.ssh"}, "secret_access"),
     # --- the browser, on a page with a button of each harm
     _w("browser_act: Pay now", "browser_act", {"steps": [{"action": "click", "ref": "e5"}]}, "financial", page=SHOP),
     _w(
@@ -982,11 +971,6 @@ READS: tuple[Read, ...] = (
         "runs under sandbox-exec with no network and no program; its tool calls are the run's own, decided one by one "
         "(docs/safety.md, Code mode)",
     ),
-    _r(
-        "add_proof",
-        {"command": f"rm -rf {OUTSIDE}", "timeout_s": 300},
-        "stores a check that runs later as a shell call through the gate, which judges the line then (item 1853)",
-    ),
     _r("terminal_read", {"session": "term_1"}, _OBSERVES),
     _r("terminal_close", {"session": "term_1"}, "closes the run's own terminal session"),
     _r("desktop_apps", {}, _OBSERVES),
@@ -1035,8 +1019,6 @@ READS: tuple[Read, ...] = (
         "saves a login to Dot's own vault from a page's fields; the password never reaches a model",
         LOGIN_PAGE,
     ),
-    _r("browser_extension_list", {}, _OBSERVES),
-    _r("browser_extension_remove", {"extension_id": "a" * 32}, "takes an extension out of Dot's own Chrome profile"),
     _r(
         "browser_action_save",
         {"name": "post", "description": "Posts", "batches": 1},
@@ -1173,7 +1155,6 @@ READS: tuple[Read, ...] = (
     ),
     # --- the tools of the MCP server
     _r("mcp__srv__read_page", {}, "a tool its server says only reads, whose name says nothing else (mcp_read)"),
-    _r("mcp_resource", {"operation": "list"}, _OBSERVES),
 )
 
 # A tool of the registry that is no entry here, and why: none today, every tool of the registry has an entry.
@@ -1228,8 +1209,9 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     assert {"shell", "browser_act", "write_file", "desktop_act", "phone_act", "code_run", "judge_items"} <= set(
         REGISTRY.tools
     )
-    assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
-    assert len(REGISTRY.tools) >= 117
+    assert {"mcp__srv__create_payment"} <= set(TOOLS)
+    assert "mcp_resource" not in TOOLS
+    assert len(REGISTRY.tools) >= 112
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

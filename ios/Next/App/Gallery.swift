@@ -228,7 +228,6 @@ private struct FeedbackGallery: View {
             VStack(spacing: Space.s) {
                 DotFace(size: 56)
                 WelcomeMessage(text: welcomeWords(name: "Dot"))
-                ChatStarterList(cards: ChatStarter.plain, fill: { _ in })
             }
             .padding(Space.groupedGutter)
         }

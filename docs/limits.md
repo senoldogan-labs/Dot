@@ -47,11 +47,11 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   `min_similarity` values.
 - Schedules fire only while the daemon runs and the Mac is awake. `dotx service install` writes, lints and loads the
   launchd job that keeps the daemon running in your login session.
-- MCP: tools, resources and prompts, over stdio or the streamable HTTP and SSE transports (no sampling); a resource is
-  read through the `mcp_resource` tool, a prompt is expanded into composer text without starting a run, and a server at
+- MCP: tools and prompts, over stdio or the streamable HTTP and SSE transports (no sampling); the resources a server
+  lists are shown but no tool reads them, a prompt is expanded into composer text without starting a run, and a server at
   a URL may sign in with OAuth (see [MCP servers](extending.md#mcp-servers)).
 - All conversation threads share one Chrome window.
-- Dot has over a hundred built-in tools (111 with the desktop on). With `tool_surface = "full"` every model call
+- Dot has over a hundred built-in tools (107 with the desktop on). With `tool_surface = "full"` every model call
   carries the schemas of all of them, several thousand tokens; the default `grouped` surface starts with the core tools
   and adds a group when a run turns it on ([Runs](runs.md)). A model with a small context window or a metered key feels
   it; `allow` lists keep the MCP part short.

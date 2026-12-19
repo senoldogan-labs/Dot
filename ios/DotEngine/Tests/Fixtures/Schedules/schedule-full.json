@@ -1,0 +1,62 @@
+{
+  "record": {
+    "id": "check",
+    "name": "Status",
+    "cron": null,
+    "run_at": 1700000010.0,
+    "goal": "Check status",
+    "mode": "task",
+    "enabled": false,
+    "created_at": 1700000000.0,
+    "last_run_at": 1700000010.0,
+    "next_run_at": null,
+    "thread_id": "check-chat",
+    "last_status": "done",
+    "options": {
+      "model": "local:test",
+      "effort": "high",
+      "speed": "standard",
+      "approvals": "ask",
+      "goal_mode": false,
+      "timezone": "Europe/Helsinki",
+      "history_runs": 0,
+      "same_chat": false,
+      "stop_after_failures": 0,
+      "notify": "never",
+      "agent_id": "reader",
+      "skills": [],
+      "from_outside": false,
+      "precheck": null,
+      "watch": [
+        "mail"
+      ],
+      "command": {
+        "command": "echo done",
+        "cwd": "/tmp",
+        "timeout_s": 4
+      },
+      "made_by_run": null
+    },
+    "runs_failed_in_row": 0,
+    "skipped_in_row": 0
+  },
+  "when": "Once",
+  "next_local": null,
+  "last_local": "2023-11-15 00:13",
+  "run_at_input": "2023-11-15T00:13",
+  "zone": "Europe/Helsinki",
+  "agent": {
+    "id": "reader",
+    "name": "Reader",
+    "look": {
+      "shape": "circle",
+      "expression": "neutral",
+      "colour": "ink"
+    },
+    "approvals": "ask",
+    "paused_at": 1700000011.0
+  },
+  "brief": false,
+  "ran_once": true,
+  "last_result": "done"
+}
