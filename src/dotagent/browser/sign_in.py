@@ -157,7 +157,8 @@ def encode_sign_in_frame(frame: SignInFrame) -> bytes:
 class _Window(Protocol):
     """The sign-in window's process, as much of it as the session needs."""
 
-    returncode: int | None
+    @property
+    def returncode(self) -> int | None: ...
 
     async def wait(self) -> int: ...  # item 3478 waits on the window quitting
 
@@ -287,7 +288,7 @@ class SignInSession:
     async def input(self, request: SignInInput) -> SignInResult:
         """Do what the owner did on the page, in order, and say the host now; a failure names kinds only."""
         self._used()
-        kinds: list[str] = [event.kind for event in request.events]
+        kinds: list[JsonValue] = [event.kind for event in request.events]
         async with self._lock:
             try:
                 page: str = await self._page_session()
@@ -525,8 +526,8 @@ class SignInSession:
                     page,
                 )
             case KeyPress(key=key):
-                params: dict[str, Any] = _key_params(key)
-                await self._call("Input.dispatchKeyEvent", {"type": "keyDown", **params}, page)
-                await self._call("Input.dispatchKeyEvent", {"type": "keyUp", **params}, page)
+                key_params: dict[str, Any] = _key_params(key)
+                await self._call("Input.dispatchKeyEvent", {"type": "keyDown", **key_params}, page)
+                await self._call("Input.dispatchKeyEvent", {"type": "keyUp", **key_params}, page)
             case TextInput(text=text):
                 await self._call("Input.insertText", {"text": text}, page)
