@@ -5,7 +5,7 @@
 # `ios/Next/scripts/install_phone.sh <device-id>`.
 # Dot Next is not distributed through TestFlight. Installing over a build signed the same way keeps the app's saved Mac
 # address and key; installing over a differently signed build drops them, and the phone must be paired again from
-# Settings › Devices on the Mac.
+# Dot Pair on the Mac.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"

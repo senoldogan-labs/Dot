@@ -1,0 +1,15 @@
+{
+  "%@ is not a .ts.net address. Scan the QR code in Dot Pair.": "%@ bir .ts.net adresi değil. Dot Pair’daki QR kodunu tara.",
+  "Only approve devices you paired. Remove unfamiliar ones in Dot Pair on your Mac.": "Yalnızca eşleştirdiğin cihazları onayla. Tanımadıklarını Mac’indeki Dot Pair’dan kaldır.",
+  "Open Dot Pair on your Mac for a code. Connect over Tailscale.": "Kod için Mac’inde Dot Pair’ı aç. Tailscale üzerinden bağlan.",
+  "Disconnect this iPhone? It forgets the address and key. To revoke access, remove it in Dot Pair on your Mac.": "Bu iPhone’un bağlantısı kesilsin mi? Adres ve anahtar silinir. Erişimi iptal etmek için iPhone’u Mac’indeki Dot Pair’dan kaldır.",
+  "Scan the QR code in Dot Pair on your Mac.": "Mac’indeki Dot Pair’da QR kodunu tara.",
+  "config.toml ([server] keep_awake)": "config.toml ([server] keep_awake)",
+  "Scan the QR code in Dot Pair to fill in the .ts.net address.": ".ts.net adresini doldurmak için Dot Pair’daki QR kodunu tara.",
+  "Wrong QR code. Scan the one in Dot Pair on your Mac.": "Yanlış QR kodu. Mac’indeki Dot Pair’da gösterilen kodu tara.",
+  "Wrong code. Check Dot Pair on your Mac. Tries left: %lld.": "Kod yanlış. Mac’indeki Dot Pair’dan kontrol et. Kalan deneme sayısı: %lld.",
+  "That code no longer works. Use the new code in Dot Pair on your Mac.": "Bu kod artık geçersiz. Mac’indeki Dot Pair’da görünen yeni kodu kullan.",
+  "View or remove paired phones in Dot Pair on your Mac.": "Eşleşen telefonları Mac’indeki Dot Pair’da görebilir veya kaldırabilirsin.",
+  "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.": "Çok fazla deneme yaptın. Biraz bekle, sonra Mac’indeki Dot Pair’da Yeni kod’u seç.",
+  "Phone limit reached. Remove a phone in Dot Pair on your Mac, then try again.": "Telefon sınırına ulaştın. Mac’indeki Dot Pair’dan bir telefon kaldırıp tekrar dene."
+}

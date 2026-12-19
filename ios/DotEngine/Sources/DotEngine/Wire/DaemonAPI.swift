@@ -639,7 +639,7 @@ extension DaemonAPI {
         try await sendVoid("DELETE", "/api/threads", body: Self.json(IdsBody(ids: threads)))
     }
 
-    /// Trades the 8-character code Settings › Devices on the Mac shows for a key of this phone's own (no key needed).
+    /// Trades the 8-character code Dot Pair shows on the Mac for a key of this phone's own (no key needed).
     public static func pair(code: String, host: DaemonHost, session: URLSession) async throws(DaemonRequestError) -> String {
         let api: DaemonAPI = DaemonAPI(host: host, key: "", session: session, streamSession: session)
         var built: URLRequest = api.request(method: "POST", path: "/api/phone/pair", query: [], body: json(CodeBody(code: code)))
