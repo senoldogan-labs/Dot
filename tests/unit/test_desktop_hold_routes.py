@@ -1,0 +1,173 @@
+"""Desktop hold routes (item 3501): paired phones only, signed enable/hold, inert input; pending keys prove nothing."""
+
+import asyncio
+import base64
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
+
+from dotagent import desktop
+from dotagent.core.errors import DesktopError
+from dotagent.desktop.remote_hold import TargetFacts
+from dotagent.server.app import create_app
+from dotagent.server.context import ServerContext
+from dotagent.server.guard import held_phone_refusal
+from dotagent.server.phones import PairedPhones
+
+TOKEN: str = "test-installation-token"
+PORT: int = 18766
+HOLD_ID: str = "0123456789abcdef"
+SCOPE: dict[str, object] = {"display": "main", "input_classes": ["pointer", "keyboard"], "max_duration_s": 900}
+INPUT: dict[str, object] = {"kind": "pointer", "count": 2, "frame_generation": 1, "pressed": ["mouse-left"]}
+
+
+def _sign(key: ec.EllipticCurvePrivateKey, message: str) -> str:
+    return base64.b64encode(key.sign(message.encode(), ec.ECDSA(hashes.SHA256()))).decode()
+
+
+def _point(key: ec.EllipticCurvePrivateKey) -> str:
+    raw = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return base64.b64encode(raw).decode()
+
+
+async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    for name in ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR"):
+        await asyncio.to_thread((tmp_path / name.lower()).mkdir)
+        monkeypatch.setenv(name, str(tmp_path / name.lower()))
+    phones: PairedPhones = PairedPhones.load(tmp_path / "phones.json")
+    owner, owner_key = await phones.pair("Dot Next", 1000)
+    other, other_key = await phones.pair("Dot Next", 1000)
+    owner_face, other_face = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    keys_file = {"phones": {owner.id: _point(owner_face)}, "passkeys": [], "established": True,
+                 "pending": [{"phone_id": other.id, "public_key": _point(other_face), "added_at": 1.0}]}  # fmt: skip
+    (tmp_path / "dot_home" / "payment_keys.json").write_text(json.dumps(keys_file), encoding="utf-8")
+    runtime = MagicMock()
+    runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
+    runtime.accounts.come_back = AsyncMock(return_value=None)
+    ctx = ServerContext(runtime=runtime, manager=MagicMock(), scheduler=None, token=TOKEN, host="127.0.0.1",
+                        port=PORT, started_at=0, stopping=asyncio.Event(), phones=phones)  # fmt: skip
+    ctx.remote_hold.facts = lambda: TargetFacts("ready", "Safari", "com.apple.Safari", False, False)
+    return SimpleNamespace(app=create_app(ctx), owner={"Authorization": f"Bearer {owner_key}"}, owner_id=owner.id,
+                           other={"Authorization": f"Bearer {other_key}"}, other_id=other.id, ctx=ctx,
+                           owner_face=owner_face, other_face=other_face)  # fmt: skip
+
+
+def _client(env: SimpleNamespace) -> TestClient:
+    return TestClient(env.app, base_url=f"http://127.0.0.1:{PORT}")
+
+
+async def test_the_installation_token_is_refused_on_every_hold_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    main = {"Authorization": f"Bearer {TOKEN}"}
+    calls = [("POST", "/api/desktop/remote-input", {"enabled": True}), ("POST", "/api/desktop/hold/challenge", SCOPE),
+             ("POST", "/api/desktop/hold", {"hold_id": HOLD_ID, "signature": "x", **SCOPE}),
+             ("POST", f"/api/desktop/hold/{HOLD_ID}/input", INPUT),
+             ("DELETE", f"/api/desktop/hold/{HOLD_ID}", None)]  # fmt: skip
+    with _client(env) as client:
+        for method, path, body in calls:
+            refused = client.request(method, path, headers=main, json=body)
+            assert refused.status_code == 403, (method, path, refused.status_code, refused.text)
+        # A paired phone that never signed the enable gets no challenge either.
+        assert client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE).status_code == 403
+
+
+async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        body = client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": True}).json()
+        assert body["enabled"] is False and body["nonce"] and body["expires_at"]
+        forged = {"enabled": True, "nonce": body["nonce"], "expires_at": body["expires_at"], "signature": "Zm9yZ2Vk"}
+        assert client.post("/api/desktop/remote-input", headers=env.owner, json=forged).status_code == 403
+        body = client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": True}).json()
+        message = f"dot-desktop-enable:v1:{env.owner_id}:{body['nonce']}:{body['expires_at']}"
+        signed = {**forged, "nonce": body["nonce"], "expires_at": body["expires_at"],
+                  "signature": _sign(env.owner_face, message)}  # fmt: skip
+        enabled = client.post("/api/desktop/remote-input", headers=env.owner, json=signed)
+        assert enabled.status_code == 200 and enabled.json()["enabled"] is True and enabled.json()["nonce"] is None
+
+        def start() -> tuple[dict[str, object], dict[str, object]]:
+            issued = client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE)
+            assert issued.status_code == 200, issued.text
+            hold = issued.json()
+            assert hold["hold_id"] and hold["nonce"] and hold["expires_at"] and hold["scope_hash"]
+            message = (f"dot-desktop-hold:v1:{env.owner_id}:{hold['hold_id']}:{hold['nonce']}"
+                       f":{hold['expires_at']}:{hold['scope_hash']}")  # fmt: skip
+            return hold, {"hold_id": hold["hold_id"], "signature": _sign(env.owner_face, message), **SCOPE}
+
+        _, bad_start = start()
+        bad_start["signature"] = _sign(env.other_face, "not the hold message")
+        assert client.post("/api/desktop/hold", headers=env.owner, json=bad_start).status_code == 403
+        hold, start_body = start()
+        started = client.post("/api/desktop/hold", headers=env.owner, json=start_body)
+        assert started.status_code == 200, started.text
+        assert started.json()["hold_id"] == hold["hold_id"] and started.json()["expires_at"]
+
+        path = f"/api/desktop/hold/{hold['hold_id']}"
+        accepted = client.post(f"{path}/input", headers=env.owner, json=INPUT)
+        assert accepted.status_code == 200 and accepted.json()["accepted"] and accepted.json()["expires_at"]
+        assert client.post(f"{path}/input", headers=env.other, json=INPUT).status_code == 403
+        assert client.delete(path, headers=env.other).status_code == 403
+        assert client.delete(path, headers=env.owner).status_code == 204
+        assert client.delete(path, headers=env.owner).status_code == 404
+        # The spent challenge and its signature answer nothing a second time.
+        assert client.post("/api/desktop/hold", headers=env.owner, json=start_body).status_code == 403
+        assert not client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": False}).json()[
+            "enabled"
+        ]
+        assert client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE).status_code == 403
+
+
+async def test_a_pending_keys_signature_enables_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        body = client.post("/api/desktop/remote-input", headers=env.other, json={"enabled": True}).json()
+        message = f"dot-desktop-enable:v1:{env.other_id}:{body['nonce']}:{body['expires_at']}"
+        signed = {"enabled": True, "nonce": body["nonce"], "expires_at": body["expires_at"],
+                  "signature": _sign(env.other_face, message)}  # fmt: skip
+        assert client.post("/api/desktop/remote-input", headers=env.other, json=signed).status_code == 403
+        assert client.post("/api/desktop/hold/challenge", headers=env.other, json=SCOPE).status_code == 403
+
+
+async def test_a_broken_facts_probe_refuses_the_hold_and_logs_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    broken = MagicMock(side_effect=DesktopError("cannot list the applications", {}))
+    monkeypatch.setattr(desktop, "apps", SimpleNamespace(list_apps=broken), raising=False)
+    monkeypatch.setattr(desktop, "screen", SimpleNamespace(), raising=False)
+    env.ctx.remote_hold.facts = None
+    with _client(env) as client:
+        body = client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": True}).json()
+        message = f"dot-desktop-enable:v1:{env.owner_id}:{body['nonce']}:{body['expires_at']}"
+        signed = {"enabled": True, "nonce": body["nonce"], "expires_at": body["expires_at"],
+                  "signature": _sign(env.owner_face, message)}  # fmt: skip
+        assert client.post("/api/desktop/remote-input", headers=env.owner, json=signed).status_code == 200
+        hold = client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE).json()
+        message = (f"dot-desktop-hold:v1:{env.owner_id}:{hold['hold_id']}:{hold['nonce']}"
+                   f":{hold['expires_at']}:{hold['scope_hash']}")  # fmt: skip
+        start = {"hold_id": hold["hold_id"], "signature": _sign(env.owner_face, message), **SCOPE}
+        with capture_logs() as logs:
+            refused = client.post("/api/desktop/hold", headers=env.owner, json=start)
+    assert refused.status_code == 409, refused.text
+    warnings = [entry for entry in logs if entry["event"] == "desktop_hold_facts_unavailable"]
+    assert [(entry["log_level"], entry["error_type"]) for entry in warnings] == [("warning", "DesktopError")]
+
+
+def test_a_held_phone_may_only_end_its_hold() -> None:
+    assert held_phone_refusal("DELETE", f"/api/desktop/hold/{HOLD_ID}", True) is None
+    assert held_phone_refusal("POST", "/api/desktop/hold/challenge", False) is None
+    for path in ("/api/desktop/hold/challenge", "/api/desktop/hold", f"/api/desktop/hold/{HOLD_ID}/input"):
+        refusal = held_phone_refusal("POST", path, True)
+        assert refusal is not None and refusal.status == 403, path
+    assert held_phone_refusal("DELETE", f"/api/desktop/hold/{HOLD_ID}/input", True) is not None
