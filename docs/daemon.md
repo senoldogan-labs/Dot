@@ -1891,7 +1891,9 @@ the agent itself. On a Mac that has no Dot, the shell installs one first (**Inst
 - **The native window** (item 3051). On macOS 26 and later the shell loads
   `Contents/Frameworks/libDotWorkspace.dylib` (`desktop/Sources/DotWorkspace`, a SwiftUI window on the iPhone app's
   engine, `ios/DotEngine`) and shows it in place of the web view. The web view stays loaded, hidden, as the full
-  interface: settings, connectors, memory and a run's full steps open there (⇧⌘O). The window follows Dot's language
+  interface. Start a chat from the toolbar (⌘N) and search chats with ⌘F. The gear opens Settings (⌘,). The More
+  menu opens connected apps, memory and the full interface (⇧⌘O). A run's full steps open there too.
+  The window follows Dot's language
   (`[desktop_app] language`). On older macOS, or when the library cannot be loaded, the shell shows the web UI as before.
   `desktop/run-workspace.sh` builds and opens a development bundle, and `desktop/test-workspace.sh` runs the window's
   tests against a throwaway `ios/Next/scripts/e2e_daemon.py`. Its look (the mascot's clips and still, the outline
