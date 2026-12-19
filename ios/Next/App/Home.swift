@@ -180,14 +180,15 @@ struct HomeShell: View {
     }
 }
 
-/// Which rows the home lists. A narrower view opens each matching chat, not just its bot.
+/// Which rows the home lists. A narrower view opens each matching chat, not just its bot. There is one Unread list
+/// (item 3127): the chip and the "N unread" pill open the same chats, the ones that need the owner or hold
+/// something unread (`unreadChats`); before, the chip listed ordinary unread alone and the pill needs-you too,
+/// both under the one title.
 enum HomeFilter: String, Sendable {
     case all
     case needsYou
     case working
     case unread
-    /// The existing unread-count shortcut also leads to questions that need an answer.
-    case attention
 
     static let choices: [Self] = [.all, .needsYou, .working, .unread]
 
@@ -196,13 +197,13 @@ enum HomeFilter: String, Sendable {
         case .all: String(localized: "All", comment: "Chat list filter: shows the whole chat list")
         case .needsYou: String(localized: "Needs you", comment: "Chat list filter: chats that wait on the owner")
         case .working: String(localized: "Working", comment: "Chat list filter: chats with work going on")
-        case .unread, .attention: String(localized: "Unread", comment: "Chat list filter: chats with something unread")
+        case .unread: String(localized: "Unread", comment: "Chat list filter: chats with something unread")
         }
     }
 
     var empty: String {
         switch self {
-        case .all, .unread, .attention: String(localized: "No unread chats", comment: "Home: the list narrowed to the unread chats has none")
+        case .all, .unread: String(localized: "No unread chats", comment: "Home: the list narrowed to the unread chats has none")
         case .needsYou: String(localized: "No chats need you.", comment: "Chat list: no chats need the owner")
         case .working: String(localized: "No chats are working.", comment: "Chat list: no chats have work going on")
         }
@@ -225,6 +226,19 @@ func homeChatsAtWork(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
         let rightPin: Double = right.row.summary.pinnedAt ?? -.infinity
         if leftPin != rightPin { return leftPin > rightPin }
         return (left.row.summary.updatedAt, left.id) > (right.row.summary.updatedAt, right.id)
+    }
+}
+
+/// The chats a narrower home filter lists (pure, item 3127): Needs you is the chats that wait on the owner,
+/// Working the chats at work, and Unread the one unread list (`unreadChats`: needs-you and ordinary unread
+/// together, each chat once) that the "N unread" pill counts and opens. `nil` for All, which lists bots and
+/// group chats, not chats.
+func homeFilteredChats(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], muted: Set<String>) -> [UnreadChat]? {
+    switch filter {
+    case .all: nil
+    case .needsYou: needsOwnerChats(bots: bots, groups: groups, except: nil)
+    case .working: homeChatsAtWork(bots: bots, groups: groups)
+    case .unread: unreadChats(bots: bots, groups: groups, muted: muted, except: nil)
     }
 }
 
@@ -324,13 +338,15 @@ struct HomeList: View {
                 bottomBar
             }
         }
-        // The list of the unread chats is left for every chat once nothing is unread, and when the app comes back to the
-        // front (item 2840), as the home it shows is the one that was open when the owner left.
-        .onChange(of: model.homeFilter == .attention && !staysNarrowed(unreadChats: unreadList.count, cameToFront: false), initial: true) { _, leaves in
+        // No filter sticks (item 3127): the Unread list is left for every chat once nothing is unread (item 2840),
+        // and every narrower filter is left when the app comes back to the front, so the home the owner returns to
+        // is every chat, never a narrowed list left behind. Within one stay, opening a chat and coming back keeps
+        // the filter, so a triage pass through the list is not broken.
+        .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadList.count, cameToFront: false), initial: true) { _, leaves in
             if leaves { model.homeFilter = .all }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, model.homeFilter == .attention, !staysNarrowed(unreadChats: unreadList.count, cameToFront: true) { model.homeFilter = .all }
+            if phase == .active { model.homeFilter = .all }
         }
         .navigationTitle(String(localized: "Bots", comment: "Title of the home: the list of bots"))
         .toolbar(.visible, for: .navigationBar)
@@ -428,32 +444,14 @@ struct HomeList: View {
         unreadChats(bots: bots, groups: model.groups, muted: model.mutedBots, except: nil)
     }
 
-    /// The head of the home narrowed to the unread chats: what it lists, and the way back to every chat.
-    private var unreadHeader: some View {
-        HStack {
-            Text(String(localized: "Unread chats", comment: "Home: the title of the list narrowed to the bots and group chats with something unread"))
-                .textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text)
-            Spacer(minLength: Space.s)
-            Button(String(localized: "Show all", comment: "Home: leaves the list of unread chats for every chat")) { model.homeFilter = .all }
-                .textRole(.body).foregroundStyle(Tone.action)
-                .frame(minHeight: Metric.hit)
-                .accessibilityIdentifier("home.showAll")
-        }
-        .padding(.horizontal, Space.gutter)
-    }
-
     @ViewBuilder private var list: some View {
         filterChips
-        switch model.homeFilter {
-        case .all: everyRow
-        case .needsYou: filteredChats(needsOwnerChats(bots: bots, groups: model.groups, except: nil), filter: .needsYou)
-        case .working: filteredChats(homeChatsAtWork(bots: bots, groups: model.groups), filter: .working)
-        case .unread: filteredChats(ordinaryUnreadChats(bots: bots, groups: model.groups, muted: model.mutedBots, except: nil), filter: .unread)
-        case .attention: filteredChats(unreadList, filter: .attention)
+        if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
+            filteredChats(chats, filter: model.homeFilter)
+        } else {
+            everyRow
         }
     }
-
-    private var activeFilter: HomeFilter { model.homeFilter == .attention ? .unread : model.homeFilter }
 
     private var filterChips: some View {
         ScrollView(.horizontal) {
@@ -462,13 +460,13 @@ struct HomeList: View {
                     Button { model.homeFilter = filter } label: {
                         Text(filter.title)
                             .textRole(.footnote)
-                            .foregroundStyle(activeFilter == filter ? Tone.action : Tone.secondary)
+                            .foregroundStyle(model.homeFilter == filter ? Tone.action : Tone.secondary)
                             .padding(.horizontal, Space.s)
                             .frame(minHeight: Metric.hit)
                             .background(Tone.nested, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(activeFilter == filter ? [.isSelected] : [])
+                    .accessibilityAddTraits(model.homeFilter == filter ? [.isSelected] : [])
                     .accessibilityIdentifier("home.filter.\(filter.rawValue)")
                 }
             }
@@ -481,13 +479,12 @@ struct HomeList: View {
     /// opens that lane directly, unless the chat also needs the owner (the ask may be in the chat itself, so the
     /// parent opens); every other filtered row opens its own chat.
     private func filteredThread(_ chat: UnreadChat, filter: HomeFilter) -> String {
-        guard filter == .unread || filter == .attention, !needsOwner(chat.row) else { return chat.id }
+        guard filter == .unread, !needsOwner(chat.row) else { return chat.id }
         return singleUnseenLane(chat.row) ?? chat.id
     }
 
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
-        if filter == .attention { unreadHeader }
         if chats.isEmpty {
             Text(filter.empty)
                 .textRole(.footnote).foregroundStyle(Tone.secondary).padding(Space.xl)
@@ -500,7 +497,7 @@ struct HomeList: View {
                 .buttonStyle(RowPressStyle())
                 .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
                 .id(chat.id)
-                .accessibilityIdentifier(filter == .unread || filter == .attention ? "home.unreadChat" : "home.filteredChat")
+                .accessibilityIdentifier(filter == .unread ? "home.unreadChat" : "home.filteredChat")
             }
         }
     }
@@ -673,7 +670,7 @@ struct HomeList: View {
         let count: Int = unreadList.count
         if count > 0 {
             Button {
-                model.homeFilter = .attention
+                model.homeFilter = .unread
             } label: {
                 HStack(spacing: Space.xs) {
                     Text(String(localized: "\(count) unread", comment: "Home: the pill that narrows the home to the unread chats; the argument is how many"))
