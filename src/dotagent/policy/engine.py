@@ -1,6 +1,7 @@
 """Decision engine: auto-review, run-mode gate, Dot's own files, hard stops, custom rules, presets and taint
 escalation; Supervised's question before a change; and the route a question takes to its answerer."""
 
+import asyncio
 import fnmatch
 from collections.abc import Sequence
 
@@ -411,6 +412,41 @@ def decide_past_review(
             rule_id=None,
         )
     return Decision(verdict=preset_choice, source="preset", reason=reason, rule_id=None)
+
+
+async def decide_off_loop(
+    info: ActionInfo,
+    mode: RunMode,
+    tainted: bool,
+    preset: Preset,
+    rules: list[RuleRecord],
+    allowance: Decision | None,
+    weighed: ActionInfo | None = None,
+) -> Decision:
+    """:func:`decide` judged off the event loop (item 3498), for a caller on the daemon's loop: reading the owner's
+    rules matches each expression for up to :data:`RULE_MATCH_TIMEOUT_S`, and several slow ones that do not fit held
+    the loop, and every page and stream with it, for their whole walk. The judging is pure, so it runs whole in a
+    worker thread; its order, its decision, the per-pattern cap and the refusal of a rule that takes too long are
+    :func:`decide`'s own. With no rules there is no expression to match, and it is judged where it stands."""
+    if not rules:
+        return decide(info, mode, tainted, preset, rules, allowance, weighed)
+    return await asyncio.to_thread(decide, info, mode, tainted, preset, rules, allowance, weighed)
+
+
+async def decide_past_review_off_loop(
+    info: ActionInfo,
+    mode: RunMode,
+    tainted: bool,
+    preset: Preset,
+    rules: list[RuleRecord],
+    allowance: Decision | None,
+    weighed: ActionInfo | None = None,
+) -> Decision:
+    """:func:`decide_past_review` judged off the event loop, as :func:`decide_off_loop` judges :func:`decide`
+    (item 3498)."""
+    if not rules:
+        return decide_past_review(info, mode, tainted, preset, rules, allowance, weighed)
+    return await asyncio.to_thread(decide_past_review, info, mode, tainted, preset, rules, allowance, weighed)
 
 
 def changes_something(info: ActionInfo) -> bool:
