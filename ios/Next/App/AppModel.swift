@@ -78,7 +78,10 @@ final class AppModel {
     private(set) var galleryCache = GalleryCache()
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
+    @ObservationIgnored private var sweptDrafts = false
     private(set) var outbox: [OutboxItem] = []
+    /// Online-only queue sends still in flight, shared by every instance of the queue sheet.
+    private(set) var steeringQueued: Set<String> = []
     private(set) var accepted: [String: AcceptedMessage] = [:]
     /// The files of the messages this phone sent, by outbox key, drawn in the message's bubble at once while it goes (item
     /// 2109); let go once the key is neither in the outbox nor waiting for the stream to show it.
@@ -227,6 +230,7 @@ final class AppModel {
         // A chat the Mac says went may have been a bot's home chat: the agents are read again for the one that follows it.
         let told: Set<String> = Set(next.list.deleted.keys)
         if let before = deletedTold, !told.subtracting(before).isEmpty, engine != nil { rereadAgents() }
+        for thread in told.subtracting(deletedTold ?? []) { draftShelf?.write(PhoneDraft(), to: thread) }
         deletedTold = told
         if next.outbox != outbox { outbox = next.outbox }
         if next.accepted != accepted { accepted = next.accepted }
@@ -329,9 +333,9 @@ final class AppModel {
         let defaults: UserDefaults = UserDefaults.standard
         let newChatKey: String = "draft.\(Self.newChatDraft)"
         let oldKeys: [String] = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("draft.") && !$0.hasPrefix(newChatKey) }.sorted()
-        let oldDrafts: [String] = oldKeys.compactMap { defaults.string(forKey: $0) }
+        let oldDrafts: [String] = oldKeys.map { draft(of: String($0.dropFirst("draft.".count))) }
         keep(draft: DaemonRules.draft(keeping: draft(of: Self.newChatDraft), adding: fresh.words + oldDrafts), of: Self.newChatDraft)
-        for key in oldKeys { defaults.removeObject(forKey: key) }
+        for key in oldKeys { draftShelf?.write(PhoneDraft(), to: String(key.dropFirst("draft.".count))) }
         defaults.set(fresh.at, forKey: Self.rescuedKey)
         logger.notice("a reset's words went to the new chat's draft words=\(fresh.words.count) drafts=\(oldDrafts.count)")
         Task { await engine.store.resetTaken() }
@@ -434,7 +438,11 @@ final class AppModel {
 
     /// Whether `thread` shows its steps: its own choice, else its parent chat's, else Settings › Chat's (item 1915).
     func showsSteps(of thread: String, everywhere: Bool) -> Bool {
-        DotEngine.showsSteps(of: thread, overrides: stepsOverrides, parents: helperParents, everywhere: everywhere)
+        // A parent is relevant only when there is a choice to inherit. Do not subscribe the screen to the
+        // helper map in the usual case: its first open registers its own helpers after the first drawing.
+        guard !stepsOverrides.isEmpty else { return everywhere }
+        if let own = stepsOverrides[thread] { return own }
+        return DotEngine.showsSteps(of: thread, overrides: stepsOverrides, parents: helperParents, everywhere: everywhere)
     }
     /// The asks this phone answered, kept so the transcript can say "by you on this phone".
     var answeredHere: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "answeredHere") ?? []) {
@@ -680,6 +688,7 @@ final class AppModel {
             // The next pairing writes over it (`PhoneKeyStore.save` updates in place), so the pairing screen still opens.
             logger.error("the phone's key could not be deleted error=\(error.description, privacy: .public)")
         }
+        if fixtureMac == nil { phoneDrafts.erase() }
         hosts.forget()
         fixtureMac = nil
         fixtureAPI = nil
@@ -839,6 +848,34 @@ final class AppModel {
         } catch {
             logger.error("a new chat could not be kept error=\(String(describing: error), privacy: .public)")
             return nil
+        }
+    }
+
+    /// The chat and the link must both still be live when the owner presses the button.
+    func offersQueuedSteer(in thread: String) -> Bool {
+        canSteerFromQueue(chat(thread), online: online, transport: transport)
+    }
+
+    /// Send once to the task at work when the Mac handles the request. Never keep this press in the outbox for a later task.
+    func steerQueued(_ message: String, in thread: String, finished: @escaping (String?) -> Void) {
+        guard !steeringQueued.contains(message) else { return }
+        let paired: DaemonAPI? = engine?.api ?? fixtureAPI
+        steeringQueued.insert(message)
+        Task {
+            defer { steeringQueued.remove(message) }
+            guard let paired, let api: DaemonAPI = engine?.api ?? fixtureAPI, api.host == paired.host, api.key == paired.key,
+                offersQueuedSteer(in: thread), chat(thread)?.view?.queue.messages.contains(where: { $0.id == message }) == true
+            else {
+                finished(String(localized: "Not sent: the message or its task is no longer available", comment: "Queue sheet: the message or its live chat changed before a queued steer went out"))
+                return
+            }
+            do throws(DaemonRequestError) {
+                _ = try await api.steerQueued(message)
+                finished(nil)
+            } catch {
+                logger.error("a queued steer was not confirmed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
+                finished(queuedSteerFailureWords(error))
+            }
         }
     }
 
@@ -1260,15 +1297,42 @@ extension AppModel {
         await read { api throws(DaemonRequestError) in try await api.changes(run: run) }.value
     }
 
-    /// The owner's half-written words of a chat, kept across launches (per-chat drafts).
-    /// A fixture's chat (debug builds) starts with no draft and keeps none, so a scene draws the same each time.
-    func draft(of thread: String) -> String {
-        fixtureMac != nil ? "" : UserDefaults.standard.string(forKey: "draft.\(thread)") ?? ""
+    private var phoneDrafts: PhoneDraftShelf {
+        PhoneDraftShelf(defaults: .standard, folder: URL.cachesDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory))
     }
 
+    /// Fixtures neither read nor write personal drafts. A screen being dismissed after unpair cannot restore one.
+    var draftShelf: PhoneDraftShelf? {
+        guard fixtureMac == nil, !forgetting, phase != .unpaired else { return nil }
+        if !sweptDrafts, UIApplication.shared.isProtectedDataAvailable {
+            sweptDrafts = true
+            phoneDrafts.removeOrphans()
+        }
+        return phoneDrafts
+    }
+
+    func draft(of thread: String) -> String { draftShelf?.read(thread).words ?? "" }
+
     func keep(draft: String, of thread: String) {
-        guard fixtureMac == nil else { return }
-        if draft.isEmpty { UserDefaults.standard.removeObject(forKey: "draft.\(thread)") } else { UserDefaults.standard.set(draft, forKey: "draft.\(thread)") }
+        guard let shelf = draftShelf, list.deleted[thread] == nil else { return }
+        var saved = shelf.read(thread)
+        saved.words = draft
+        shelf.write(saved, to: thread)
+    }
+
+    func keepExtras(quote: String?, files: [ComposerAttachment], of thread: String) -> Bool {
+        guard let shelf = draftShelf, list.deleted[thread] == nil else { return true }
+        var saved = shelf.read(thread)
+        saved.quote = quote
+        saved.files = shelf.stage(files)
+        shelf.write(saved, to: thread)
+        return saved.files.count == files.lazy.compactMap(\.outgoing).count
+    }
+
+    func sentDraft(_ words: String, quote: String?, files: [ComposerAttachment], in thread: String) {
+        guard let shelf = draftShelf else { return }
+        let rest = shelf.read(thread).afterSending(words: words, quote: quote, files: Set(files.map(\.id)))
+        shelf.write(rest, to: thread)
     }
 }
 
