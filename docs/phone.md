@@ -346,7 +346,9 @@ check from the simulator with no Google key. The same by hand:
    item 1966. The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, **Working**, or **Unread**.
-**All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat.
+**All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
+as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
+bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
 The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
 A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens

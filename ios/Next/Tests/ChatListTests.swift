@@ -176,4 +176,29 @@ final class ChatListTests: XCTestCase {
         XCTAssertTrue(working.state.isLive, "its face lives")
         XCTAssertEqual(working.face, .bot(id: "agt_1", look: nil))
     }
+
+    /// Item 3272: a filtered home row (Unread, Needs you, Working) wears its owner's face, as the owner's row in
+    /// the whole list does — not its chat's actor's, which for a group chat is the team's id no bot wears (the
+    /// neutral person glyph stood there) and for a bot's chat may be another agent entirely.
+    func testAFilteredHomeRowWearsItsOwnersFace() throws {
+        let agent: AgentRecord = AgentRecord(
+            id: "agt_1", name: "Scout", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let bots: [Bot] = [Bot(record: agent, chats: [], main: .unread, canStartFresh: true, unread: 0, asks: 0, load: nil)]
+        let member: TeamMember = TeamMember(id: "agt_1", name: "Scout", look: nil)
+        let team: TeamSummary = TeamSummary(
+            record: try JSONDecoder().decode(NamedRecord.self, from: Data(#"{"id": "team_1", "name": "Crew"}"#.utf8)), members: [member], home: nil,
+            main: .unread)
+        let groups: [GroupChat] = [GroupChat(team: team, chats: [], main: .unread, unread: 0, asks: 0)]
+        XCTAssertEqual(ownerFace(owner: "team_1", bots: bots, groups: groups), .team(members: [member]))
+        XCTAssertEqual(ownerFace(owner: "agt_1", bots: bots, groups: groups), .bot(id: "agt_1", look: nil))
+        XCTAssertEqual(ownerFace(owner: "dot", bots: bots, groups: groups), .dot)
+        XCTAssertEqual(ownerFace(owner: "gone", bots: bots, groups: groups), .other)
+        let groupChat: ChatRowModel = ChatRowModel(
+            row: try row("g", status: "done", asks: 0, pinned: false, actor: "team_1"), now: .now, bots: bots, owner: "team_1", groups: groups)
+        XCTAssertEqual(groupChat.face, .team(members: [member]), "the team's bots, not the person glyph its actor read as")
+        let botChat: ChatRowModel = ChatRowModel(
+            row: try row("b", status: "done", asks: 0, pinned: false, actor: nil), now: .now, bots: bots, owner: "agt_1", groups: groups)
+        XCTAssertEqual(botChat.face, .bot(id: "agt_1", look: nil), "the bot's face, though no actor names it")
+    }
 }
