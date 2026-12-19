@@ -209,5 +209,6 @@ the two faces the sign-in page needs in `server/assets/fonts`), the icons, which
 Report a security problem privately, as [SECURITY.md](https://github.com/senoldogann/Dot/blob/main/SECURITY.md) says, not in a public issue. Dependabot raises
 alerts and fixes for dependencies with a known vulnerability, and each week one pull request per kind of dependency
 that brings it up to date (`.github/dependabot.yml`: Python, the desktop app's npm and Cargo packages and its Rust, the
-CI's actions), which merges by itself once the checks pass when it raises no major version; the weekly audit of the CI
-(`audit.yml`, item 217) stays.
+CI's actions), which merges by itself once the checks pass when it raises no major version; the audit of the locked
+dependencies (`audit.yml`, item 217) stays: every week, on demand, and on a pull request that changes a lockfile
+(item 3464).
