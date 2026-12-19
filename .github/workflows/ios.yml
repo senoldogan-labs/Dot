@@ -376,8 +376,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: The daemon's environment
         run: uv sync --locked
-      - name: XcodeGen
-        run: brew install xcodegen && (cd ios && xcodegen generate)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnext-build
+          path: ${{ runner.temp }}
+      - name: Unpack the built app and tests
+        run: mkdir -p "$RUNNER_TEMP/dd/Build" && tar -C "$RUNNER_TEMP/dd/Build" -xzf "$RUNNER_TEMP/products.tgz"
       - name: Simulator
         id: sim
         run: |
@@ -406,6 +410,7 @@ jobs:
         timeout-minutes: 45
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          DOT_E2E_USE_PREBUILT: "1"
         run: |
           export DOT_HOME="$RUNNER_TEMP/home" DOT_LOG_DIR="$RUNNER_TEMP/logs" DOT_CHROME_DIR="$RUNNER_TEMP/chrome"
           mkdir -p "$RUNNER_TEMP/try1" "$RUNNER_TEMP/try2"
