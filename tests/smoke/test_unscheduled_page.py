@@ -22,7 +22,7 @@ from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
-from dotagent.store.models import ObjectiveWorkflow, TodoRecord
+from dotagent.store.models import TodoRecord
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -53,15 +53,13 @@ async def served(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[Serv
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
     runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
     now: float = time.time()
-    # Dot's list: one the owner wrote, one Dot did, one that is done (not listed); two objectives (not listed).
+    # Dot's list: one the owner wrote, one Dot did, one that is done (not listed).
     for title, source in (("Book the dentist", OWNER_SOURCE), ("Tidy the downloads", "initiative")):
         made: TodoRecord | str = await add_todo(runtime.store, title, "It helps.", source, None, False)
         assert isinstance(made, TodoRecord)
     finished: TodoRecord | str = await add_todo(runtime.store, "Old thing", "", "initiative", None, False)
     assert isinstance(finished, TodoRecord)
     await runtime.store.set_todo(finished.id, "open", "done", 1, None, "Done.")
-    await runtime.store.add_objective("Learn Finnish", "Weekly lessons.", "", ObjectiveWorkflow(), False)
-    await runtime.store.add_objective("Watch the lease", "Read on a page.", "", ObjectiveWorkflow(), True)
     manager: RunManager = RunManager(runtime)
     stopping: asyncio.Event = asyncio.Event()
     listener = bind_listener("127.0.0.1", 0)

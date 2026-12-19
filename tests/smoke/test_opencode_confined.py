@@ -46,6 +46,7 @@ async def test_a_confined_server_and_what_it_starts_keep_to_the_sandbox_of_a_run
         (home / "dot", home / "logs"),
         (home / "dot" / "workspace",),
         phone_ports=DEFAULT_PHONE_PORTS,
+        daemon_port=8765,
     ).commands
     base: OpenCodeServer = OpenCodeServer(
         load_default_config().providers.opencode, {"PATH": os.path.dirname(sys.executable) + ":/usr/bin:/bin"}

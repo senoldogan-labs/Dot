@@ -1,8 +1,0 @@
-{
-  "sources": "the inbox of the shop",
-  "rules": "answer orders the same day",
-  "evidence": "the order has a reply",
-  "exceptions": "refunds go to the owner",
-  "next_step": "open the oldest order",
-  "record": "orders.csv"
-}

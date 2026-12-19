@@ -316,7 +316,7 @@ check from the simulator with no Google key. The same by hand:
    itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
    open the parent; each row of the Tasks sheet, and each helper of the Agents sheet and the strip, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
-   is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name and avatar, Library, Computer with what it does on the Mac,
+   is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
    Routines, Activity, and a Notifications switch that is the phone's own count of its unread chats and what waits
    on the owner on the home: the Mac has no push setting per bot; the bot and group profiles share a layout,
@@ -376,7 +376,8 @@ as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's 
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
 
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
-its chats are behind its Chats row. Technical settings are under **Advanced** on the bot’s page in Agents.
+its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals
+and actions are changed on the Mac, under **Advanced** on the bot’s page in Agents.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
    an answer opens in a preview sheet, an image zoomable, a PDF's pages, a video or a sound playing with the system's
@@ -1698,6 +1699,8 @@ on and input needs the phone's own signed hold; turning off and the stop need on
 refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
 cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
 a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
+key cannot call these routes (item 3514).
 
 ### GET /api/threads/search
 
