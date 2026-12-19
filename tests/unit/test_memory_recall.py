@@ -92,3 +92,15 @@ async def test_notes_put_aside_do_not_use_up_the_places_of_the_ranking_by_meanin
         owner: list[MemoryHit] = await recall(index, "zzzz", 8)
     assert [hit.record.content for hit in hits] == [AWAKE]
     assert [hit.record.content for hit in owner] == [AWAKE]
+
+
+async def test_the_counts_of_all_terms_are_read_together_and_match_the_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _index(tmp_path, monkeypatch, None) as index:
+        await index.store.add_memory("Deploy keys live in the Vault folder.", (), None, None, None, False)
+        await index.store.add_memory("Github deploy notes.", (), None, None, None, False)
+        counts: dict[str, int] = await index.store.memory_term_counts(("deploy", "vault", "github", "absent"))
+        empty: dict[str, int] = await index.store.memory_term_counts(())
+    assert counts == {"deploy": 2, "vault": 1, "github": 1, "absent": 0}
+    assert empty == {}

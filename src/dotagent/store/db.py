@@ -8098,14 +8098,14 @@ class Store:
         return [str(row["id"]) for row in rows]
 
     async def memory_term_counts(self, terms: Sequence[str]) -> dict[str, int]:
-        """In how many memories each of ``terms`` occurs."""
-        counts: dict[str, int] = {}
-        for term in terms:
-            row = await self._one(
-                "SELECT count(*) AS notes FROM memories_fts WHERE memories_fts MATCH ?", (fts_query([term]),)
-            )
-            counts[term] = 0 if row is None else int(row["notes"])
-        return counts
+        """In how many memories each of ``terms`` occurs, all in one statement: a search reads its terms at once."""
+        if not terms:
+            return {}
+        columns: str = ", ".join(
+            f"(SELECT count(*) FROM memories_fts WHERE memories_fts MATCH ?) AS t{index}" for index in range(len(terms))
+        )
+        row = await self._one(f"SELECT {columns}", tuple(fts_query([term]) for term in terms))
+        return {term: 0 if row is None else int(row[f"t{index}"]) for index, term in enumerate(terms)}
 
     async def all_memory_vectors(self, among: AwakeNotes | None = None) -> list[tuple[str, tuple[float, ...]]]:
         """The embeddings of every note, or of the ones ``among`` allows (as :meth:`search_memories_terms`), and of no
