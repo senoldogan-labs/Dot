@@ -362,11 +362,11 @@ struct ChatListView: View {
                     .listRowBackground(Tone.ground)
             }
             let grouped: ChatListSections = chatListSections(rows)
-            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned)
-            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou)
-            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working)
-            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent)
-            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork)
+            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
+            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, identifier: "chats.section.needsYou")
+            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working, identifier: "chats.section.working")
+            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent, identifier: "chats.section.recent")
+            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, identifier: "chats.section.dotsWork")
             let hidden: Int = hiddenRows.count
             if hidden > 0, !selecting, query.isEmpty {
                 Button { showsHidden = true } label: {
@@ -513,9 +513,9 @@ struct ChatListView: View {
             .buttonStyle(.plain)
             .haptic(.selection, trigger: on)
             .accessibilityAddTraits(on ? [.isSelected] : [])
-            .accessibilityIdentifier("chats.row")
+            .accessibilityIdentifier("chats.row." + row.summary.id)
         } else {
-            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots)).accessibilityIdentifier("chats.row")
+            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots)).accessibilityIdentifier("chats.row." + row.summary.id)
         }
     }
 
@@ -524,7 +524,7 @@ struct ChatListView: View {
         listStatus(model)
     }
 
-    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow]) -> some View {
+    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow], identifier: String) -> some View {
         if !rows.isEmpty {
             Section {
                 ForEach(rows, id: \.summary.id) { row in
@@ -567,7 +567,7 @@ struct ChatListView: View {
                         }
                 }
             } header: {
-                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)
             }
         }
     }

@@ -355,11 +355,13 @@ proposal, pairs a phone, makes a schedule, runs `SettingsLiveUITests` (every pag
 daemon's side what each tap wrote. `ConnectAppsLiveUITests` reads Connect apps; `RealDaemonWalkUITests` walks
 Settings and sends one message to the local scripted model.
 
-`scripts/e2e_chats.sh <simulator udid> <derived data> [model ref]` starts a throwaway daemon on a free port, makes two
-"[test]" chats and runs `ChatListLiveUITests` (a UI test that fails fails it): two chats pinned and deleted together
-(the deletion read on the daemon), and a new chat on the model, level
-and approvals picked in its settings (a real model, `claude_code:haiku` by default: the owner's Claude plan through the
-`claude` CLI), whose run record it reads, and the recorder on the Mac's dictation.
+`scripts/e2e_chats.sh <simulator udid> <derived data> [model ref]` starts a throwaway daemon on a free port, makes three
+"[test]" chats and runs `ChatListLiveUITests` (a UI test or a check on the daemon's side that fails fails it): two
+chats pinned and deleted together (the deletion read on the daemon), a task's chat that keeps the mode and goal mode
+picked in its settings, a new chat on the model, level and approvals picked in its settings (a real model,
+`claude_code:haiku` by default: the owner's Claude plan through the `claude` CLI), whose run record it reads, and
+the recorder on the Mac's dictation. The tests find the
+chats by the thread ids the script passes, since a chat is renamed after its first message.
 
 ## Screenshots
 

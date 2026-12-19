@@ -424,6 +424,7 @@ struct BotHeader: ToolbarContent {
             }
             .buttonStyle(.glass)
             .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
+            .accessibilityIdentifier("botChat.menu")
         }
     }
 }

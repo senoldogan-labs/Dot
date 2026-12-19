@@ -87,7 +87,7 @@ final class ChatOpenLiveUITests: XCTestCase {
         let chats: XCUIElement = app.buttons["capsule.chats"]
         XCTAssertTrue(chats.waitForExistence(timeout: 20), "the Chats button")
         chats.tap()
-        let row: XCUIElement = app.buttons.matching(identifier: "chats.row").matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND label CONTAINS %@", words)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the chat \(words) in the Chats sheet")
         row.tap()
     }

@@ -979,7 +979,7 @@ final class ChatUITests: XCTestCase {
         chats.tap()
         // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
         // its rows are the list's own, which name the chat and how it stands, not the team.
-        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "chats.row")
+        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the Chats sheet")
         XCTAssertEqual(rows.count, 2, "the team's two chats")
         XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Working"), rows.element(boundBy: 0).label)
