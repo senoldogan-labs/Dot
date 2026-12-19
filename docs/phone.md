@@ -92,7 +92,7 @@ your Mac. Adding any other connected app, an official sign-in or a key is done o
 Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
 moves to the updater row. It always shows the daily **Program updater** schedule and last
 check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
-a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
+a note that updates are installed on the Mac only (items 3394, 3495: the updater and pin rows read `GET /api/updates`, the restart note `GET /api/status`), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
@@ -499,7 +499,7 @@ what changed is drawn again: the sidebar and the helpers keep the rows that did 
 Dot does not wait for the network either: the service worker answers from its copy (below), and while the page waits
 for the daemon a curtain shows the chat it opens on, its bar and its composer with the draft, where the chat's page has
 them; a chat with Dot keeps its mascot in the middle of that bar while **Show Dot in chats** is on (item 3025). The
-curtain lifts once the chat is there, and says that Dot connects only after those 8 seconds. Opened with no link at all
+curtain lifts once the chat is there, or at once when another page opens, and says that Dot connects only after those 8 seconds. Opened with no link at all
 before the phone has kept the code of the page it opens, Dot waits for the link and loads that page then, instead of
 saying the page could not open (item 3025). The browser's bar (the status bar of an app on the home screen, Safari's tab
 bar) takes the colour of the chat's bar where the chat gives its bar a ground of its own, and of the page's ground

@@ -17,14 +17,22 @@ final class MaintenanceModelsTests: XCTestCase {
         XCTAssertNil(view.programs[1].path)
     }
 
-    func testUpdatesFreshnessAndPendingRestartStateChoices() throws {
-        let view: ProgramsView = try JSONDecoder().decode(ProgramsView.self, from: Data(
-            #"{"programs":[],"updates":{"schedule_time":"04:30","auto_install":true,"checked_at":1800000000,"newer_programs":["Claude Code"],"pinned_total":5,"pinned_newer":1,"restart_pending":true,"state_problem":null}}"#.utf8))
-        XCTAssertEqual(maintenanceFreshness(view.updates), MaintenanceFreshness(
-            restartWaiting: true, updater: .checked(at: 1_800_000_000, scheduleTime: "04:30", autoInstall: true, newerPrograms: ["Claude Code"]), pins: .checked(newer: 1, total: 5)))
-        XCTAssertEqual(maintenanceFreshness(UpdatesFreshness(scheduleTime: "04:30", autoInstall: true, checkedAt: nil, newerPrograms: [], pinnedTotal: 0, pinnedNewer: 0)),
+    func testTheUpdatesViewDecodesAndChoosesTheFreshnessStates() throws {
+        // The daemon's own JSON for `GET /api/updates` (item 3406), as routes_updates answers it.
+        let view: UpdatesView = try JSONDecoder().decode(UpdatesView.self, from: Data(
+            #"{"app_version":"0.2.0","checked_at":1800000000,"policy":{"auto":true,"time":"04:30","skip":[]},"programs":[{"id":"claude_code","name":"Claude Code","installed":"1","newest":"2","state":"newer","pending":true,"detail":"newer waiting","last":null,"last_at":null}],"pinned":[{"name":"a","used_by":"Dot","pinned":"1","newest":"2","pending":true,"why":"pinned"},{"name":"b","used_by":"Dot","pinned":"1","newest":"1","pending":false,"why":"pinned"}],"rows":[{"name":"Program updater","ok":true,"detail":"checked"}],"mac_handoff":"Installing is done on the Mac.","problem":null}"#.utf8))
+        XCTAssertEqual(view.programs.map(\.name), ["Claude Code"])
+        XCTAssertEqual(maintenanceFreshness(view, restartWaiting: true), MaintenanceFreshness(
+            restartWaiting: true, updater: .checked(at: 1_800_000_000, scheduleTime: "04:30", autoInstall: true, newerPrograms: ["Claude Code"]), pins: .checked(newer: 1, total: 2)))
+        let unchecked = UpdatesView(appVersion: "0.2.0", checkedAt: nil, policy: UpdaterPolicy(auto: true, time: "04:30"), programs: [], pinned: [])
+        XCTAssertEqual(maintenanceFreshness(unchecked),
                        MaintenanceFreshness(restartWaiting: false, updater: .notCheckedYet(scheduleTime: "04:30"), pins: .notCheckedYet))
-        XCTAssertEqual(maintenanceFreshness(UpdatesFreshness(scheduleTime: "off", autoInstall: false, checkedAt: 1_800_000_000, newerPrograms: [], pinnedTotal: 4, pinnedNewer: 0)),
-                       MaintenanceFreshness(restartWaiting: false, updater: .off, pins: .checked(newer: 0, total: 4)))
+        let off = UpdatesView(
+            appVersion: "0.2.0", checkedAt: 1_800_000_000, policy: UpdaterPolicy(auto: false, time: "off"), programs: [],
+            pinned: [PinnedUpdate(name: "a", pinned: "1", newest: "1", pending: false)])
+        XCTAssertEqual(maintenanceFreshness(off),
+                       MaintenanceFreshness(restartWaiting: false, updater: .off, pins: .checked(newer: 0, total: 1)))
+        XCTAssertEqual(maintenanceFreshness(nil, restartWaiting: true),
+                       MaintenanceFreshness(restartWaiting: true, updater: .unavailable, pins: .notCheckedYet))
     }
 }

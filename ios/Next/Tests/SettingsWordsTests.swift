@@ -61,6 +61,14 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
     }
 
+    /// Item 3475: while the Mac's schedule defaults are still being read, a run choice's Default row claims neither a
+    /// value nor that the value is unavailable; only a failed read (or a Mac that names none) says unavailable.
+    func testAScheduleDefaultRowSaysUnavailableOnlyOnceTheReadFailed() {
+        XCTAssertEqual(scheduleDefaultWords(nil, status: .loading), "Use Mac setting")
+        XCTAssertEqual(scheduleDefaultWords(nil, status: .failed(.unreachable)), "Use Mac setting (value unavailable)")
+        XCTAssertEqual(scheduleDefaultWords("The last task", status: .loading), "Default (The last task)")
+    }
+
     func testARhythmReadsAsTheWebSaysIt() {
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
@@ -231,11 +239,13 @@ final class SettingsWordsTests: XCTestCase {
     }
 
     func testMaintenanceLabelsVersionsUpdaterPinsAndMacInstallBoundary() {
-        let updates = UpdatesFreshness(
-            scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
-            newerPrograms: ["Claude Code"], pinnedTotal: 5, pinnedNewer: 1, restartPending: true)
+        let updates = UpdatesView(
+            appVersion: "0.2.0", checkedAt: 1_800_000_000, policy: UpdaterPolicy(auto: true, time: "04:30"),
+            programs: [ProgramUpdate(id: "claude_code", name: "Claude Code", state: "newer", pending: true)],
+            pinned: [PinnedUpdate(name: "a", pinned: "1", newest: "2", pending: true)]
+                + (1...4).map { PinnedUpdate(name: "p\($0)", pinned: "1", newest: "1", pending: false) })
         let rows = maintenanceUpdateRows(
-            dotVersion: "0.2.0", appVersion: "0.1.0 (1)", freshness: maintenanceFreshness(updates),
+            dotVersion: "0.2.0", appVersion: "0.1.0 (1)", freshness: maintenanceFreshness(updates, restartWaiting: true),
             now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
         XCTAssertEqual(rows.map(\.id), ["dotVersion", "appVersion", "programUpdater", "pinnedPackages"])
         XCTAssertEqual(Set(rows.map(\.title)).count, 4, "versions, updater schedule and pins have distinct labels")
@@ -249,9 +259,9 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(maintenanceVisibleRows(rows, developerMode: true), rows)
         let quiet = maintenanceUpdateRows(
             dotVersion: "0.2.0", appVersion: "0.1.0 (1)",
-            freshness: maintenanceFreshness(UpdatesFreshness(
-                scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
-                newerPrograms: [], pinnedTotal: 5, pinnedNewer: 0, restartPending: false)),
+            freshness: maintenanceFreshness(UpdatesView(
+                appVersion: "0.2.0", checkedAt: 1_800_000_000, policy: UpdaterPolicy(auto: true, time: "04:30"),
+                programs: [], pinned: (1...5).map { PinnedUpdate(name: "p\($0)", pinned: "1", newest: "1", pending: false) })),
             now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
         XCTAssertEqual(maintenanceVisibleRows(quiet, developerMode: false)[0], quiet[2], "no restart note leaves the updater row as it was")
     }
