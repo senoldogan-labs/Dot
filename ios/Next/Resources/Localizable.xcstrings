@@ -22080,6 +22080,17 @@
         }
       }
     },
+    "The page was not removed": {
+      "comment": "Shown page: removing the page from Saved failed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfa kaldırılamadı"
+          }
+        }
+      }
+    },
     "The phone cannot draw this image.": {
       "comment": "File preview: an image of a kind iOS does not draw",
       "localizations": {
@@ -22769,17 +22780,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu sayfa sabitlendi"
-          }
-        }
-      }
-    },
-    "This page is saved": {
-      "comment": "Shown page: VoiceOver on the filled bookmark of a page that is on the Saved list",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu sayfa kaydedildi"
           }
         }
       }

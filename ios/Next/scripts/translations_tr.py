@@ -82,9 +82,9 @@ TR: dict[str, str] = {
     "This page is pinned": "Bu sayfa sabitlendi",
     "Unpin from the top": "Üstten sabitlemeyi kaldır",
     "Pin to the top": "En üste sabitle",
-    "This page is saved": "Bu sayfa kaydedildi",
     "Save this page": "Bu sayfayı kaydet",
     "The page was not saved": "Sayfa kaydedilmedi",
+    "The page was not removed": "Sayfa kaldırılamadı",
     # Item 2875: Settings › Next 7 days, the coming week's runs of the schedules (the web's agenda, item 2859).
     "Next 7 days": "Önümüzdeki 7 gün",
     "No run in the next 7 days": "Önümüzdeki 7 günde çalışma yok",

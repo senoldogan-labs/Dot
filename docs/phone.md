@@ -408,7 +408,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
-   Settings › **Saved** opens the same collection as the web.
+   Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark in its
+   own glass, on its card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
+   a second tap on the filled bookmark removes it from **Saved** again.
 
    **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite (the default) and Neutral, a chat is drawn on
    white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in light, the ground's in
