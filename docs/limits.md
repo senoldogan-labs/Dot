@@ -30,6 +30,20 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   [Safety](safety.md#safety)). Among what it does not tell apart: a program that calls `kill(2)` itself is not seen;
   and `open` of an address in an application's own scheme (`slack://`, `zoommtg://`) starts that application as a file opened in
   it does, without the question `open -a` asks.
+- The sandbox is `sandbox-exec`, which macOS deprecates, and Dot has no replacement for it yet (item 3472). What
+  relies on it: the processes of a run (a shell command, a terminal session, an AppleScript and what it runs, the
+  search tools' ripgrep) start under a profile from `policy/sandbox.py`, and code mode's Python under its own
+  profile from `codemode/sandbox.py`, both through `/usr/bin/sandbox-exec`. When it is missing or refuses a
+  profile there is no silent fail-open: while `[shell] sandbox` or `[shell] sandbox_unattended` is on (both are by
+  default) the daemon stops at its start rather than run a process unconfined, switching the sandbox on is refused
+  the same way, and `code_run` runs nothing. With both switches off Dot runs without it, and a run's processes
+  have the owner's rights. `dotx doctor` has a `sandbox-exec` row that starts it under a trivial profile, so a
+  macOS beta that breaks it is named there first. The candidate paths, none of them built: App Sandbox
+  entitlements, which confine a bundled app and not the arbitrary commands a run starts; a privileged helper app
+  that confines what it starts; the Seatbelt library interface under `sandbox-exec`, which is the same deprecated
+  surface; and a virtual machine or container for a run's processes, which is heavy and changes what a command
+  can reach. Until one of those is chosen and measured, a macOS that drops `sandbox-exec` leaves the two switches
+  off as the only way to run.
 - The token goes only to a server that proves it holds it, but a page that another program served at the daemon's
   address reads what the browser keeps for that address, the token among it (see
   [The daemon, the web UI and the service](daemon.md#the-daemon-the-web-ui-and-the-service)).

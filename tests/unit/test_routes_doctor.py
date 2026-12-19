@@ -216,6 +216,7 @@ _WAITING_STEPS: frozenset[str] = frozenset(
         "_has_secret",
         "_main_row",
         "_models_row",
+        "_sandbox_exec_row",
         "_served",
         "keyed_engines",
         "mcp_checks",
@@ -294,6 +295,7 @@ def test_every_step_of_the_full_check_is_classified_and_every_waiting_row_counte
         "ollama server",
         "opencode go api",
         "openrouter api",
+        "sandbox-exec probe",
         "served list",
     }
     assert full_check_timeout_s(config) == sum(limit for _name, limit in waiting)

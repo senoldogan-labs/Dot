@@ -89,6 +89,7 @@ from dotagent.opencode.server import find_program
 from dotagent.phone.ports import phone_ports
 from dotagent.plugins.catalog import load_plugins
 from dotagent.plugins.types import PluginCatalog, PluginProblem
+from dotagent.policy.sandbox import SANDBOX_EXEC_PROBE_TIMEOUT_S, SandboxExecProbe, probe_sandbox_exec
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.secrets import KEYCHAIN_TIMEOUT_S, resolve_secret
 from dotagent.skills.catalog import load_skills
@@ -734,6 +735,25 @@ async def _code_mode_row(config: AppConfig) -> CheckResult:
     return _result("code mode", False, False, f"code_run runs nothing here: {probe.why} ({where})")
 
 
+async def _sandbox_exec_row(config: AppConfig) -> CheckResult:
+    """Whether ``sandbox-exec`` still starts and applies a trivial profile on this Mac (item 3472), under its own
+    name, so a macOS release that breaks the deprecated program is named before the daemon stops on it. Required
+    while either sandbox switch is on, as the daemon then stops at its start without it; with both off Dot runs
+    without it and the row only warns."""
+    required: bool = config.shell.sandbox or config.shell.sandbox_unattended
+    probe: SandboxExecProbe = await probe_sandbox_exec()
+    version: str = platform.mac_ver()[0]
+    if probe.ok:
+        return _result("sandbox-exec", True, required, f"{probe.why} (macOS {version})")
+    return _result(
+        "sandbox-exec",
+        False,
+        required,
+        f"{probe.why} (macOS {version}); the daemon stops at its start while [shell] sandbox or "
+        "sandbox_unattended is on, and code_run runs nothing; both off runs without it",
+    )
+
+
 def _local_checks() -> list[CheckResult]:
     """Checks that only touch the local filesystem and PATH."""
     env_state: str = "present" if env_file_path().exists() else "absent"
@@ -1037,6 +1057,7 @@ async def _machine_checks(config: AppConfig) -> list[CheckResult]:
     bundled: tuple[McpServerConfig, ...] = builtin_servers(config, frozenset(server.name for server in configured))
     return [
         *await asyncio.to_thread(_local_checks),
+        await _sandbox_exec_row(config),
         await _code_mode_row(config),
         *_check_desktop(config),
         await asyncio.to_thread(_codes_row, config),
@@ -1153,6 +1174,7 @@ def _waiting_limits(config: AppConfig) -> tuple[tuple[str, float], ...]:
     # provider's that names a key variable; each read may wait the Keychain's whole limit.
     key_reads: int = 7 + sum(1 for custom in config.providers.custom.values() if custom.api_key_env != "")
     return (
+        ("sandbox-exec probe", SANDBOX_EXEC_PROBE_TIMEOUT_S),
         ("code mode probe", CODE_MODE_PROBE_TIMEOUT_S),
         # find_binary verifies the signature, reads its report and asks the manifest: three calls in turn,
         # each with the driver's check limit.
