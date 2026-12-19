@@ -40,15 +40,12 @@ EXPERIMENTAL: dict[str, Place] = {
     ),
     "The iPhone's contacts (`phone_contacts_search`, item 2621)": Place("docs/phone.md", _PHONE_SCREEN),
     "DotNext APNs and lock-screen Live Activity": Place("docs/phone.md", _PHONE_SCREEN),
-    "Ahrefs connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Canva connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Datadog connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Higgsfield connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Otter.ai connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Plaid Dashboard connector (item 2461)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
     ),
-    "Railway connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Google Ads connector (item 2147)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Google Analytics 4 connector (item 2147)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
