@@ -15,21 +15,18 @@ from dotagent.agent.orders import WorkDesk
 from dotagent.agent.review import TeamReviewAnswer, TeamReviewer, TeamReviewRequest
 from dotagent.agent.team_load import MOST_OPEN_ORDERS
 from dotagent.agent.team_review import (
-    BEHIND_S,
     FAILING_RUNS,
     IDLE_S,
     MOST_FINDINGS,
     STUCK_S,
     ProposalDraft,
     SnapshotBot,
-    SnapshotObjective,
     SnapshotOrder,
     SnapshotRoutine,
     SplitDraft,
     TeamFinding,
     TeamReviewState,
     TeamSnapshot,
-    behind_objective_findings,
     checked_proposals,
     failing_bot_findings,
     idle_bot_findings,
@@ -101,10 +98,6 @@ def _team() -> TeamSnapshot:
                 due_at=None,
             ),
         ),
-        objectives=(
-            SnapshotObjective(id="obj_old", title="Clients", updated_at=_NOW - 8 * _DAY),
-            SnapshotObjective(id="obj_new", title="Fresh", updated_at=_NOW - _DAY),
-        ),
         routines=(
             SnapshotRoutine(id="sch_a", name="Morning calls", agent_id="seller", enabled=True, cron="0 9 * * *"),
             SnapshotRoutine(id="sch_b", name="Invoices", agent_id="seller", enabled=True, cron="0 17 * * *"),
@@ -114,19 +107,18 @@ def _team() -> TeamSnapshot:
     )
 
 
-def test_the_review_finds_stuck_orders_overloaded_and_failing_bots_objectives_behind_and_idle_bots() -> None:
+def test_the_review_finds_stuck_orders_overloaded_and_failing_bots_and_idle_bots() -> None:
     found: tuple[TeamFinding, ...] = team_findings(_team())
     assert [(finding.kind, finding.agent_id or finding.subject_id) for finding in found] == [
         ("stuck_order", "seller"),
         ("overloaded", "seller"),
         ("failing", "hunter"),
-        ("objective_behind", "obj_old"),
         # Dot, a paused bot and a bot younger than a week are never idle; one that ran this week is not.
         ("idle_bot", "sleepy"),
     ]
     assert found[0].subject_id == "wo_old" and found[0].count == 2
     assert (found[2].count, found[2].limit) == (3, 4)
-    assert found[4].count == 10
+    assert found[3].count == 10
     assert IDLE_S == 7 * _DAY
 
 
@@ -432,14 +424,9 @@ def test_finding_helpers_cover_boundaries_and_findings_cap() -> None:
     assert [(f.agent_id, f.count, f.limit) for f in failing] == [("half", 2, 4)]
 
     overloaded_bot = _bot("busy", "Busy", _row("busy", MOST_OPEN_ORDERS + 2, 0, 1, 0, _NOW - _DAY), 30, False)
-    team_for_load = TeamSnapshot(now=_NOW, bots=(overloaded_bot, under_half), orders=(), objectives=(), routines=())
+    team_for_load = TeamSnapshot(now=_NOW, bots=(overloaded_bot, under_half), orders=(), routines=())
     overloaded = overloaded_bot_findings(team_for_load.bots, loads(team_for_load))
     assert [(f.agent_id, f.reasons[0].count) for f in overloaded] == [("busy", MOST_OPEN_ORDERS + 2)]
-
-    exact_behind = SnapshotObjective(id="obj_edge", title="Edge", updated_at=_NOW - BEHIND_S)
-    just_fresh = SnapshotObjective(id="obj_fresh", title="Fresh", updated_at=_NOW - BEHIND_S + 1)
-    behind = behind_objective_findings((exact_behind, just_fresh), _NOW)
-    assert [(f.subject_id, f.count) for f in behind] == [("obj_edge", 7)]
 
     never_ran = _bot("quiet", "Quiet", _row("quiet", 0, 0, 0, 0, None), 12, False)
     idle = idle_bot_findings((never_ran, under_half), _NOW)
@@ -457,6 +444,31 @@ def test_finding_helpers_cover_boundaries_and_findings_cap() -> None:
         )
         for i in range(MOST_FINDINGS + 5)
     )
-    capped = team_findings(TeamSnapshot(now=_NOW, bots=(), orders=many_orders, objectives=(), routines=()))
+    capped = team_findings(TeamSnapshot(now=_NOW, bots=(), orders=many_orders, routines=()))
     assert len(capped) == MOST_FINDINGS
     assert [f.subject_id for f in capped[:2]] == ["wo_0", "wo_1"]
+
+
+def test_a_stored_objective_behind_finding_is_dropped_on_read() -> None:
+    """Item 3468 removed the objectives the review read: a review stored with that finding still loads."""
+    gone = {
+        "kind": "objective_behind",
+        "agent_id": "",
+        "agent_name": "",
+        "subject_id": "obj_old",
+        "subject": "Clients",
+        "count": 8,
+        "limit": 0,
+        "reasons": [],
+    }
+    kept = {**gone, "kind": "idle_bot", "agent_id": "sleepy", "agent_name": "Sleepy", "subject_id": "", "subject": ""}
+    review = {
+        "at": _NOW,
+        "manager_id": DOT_AGENT_ID,
+        "manager_name": "Dot",
+        "findings": [gone, kept],
+        "summary": "",
+        "proposals": [],
+    }
+    stored = TeamReviewState.model_validate({"review": review})
+    assert stored.review is not None and [finding.kind for finding in stored.review.findings] == ["idle_bot"]

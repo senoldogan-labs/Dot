@@ -37,9 +37,6 @@ function findingWords(finding) {
   if (finding.kind === "stuck_order") {
     return t("teamreview.findingStuck", { title: titled(finding.subject, t("teamreview.aWorkOrder")), bot, days: finding.count });
   }
-  if (finding.kind === "objective_behind") {
-    return t("teamreview.findingBehind", { title: titled(finding.subject, t("teamreview.anObjective")), days: finding.count });
-  }
   if (finding.kind === "overloaded") {
     const reasons = overloadLines(finding).map(({ key, values }) => t(key, values));
     return t("teamreview.findingOverloaded", { bot, reasons: reasons.join(" · ") });

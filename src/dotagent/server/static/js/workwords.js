@@ -10,7 +10,6 @@ import { t } from "./i18n.js";
  * @property {string} title
  * @property {string} brief
  * @property {string} acceptance
- * @property {string | null} objective_id
  * @property {"assigned" | "working" | "in_review" | "returned" | "accepted" | "escalated" | "cancelled"} status
  * @property {number} attempts
  * @property {string[]} run_ids

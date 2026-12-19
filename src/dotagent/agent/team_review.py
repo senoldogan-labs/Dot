@@ -2,7 +2,7 @@
 
 The owner's ask of 2026-11-28, after Grok Bot's note that a manager bot should oversee the specialised ones. A review
 looks at the team as the store has it (:class:`TeamSnapshot`) and finds, with no model (:func:`team_findings`): work
-orders that are stuck, bots that sit idle, objectives with no progress, bots that are overloaded (item 2067) and bots
+orders that are stuck, bots that sit idle, bots that are overloaded (item 2067) and bots
 whose runs fail half the time. The manager (Dot, or the bot the owner chose) then proposes a change for the findings a
 change helps, through one call of its model with no tool but its answer's (:mod:`dotagent.agent.review`); this module
 checks each proposal against the snapshot (:func:`checked_proposals`), so that one naming an order, a bot or a routine
@@ -26,7 +26,9 @@ from dotagent.store.models import DOT_AGENT_ID, BotLoadRow
 ReviewEvery = Literal["off", "daily", "weekly"]
 # Overload reasons a review may have stored whose kind is gone: item 2653 removed the cap on routines (2026-12-05).
 GONE_REASON_KINDS: frozenset[str] = frozenset({"routines"})
-FindingKind = Literal["stuck_order", "idle_bot", "objective_behind", "overloaded", "failing"]
+# Finding kinds a stored review may hold whose kind is gone (item 3468): dropped on read, as GONE_REASON_KINDS.
+GONE_FINDING_KINDS: frozenset[str] = frozenset({"objective_behind"})
+FindingKind = Literal["stuck_order", "idle_bot", "overloaded", "failing"]
 ProposalKind = Literal["move_orders", "split_bot", "retire_routine"]
 ProposalStatus = Literal["waiting", "accepted", "skipped"]
 
@@ -36,8 +38,6 @@ REVIEW_PERIODS: dict[ReviewEvery, float] = {"daily": 86400.0, "weekly": 7 * 8640
 STUCK_S: float = 2 * 86400.0
 # A bot older than this that ran nothing in it, holds no order and has no routine on is idle.
 IDLE_S: float = 7 * 86400.0
-# An active objective with no progress for this long is behind.
-BEHIND_S: float = 7 * 86400.0
 # A bot whose runs of the week failed half the time or more, over at least this many runs, is failing.
 FAILING_RUNS: int = 3
 # The most findings one review shows and the manager is asked about, and the most proposals it may make.
@@ -75,14 +75,6 @@ class SnapshotOrder(FrozenModel):
     due_at: float | None
 
 
-class SnapshotObjective(FrozenModel):
-    """An active objective; ``title`` is :data:`WITHHELD` for one a run wrote after reading outside content."""
-
-    id: str
-    title: str
-    updated_at: float
-
-
 class SnapshotRoutine(FrozenModel):
     """A routine (a schedule) and the bot it runs as (Dot's id for Dot); ``name`` is :data:`WITHHELD` for one a run
     made after reading outside content."""
@@ -95,20 +87,18 @@ class SnapshotRoutine(FrozenModel):
 
 
 class TeamSnapshot(FrozenModel):
-    """The team at ``now``: every bot, Dot first, the open orders the bots hold, the active objectives, the routines."""
+    """The team at ``now``: every bot, Dot first, the open orders the bots hold, the routines."""
 
     now: float
     bots: tuple[SnapshotBot, ...]
     orders: tuple[SnapshotOrder, ...]
-    objectives: tuple[SnapshotObjective, ...]
     routines: tuple[SnapshotRoutine, ...]
 
 
 class TeamFinding(FrozenModel):
-    """One thing the review found. ``agent_id`` and ``agent_name`` are the bot it is about (the order's for a stuck
-    order; "" for an objective), ``subject_id`` and ``subject`` the order or objective (its title, "" when withheld).
-    ``count`` and ``limit`` by kind: a stuck order's, an idle bot's and an objective's days; a failing bot's failed
-    runs and its runs; 0 otherwise. ``reasons`` are an overloaded bot's."""
+    """One thing the review found: ``agent_id``/``agent_name`` the bot it is about, ``subject_id``/``subject`` the
+    order (its title, "" when withheld), ``count``/``limit`` by kind (days; a failing bot's failed runs and runs),
+    ``reasons`` an overloaded bot's."""
 
     kind: FindingKind
     agent_id: str
@@ -173,6 +163,15 @@ class TeamReview(FrozenModel):
     manager_name: str
     findings: tuple[TeamFinding, ...]
     summary: str
+
+    @field_validator("findings", mode="before")
+    @classmethod
+    def _without_gone_kinds(cls, value: object) -> object:
+        """Drop findings stored before their kind went (:data:`GONE_FINDING_KINDS`); the review still loads."""
+        if not isinstance(value, list | tuple):
+            return value
+        return [f for f in value if not (isinstance(f, dict) and f.get("kind") in GONE_FINDING_KINDS)]
+
     proposals: tuple[TeamProposal, ...]
 
 
@@ -286,26 +285,6 @@ def failing_bot_findings(bots: Sequence[SnapshotBot]) -> tuple[TeamFinding, ...]
     return tuple(found)
 
 
-def behind_objective_findings(objectives: Sequence[SnapshotObjective], now: float) -> tuple[TeamFinding, ...]:
-    """Active objectives with no progress for :data:`BEHIND_S`."""
-    found: list[TeamFinding] = []
-    for objective in objectives:
-        if now - objective.updated_at >= BEHIND_S:
-            found.append(
-                TeamFinding(
-                    kind="objective_behind",
-                    agent_id="",
-                    agent_name="",
-                    subject_id=objective.id,
-                    subject=objective.title,
-                    count=_days(now - objective.updated_at),
-                    limit=0,
-                    reasons=(),
-                )
-            )
-    return tuple(found)
-
-
 def idle_bot_findings(bots: Sequence[SnapshotBot], now: float) -> tuple[TeamFinding, ...]:
     """Bots that have sat idle for :data:`IDLE_S`."""
     found: list[TeamFinding] = []
@@ -317,8 +296,8 @@ def idle_bot_findings(bots: Sequence[SnapshotBot], now: float) -> tuple[TeamFind
 
 
 def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
-    """What the review finds in ``snapshot``, with no model: stuck orders first, then overloaded and failing bots,
-    objectives behind and idle bots, at most :data:`MOST_FINDINGS`."""
+    """What the review finds in ``snapshot``, with no model: stuck orders first, then overloaded and failing bots
+    and idle bots, at most :data:`MOST_FINDINGS`."""
     now: float = snapshot.now
     names: dict[str, str] = {bot.id: bot.name for bot in snapshot.bots}
     by_load: dict[str, BotLoad] = loads(snapshot)
@@ -326,7 +305,6 @@ def team_findings(snapshot: TeamSnapshot) -> tuple[TeamFinding, ...]:
         *stuck_order_findings(snapshot.orders, names, now),
         *overloaded_bot_findings(snapshot.bots, by_load),
         *failing_bot_findings(snapshot.bots),
-        *behind_objective_findings(snapshot.objectives, now),
         *idle_bot_findings(snapshot.bots, now),
     )
     return found[:MOST_FINDINGS]
@@ -535,8 +513,6 @@ def finding_line(finding: TeamFinding) -> str:
             f"Work order [{finding.subject_id}] {subject!r} of {finding.agent_name} [{finding.agent_id}] has not moved "
             f"for {finding.count} days, or is past its due time."
         )
-    if finding.kind == "objective_behind":
-        return f"Objective [{finding.subject_id}] {subject!r} has had no progress for {finding.count} days."
     bot: str = f"{finding.agent_name} [{finding.agent_id}]"
     if finding.kind == "overloaded":
         reasons: list[str] = []

@@ -203,8 +203,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   error, which carries a site's words, reached the model unfenced and left the run trusted (item 1212).
 - `tests/unit/test_video_watch.py::test_the_line_says_how_the_frames_were_chosen` — the line that tells the model how
   a look chose its frames was guessed from counts and said the wrong thing when quick cuts spread them (item 1214).
-- `tests/unit/test_work_lines.py::test_a_stored_next_step_written_after_outside_content_is_counted_not_quoted` — a
-  next step a reply's run set reached the look and the brief as the owner's plan (item 1227).
 - `tests/unit/test_shell_guard_zsh.py::test_what_zsh_runs_of_a_line_the_guard_reads_too` — the shell guard read six
   ways of zsh's (`+=`, a comment in `$(...)`, `cd OLD NEW` and `cdpath`, a C shell, braces in the command's place, an
   alias) as safe while zsh read `~/.ssh` or deleted in the home folder (K1-01 to K1-06, item 1250).

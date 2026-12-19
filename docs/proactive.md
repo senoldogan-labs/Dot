@@ -115,10 +115,10 @@ showing the card's time (item 3133); switching it off or on, or saving it unchan
 changing the time or the days on the card replaces them with the card's (item 3411). On, Dot
 writes it at that time as a schedule of its own, which only reads (`research`; its notice is always), in one chat
 for all check-ins, named "Evening check-in". Its run reads Dot's record of itself in a fence, as the brief's does
-(what waits for you, the objectives and work orders, the runs that failed), and one part of its
+(what waits for you, the work orders waiting, the runs that failed), and one part of its
 own: the runs of your day that ended done since the last check-in (or the last twelve hours), the newest twelve, by
 their goals and the first line of their answers, whose taint the run takes. It writes, in the language you write to
-Dot in, what got done, what still waits for you, how your objectives and work orders stand, what failed, and last the
+Dot in, what got done, what still waits for you, how your work orders stand, what failed, and last the
 next step Dot proposes for tomorrow, one to three concrete steps that follow from the record, each saying why. Its
 first line, at most 140 characters, goes to your phone and iMessage under *Your evening check-in* (*Akşam yoklaman*).
 
@@ -402,23 +402,9 @@ database.
 
 ### Objectives
 
-**Dot keeps what you want moved forward over time** (item 908): an objective is a title, why it matters and how
-progress is judged, with dated lines of progress that only grow, and it is active, done or dropped. The tools a run
-kept them with were removed (item 3244): no run writes or changes one now, a call of a removed tool is refused in one
-plain sentence, and what is stored stays as it stands.
-
-The look for work and the morning brief read the active objectives, each with how it is judged, its newest line of
-progress and the work orders that serve it (see [Work orders](agents-and-campaigns.md#work-orders)), and the orders
-waiting for review or for you; the look is told to prefer work that moves an objective forward, and the brief says how
-they stand. What a run wrote after it read content third parties can author (a page, a mail) is marked: it is Dot's note
-and not your wish, and the look and the brief count it and do not quote it.
-
-**Continuing work** (item 1227). An objective that is continuing work (a client pipeline, a weekly report) also says
-how it is done, each part optional: `sources` (where its facts come from), `rules` (what its decisions follow),
-`evidence` (what shows a step done), `exceptions` (what is handled otherwise or brought to you), `next_step`, and
-`record`, the workspace file that is the one record of its items. No run sets them now (item 3244); the look for work
-and the brief still read the next step and record of what is stored, and a next step a run set after reading outside
-content stays marked: the look and the brief count it and do not quote it.
+Objectives are gone (item 3468, of item 3227): the tools went first (item 3244), then the routes and page (item
+3429), and now nothing reads what is stored — the brief, the look for work and the manager review no longer read
+objectives, and a work order no longer ties to one. The stored rows stay until item 3502's migration drops them.
 
 The ledger tools an earlier version had for that record (`pipeline_*`, item 1227) were removed (item 2771): no real run
 had used them, and a model carried five more schemas for them. A record file that still holds their block (between `<!--

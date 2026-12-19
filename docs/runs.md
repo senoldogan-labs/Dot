@@ -256,7 +256,7 @@ is the answer (a small model that is offered both writes the call out as text).
   goal, the plan with the state of each step and its targets, and your messages, and of the work already done and the
   paths touched the newest that fit in another tenth of the context (it says how many earlier ones it leaves out), the
   ids of Dot's own records the run's calls and their results named (a run, a chat, a thing on Dot's list, a work order,
-  a schedule, an approval, an objective; the newest 60, item 924), each of which `recall` reads back with the ids next
+  a schedule, an approval; the newest 60, item 924), each of which `recall` reads back with the ids next
   to it (the chat of a run, the runs of a chat, the run of a thing to do), so that a run that comes back to old work
   recalls it step by step rather than from a summary that lost it (`recall` fences what a run that read outside content
   wrote and marks the reader untrusted; a run deleted with its chat is read back from the run ledger, which keeps where it came from, its model, how it ended and when it was deleted and none of its words, item 2077; a record that is gone without a trace is an error that says it was deleted or is no id of Dot's); and a check lists names, paths and links in the summary that the conversation

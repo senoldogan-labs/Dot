@@ -19,7 +19,6 @@ from dotagent.agent.team_review import (
     WITHHELD,
     ReviewEvery,
     SnapshotBot,
-    SnapshotObjective,
     SnapshotOrder,
     SnapshotRoutine,
     TeamFinding,
@@ -57,7 +56,6 @@ RETIRED_STATUS: str = "switched off: the owner accepted the manager review's pro
 # The note a work order moved on a proposal carries.
 MOVED_NOTE: str = "moved by the owner on the manager review's proposal"
 _ORDERS_READ: int = 200
-_OBJECTIVES_READ: int = 100
 # The sources whose runs are not a bot's work: the pre-push code reviews (``dotagent.server.REVIEW_SOURCE``).
 _NOT_WORK: tuple[str, ...] = ("review",)
 # One review at a time, and each change of the stored state at a time, by the runtime's store.
@@ -105,8 +103,8 @@ async def configure(store: Store, manager: str, every: ReviewEvery) -> TeamRevie
 
 
 async def snapshot(store: Store, now: float) -> TeamSnapshot:
-    """The team as the store has it at ``now``: what each bot carries, the open orders the bots hold, the active
-    objectives and the routines. A title or name a run wrote after reading outside content is withheld."""
+    """The team as the store has it at ``now``: what each bot carries, the open orders the bots hold and the
+    routines. A title or name a run wrote after reading outside content is withheld."""
     rows: dict[str, BotLoadRow] = {
         row.agent_id: row for row in await store.bot_load_rows(now - LOAD_WINDOW_S, now - 2 * LOAD_WINDOW_S, _NOT_WORK)
     }
@@ -139,14 +137,6 @@ async def snapshot(store: Store, now: float) -> TeamSnapshot:
                 due_at=order.due_at,
             )
             for order in orders
-        ),
-        objectives=tuple(
-            SnapshotObjective(
-                id=objective.id,
-                title=WITHHELD if objective.tainted else objective.title,
-                updated_at=objective.updated_at,
-            )
-            for objective in await store.list_objectives(("active",), _OBJECTIVES_READ)
         ),
         routines=tuple(
             SnapshotRoutine(
