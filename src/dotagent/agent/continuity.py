@@ -59,11 +59,11 @@ _COMMANDS_SHOWN: int = 5
 _IDENTIFIER: re.Pattern[str] = re.compile(
     r"https?://[^\s)\]>\"'`]+"  # addresses
     r"|(?:~|/Users|/tmp|/private|/var|/opt|/Applications|/Library)(?:/[\w.@+\-]+)+"  # absolute paths
-    r"|\b(?:run|thr|mem|sch|apr|rul|todo|wo|obj|agt|cmp|team)_[a-z0-9]{6,}_[a-z0-9]{4,}\b"  # Dot's own ids
+    r"|\b(?:run|thr|mem|sch|apr|rul|todo|wo|agt|cmp|team)_[a-z0-9]{6,}_[a-z0-9]{4,}\b"  # Dot's own ids
 )
 # The ids of Dot's own records a run names, which a compaction note keeps for :data:`_RECALL` (item 924): those
 # the recall tool reads back. The prefixes are :func:`dotagent.core.ids.new_id`'s.
-_DOT_ID: re.Pattern[str] = re.compile(r"\b(?:run|thr|todo|wo|sch|apr|obj)_[a-z0-9]{6,}_[a-z0-9]{4,}\b")
+_DOT_ID: re.Pattern[str] = re.compile(r"\b(?:run|thr|todo|wo|sch|apr)_[a-z0-9]{6,}_[a-z0-9]{4,}\b")
 # The ellipsis is the mark Dot's own renderings leave on a value they cut (the pinned actions, a page's text), which
 # a summary copies as it is.
 _TRAILING_PUNCTUATION: str = ".,;:!?…"

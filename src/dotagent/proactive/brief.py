@@ -35,7 +35,7 @@ from dotagent.plugins import scout_service
 from dotagent.plugins.scout_types import Candidate, ScoutState, retired
 from dotagent.plugins.scout_types import waiting as is_waiting
 from dotagent.proactive.text import one_line, quoted
-from dotagent.proactive.work import objective_lines, order_lines
+from dotagent.proactive.work import order_lines
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.history import Digest
@@ -478,12 +478,6 @@ async def _retried(store: Store, since: float, now: float) -> Quoted:
     return Quoted(lines=tuple(_section(title, shown, len(going))), run_ids=tuple(dict.fromkeys(run_ids)))
 
 
-async def _objectives(store: Store) -> Quoted:
-    """The owner's objectives and the work orders that serve them (items 907, 908): what the brief and the look for work
-    serve. What a run wrote after it read outside content is counted, not quoted, so no run's taint is carried."""
-    return Quoted(lines=tuple(await objective_lines(store)), run_ids=())
-
-
 async def _orders(store: Store) -> Quoted:
     """The work orders waiting for the lead's review or for the owner (item 907)."""
     return Quoted(lines=tuple(await order_lines(store)), run_ids=())
@@ -491,11 +485,10 @@ async def _orders(store: Store) -> Quoted:
 
 async def record_parts(store: Store, since: float) -> list[Quoted]:
     """The parts of Dot's record that are not the brief's own, for a run that looks for work on Dot's own initiative
-    (item 715): what waits for the owner, the objectives and work orders (items 907, 908), and the runs that failed
-    since ``since``."""
+    (item 715): what waits for the owner, the work orders waiting (item 907), and the runs that failed since
+    ``since``."""
     return [
         await _waiting(store),
-        await _objectives(store),
         await _orders(store),
         await _failed(store, since),
     ]
@@ -567,7 +560,7 @@ def _instructions(today: datetime, zone: ZoneInfo, reading: str) -> str:
         "characters with the most important thing of the day (or that nothing needs them), with no heading, no "
         "greeting and no list mark before it. Then a few lines for each part that has something, the most important "
         "first: what needs the owner, today (the calendar and the schedules that fire), mail that needs them, how "
-        "their objectives stand and the work orders waiting for review or for them, and what Dot did on its own that "
+        "the work orders waiting for review or for them, and what Dot did on its own that "
         "failed or waits. Leave out a part with nothing in it and do not pad."
     )
 
@@ -593,7 +586,6 @@ async def prepare(runtime: Runtime, record: ScheduleRecord, now: float, zone: Zo
     accounts: list[Account] = await runtime.accounts.accounts()
     parts: list[Quoted] = [
         await _waiting(store),
-        await _objectives(store),
         await _orders(store),
         await _plugins(store),
         await _failed(store, since),

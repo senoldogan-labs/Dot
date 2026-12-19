@@ -139,7 +139,7 @@ said never to do or not to touch), the record below, what your last count of you
 workspace, when it is there, item 914), \
 the chats they had lately, and their mail and calendar when an account is connected. Then put at most three things on \
 your list with todo_add (its tools are on from your first step, item 912): each a concrete piece \
-of work you can do alone, which they would thank you for, which moves one of their objectives below forward when \
+of work you can do alone, which they would thank you for, which moves their work below forward when \
 there is one (say which in its why, and leave out what a work order below already covers), which is not on the \
 list yet and was not done (what came of each thing done is below: the same work in other words is done too; a note \
 or plan that says a thing is open may be out of date, so check the thing itself first, item 911), which they \

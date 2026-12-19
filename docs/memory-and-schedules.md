@@ -514,7 +514,7 @@ a schedule or a watcher of yours hands a reply on, refused by the code for any o
 in your chat is judged as that chat's, so a run of Dot's own initiative, whose messages ask you in every mode but
 yolo (item 850), keeps its replies. So does a research schedule's run, which has no `pass_reply` (item 2537): it only
 observes, and the reply's run would act in your chat.
-The reply's run is told, when the work keeps a record of its clients ([Continuing work](proactive.md#objectives)), to
+The reply's run is told, when the work keeps a record of its clients, to
 read it first, keep the reply there as a dated outcome with its sender, and begin an answer there before it sends it, so
 that a reply handed twice, or a run that broke off, sends nothing twice (item 1227). There is no watcher of the inbox:
 your mail (webmail.zone.fi) is read by that schedule, every two hours, so a reply starts its work within two hours of

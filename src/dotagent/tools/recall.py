@@ -2,7 +2,7 @@
 
 A run's context is compacted when it grows, and the note that replaces the earlier conversation lists the ids of Dot's
 own records it named (:mod:`dotagent.agent.continuity`): a run, a chat, a thing on Dot's list, a work order, a
-schedule, an approval, an objective. ``recall`` reads one of them back, and each answer names the ids of its neighbours
+schedule or an approval. ``recall`` reads one of them back, and each answer names the ids of its neighbours
 (the chat of a run, the runs of a chat, the run of a thing to do), so that a run that comes back to old work recalls it
 step by step, as the DeepSeek Harness super-agent article's Chain of Recall does, rather than from a summary that lost
 it. What a record holds that a run which read content third parties can author wrote (its answer, a step it asked
@@ -40,7 +40,7 @@ class RecallArgs(ToolArgs):
         min_length=5,
         max_length=64,
         pattern=r"^[a-z]+_[a-z0-9]+_[a-z0-9]+$",
-        description="An id of Dot's: run_, thr_ (a chat), todo_, wo_ (work order), sch_, apr_ or obj_.",
+        description="An id of Dot's: run_, thr_ (a chat), todo_, wo_ (work order), sch_ or apr_.",
     )
 
 
@@ -117,8 +117,7 @@ async def _work_order(store: Store, record_id: str) -> _Recalled:
     lines: list[str] = [
         f"Work order {order.id}: {order.status}, {order.attempts} tries, agent {order.agent_id}"
         + ("" if order.run_id is None else f", run {order.run_id}")
-        + ("" if order.thread_id is None else f", chat {order.thread_id}")
-        + ("" if order.objective_id is None else f", objective {order.objective_id}"),
+        + ("" if order.thread_id is None else f", chat {order.thread_id}"),
         f"Title: {_clip(order.title, _GOAL_CHARS)}",
     ]
     if order.note.strip():
@@ -150,17 +149,6 @@ async def _approval(store: Store, record_id: str) -> _Recalled:
     return _Recalled(lines, tainted)
 
 
-async def _objective(store: Store, record_id: str) -> _Recalled:
-    objective = await store.get_objective(record_id)
-    lines: list[str] = [
-        f"Objective {objective.id}: {objective.status}",
-        f"Title: {_clip(objective.title, _GOAL_CHARS)}",
-        *(f"- {_clip(note.text, 200)}" for note in objective.notes[-3:]),
-    ]
-    tainted: bool = objective.tainted or any(note.tainted for note in objective.notes[-3:])
-    return _Recalled(lines, tainted)
-
-
 # The readers of the records a run may recall, by the prefix of their ids (:func:`dotagent.core.ids.new_id`).
 _READERS: dict[str, Callable[[Store, str], Awaitable[_Recalled]]] = {
     "run": _run,
@@ -169,7 +157,6 @@ _READERS: dict[str, Callable[[Store, str], Awaitable[_Recalled]]] = {
     "wo": _work_order,
     "sch": _schedule,
     "apr": _approval,
-    "obj": _objective,
 }
 
 
@@ -184,7 +171,7 @@ def _recall_tool() -> RegisteredTool:
         reader: Callable[[Store, str], Awaitable[_Recalled]] | None = _READERS.get(prefix)
         if reader is None:
             raise ToolInputError(
-                "recall reads a run, a chat, a thing to do, a work order, a schedule, an approval or an objective",
+                "recall reads a run, a chat, a thing to do, a work order, a schedule or an approval",
                 {"id": args.id, "prefixes": ", ".join(sorted(_READERS))},
             )
         try:

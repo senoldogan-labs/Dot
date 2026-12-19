@@ -194,10 +194,6 @@
           "minimum": 0,
           "type": "number"
         },
-        "objective": {
-          "description": "The id or title of the objective it serves.",
-          "type": "string"
-        },
         "title": {
           "maxLength": 120,
           "minLength": 3,
@@ -2249,7 +2245,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "description": "An id of Dot's: run_, thr_ (a chat), todo_, wo_ (work order), sch_, apr_ or obj_.",
+          "description": "An id of Dot's: run_, thr_ (a chat), todo_, wo_ (work order), sch_ or apr_.",
           "maxLength": 64,
           "minLength": 5,
           "pattern": "^[a-z]+_[a-z0-9]+_[a-z0-9]+$",
