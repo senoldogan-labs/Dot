@@ -371,7 +371,8 @@ chats by the thread ids the script passes, since a chat is renamed after its fir
 `scripts/shots.sh <DotNext.app> <out dir> "tr en" <booted simulator udid>...` captures every scene (the gallery pages,
 the home, the chat and its sheets) in light and dark, at Large and AX3. The debug build opens a scene with
 `-DotNextScene <name>` (`LaunchScene.names`) and writes `Library/Caches/dotnext-ready.txt` once it is drawn; the script
-waits for that file before each capture.
+waits for that file before each capture. To look at one scene, the screen a change touches, an agent follows
+`.claude/skills/run-dot-next/SKILL.md` (item 3517).
 
 ## The icon
 
