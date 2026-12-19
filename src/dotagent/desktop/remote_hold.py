@@ -1,0 +1,244 @@
+"""Item 3499 slice 1: the inert guard layer for live Mac control from the phone.
+
+Pure and in memory only: the signed-enable allowlist, one-use challenges, the single lease, refused
+targets and inert receipts. Nothing here sends input; a restart forgets all of it.
+"""
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from secrets import token_hex
+from typing import Literal
+
+from dotagent.desktop.safety import app_role, is_secrets_app
+
+InputClass = Literal["pointer", "keyboard"]
+EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked", "physical"]
+
+TTL_S = CHALLENGE_WINDOW_S = 60.0
+HARD_CAP_S = 15 * 60.0
+_NONCE_BYTES: int = 16  # 128 bits
+_LOCKED_APPS: frozenset[str] = frozenset({"loginwindow", "securityagent"})
+
+Verify = Callable[[str, bytes, str], bool]
+
+
+class HoldRefused(Exception):
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status: int = status
+        self.reason: str = reason
+
+
+@dataclass(frozen=True)
+class Scope:
+    display: str
+    input_classes: frozenset[InputClass]
+    max_duration_s: int
+
+    def __post_init__(self) -> None:
+        if not self.display or not self.input_classes or not 0 < self.max_duration_s <= HARD_CAP_S:
+            raise ValueError("a scope names a display, an input class, and a duration within the hard cap")
+
+    @property
+    def hash(self) -> str:
+        return hashlib.sha256(
+            f"{self.display}:{','.join(sorted(self.input_classes))}:{self.max_duration_s}".encode()
+        ).hexdigest()
+
+
+@dataclass(frozen=True)
+class TargetFacts:
+    screen_state: str
+    frontmost_name: str
+    frontmost_bundle: str | None
+    secure_event_input: bool
+    tcc_or_admin_prompt: bool
+
+
+def locks_the_mac(facts: TargetFacts) -> bool:
+    """A lock, the login window or secure event input: the hold ends, not just the batch (review C4)."""
+    return (
+        facts.screen_state != "ready"
+        or facts.frontmost_name.strip().casefold() in _LOCKED_APPS
+        or facts.secure_event_input
+    )
+
+
+def refused_reason(facts: TargetFacts) -> str | None:
+    checks: tuple[tuple[bool, str], ...] = (
+        (facts.screen_state != "ready", f"the screen is {facts.screen_state}"),
+        (facts.frontmost_name.strip().casefold() in _LOCKED_APPS, "the login window is frontmost"),
+        (facts.secure_event_input, "secure event input is on"),
+        (facts.tcc_or_admin_prompt, "a system permission prompt is frontmost"),
+        (is_secrets_app(facts.frontmost_name, facts.frontmost_bundle), "a secrets app is frontmost"),
+        (app_role(facts.frontmost_name, facts.frontmost_bundle) == "dot", "Dot itself is frontmost"),
+    )
+    return next((reason for refused, reason in checks if refused), None)
+
+
+@dataclass(frozen=True)
+class Receipt:
+    action_class: InputClass | Literal["release"]
+    count: int
+    frame_generation: int | None
+    pressed: str | None = None
+
+
+@dataclass(frozen=True)
+class Challenge:
+    hold_id: str
+    nonce: str
+    expires_at: int
+    scope_hash: str
+
+    def message(self, phone_id: str) -> bytes:
+        return (
+            f"dot-desktop-hold:v1:{phone_id}:{self.hold_id}:{self.nonce}:{self.expires_at}:{self.scope_hash}".encode()
+        )
+
+
+@dataclass
+class Lease:
+    phone_id: str
+    hold_id: str
+    scope: Scope
+    started_at: float
+    expires_at: float
+    receipts: list[Receipt] = field(default_factory=list)
+    pressed: list[str] = field(default_factory=list)
+    ended: EndReason | None = None
+
+    @property
+    def hard_end(self) -> float:
+        return self.started_at + min(self.scope.max_duration_s, HARD_CAP_S)
+
+
+class RemoteHold:
+    def __init__(self, verify: Verify) -> None:
+        self._verify: Verify = verify
+        self._enabled: set[str] = set()
+        self._spent: set[str] = set()
+        self._enable_challenges: dict[str, tuple[str, int]] = {}
+        self._challenges: dict[str, Challenge] = {}
+        self.lease: Lease | None = None
+
+    # Enable: only a phone's own signed enable creates its allowlist entry (H6).
+    def enable_challenge(self, phone_id: str, now: float) -> tuple[str, int, bytes]:
+        nonce: str = token_hex(_NONCE_BYTES)
+        expires_at: int = int(now + CHALLENGE_WINDOW_S)
+        self._enable_challenges[phone_id] = (nonce, expires_at)
+        return nonce, expires_at, f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode()
+
+    def enable(self, phone_id: str, nonce: str, expires_at: int, signature: str, now: float) -> None:
+        issued: tuple[str, int] | None = self._enable_challenges.pop(phone_id, None)
+        if issued != (nonce, expires_at) or now > expires_at or nonce in self._spent:
+            raise HoldRefused(403, "the enable challenge is stale or spent")
+        self._spent.add(nonce)  # claimed before the signature is judged, as the take rule claims
+        if not self._verify(phone_id, f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode(), signature):
+            raise HoldRefused(403, "the enable signature does not hold")
+        self._enabled.add(phone_id)
+
+    def disable(self, phone_id: str) -> None:
+        self._forget(phone_id, "setting_off")  # switching off ends any live hold
+
+    def unpair(self, phone_id: str) -> None:
+        self._forget(phone_id, "unpair")
+
+    def _forget(self, phone_id: str, reason: EndReason) -> None:
+        self._enabled.discard(phone_id)
+        if self.lease is not None and self.lease.phone_id == phone_id:
+            self._end(reason)
+
+    def challenge(self, phone_id: str, scope: Scope, now: float) -> Challenge:
+        if phone_id not in self._enabled:
+            raise HoldRefused(403, "remote input is not enabled for this phone")
+        challenge = Challenge(token_hex(8), token_hex(_NONCE_BYTES), int(now + CHALLENGE_WINDOW_S), scope.hash)
+        self._challenges[challenge.hold_id] = challenge
+        return challenge
+
+    def start(self, phone_id: str, hold_id: str, scope: Scope, signature: str, facts: TargetFacts, now: float) -> Lease:
+        self._expire(now)
+        if self.lease is not None:
+            raise HoldRefused(409, "a hold is already live")
+        if phone_id not in self._enabled:
+            raise HoldRefused(403, "remote input is not enabled for this phone")
+        challenge: Challenge | None = self._challenges.pop(hold_id, None)
+        if challenge is None or now > challenge.expires_at or challenge.nonce in self._spent:
+            raise HoldRefused(403, "the hold challenge is stale or spent")
+        self._spent.add(challenge.nonce)
+        if challenge.scope_hash != scope.hash:
+            raise HoldRefused(403, "the scope does not match the challenge")
+        if not self._verify(phone_id, challenge.message(phone_id), signature):
+            raise HoldRefused(403, "the hold signature does not hold")
+        if (reason := refused_reason(facts)) is not None:
+            raise HoldRefused(409, reason)
+        self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s))
+        return self.lease
+
+    def _live(self, phone_id: str, hold_id: str, now: float) -> Lease:
+        self._expire(now)
+        if self.lease is None or self.lease.hold_id != hold_id:
+            raise HoldRefused(404, "no such hold is live")
+        if self.lease.phone_id != phone_id:
+            raise HoldRefused(403, "another phone holds the Mac")
+        return self.lease
+
+    def heartbeat(self, phone_id: str, hold_id: str, now: float) -> Lease:
+        lease = self._live(phone_id, hold_id, now)
+        lease.expires_at = min(now + TTL_S, lease.hard_end)
+        return lease
+
+    def record_input(
+        self,
+        phone: str,
+        hold: str,
+        kind: InputClass,
+        count: int,
+        frame: int | None,
+        pressed: tuple[str, ...],
+        facts: TargetFacts,
+        now: float,
+    ) -> Receipt:
+        """Append one batch's receipt and renew; never posts input. A lock ends the lease."""
+        lease = self._live(phone, hold, now)
+        if kind not in lease.scope.input_classes or count < 1:
+            raise HoldRefused(403, "the batch is outside the hold's scope")
+        if (reason := refused_reason(facts)) is not None:
+            if locks_the_mac(facts):
+                self._end("locked")
+            raise HoldRefused(409, reason)
+        receipt = Receipt(kind, count, frame)
+        lease.receipts.append(receipt)
+        lease.pressed.extend(pressed)
+        lease.expires_at = min(now + TTL_S, lease.hard_end)
+        return receipt
+
+    def end(self, phone_id: str, hold_id: str, now: float, reason: EndReason) -> Lease:
+        lease = self._live(phone_id, hold_id, now)
+        self._end(reason)
+        return lease
+
+    def physical_input(self) -> None:
+        if self.lease is not None:
+            self._end("physical")
+
+    @property
+    def agent_may_send_input(self) -> bool:
+        # While a hold is live the agent sends no desktop input; it pauses rather than fails.
+        return self.lease is None
+
+    def _expire(self, now: float) -> None:
+        if self.lease is not None and now >= min(self.lease.expires_at, self.lease.hard_end):
+            self._end("expiry")
+
+    def _end(self, reason: EndReason) -> None:
+        lease: Lease | None = self.lease
+        if lease is None or lease.ended is not None:
+            return
+        lease.ended = reason
+        # Release only what this session pressed, in reverse order, exactly once (H2).
+        for pressed in reversed(lease.pressed):
+            lease.receipts.append(Receipt("release", 1, None, pressed))
+        lease.pressed.clear()
+        self.lease = None
