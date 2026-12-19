@@ -69,7 +69,44 @@ public struct DiagnosticPause: Decodable, Sendable {
     }
 }
 
+public struct DiagnosticHealth: Decodable, Equatable, Sendable {
+    public let readAt: Double
+    public let started, done, failed, toolCalls, toolErrors: Int
+    public let scheduleFailures, skippingSchedules: Int
+    public let stalls, stuck, uncleanStarts, watchdogRestarts: Int
+    public let logErrors, outliers, worseCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case started, done, failed, stalls, stuck, outliers
+        case readAt = "read_at"
+        case toolCalls = "tool_calls", toolErrors = "tool_errors"
+        case scheduleFailures = "schedule_failures", skippingSchedules = "skipping_schedules"
+        case uncleanStarts = "unclean_starts", watchdogRestarts = "watchdog_restarts"
+        case logErrors = "log_errors", worseCount = "worse_count"
+    }
+}
+
+public enum DiagnosticFinding: Equatable, Sendable {
+    case healthy, unexpectedRestarts, stalledTasks, scheduleTrouble, failedTasks, errorsOrHighUse
+}
+
+/// Picks the single worst finding of the rolling 24-hour window so Diagnostics leads with one concrete next step. Pure.
+public func diagnosticWorstFinding(_ health: DiagnosticHealth) -> DiagnosticFinding {
+    if health.uncleanStarts > 0 || health.watchdogRestarts > 0 { return .unexpectedRestarts }
+    if health.stuck > 0 || health.stalls > 0 { return .stalledTasks }
+    if health.scheduleFailures > 0 || health.skippingSchedules > 0 { return .scheduleTrouble }
+    if health.failed > 0 { return .failedTasks }
+    if health.toolErrors >= 5 || health.logErrors > 0 || health.outliers > 0 || health.worseCount > 0 {
+        return .errorsOrHighUse
+    }
+    return .healthy
+}
+
 extension DaemonAPI {
+    public func diagnosticHealth() async throws(DaemonRequestError) -> DiagnosticHealth {
+        try await get("/api/diagnostics/health", query: [])
+    }
+
     public func diagnosticProcesses() async throws(DaemonRequestError) -> DiagnosticProcesses {
         try await get("/api/diagnostics/processes", query: [])
     }

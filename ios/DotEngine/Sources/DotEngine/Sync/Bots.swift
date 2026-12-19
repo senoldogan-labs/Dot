@@ -322,6 +322,23 @@ public func ordinaryUnread(_ row: ThreadRow, group: Bool) -> Bool {
     row.summary.hasUnread && row.summary.hiddenAt == nil && (group || isConversation(row.summary))
 }
 
+/// The targets of Mark as read for one bot or group. Keep marking the parents that were unread themselves;
+/// a task contributes its own thread id, not its parent's, when the badge counts it.
+public func threadsToMarkRead(_ chats: [ThreadRow], group: Bool) -> [String] {
+    var marked = Set<String>()
+    var targets: [String] = []
+    for row in chats {
+        if ordinaryUnread(row, group: group) {
+            for id in row.summary.unreadTasks ?? [] where marked.insert(id).inserted {
+                targets.append(id)
+            }
+        }
+        let parent = row.summary.id
+        if row.summary.unread, marked.insert(parent).inserted { targets.append(parent) }
+    }
+    return targets
+}
+
 /// The chats that need the owner, muted or not, but the chat `open`, the one that moved last first (pure).
 public func needsOwnerChats(bots: [Bot], groups: [GroupChat], except open: String?) -> [UnreadChat] {
     sortedChats(
