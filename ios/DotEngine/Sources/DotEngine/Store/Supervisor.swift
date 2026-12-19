@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import os
 
 /// The one owner of every stream of a daemon and of the outbox's pace (plan §5, R-f §4 #3). Views never start a
@@ -547,27 +548,30 @@ public actor Supervisor {
 }
 
 /// When a stream last said anything, shared by its reader and its watchdog.
-final class Heartbeat: @unchecked Sendable {
-    private let lock: NSLock = NSLock()
-    private var at: Double
-    private var openedAt: Double?
-    private var limit: Double = StreamRules.silenceLimit
-
-    init(last: Double) {
-        at = last
+final class Heartbeat: Sendable {
+    private struct Held {
+        var at: Double
+        var openedAt: Double?
+        var limit: Double = StreamRules.silenceLimit
     }
 
-    var last: Double { lock.withLock { at } }
-    var began: Double? { lock.withLock { openedAt } }
-    var deadline: Double { lock.withLock { at + limit } }
+    private let held: Mutex<Held>
+
+    init(last: Double) {
+        held = Mutex(Held(at: last, openedAt: nil))
+    }
+
+    var last: Double { held.withLock { $0.at } }
+    var began: Double? { held.withLock { $0.openedAt } }
+    var deadline: Double { held.withLock { $0.at + $0.limit } }
 
     func opened(at now: Double, quiet: Bool) {
-        lock.withLock {
-            openedAt = now
-            at = now
-            limit = quiet ? StreamRules.quietSilenceLimit : StreamRules.silenceLimit
+        held.withLock {
+            $0.openedAt = now
+            $0.at = now
+            $0.limit = quiet ? StreamRules.quietSilenceLimit : StreamRules.silenceLimit
         }
     }
 
-    func touch(_ now: Double) { lock.withLock { at = max(at, now) } }
+    func touch(_ now: Double) { held.withLock { $0.at = max($0.at, now) } }
 }

@@ -156,6 +156,8 @@
     }
 
     /// Serves the fixture daemon. Every answer is the JSON the daemon's routes give (`server/views.py`).
+    /// Fixture only (previews and UI tests, never a live daemon): the statics below are set by the launching test
+    /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         /// Whether the note about the owner saved from a page was said to be right (item 2297).

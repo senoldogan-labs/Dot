@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// What the engine said to the daemon and heard back since the app started: the bytes of the bodies (requests sent,
 /// answers and stream lines read; headers are not counted), the requests made, the streams opened and those that broke.
@@ -6,31 +7,31 @@ import Foundation
 ///
 /// One counter for the process: every `DaemonAPI` and the supervisor's stream readers add to it. Counting is a lock and
 /// an addition, so a stream's line costs nothing that shows.
-public final class Traffic: @unchecked Sendable {
+public final class Traffic: Sendable {
     public static let shared: Traffic = Traffic()
 
-    private let lock: NSLock = NSLock()
-    private var held: TrafficCounts = TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 0)
+    private let held: Mutex<TrafficCounts> = Mutex(
+        TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 0))
 
     public init() {}
 
     /// The counts as they stand.
-    public var counts: TrafficCounts { lock.withLock { held } }
+    public var counts: TrafficCounts { held.withLock { $0 } }
 
     func received(_ bytes: Int) {
-        lock.withLock { held = held.adding(TrafficCounts(bytesIn: bytes, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 0)) }
+        held.withLock { $0 = $0.adding(TrafficCounts(bytesIn: bytes, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 0)) }
     }
 
     func requested(sending bytes: Int) {
-        lock.withLock { held = held.adding(TrafficCounts(bytesIn: 0, bytesOut: bytes, requests: 1, streamOpens: 0, streamBreaks: 0)) }
+        held.withLock { $0 = $0.adding(TrafficCounts(bytesIn: 0, bytesOut: bytes, requests: 1, streamOpens: 0, streamBreaks: 0)) }
     }
 
     func streamOpened() {
-        lock.withLock { held = held.adding(TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 1, streamBreaks: 0)) }
+        held.withLock { $0 = $0.adding(TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 1, streamBreaks: 0)) }
     }
 
     func streamBroke() {
-        lock.withLock { held = held.adding(TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 1)) }
+        held.withLock { $0 = $0.adding(TrafficCounts(bytesIn: 0, bytesOut: 0, requests: 0, streamOpens: 0, streamBreaks: 1)) }
     }
 }
 
