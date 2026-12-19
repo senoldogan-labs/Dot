@@ -237,8 +237,8 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     name: tests (${{ matrix.part }})
+    # StringCatalogTests reads Resources/Localizable.xcstrings at its source path.
     steps: &ios-test-steps
-      # StringCatalogTests reads Resources/Localizable.xcstrings at its source path.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
