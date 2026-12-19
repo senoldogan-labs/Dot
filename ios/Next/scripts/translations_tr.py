@@ -20,6 +20,11 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    # Item 3446: editing a scheduled task’s time zone.
+    "The date and clock time you pick will use this time zone.": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır.",
+    "Time zone": "Saat dilimi",
+    "Use the Mac’s time zone": "Mac’in saat dilimini kullan",
+    "If you leave the date unchanged, the saved time (%@) uses this zone unless it already includes an offset.": "Tarihi değiştirmezseniz kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır.",
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın.",
     "Task finished.": "Görev tamamlandı.",
     "Made an image.": "Bir görsel oluşturdu.",
@@ -1983,7 +1988,7 @@ TR.update(
         "%@ on": "%@ açık",
         "Run now": "Şimdi çalıştır",
         "“%@” is running now; its chat shows it.": "“%@” şimdi çalışıyor; sohbetinde görebilirsin.",
-        "A chat schedule is edited on your Mac.": "Bir sohbet zamanlaması Mac'inde düzenlenir.",
+        "This older kind of chat schedule can’t be edited here.": "Bu eski tür sohbet zamanlaması burada düzenlenemez.",
         "You approve every change: files, commands, clicks, messages.": "Her değişikliği sen onaylarsın: dosyalar, komutlar, tıklamalar, mesajlar.",
         "Edits and everyday work go ahead; Dot asks you about the rest.": "Düzenlemeler ve gündelik işler yapılır; geri kalanını Dot sana sorar.",
         "A second AI answers for you; you are asked only what it is unsure about.": "Senin yerine ikinci bir yapay zekâ yanıtlar; yalnızca emin olmadığı şeyler sana sorulur.",
@@ -2080,6 +2085,7 @@ TR.update(
         "At this moment in your time.": "Senin saatinle bu anda.",
         "%@, in your Mac's time zone.": "%@, Mac'inin saat diliminde.",
         "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in your Mac's time zone. Very frequent schedules are refused.": "Boşlukla ayrılmış beş parça: dakika, saat, ayın günü, ay, haftanın günü; Mac'inin saat diliminde. Çok sık zamanlamalar reddedilir.",
+        "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in %@. Very frequent schedules are refused.": "Boşlukla ayrılmış beş parça: dakika, saat, ayın günü, ay, haftanın günü; %@ saat diliminde. Çok sık zamanlamalar reddedilir.",
         "How its tasks run": "Görevleri nasıl çalışır",
         "What is left on Default takes your Mac's setting, or the agent's, when it runs.": "Varsayılan'da bırakılan, çalıştığında Mac'inin ya da ajanın ayarını alır.",
         "Task": "Görev",

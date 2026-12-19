@@ -104,12 +104,12 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 | Field | Web form | Phone | Gap |
 |---|---|---|---|
 | `name`, `goal` | create + edit | create + edit | none |
-| `cron` / `at` | presets, custom cron, once | create: presets, custom cron, once; edit: rhythm shown, resent unchanged | edit cannot change when it runs |
-| `mode` (`task`/`research`) | create + edit | create; edit resends it, a `chat` schedule is not editable | edit cannot change mode |
-| `model`, `effort` | create + edit | create; edit resends both | edit cannot change model or effort |
+| `cron` / `at` | presets, custom cron, once | create + edit for task and research: presets, custom cron, once; the original instant is kept at full precision when neither date nor zone changes (item 3446) | command schedule timing stays on the Mac |
+| `mode` (`task`/`research`) | create + edit | create + edit for model runs | a legacy `chat` schedule is read-only |
+| `model`, `effort` | create + edit | create + edit for model runs, using one model and reasoning picker | none for model runs |
 | `approvals`, `goal_mode` | create + edit | create + edit | none (create sends `goal_mode` only as true or left out) |
-| `timezone` | create + edit, free text with suggestions | create: none sent (repeats read in the Mac's zone, a once in the phone's); edit resends it | no zone choice on create or edit |
-| `agent_id` | create + edit | create; edit leaves it out and the engine keeps the agent | edit cannot change the agent |
+| `timezone` | create + edit, free text with suggestions | edit: Mac default, phone zone, UTC, or the schedule’s existing zone; a zone-only edit keeps the raw cron or saved one-time input | no override on create; edit offers a short list |
+| `agent_id` | create + edit | create + edit for model runs; edit leaves an untouched agent ID out even if its catalog entry is missing; explicitly choosing Dot clears it | none for model runs |
 | `watch` | create + edit, repeating only | edit only (repeating, non-command, sent when changed); create sends none | create cannot set watched sources |
 | `enabled` | edit switch, sent only when touched | list toggle (`enable`/`disable`); create always on | none for switching; no create-switched-off |
 | `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create sends none | create cannot set them (the engine's configured choices apply) |
