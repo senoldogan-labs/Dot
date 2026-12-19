@@ -514,6 +514,43 @@ final class BotsLiveUITests: XCTestCase {
         }
     }
 
+    /// Item 3505: a bot's profile shows no recent chats, model, connected apps or skills; Dot's profile, which held
+    /// the model row, shows none of them either. What stays: Edit, Library, Computer and the ⋯ menu.
+    func testABotsProfileShowsNoRecentChatsModelConnectedAppsOrSkills() throws {
+        let app: XCUIApplication = try launch()
+        openScribeProfile(app)
+        for identifier in ["profile.apps", "profile.skills", "profile.model"] {
+            XCTAssertFalse(app.descendants(matching: .any)[identifier].exists, identifier)
+        }
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "profile.recentChat.")).count, 0,
+            "no recent chat is listed on the profile")
+        for header in ["Recent chats", "Connected apps", "Skills", "What it can do"] {
+            XCTAssertFalse(app.staticTexts[header].exists, header)
+        }
+        XCTAssertTrue(app.buttons["profile.edit"].exists && app.buttons["profile.library"].exists)
+        XCTAssertTrue(app.buttons["profile.computer"].exists && app.buttons["profile.menu"].exists)
+        shot(app, "bot-profile-plain")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["botChat.pill"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let dot: XCUIElement = app.buttons["home.bot.dot"]
+        for _ in 0..<8 where !dot.waitForExistence(timeout: 3) { app.swipeDown() }
+        XCTAssertTrue(dot.exists, "Dot on the home")
+        dot.tap()
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 20), "Dot's chat header")
+        pill.tap()
+        XCTAssertTrue(app.buttons["profile.routines"].waitForExistence(timeout: 20), "Dot's profile")
+        for identifier in ["profile.apps", "profile.skills", "profile.model"] {
+            XCTAssertFalse(app.descendants(matching: .any)[identifier].exists, "Dot: \(identifier)")
+        }
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "profile.recentChat.")).count, 0,
+            "no recent chat is listed on Dot's profile")
+        shot(app, "dot-profile-plain")
+    }
+
     /// Item 2326: a group chat's row held offers what a bot's does (Pin, Mute; Remove…, as the web says it, with its confirmation) and its
     /// profile (Group settings); pinned, its row says so. Item 2327: Settings › Agents leads to the ready-made bots.
     func testAGroupChatsHeldRowHasItsMenuAndTheAgentsPageTheReadyMadeBots() throws {
