@@ -302,9 +302,13 @@ def notice_message(event: EventRecord) -> PushMessage | None:
         return finished_message(ended.status, ended.result, ended.run_id)
     if event.kind == SCHEDULE_STOPPED_EVENT:
         stopped: ScheduleStopped = ScheduleStopped.model_validate(event.data)
+        # Item 3522: the name is clipped, never the how-to-switch-it-back-on.
+        tail: str = f": its last {stopped.failures} tasks failed. Switch it back on in Scheduled tasks."
+        room: int = _BODY_CHARS - len(tail)
+        name: str = stopped.name if len(stopped.name) <= room else f"{stopped.name[: room - 1]}…"
         return PushMessage(
             title="A schedule was switched off",
-            body=_shorten(f"{stopped.name}: its last {stopped.failures} tasks failed"),
+            body=_shorten(f"{name}{tail}"),
             route="#/settings/schedules",
             state="failed",
         )

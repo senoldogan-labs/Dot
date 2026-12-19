@@ -257,7 +257,17 @@ def test_an_event_becomes_the_message_the_phone_shows_or_none(
             {"schedule_id": "sch_1", "name": "weekly report", "failures": 3},
             PushMessage(
                 title="A schedule was switched off",
-                body="weekly report: its last 3 tasks failed",
+                body="weekly report: its last 3 tasks failed. Switch it back on in Scheduled tasks.",
+                route="#/settings/schedules",
+                state="failed",
+            ),
+        ),
+        (
+            "schedule_stopped",
+            {"schedule_id": "sch_1", "name": "x" * 200, "failures": 5},
+            PushMessage(
+                title="A schedule was switched off",
+                body="x" * 75 + "…: its last 5 tasks failed. Switch it back on in Scheduled tasks.",
                 route="#/settings/schedules",
                 state="failed",
             ),
