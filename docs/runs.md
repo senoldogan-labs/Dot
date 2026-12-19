@@ -207,11 +207,13 @@ With the system's reduced motion (and on the web with Settings › Appearance �
 at once and never moves; a screen reader hears the bot's name and the word, never the picture. On a narrow
 phone the mascot stays in the middle of the bar while it fits there, and moves only as far as it must to stay clear of
 the bar's buttons (item 3025). While a task works and
-neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. Settings ›
-General › Chat › **Show Dot in chats** on the web (kept in this browser as `dot.mascot`) and Settings › Chat ›
-**Show Dot in chats** in Dot Next turn off both the mascot and its extra typing bubble; the ordinary live work line
-and its steps stay. An agent's, a team's and a helper's chat keep their own header, as does a chat Dot Next opens from
-elsewhere (Activity, an agent's page), whose header names the chat. The setting is on until turned off.
+neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. In Dot Next
+the live work line replaces the dots and the visible “Thinking” caption while it says what the task does (item 3139);
+the fold button alone does not. Settings › General › Chat › **Show Dot in chats** on the web (kept in this browser as
+`dot.mascot`) and Settings › Chat › **Show Dot in chats** in Dot Next turn off both the mascot and its extra typing
+bubble; the ordinary live work line and its steps stay. An agent's, a team's and a helper's chat keep their own header,
+as does a chat Dot Next opens from elsewhere (Activity, an agent's page), whose header names the chat. The setting is
+on until turned off.
 
 `finish` takes the `answer` and a `success` flag. The `answer` is the complete message the user reads (the findings, the
 figures or the text that was asked for, with the links to the sources), and it is the result of the run: the web UI
@@ -334,7 +336,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
   the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `schedule`,
-  `terminal`, `drafts`, `mcp_resources`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
+  `terminal`, `drafts`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
   their tools, at most 16 of a group: in a bigger group, those that share the most words with the run's goal first. A
@@ -959,7 +961,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/look?path=` and `GET
   /api/attachments/{id}/look` (where the drawing is served; 422 when Quick Look cannot draw the file), `GET
   /api/files/web-page?path=` (where a web page is served, item 1077), `GET
-  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781).
+  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named in: a bare or relative name then first matches the paths that chat's runs wrote or read, still under the same place rules, so a file made outside the workspace opens by its bare name; without it, the workspace search as before (item 3307).
 
 The character a run works by is the owner's (items 1210 and 1211): bold in method, conservative in consequence; the
 result before the account of it, the short line with its calls the only narration; the next step left ready, in the

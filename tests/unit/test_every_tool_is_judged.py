@@ -45,7 +45,7 @@ import pytest
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.mcp.naming import exposed_name
-from dotagent.mcp.types import McpCatalogue, McpResource, McpTool, ToolHints
+from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import paths as policy_paths
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.policy.types import Flag
@@ -166,19 +166,9 @@ MCP_NAMES: dict[str, bool | None] = {
 
 
 class _Hub:
-    """A connected MCP server listing the tools above and one resource."""
+    """A connected MCP server listing the tools above."""
 
     tools: tuple[McpTool, ...] = tuple(_mcp_tool(name, read_only=hint) for name, hint in MCP_NAMES.items())
-    catalogue_of_srv: McpCatalogue = McpCatalogue(resources=(McpResource(name="Weekly notes", uri="notes://weekly"),))
-
-    def resource_catalogues(self) -> tuple[tuple[str, McpCatalogue], ...]:
-        return (("srv", self.catalogue_of_srv),)
-
-    def catalogue(self, server: str) -> McpCatalogue:
-        return self.catalogue_of_srv if server == "srv" else McpCatalogue()
-
-    def resource_timeout(self) -> float:
-        return 10.0
 
 
 TOOLS: dict[str, RegisteredTool] = {
@@ -1133,7 +1123,6 @@ READS: tuple[Read, ...] = (
     ),
     # --- the tools of the MCP server
     _r("mcp__srv__read_page", {}, "a tool its server says only reads, whose name says nothing else (mcp_read)"),
-    _r("mcp_resource", {"operation": "list"}, _OBSERVES),
 )
 
 # A tool of the registry that is no entry here, and why: none today, every tool of the registry has an entry.
@@ -1188,7 +1177,8 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     assert {"shell", "browser_act", "write_file", "desktop_act", "phone_act", "code_run", "judge_items"} <= set(
         REGISTRY.tools
     )
-    assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
+    assert {"mcp__srv__create_payment"} <= set(TOOLS)
+    assert "mcp_resource" not in TOOLS
     assert len(REGISTRY.tools) >= 110
 
 

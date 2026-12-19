@@ -276,7 +276,7 @@ struct AskCard: View {
                 }
             }
         case .handoff:
-            Text(String(localized: "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it. Taking the browser over from the phone comes in a later version.", comment: "Ask dock: what a hand-off asks of the owner"))
+            Text(String(localized: "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.", comment: "Ask dock: finish this hand-off on the Mac, then acknowledge it here"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
             if let pays = ask.allowablePayment { allowPaymentOffer(pays) }
             stacked(
