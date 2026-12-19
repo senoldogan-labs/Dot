@@ -848,6 +848,7 @@ async def _added_open(world: _World) -> None:
         await _ready(client, "open")
 
 
+@pytest.mark.browser
 async def test_plugins_lists_adds_signs_in_to_and_removes_mcp_servers(
     world: _World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

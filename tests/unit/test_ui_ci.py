@@ -377,6 +377,8 @@ def test_the_smoke_job_runs_for_the_night_or_the_files_a_pull_request_reaches() 
         " && github.event.pull_request.head.repo.full_name == github.repository) }}"
     )
     assert jobs["smoke"]["env"]["FILES"] == "${{ needs.select.outputs.files }}"
+    prepare = next(step for step in jobs["smoke"]["steps"] if step.get("uses") == "$/.github/actions/prepare")
+    assert prepare["with"]["browsers"] == "${{ github.event_name != 'pull_request' }}"
     assert (
         jobs["report"]["if"]
         == "${{ always() && github.ref == 'refs/heads/main' && needs.smoke.result != 'cancelled' }}"
