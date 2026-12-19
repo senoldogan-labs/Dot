@@ -119,3 +119,18 @@ def test_the_build_reuses_the_full_content_hash_for_each_file(tmp_path: Path) ->
         assert pages.files[name].etag == content[:16]
         expected.update(name.encode() + b"\0" + content.encode("ascii"))
     assert pages_build(pages.files) == expected.hexdigest()[:16]
+
+
+def test_relocated_assets_keep_their_addresses_in_the_pages_build(tmp_path: Path) -> None:
+    name = "icons/favicon-64.png"
+    shared = {name: "icon bytes"}
+    original = keep_pages(_pages(tmp_path / "original", {**FILES, **shared}))
+    web = _pages(tmp_path / "web", FILES)
+    assets = _pages(tmp_path / "assets", shared)
+    moved = keep_pages(web, assets=keep_pages(assets).files)
+    assert moved.build == original.build
+    assert {place: page.body for place, page in moved.files.items()} == {
+        place: page.body for place, page in original.files.items()
+    }
+    _pages(assets, {name: "new icon bytes"})
+    assert keep_pages(web, assets=keep_pages(assets).files).build != moved.build

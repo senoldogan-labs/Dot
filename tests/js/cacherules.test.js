@@ -7,7 +7,6 @@ import {
   evictions,
   historyOf,
   LAYOUT,
-  lastIdOf,
   listFor,
   listKey,
   listReadable,
@@ -304,12 +303,6 @@ test("reading a chat moves it to the newest read without changing its size", () 
   assert.equal(read.entries.find((entry) => entry.id === "a").readAt, 300);
   // The chat that was read is the last to go when the budget shrinks.
   assert.deepEqual(evictions(read.entries, 40, null), ["b"]);
-});
-
-test("the stream goes on after the highest stored id; a live piece with no id is not one", () => {
-  assert.equal(lastIdOf([]), 0);
-  assert.equal(lastIdOf([{ id: 3 }, { id: 9 }, { id: 0 }, { id: 5 }]), 9);
-  assert.equal(lastIdOf([{ id: 0 }]), 0);
 });
 
 test("the budget is 24 MB and one chat takes 2 MB at most", () => {

@@ -27,6 +27,7 @@ from pathlib import Path
 import dotagent
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig
+from dotagent.core.command import command_within
 from dotagent.core.errors import DotError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
@@ -36,7 +37,6 @@ from dotagent.evals import EVAL_SOURCE
 from dotagent.health.night import chat_of_health, keep_and_tell
 from dotagent.llm.types import Effort
 from dotagent.proactive.text import one_line
-from dotagent.repair.github import command_within
 from dotagent.runtime import Runtime
 from dotagent.store.models import RunRecord
 

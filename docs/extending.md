@@ -211,10 +211,10 @@ Each tile's mark is the service's logo, drawn in one colour, the theme's ink, on
 Dot.app whenever the page repainted, a key typed in the composer among it), so that a logo reads the same in every look
 and scheme and no brand's colours show. Each file is read once a page and every mark of it drawn from that (`inked.js`,
 which draws a model provider's mark so too, as the composer's model pill wears it), keeping only the elements that draw
-a shape. The logos are files of `static/icons/plugins`: Simple Icons' symbol (version 16.36.0, CC0) for
-every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0) for the rest (Slack, Microsoft,
-OpenAI, AWS and twenty more); the folder's LICENSE names the files, the source and the commit they came from, and the
-brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
+a shape. The logos are packaged in `server/assets/icons/plugins` and served at `/icons/plugins/<name>`: Simple Icons'
+symbol (version 16.36.0, CC0) for every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0)
+for the rest (Slack, Microsoft, OpenAI, AWS and twenty more); `static/icons/plugins/LICENSE` names the files, their
+source and commit, and the brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
 Mac, DeepWiki, Context7, Jina, Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them;
 Cal.com's symbol is its wordmark, too small to read) wears the icon of the interface it was given, else the plug, in the
 same ink on the same tile. A server added by hand wears the mark of the service it is one of, and the composer's menus
@@ -379,8 +379,8 @@ The ways a service connects:
   own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
   Mac's own address alone (`mac_callback_only`: Canva, Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
-  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site,
-  Plaid's dashboard, Railway, Otter.ai and Ahrefs, each seen to open its sign-in page to Dot's own client on 2026-12-02;
+  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site
+  and Plaid's dashboard, each seen to open its sign-in page to Dot's own client on 2026-12-02;
   what is still left out, and why, is in `mcp/catalogue.py`.
 
   This is MCP's own authorization: OAuth with PKCE, Dot registering itself with the service as a client without a

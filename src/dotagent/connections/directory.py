@@ -8,7 +8,7 @@ of Google and Slack, which turn Dot's client away too. Google's Workspace server
 in to with an OAuth client the owner registers with Google (item 2111); Slack's and the others can be added by their
 address with such a client.
 
-A service's mark is its own logo, a file of ``static/icons/plugins`` (Simple Icons' symbol where it draws the brand,
+A service's mark is its packaged logo at ``/icons/plugins/<name>`` (Simple Icons' symbol where it draws the brand,
 else gilbarbara/logos, both CC0), which the page draws in one colour, the theme's ink (item 946). A service with no logo
 is drawn with one of the interface's icons (``glyph``), else with the plug every connector without a mark of its own
 wears (item 542). A brand's mark identifies its service, nothing more."""
@@ -47,7 +47,7 @@ class PluginWay(FrozenModel):
 
 class PluginListing(FrozenModel):
     """One service of the Connectors page. ``does`` says what Dot does with it once connected; ``None`` takes its first
-    way's. Its mark is ``logo`` (a file of ``static/icons/plugins``), else ``glyph`` (an icon of the interface), else
+    way's. Its mark is ``logo`` (at ``/icons/plugins/<name>``), else ``glyph`` (an icon of the interface), else
     the plug, each drawn in the theme's ink (item 946)."""
 
     id: str
@@ -241,15 +241,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         logo=None,
         glyph=None,
         ways=(_mcp("plaid"),),
-    ),
-    PluginListing(
-        id="railway",
-        name="Railway",
-        section="code",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("railway"),),
     ),
     PluginListing(
         id="supabase",
@@ -1092,15 +1083,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         ways=(_mcp("semrush"),),
     ),
     PluginListing(
-        id="ahrefs",
-        name="Ahrefs",
-        section="research",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("ahrefs"),),
-    ),
-    PluginListing(
         id="parallel",
         name="Parallel",
         section="research",
@@ -1327,15 +1309,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         logo=None,
         glyph=None,
         ways=(_mcp("fireflies"),),
-    ),
-    PluginListing(
-        id="otter",
-        name="Otter.ai",
-        section="productivity",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("otter"),),
     ),
     PluginListing(
         id="tldv",
