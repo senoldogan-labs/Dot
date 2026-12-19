@@ -61,5 +61,5 @@ def test_the_linux_test_runner_does_not_replace_seatbelt_with_an_unrestricted_sh
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     install_linux_smoke_stand_ins(monkeypatch)
-    sandbox = build_sandbox((), (), (), Path("/nonexistent/LaunchAgents"), phone_ports=())
+    sandbox = build_sandbox((), (), (), Path("/nonexistent/LaunchAgents"), phone_ports=(), daemon_port=8765)
     assert sandbox.commands[0] == sandbox.search[0] == SANDBOX_EXEC
