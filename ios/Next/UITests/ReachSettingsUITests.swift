@@ -73,4 +73,29 @@ final class ReachSettingsUITests: XCTestCase {
         awake.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: awake)], timeout: 5), .completed)
     }
+
+    func testDevicesShowsQuickDoctorFailuresRecheckAndUnreachableState() {
+        let app: XCUIApplication = launch("settings-mac-doctor")
+        XCTAssertTrue(app.navigationBars["Devices"].waitForExistence(timeout: 15))
+        let failing: XCUIElement = app.descendants(matching: .any)["devices.doctor.row.main"].firstMatch
+        XCTAssertTrue(failing.waitForExistence(timeout: 10))
+        XCTAssertTrue(failing.label.contains("Main model key is missing."), failing.label)
+        XCTAssertTrue(app.descendants(matching: .any)["devices.doctor.row.backups"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["devices.doctor.row.Google Chrome"].firstMatch.exists)
+        let checkedAt: XCUIElement = app.descendants(matching: .any)["devices.doctor.checkedAt"].firstMatch
+        XCTAssertTrue(checkedAt.exists)
+        XCTAssertTrue(checkedAt.label.hasPrefix("Checked at "), checkedAt.label)
+
+        let recheck: XCUIElement = app.buttons["devices.doctor.recheck"]
+        for _ in 0..<6 where !recheck.isHittable { app.swipeUp() }
+        XCTAssertTrue(recheck.isHittable)
+        recheck.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["devices.doctor.allPassed"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(failing.exists)
+        app.terminate()
+
+        let offline: XCUIApplication = launch("settings-offline")
+        XCTAssertTrue(offline.descendants(matching: .any)["devices.doctor.unreachable"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(offline.buttons["devices.doctor.recheck"].exists)
+    }
 }

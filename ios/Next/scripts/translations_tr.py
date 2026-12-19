@@ -2956,6 +2956,21 @@ TR["Open the affected chat on Home to check why work stopped."] = "İşin neden 
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
+# Item 3393: quick setup checks next to the Mac connection on Devices.
+TR.update(
+    {
+        "Setup checks": "Kurulum denetimleri",
+        "Runs Dot's quick checks on your Mac. For the full browser launch check, run dotx doctor on your Mac.": "Mac'inizde Dot'un hızlı denetimlerini çalıştırır. Tarayıcı başlatma dahil tam denetim için Mac'inizde dotx doctor komutunu çalıştırın.",
+        "Checking setup on your Mac…": "Mac'inizdeki kurulum denetleniyor…",
+        "Can't check setup while your Mac is unreachable": "Mac'inize ulaşılamazken kurulum denetlenemiyor",
+        "Connect to your Mac above, then tap Recheck.": "Yukarıdan Mac'inize bağlanın, ardından Tekrar denetle'ye dokunun.",
+        "All quick checks passed": "Tüm hızlı denetimler geçti",
+        "Checked at %@": "%@ saatinde denetlendi",
+        "Warning": "Uyarı",
+        "Setup rechecked": "Kurulum yeniden denetlendi",
+    }
+)
+
 # Item 3398: memory embeddings switch on the phone.
 TR["Memory embeddings"] = "Bellek gömmeleri"
 TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."

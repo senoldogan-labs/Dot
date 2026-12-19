@@ -202,6 +202,34 @@ final class SettingsWordsTests: XCTestCase {
             idleSourceWords(pages), "Each time, Dot first reads, with no model: https://example.com/jobs.rss, https://example.com/b. It runs only when something there changed.")
     }
 
+    /// Item 3393: quick-doctor filtering keeps required failures ahead of optional warnings, omits passing rows, and
+    /// formats the check timestamp in the chosen clock format and language.
+    func testQuickDoctorKeepsFailuresAndWarningsAndFormatsCheckedTime() throws {
+        let decoded: [SystemCheck] = try JSONDecoder().decode(
+            [SystemCheck].self,
+            from: Data(
+                #"""
+                [
+                  {"name":"chrome","ok":true,"required":true,"detail":"Chrome is installed."},
+                  {"name":"mcp","ok":true,"required":false,"detail":"No servers configured."},
+                  {"name":"backups","ok":false,"required":false,"detail":"No backup yet."},
+                  {"name":"main","ok":false,"required":true,"detail":"Main model key is missing."}
+                ]
+                """#.utf8))
+        let shown: [SystemCheck] = quickDoctorFailures(decoded)
+        XCTAssertEqual(shown.map(\.name), ["main", "backups"])
+        XCTAssertEqual(shown.map(\.required), [true, false])
+        XCTAssertTrue(quickDoctorFailures(decoded.filter(\.ok)).isEmpty)
+
+        var calendar: Calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let date: Date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 14, minute: 5)))
+        XCTAssertEqual(quickDoctorCheckedWords(date, format: .twentyFour, locale: english), "Checked at 14:05")
+        let twelve: String = quickDoctorCheckedWords(date, format: .twelve, locale: english)
+        XCTAssertTrue(twelve.hasPrefix("Checked at 2:05") && twelve.contains("PM"), twelve)
+        XCTAssertEqual(quickDoctorCheckedWords(date, format: .twentyFour, locale: Locale(identifier: "tr")), "14:05 saatinde denetlendi")
+    }
+
     func testMaintenanceLabelsVersionsUpdaterPinsAndMacInstallBoundary() {
         let updates = UpdatesFreshness(
             scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
