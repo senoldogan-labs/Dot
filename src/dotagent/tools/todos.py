@@ -7,7 +7,9 @@ A run may take back a thing it put on the list itself, with a reason (``todo_dro
 work on 2026-10-29 put an empty "placeholder" on it by mistake and could not take it off, so the next run did it, and
 then changed Dot's database with ``sqlite3`` to close it. A thing whose title is one word (by its spaces: a title in a
 script written without them is refused too), or the same as its reason, is refused: it says no work. The owner's box
-(:func:`dotagent.proactive.todos.owners_todo`) takes what they write."""
+(:func:`dotagent.proactive.todos.owners_todo`) takes what they write. While Dot's own initiative is off a run's
+``todo_add`` adds nothing and says so (item 3523): nothing would run the thing, so the run can offer a scheduled task
+instead. The owner's box is not held to that; what they put on the list waits for them to switch it on."""
 
 import time
 
@@ -22,6 +24,7 @@ from dotagent.proactive.todos import (
     add_todo,
     alike_ended,
     alike_refusal,
+    read_initiative,
     todo_key,
 )
 from dotagent.store.models import TodoRecord
@@ -74,6 +77,10 @@ def _todo_tool() -> RegisteredTool:
         )
 
     async def run(args: TodoArgs, ctx: ToolContext) -> ToolResult:
+        # The switch as it stands at the call (item 3523): off, nothing would run the thing, so it is not put on
+        # the list to pile up; the run can offer a scheduled task instead.
+        if not (await read_initiative(ctx.runtime.store)).enabled:
+            return fail("Dot's own initiative is off, so nothing would run this; offer a scheduled task instead.")
         # Like a thing done or let go lately, it goes on the list only with what is new since (item 911).
         again: str = " ".join((args.again_because or "").split())
         if len(again) < _AGAIN_CHARS:
@@ -91,8 +98,8 @@ def _todo_tool() -> RegisteredTool:
     return make_tool(
         name=TODO_ADD_TOOL,
         description=(
-            "Put on your own list work you can do later for the owner, alone, while the Mac is idle: what they asked "
-            "for later, a follow-up, a chore you noticed. Not this run's work, nor what needs their decision."
+            "Put work for the owner on your list, to do alone while the Mac is idle: a follow-up, a chore. Not this "
+            "run's work or their decision. While Dot's own initiative is off, offer a scheduled task instead."
         ),
         args_model=TodoArgs,
         modes=ALL_MODES,
