@@ -119,7 +119,7 @@ func quickDoctorCheckedWords(_ at: Date, format: TimestampFormat, locale: Locale
         comment: "This Mac: when the quick setup checks ran; the argument is the time")
 }
 
-/// Settings › Devices: this Mac and iPhone, the proof of the key, the hop-by-hop diagnosis with Copy
+/// The iPhone’s Devices page: this Mac and iPhone, the proof of the key, the hop-by-hop diagnosis with Copy
 /// diagnostics, the Mac's quick setup checks, and this phone's key.
 struct MacPage: View {
     @Environment(AppModel.self) private var model: AppModel
@@ -168,7 +168,7 @@ struct MacPage: View {
             }
             GroupedSection(
                 header: String(localized: "This iPhone", comment: "Devices: the phone that is using Dot Next"),
-                footer: String(localized: "To see or remove paired phones, open Settings › Devices on your Mac.", comment: "Devices: the Mac manages the list and revokes keys")
+                footer: String(localized: "View or remove paired phones in Dot Pair on your Mac.", comment: "Devices: the Mac manages the list and revokes keys")
             ) {
                 ListRow(systemImage: "iphone", title: String(localized: "Phones paired with Dot", comment: "Access: the line under Devices"), description: nil, accessory: .detail(pairedWords))
                     .accessibilityIdentifier("devices.pairedCount")
@@ -178,7 +178,7 @@ struct MacPage: View {
                 }
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("devices.disconnect")
-                .confirmationDialog(String(localized: "Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac.", comment: "Devices: confirmation of local disconnect, not revocation"), isPresented: $forgetAsked, titleVisibility: .visible) {
+                .confirmationDialog(String(localized: "Disconnect this iPhone? It forgets the address and key. To revoke access, remove it in Dot Pair on your Mac.", comment: "Devices: confirmation of local disconnect, not revocation"), isPresented: $forgetAsked, titleVisibility: .visible) {
                     Button(String(localized: "Disconnect", comment: "Devices: confirm forgetting this phone’s local key"), role: .destructive) { Task { await model.forget() } }
                         .accessibilityIdentifier("devices.disconnect.confirm")
                 }
@@ -192,7 +192,6 @@ struct MacPage: View {
                 ) {
                     ListRow(systemImage: "point.3.connected.trianglepath.dotted", title: String(localized: "Tailscale", comment: "This Mac: Tailscale on the Mac"), description: nil, accessory: .detail(phone.tailnet.running ? String(localized: "Running", comment: "This Mac: Tailscale runs") : String(localized: "Off", comment: "This Mac: Tailscale is off")))
                     ListRow(systemImage: "lock", title: String(localized: "Served over a secure connection", comment: "This Mac: Dot is served on the tailnet"), description: nil, accessory: .detail(phone.tailnet.served ? String(localized: "Yes", comment: "A yes value") : String(localized: "No", comment: "A no value")))
-                    // Item 2209: switched from here too, as the Mac's Settings › Devices switches it.
                     ToggleRow(
                         systemImage: "cup.and.saucer", title: String(localized: "Keep the Mac awake while it charges", comment: "This Mac: the switch that keeps the Mac awake while it charges (item 2209)"),
                         description: nil, isOn: Binding(get: { phone.keepAwake }, set: { on in Task { await switchAwake(on) } }))
@@ -200,7 +199,7 @@ struct MacPage: View {
                         .accessibilityIdentifier("mac.keepAwake")
                 }
             }
-            if let awakeProblem { FailureBanner(failure: awakeProblem, macPlace: String(localized: "Settings › Devices", comment: "Where on the Mac: the Devices page"), retry: nil) }
+            if let awakeProblem { FailureBanner(failure: awakeProblem, macPlace: String(localized: "config.toml ([server] keep_awake)", comment: "Mac configuration for keeping the Mac awake"), retry: nil) }
             PhoneHandoverSection()
             PendingPaymentKeysSection()
             PaymentPasskeysSection()

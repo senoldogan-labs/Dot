@@ -168,7 +168,7 @@ public func traceId(random: UInt64) -> String {
     String(random, radix: 36).padding(toLength: 10, withPad: "0", startingAt: 0).prefix(10).uppercased()
 }
 
-/// The Mac's address from the address QR code Settings › Devices shows (`GET /api/phone/qr/dot`: `https://<reach>/`); the
+/// The Mac's address from the address-only QR code (`GET /api/phone/qr/dot`: `https://<reach>/`); the
 /// code for Dot Next with the sign-in code too is `pairingStart`'s.
 /// `nil` for anything that is not a tailnet daemon address, so a stray code fills nothing.
 public func addressFromQR(_ payload: String) -> DaemonHost? {
@@ -177,7 +177,7 @@ public func addressFromQR(_ payload: String) -> DaemonHost? {
 
 /// What a scanned code or an opened link gives the pairing screen.
 public enum PairingStart: Sendable, Equatable {
-    /// `dotnext://pair?host=https://<mac>.ts.net&code=<8 characters>` (Settings › Devices' QR for Dot Next): both, so
+    /// `dotnext://pair?host=https://<mac>.ts.net&code=<8 characters>` (Dot Pair' QR for Dot Next): both, so
     /// one tap pairs.
     case link(host: DaemonHost, code: String)
     /// `https://<mac>.ts.net/` (the address QR): the code is still typed.

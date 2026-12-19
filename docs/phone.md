@@ -828,10 +828,9 @@ In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connect
 warning rows from `GET /api/doctor`, when they were checked, and **Recheck**, or an all-pass or unreachable state;
 these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
-**Disconnect this iPhone** asks first — the question says the Mac still lists this phone until it is removed in
-Settings › Devices on the Mac — then forgets the address and key on that iPhone and returns to pairing; it does
-not ask the daemon to unpair, so to revoke its key on the server, use **Remove** on the Mac. The old web Phone
-address opens the same Devices page.
+**Disconnect this iPhone** asks for confirmation, then forgets the address and key on this iPhone and returns to
+pairing. The Mac still lists this phone. To revoke access, choose **Remove** in Dot Pair on the Mac.
+The old web Phone address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
 again**, which forgets the key, the address and the saved chats and opens the pairing screen at once, whether or not the
@@ -1012,7 +1011,8 @@ engine), or answering badly, with the error and **Restart Dot**. It then shows t
 reach the Mac (install or open Tailscale, **Set up** with `POST /api/phone/tailnet`, or a restart so that the engine
 takes up its new name). Once the phone can reach the Mac, it shows a QR code of the same
 `dotnext://pair?host=…&code=…` link as `GET /api/phone/pair-qr`, drawn on the Mac from `POST /api/phone/pairing` and
-the address of `GET /api/phone`. Beside the QR code are the code, its countdown, **New code** and **Copy link**. A code
+the address of `GET /api/phone`. Scan it in Dot Next to fill in both the address and the code.
+Beside the QR code are the code, its countdown, **New code** and **Copy link**. A code
 that the engine no longer holds (used, out of tries, or replaced) is replaced at once. **Paired**, with the phone's
 name, shows for a few seconds after a phone pairs. The grants only the Mac can give (Accessibility, Screen Recording;
 `GET` and `POST /api/desktop/permissions`) are shown with **Allow** while one is missing. The paired phones are listed
@@ -1101,7 +1101,7 @@ Dot Next's notification switches cover questions and approvals and the three tas
 
 The daemon defaults to `[apns].topic = "dev.dotagent.phone.next"` (item 2307). If your config explicitly sets the
 retired app's topic (`dev.dotagent.phone`), update it and restart the daemon. Pair and open Dot Next to register its
-tokens. Remove the retired app's phone registration in Settings › Devices. Dot Next has its own Keychain and app group, so
+tokens. Remove the retired app's phone registration in Dot Pair. Dot Next has its own Keychain and app group, so
 the retired app's pairing and local drafts do not transfer.
 
 On a paired iPhone, Dot Next asks iOS for notification permission and registers with APNs when it comes to the
@@ -1137,7 +1137,7 @@ words name Apple's products or Siri (error 90626); `tests/unit/test_ios_intent_w
 What the native iPhone app asks of the daemon, as a contract the app can be written to (`ios/`). Every path is under
 `/api` of the tailnet address the app was given (`https://<mac>.<tailnet>.ts.net`); bodies and answers are JSON.
 
-**Auth.** `Authorization: Bearer phone.<id>.<secret>`: the phone's own key, from pairing with the code of Settings › Devices
+**Auth.** `Authorization: Bearer phone.<id>.<secret>`: the phone's own key, from pairing with the code in Dot Pair
 (`POST /api/phone/pair`). The key is sent only after the host has proved it holds it
 (`GET /api/proof?nonce=...&phone=<id>`, no key on that call, item 2957), once per connection. A call that belongs to one
 phone (its switches, its tokens) answers **403** to the Mac's own token, which belongs to none; `GET /api/away` and

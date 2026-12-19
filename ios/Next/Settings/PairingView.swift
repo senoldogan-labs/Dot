@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// The first run (PLAN §4.3, the lead's order of 2026-11-25): Dot's face, a title and one line; the primary way is the
-/// camera on the code Settings › Devices shows on the Mac (`dotnext://pair?host=…&code=…`, which fills both and pairs on
+/// camera on the code Dot Pair shows on the Mac (`dotnext://pair?host=…&code=…`, which fills both and pairs on
 /// one tap; the address code fills the address alone), the second way the typed code. A link opened from elsewhere waits
 /// for the same one tap. Each failure says what to do, and the last address is remembered.
 struct PairingView: View {
@@ -30,7 +30,7 @@ struct PairingView: View {
                         DotFace(size: 72)
                         Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).dotRole(.screenTitle).foregroundStyle(Tone.text)
                             .multilineTextAlignment(.center)
-                        Text(String(localized: "Connect with Tailscale. On your Mac, open Dot › Settings › Devices for a code.", comment: "Pairing screen: the one line under the title"))
+                        Text(String(localized: "Open Dot Pair on your Mac for a code. Connect over Tailscale.", comment: "Pairing screen: the one line under the title"))
                             .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                     }
                     .padding(.top, Space.xxl)
@@ -91,7 +91,7 @@ struct PairingView: View {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
                 GroupedSection(
                     header: String(localized: "Your Mac's address", comment: "Pairing screen section: the Mac's address"),
-                    footer: String(localized: "Settings › Devices on the Mac shows it; it ends in .ts.net.", comment: "Pairing screen: where the address is")
+                    footer: String(localized: "Scan the QR code in Dot Pair to fill in the .ts.net address.", comment: "Pairing screen: where the address is")
                 ) {
                     TextField(String(localized: "mac.your-tailnet.ts.net", comment: "Pairing screen: placeholder of the Mac's address field"), text: $address)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).textContentType(.URL)
@@ -189,22 +189,22 @@ func pairingWords(_ problem: PairingProblem) -> String {
     case .address(.notHTTPS):
         String(localized: "The address must start with https://, or have no prefix at all.", comment: "Pairing error: not https")
     case .address(.notTailnet(let host)):
-        String(localized: "\(host) is not a Tailscale address. It ends in .ts.net; Settings › Devices on the Mac shows it.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
+        String(localized: "\(host) is not a .ts.net address. Scan the QR code in Dot Pair.", comment: "Pairing error: the address is not under ts.net; the argument is the host")
     case .address(.hasPort), .address(.hasPath), .address(.hasCredentials), .address(.malformed), .address(.empty), .address(.notBuildHost):
         String(localized: "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.", comment: "Pairing error: the address is not a tailnet address")
     case .pairing(.malformedCode): String(localized: "The code is 8 letters and digits.", comment: "Pairing error: the code has the wrong length")
     case .pairing(.codeRefused(let triesLeft)):
-        String(localized: "That code is wrong; tries left: \(triesLeft). Check the code on your Mac: Settings › Devices.", comment: "Pairing error: the code was wrong and tries are left; the argument is how many")
+        String(localized: "Wrong code. Check Dot Pair on your Mac. Tries left: \(triesLeft).", comment: "Pairing error: the code was wrong and tries are left; the argument is how many")
     case .pairing(.codeGone):
-        String(localized: "That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices.", comment: "Pairing error: the code is used, used up or out of date")
+        String(localized: "That code no longer works. Use the new code in Dot Pair on your Mac.", comment: "Pairing error: the code is used, used up or out of date")
     case .pairing(.tooManyTries):
-        String(localized: "Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices.", comment: "Pairing error: too many tries for now")
+        String(localized: "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.", comment: "Pairing error: too many tries for now")
     case .pairing(.networkFailed):
         String(localized: "This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again.", comment: "Pairing error: this phone has no network")
     case .pairing(.daemonFault):
         String(localized: "Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac.", comment: "Pairing error: Dot on the Mac faulted")
     case .pairing(.tooManyPhones):
-        String(localized: "Your Mac pairs no more phones. Remove one on the Mac in Settings › Devices, then try again.", comment: "Pairing error: the Mac holds keys for as many phones as it takes")
+        String(localized: "Phone limit reached. Remove a phone in Dot Pair on your Mac, then try again.", comment: "Pairing error: the Mac holds keys for as many phones as it takes")
     case .pairing(.daemonTooOld):
         String(localized: "Update Dot on your Mac: it is too old for this app.", comment: "Pairing error: the Mac's Dot lacks the sync calls")
     case .pairing(.notYourDot):

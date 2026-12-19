@@ -306,13 +306,13 @@
         }
       }
     },
-    "%@ is not a Tailscale address. It ends in .ts.net; Settings › Devices on the Mac shows it.": {
+    "%@ is not a .ts.net address. Scan the QR code in Dot Pair.": {
       "comment": "Pairing error: the address is not under ts.net; the argument is the host",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ bir Tailscale adresi değil. Adres .ts.net ile biter; Mac'te Ayarlar › Cihazlar gösterir."
+            "value": "%@ bir .ts.net adresi değil. Dot Pair’daki QR kodunu tara."
           }
         }
       }
@@ -3415,17 +3415,6 @@
         }
       }
     },
-    "Approve only a device you paired yourself. One you did not: remove it in Settings › Devices on your Mac.": {
-      "comment": "This Mac: footer under the waiting payment keys",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yalnız kendi eşleştirdiğiniz bir cihazı onaylayın. Eşleştirmediğiniz birini Mac'inizde Ayarlar › Cihazlar'dan kaldırın."
-          }
-        }
-      }
-    },
     "Approve this payment.": {
       "comment": "Face ID prompt: why a payment asks",
       "localizations": {
@@ -5467,17 +5456,6 @@
         }
       }
     },
-    "Connect with Tailscale. On your Mac, open Dot › Settings › Devices for a code.": {
-      "comment": "Pairing screen: the one line under the title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tailscale ile bağlan. Mac'inde bir kod için Dot › Ayarlar › Cihazlar'ı aç."
-          }
-        }
-      }
-    },
     "Connected": {
       "comment": "Access state: iOS lets Dot Next reach it\nBot profile: the Mac is reachable and the bot is idle\nConnect apps: the pill of a connected service\nSettings: the Mac answers",
       "localizations": {
@@ -6828,13 +6806,13 @@
         }
       }
     },
-    "Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac.": {
+    "Disconnect this iPhone? It forgets the address and key. To revoke access, remove it in Dot Pair on your Mac.": {
       "comment": "Devices: confirmation of local disconnect, not revocation",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’un bağlantısı kesilsin mi? Bu telefon adresini ve anahtarını unutur ve eşleştirme ekranına döner. Mac’te Ayarlar › Cihazlar’dan kaldırmadıkça Mac bu telefonu listelemeye devam eder."
+            "value": "Bu iPhone’un bağlantısı kesilsin mi? Adres ve anahtar silinir. Erişimi iptal etmek için iPhone’u Mac’indeki Dot Pair’dan kaldır."
           }
         }
       }
@@ -15444,6 +15422,17 @@
         }
       }
     },
+    "Only approve devices you paired. Remove unfamiliar ones in Dot Pair on your Mac.": {
+      "comment": "This Mac: footer under the waiting payment keys",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca eşleştirdiğin cihazları onayla. Tanımadıklarını Mac’indeki Dot Pair’dan kaldır."
+          }
+        }
+      }
+    },
     "Only the checkmark marks the chosen row.": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -15550,6 +15539,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paylaştığın mesajı görmek için Dot Next’i aç."
+          }
+        }
+      }
+    },
+    "Open Dot Pair on your Mac for a code. Connect over Tailscale.": {
+      "comment": "Pairing screen: the one line under the title",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod için Mac’inde Dot Pair’ı aç. Tailscale üzerinden bağlan."
           }
         }
       }
@@ -16541,6 +16541,17 @@
         }
       }
     },
+    "Phone limit reached. Remove a phone in Dot Pair on your Mac, then try again.": {
+      "comment": "Pairing error: the Mac holds keys for as many phones as it takes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon sınırına ulaştın. Mac’indeki Dot Pair’dan bir telefon kaldırıp tekrar dene."
+          }
+        }
+      }
+    },
     "Phones paired with Dot": {
       "comment": "Access: the line under Devices",
       "localizations": {
@@ -16823,17 +16834,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pelüş"
-          }
-        }
-      }
-    },
-    "Point the camera at the code in Dot › Settings › Devices on your Mac.": {
-      "comment": "QR scan: what to point at",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kamerayı Mac'indeki Dot › Ayarlar › Cihazlar'daki koda tut."
           }
         }
       }
@@ -19173,6 +19173,28 @@
         }
       }
     },
+    "Scan the QR code in Dot Pair on your Mac.": {
+      "comment": "QR scan: what to point at",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’indeki Dot Pair’da QR kodunu tara."
+          }
+        }
+      }
+    },
+    "Scan the QR code in Dot Pair to fill in the .ts.net address.": {
+      "comment": "Pairing screen: where the address is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".ts.net adresini doldurmak için Dot Pair’daki QR kodunu tara."
+          }
+        }
+      }
+    },
     "Scan the code on your Mac": {
       "comment": "Pairing screen: the primary way, the camera on the Mac's code",
       "localizations": {
@@ -20055,28 +20077,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ayarlar › Uygulamaları bağla"
-          }
-        }
-      }
-    },
-    "Settings › Devices": {
-      "comment": "Where on the Mac: the Devices page",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ayarlar › Cihazlar"
-          }
-        }
-      }
-    },
-    "Settings › Devices on the Mac shows it; it ends in .ts.net.": {
-      "comment": "Pairing screen: where the address is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'te Ayarlar › Cihazlar gösterir; .ts.net ile biter."
           }
         }
       }
@@ -22369,35 +22369,13 @@
         }
       }
     },
-    "That code is not your Mac's address. Scan the code under Settings › Devices on the Mac.": {
-      "comment": "QR scan: a code that is not a Dot address",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu kod Mac'inin adresi değil. Mac'te Ayarlar › Cihazlar altındaki kodu tara."
-          }
-        }
-      }
-    },
-    "That code is wrong; tries left: %lld. Check the code on your Mac: Settings › Devices.": {
-      "comment": "Pairing error: the code was wrong and tries are left; the argument is how many",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu kod yanlış; kalan deneme: %lld. Mac’indeki kodu kontrol et: Ayarlar › Cihazlar."
-          }
-        }
-      }
-    },
-    "That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices.": {
+    "That code no longer works. Use the new code in Dot Pair on your Mac.": {
       "comment": "Pairing error: the code is used, used up or out of date",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu kod artık çalışmıyor: kullanılmış, denemeleri bitmiş ya da süresi geçmiş. Mac’inde yenisini göster: Ayarlar › Cihazlar."
+            "value": "Bu kod artık geçersiz. Mac’indeki Dot Pair’da görünen yeni kodu kullan."
           }
         }
       }
@@ -24179,17 +24157,6 @@
         }
       }
     },
-    "To see or remove paired phones, open Settings › Devices on your Mac.": {
-      "comment": "Devices: the Mac manages the list and revokes keys",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eşleşen telefonları görmek veya kaldırmak için Mac’inizde Ayarlar › Cihazlar’ı açın."
-          }
-        }
-      }
-    },
     "To turn it off or change it, open iPhone Settings › Apps › Dot Next.": {
       "comment": "Access: where a given permission is changed",
       "localizations": {
@@ -24245,13 +24212,13 @@
         }
       }
     },
-    "Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices.": {
+    "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.": {
       "comment": "Pairing error: too many tries for now",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çok fazla deneme oldu. Biraz bekle, sonra Mac’inde yeni bir kod göster: Ayarlar › Cihazlar."
+            "value": "Çok fazla deneme yaptın. Biraz bekle, sonra Mac’indeki Dot Pair’da Yeni kod’u seç."
           }
         }
       }
@@ -25209,6 +25176,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görünüm"
+          }
+        }
+      }
+    },
+    "View or remove paired phones in Dot Pair on your Mac.": {
+      "comment": "Devices: the Mac manages the list and revokes keys",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleşen telefonları Mac’indeki Dot Pair’da görebilir veya kaldırabilirsin."
           }
         }
       }
@@ -26606,6 +26584,28 @@
         }
       }
     },
+    "Wrong QR code. Scan the one in Dot Pair on your Mac.": {
+      "comment": "QR scan: a code that is not a Dot address",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanlış QR kodu. Mac’indeki Dot Pair’da gösterilen kodu tara."
+          }
+        }
+      }
+    },
+    "Wrong code. Check Dot Pair on your Mac. Tries left: %lld.": {
+      "comment": "Pairing error: the code was wrong and tries are left; the argument is how many",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod yanlış. Mac’indeki Dot Pair’dan kontrol et. Kalan deneme sayısı: %lld."
+          }
+        }
+      }
+    },
     "Wrong: reaches the running task at its next step": {
       "comment": "Reaction menu: what 👎 does",
       "localizations": {
@@ -26877,17 +26877,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in artık %@ indirmesini bilmiyor. Yeniden indirin."
-          }
-        }
-      }
-    },
-    "Your Mac pairs no more phones. Remove one on the Mac in Settings › Devices, then try again.": {
-      "comment": "Pairing error: the Mac holds keys for as many phones as it takes",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'in daha fazla telefon eşleştirmiyor. Mac'te Ayarlar › Cihazlar'dan birini kaldır, sonra yeniden dene."
           }
         }
       }
@@ -27268,6 +27257,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "kanallar imessage mesajlar ilerleme"
+          }
+        }
+      }
+    },
+    "config.toml ([server] keep_awake)": {
+      "comment": "Mac configuration for keeping the Mac awake",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.toml ([server] keep_awake)"
           }
         }
       }

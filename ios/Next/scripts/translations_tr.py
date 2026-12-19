@@ -412,7 +412,6 @@ TR: dict[str, str] = {
     "Messages to Dot": "Dot'a mesajlar",
     "Messages checked.": "Mesajlar denetlendi.",
     "Keep the Mac awake while it charges": "Şarj olurken Mac'i uyanık tut",
-    "To make a new code, remove a phone or change the hooks: open on the Mac Settings › Devices or Settings › Hooks. They are ways into Dot, which a phone's key cannot open.": "Yeni kod oluşturmak, bir telefonu kaldırmak ya da kancaları değiştirmek için Mac'te Ayarlar › Cihazlar'ı veya Ayarlar › Kancalar'ı aç. Bunlar Dot'a giriş yollarıdır ve bir telefonun anahtarı bunları açamaz.",
     "web search engine order key": "web arama motor sıra anahtar",
     "Asked in this order": "Bu sırayla sorulur",
     "Dot asks the next engine when one fails or finds nothing.": "Biri başarısız olursa ya da bir şey bulamazsa Dot sıradaki motora sorar.",
@@ -483,7 +482,6 @@ TR: dict[str, str] = {
     "Settings › Snapshots": "Ayarlar › Ekran görüntüleri",
     "Settings › Speed": "Ayarlar › Hız",
     "Settings › Open source licences": "Ayarlar › Açık kaynak lisansları",
-    "Settings › Devices": "Ayarlar › Cihazlar",
     # Items 2205-2207: the safety switches and Dot.app's own settings on the phone.
     "Safety": "Güvenlik",
     "Switch these on here. Switching one off is done on your Mac, so a lost phone cannot loosen them.": "Bunları buradan açabilirsin. Kapatmak yalnızca Mac'inde yapılır; böylece kaybolan bir telefon onları gevşetemez.",
@@ -810,7 +808,6 @@ TR: dict[str, str] = {
     "Not sent: the task had ended": "Gönderilmedi: görev bitmişti",
     "Offline": "Çevrimdışı",
     "Offline · saved %@": "Çevrimdışı · %@ kaydedildi",
-    "On your Mac, open Dot › Settings › Devices and make a sign-in code.": "Mac'inde Dot › Ayarlar › Cihazlar'ı aç ve bir giriş kodu oluştur.",
     "On: words appear as Dot writes them. Off: an answer appears once it is whole.": "Açık: sözcükler Dot yazdıkça görünür. Kapalı: yanıt tamamlanınca bir kerede görünür.",
     "Pair": "Eşleştir",
     "Pair with your Mac": "Mac'inle eşleştir",
@@ -1160,7 +1157,6 @@ TR: dict[str, str] = {
     "Dot waits for your sign-in. Continue it here.": "Dot girişini bekliyor. Buradan devam et.",
     "Sign in to %@ here. Your Mac keeps the sign-in; this phone keeps nothing of it.": "%@ hesabına buradan giriş yap. Girişi Mac'in saklar; bu telefon ondan hiçbir şey saklamaz.",
     "Its sign-in ran out. Authorize Dot again to use it.": "Girişin süresi doldu. Kullanmak için Dot'u yeniden yetkilendir.",
-    "Point the camera at the code in Dot › Settings › Devices on your Mac.": "Kamerayı Mac'indeki Dot › Ayarlar › Cihazlar'daki koda tut.",
     "Pre-approved": "Önceden onaylı",
     "Proof of key": "Anahtar kanıtı",
     "Proposed": "Önerilen",
@@ -1200,7 +1196,6 @@ TR: dict[str, str] = {
     "Tell me when": "Şu durumlarda haber ver",
     "Text": "Metin",
     "Text size": "Metin boyutu",
-    "That code is not your Mac's address. Scan the code under Settings › Devices on the Mac.": "Bu kod Mac'inin adresi değil. Mac'te Ayarlar › Cihazlar altındaki kodu tara.",
     "That did not work: %@": "Bu olmadı: %@",
     "The Mac": "Mac",
     "The Mac answers but Dot does not. Start Dot on the Mac.": "Mac yanıt veriyor ama Dot vermiyor. Mac'te Dot'u başlat.",
@@ -1220,7 +1215,6 @@ TR: dict[str, str] = {
     "Time limit": "Süre sınırı",
     "Timestamps": "Saat biçimi",
     "To add a rule that allows, move or switch rules: open on the Mac Settings › Rules. A phone may add a rule that asks or hands to you on the web page.": "İzin veren bir kural eklemek, kuralları taşımak ya da açıp kapatmak için Mac'te Ayarlar › Kurallar'ı aç. Telefon, soran ya da sana bırakan bir kuralı web sayfasında ekleyebilir.",
-    "To make a new code or remove a phone: open on the Mac Settings › Devices. A phone's key cannot do either.": "Yeni kod oluşturmak ya da bir telefonu kaldırmak için Mac'te Ayarlar › Cihazlar'ı aç. Bir telefonun anahtarı ikisini de yapamaz.",
     "Today": "Bugün",
     "Word pieces read and written by every model call, as the Mac counts them.": "Her model çağrısının okuduğu ve yazdığı sözcük parçaları, Mac'in saydığı gibi.",
     "Turkish": "Türkçe",
@@ -1254,7 +1248,6 @@ TR: dict[str, str] = {
     "theme dark light mode text size font steps zen streaming": "tema karanlık açık mod metin boyutu yazı tipi adımlar zen akış",
     "up to %lld lines": "en çok %lld satır",
     "usage word pieces tokens days": "kullanım sözcük parçası token günler",
-    "%@ is not a Tailscale address. It ends in .ts.net; Settings › Devices on the Mac shows it.": "%@ bir Tailscale adresi değil. Adres .ts.net ile biter; Mac'te Ayarlar › Cihazlar gösterir.",
     "7KQ2-M9XD": "7KQ2-M9XD",
     "8 letters and digits, good for 10 minutes and once.": "8 harf ve rakam; 10 dakika ve bir kez geçerli.",
     "Code %@-%@": "Kod %@-%@",
@@ -1264,9 +1257,7 @@ TR: dict[str, str] = {
     "Pair with this Mac": "Bu Mac ile eşleştir",
     "Pairing…": "Eşleştiriliyor…",
     "Scan the code on your Mac": "Mac'indeki kodu tara",
-    "Settings › Devices on the Mac shows it; it ends in .ts.net.": "Mac'te Ayarlar › Cihazlar gösterir; .ts.net ile biter.",
     "The address must start with https://, or have no prefix at all.": "Adres https:// ile başlamalı ya da hiç önek olmamalı.",
-    "Your Mac pairs no more phones. Remove one on the Mac in Settings › Devices, then try again.": "Mac'in daha fazla telefon eşleştirmiyor. Mac'te Ayarlar › Cihazlar'dan birini kaldır, sonra yeniden dene.",
     "Your Mac's address": "Mac'inin adresi",
     "%@ at %@": "%@ saat %@",
     "Every %@ at %@": "Her %@ saat %@",
@@ -2423,7 +2414,6 @@ TR.update(
         "Dot is waiting for you": "Dot sizi bekliyor",
         "Dot asks for approval": "Dot onay istiyor",
         "Made at %@, %@. Confirm with Face ID only if you made it.": "%1$@ adresinde, %2$@ tarihinde yapıldı. Yalnız kendiniz yaptıysanız Face ID ile onaylayın.",
-        "Approve only a device you paired yourself. One you did not: remove it in Settings › Devices on your Mac.": "Yalnız kendi eşleştirdiğiniz bir cihazı onaylayın. Eşleştirmediğiniz birini Mac'inizde Ayarlar › Cihazlar'dan kaldırın.",
         "Change how tasks take this iPhone.": "Görevlerin bu iPhone'u nasıl alacağını değiştirin.",
         "Device %@": "Cihaz %@",
         "Let a new device approve payments.": "Yeni bir cihaz ödemeleri onaylasın.",
@@ -2911,7 +2901,6 @@ TR["Last connected"] = "Son bağlantı"
 
 TR["This iPhone"] = "Bu iPhone"
 
-TR["To see or remove paired phones, open Settings › Devices on your Mac."] = "Eşleşen telefonları görmek veya kaldırmak için Mac’inizde Ayarlar › Cihazlar’ı açın."
 
 TR["Phone access"] = "Telefon erişimi"
 
@@ -3017,12 +3006,8 @@ TR.update(
     }
 )
 # Item 3123: pairing says what went wrong; forgetting this Mac.
-TR["That code is wrong; tries left: %lld. Check the code on your Mac: Settings › Devices."] = "Bu kod yanlış; kalan deneme: %lld. Mac’indeki kodu kontrol et: Ayarlar › Cihazlar."
-TR["That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices."] = "Bu kod artık çalışmıyor: kullanılmış, denemeleri bitmiş ya da süresi geçmiş. Mac’inde yenisini göster: Ayarlar › Cihazlar."
-TR["Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices."] = "Çok fazla deneme oldu. Biraz bekle, sonra Mac’inde yeni bir kod göster: Ayarlar › Cihazlar."
 TR["This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again."] = "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
 TR["Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac."] = "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
-TR["Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac."] = "Bu iPhone’un bağlantısı kesilsin mi? Bu telefon adresini ve anahtarını unutur ve eşleştirme ekranına döner. Mac’te Ayarlar › Cihazlar’dan kaldırmadıkça Mac bu telefonu listelemeye devam eder."
 # Item 3412: the options of a scheduled task's firing.
 TR.update({
     "For each run": "Her çalıştırma için",

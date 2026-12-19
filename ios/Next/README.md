@@ -111,7 +111,7 @@ pages; Connect apps is described below. The Mac engages the emergency stop, and 
 so at the top with Release the stop. A search with synonyms finds any page in English or
 Turkish. Every read and write says its failure the same way (`SettingsFailure`: unreachable with Diagnose, key refused
 with Pair again, refused to a phone with the Mac's place, Dot too old). Pairing is a first-run screen: scan the code
-Settings › Devices shows on the Mac (`dotnext://pair?host=…&code=…`, one tap pairs; the address code fills the address),
+Dot Pair shows on the Mac (`dotnext://pair?host=…&code=…`, one tap pairs; the address code fills the address),
 or enter the code; a pair link opened from elsewhere waits for the same tap; a failure says which hop failed.
 
 Connect apps (`Settings/ConnectAppsSheet.swift`, items 1861 and 1862, PLAN §27) is one sheet over the Mac's service catalogue (`GET /api/plugins`, `/connections`, `/mcp/servers`, `/vault`, `/accounts`, read together): an "N connected"
