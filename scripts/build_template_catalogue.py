@@ -9,7 +9,7 @@ The repositories are fetched as archives of the pinned commits into a temporary 
 downloads is kept. A template is left out, and the run says why, when Dot ships a template of the same job (its id or
 name), when it is about Grok Bot itself (making or sharing Grok Bot templates, its fleet, its memory), when the other
 collection has the same bot (grok-bot-templates' is kept: it has the longer instructions), or when its instructions are
-too short to work from.
+too short to work from, or when its job is a connector Dot no longer lists.
 
     uv run python scripts/build_template_catalogue.py
 """
@@ -74,6 +74,8 @@ AWESOME: Final[Collection] = Collection(
 ABOUT_GROK_BOT: Final[frozenset[str]] = frozenset(
     {"foundry", "gardener", "installer", "roster", "router", "sanitizer", "bot-team-coach"}
 )
+# Templates whose job is a connector Dot no longer lists (item 3416 removed the Google reporting ones).
+NEEDS_REMOVED_CONNECTOR: Final[frozenset[str]] = frozenset({"seo-pages"})
 # awesome-grokbot's bots that grok-bot-templates has under another id, with that id.
 SAME_JOB: Final[dict[str, str]] = {
     "focus-defender": "calendar-defender",
@@ -137,6 +139,8 @@ def skipped_for(template_id: str, draft: BotDraft, kept_ids: frozenset[str]) -> 
     """Why a template is left out, or ``None`` to keep it."""
     if template_id in ABOUT_GROK_BOT:
         return "about Grok Bot itself"
+    if template_id in NEEDS_REMOVED_CONNECTOR:
+        return "works from a connector Dot no longer lists"
     own: frozenset[str] = dots_own()
     if template_id in own or draft.name.casefold() in own:
         return "Dot ships a template of this job"

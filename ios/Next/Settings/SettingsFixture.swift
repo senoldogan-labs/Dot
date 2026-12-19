@@ -52,7 +52,6 @@
         case connectAppsDetail = "settings-connect-apps-detail"
         /// GitHub's detail in Connect apps, with its read-only switch (item 2113).
         case connectAppsGitHub = "settings-connect-apps-github"
-        case connectAppsSearchConsole = "settings-connect-apps-search-console"
         case connectAppsOffline = "settings-connect-apps-offline"
         /// Usage on a Mac that never answers: the page's loading state, measured to stand centred (item 1904).
         case loading = "settings-loading"
@@ -104,7 +103,7 @@
             case .system: .system
             case .maintenance: .maintenance
             case .loading: .usage
-            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsSearchConsole, .connectAppsOffline: nil
+            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsOffline: nil
             }
         }
 
@@ -114,7 +113,6 @@
             case .connectApps, .connectAppsOffline: .list
             case .connectAppsDetail: .detail("notion")
             case .connectAppsGitHub: .detail("github")
-            case .connectAppsSearchConsole: .detail("google-search-console")
             default: .closed
             }
         }
@@ -492,7 +490,6 @@
                 ("cloudflare", "Cloudflare", "code", "cloudflare-icon.svg", nil, ["mcp:cloudflare"], "Work with your Cloudflare account: Workers, DNS, logs and the rest."),
                 ("vercel", "Vercel", "code", "vercel-icon.svg", nil, ["mcp:vercel"], "Look into your Vercel projects, their deployments and logs."),
                 ("figma", "Figma", "design", "figma.svg", nil, ["mcp:figma"], "Read your Figma files and their frames, components and comments."),
-                ("google-search-console", "Google Search Console", "data", nil, nil, ["mcp:google-search-console"], "Read Google Search clicks, impressions, top queries and top pages."),
                 ("linkedin", "LinkedIn", "communication", "linkedin-icon.svg", nil, ["web:linkedin"], "Your profile, messages and posts, in Dot's browser."),
                 ("todoist", "Todoist", "productivity", "todoist-icon.svg", nil, ["mcp:todoist"], "Read and manage your tasks and projects in Todoist."),
                 ("granola", "Granola", "productivity", nil, nil, ["mcp:granola"], "Read your Granola meeting notes and transcripts."),
@@ -502,9 +499,7 @@
             let listings: [String] = rows.map { id, name, section, logo, glyph, ways, does in
                 let shown: [String] = ways.map { way in
                     let parts: [Substring] = way.split(separator: ":")
-                    let how: String = id == "google-search-console"
-                        ? "Set up Google Cloud CLI on the Mac with the webmasters.readonly scope and enter the local ADC file path."
-                        : wayHow(String(parts[0]))
+                    let how: String = wayHow(String(parts[0]))
                     return #"{"kind":"\#(parts[0])","ref":"\#(parts[1])","how":"\#(how)","data":"Stays between your Mac and \#(name).","does":"\#(does)"}"#
                 }
                 return #"{"id":"\#(id)","name":"\#(name)","section":"\#(section)","does":"\#(does)","logo":\#(logo.map { "\"\($0)\"" } ?? "null"),"glyph":\#(glyph.map { "\"\($0)\"" } ?? "null"),"ways":[\#(shown.joined(separator: ","))]}"#
@@ -541,7 +536,7 @@
                 + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
                 + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
                 + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
-                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false},{"id":"google-search-console","added":false}]}"#
+                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}]}"#
         }
 
         private var modelsConfig: String {

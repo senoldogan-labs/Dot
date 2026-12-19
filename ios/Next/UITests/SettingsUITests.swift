@@ -459,15 +459,6 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "could not")).firstMatch.exists)
     }
 
-    func testSearchConsoleShowsItsSetupAndFinishesOnTheMac() {
-        let app: XCUIApplication = launch("settings-connect-apps-search-console")
-        let setup: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "webmasters.readonly")).firstMatch
-        XCTAssertTrue(setup.waitForExistence(timeout: 10))
-        let finish: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Finish on your Mac")).firstMatch
-        XCTAssertTrue(finish.exists)
-        XCTAssertTrue(app.buttons["Copy instructions"].exists)
-    }
-
     /// Item 3397: Connect apps shows Dot's built-in web research toggle with what turning it off means, and switches it
     /// off and back on against the typed daemon route.
     func testBuiltInWebResearchSwitchTurnsOffAndOn() {
