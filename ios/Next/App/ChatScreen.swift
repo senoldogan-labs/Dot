@@ -148,6 +148,7 @@ struct ChatScreen: View {
     /// The composer's words and the queued message being edited (item 2633): read by the composer alone.
     @State private var composer: ComposerDraft = ComposerDraft()
     /// A message the owner quoted by a swipe or the menu (item 1972): its words ride on the next message as a "> quote".
+    @State private var loadedDraft: String?
     @State private var quoted: String?
     @State private var attachments: [ComposerAttachment] = []
     @State private var keepingMessage: Bool = false
@@ -383,7 +384,7 @@ struct ChatScreen: View {
                 // A chat the daemon has not named yet has no stream (item 2025): its outbox key is not opened, which the
                 // daemon would answer 404 and the chat would read as deleted; the named thread opens at the swap below.
                 if chatHasStream(thread, starting: model.startingChats) { model.open(thread) }
-                composer.text = model.draft(of: thread)
+                if loadedDraft != thread { recoverDraft(thread) }
                 if let initialPanel { panel = initialPanel }
                 if editsFirstQueued, let first = view?.queue.messages.first {
                     composer.text = String(localized: "And book the car service too", comment: "Debug fixture: a half-written draft kept while a queued message is edited")
@@ -393,7 +394,6 @@ struct ChatScreen: View {
             .onDisappear {
                 PhaseMeter.enter("list")
                 if chatHasStream(thread, starting: model.startingChats) { model.close(thread) }
-                if composer.edit == nil { model.keep(draft: composer.text, of: thread) }
                 talk.stop()
             }
             .onChange(of: scenePhase) { _, phase in
@@ -405,8 +405,11 @@ struct ChatScreen: View {
                 window = .newest
                 if chatHasStream(old, starting: model.startingChats) { model.close(old) }
                 model.open(new)
-                if composer.edit == nil { model.keep(draft: composer.text, of: new) }
+                if model.startedChats[old] == new { model.draftShelf?.move(old, to: new) }
+                recoverDraft(new)
             }
+            .onChange(of: quoted) { _, _ in keepExtras() }
+            .onChange(of: attachments) { _, _ in keepExtras() }
             .onChange(of: dock) { _, entries in shownAsks = entries }
             .onChange(of: activeRun?.id) { _, run in if run == nil { stopping = false } }
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
@@ -939,6 +942,21 @@ struct ChatScreen: View {
 
     // MARK: Doings
 
+    private func recoverDraft(_ key: String) {
+        let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
+        loadedDraft = key
+        composer.text = draft.words
+        quoted = draft.quote
+        attachments = files
+    }
+
+    private func keepExtras() {
+        guard loadedDraft == thread else { return }
+        if !model.keepExtras(quote: quoted, files: attachments, of: thread) {
+            toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
+        }
+    }
+
     /// Puts a message's words in the composer as the quote of the next message.
     private func quoteMessage(_ words: String) {
         quoted = quoteOf(words)
@@ -980,6 +998,7 @@ struct ChatScreen: View {
                 // sends and does not make a second one; it is forgotten once the composer no longer holds the command.
                 let made: AppModel.MadeLoop = AppModel.MadeLoop(run: run.id, typed: typed)
                 let sentFiles: [ComposerAttachment] = attachments
+                let sentWords = composer.text
                 keepingMessage = true
                 Task {
                     defer { keepingMessage = false }
@@ -998,10 +1017,9 @@ struct ChatScreen: View {
                     model.forgetLoop(in: thread)
                     model.keepSentFiles(key, sentFiles)
                     // Only what was sent goes: words typed since, and files attached since, are the owner's still.
-                    if composer.text.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
-                        composer.text = ""
-                        model.keep(draft: "", of: thread)
-                    }
+                    model.sentDraft(sentWords, quote: nil, files: sentFiles, in: thread)
+                    guard loadedDraft == thread else { return }
+                    if composer.text == sentWords { composer.text = "" }
                     let gone: Set<UUID> = Set(sentFiles.map(\.id))
                     attachments.removeAll { gone.contains($0.id) }
                 }
@@ -1018,24 +1036,29 @@ struct ChatScreen: View {
                 once: messageOnce(armed: once, typed: words, efforts: chosenEfforts(choices)))
             // The Send steers the run at work (item 2946), as the web's does; with none at work it is a message of its own.
             let run: String? = composerSteers(action, runActive: activeRun != nil && !stopping) ? activeRun?.id : nil
+            let sentQuote = quoted
+            let sentFiles = attachments
+            let sentWords = composer.text
             keepingMessage = true
             Task {
                 defer { keepingMessage = false }
-                let text: String = quotedWords(words.isEmpty && !files.isEmpty ? attachmentMessage() : words, quote: quoted)
+                let text: String = quotedWords(words.isEmpty && !files.isEmpty ? attachmentMessage() : words, quote: sentQuote)
                 guard let key = await model.send(text, thread: thread, steerInto: run, files: files, picks: picks) else {
                     toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                     return
                 }
-                model.keepSentFiles(key, attachments)
+                model.keepSentFiles(key, sentFiles)
                 // A steer carries no picks, so plan first and the choice for one message wait for a subsequent message.
                 if run == nil {
                     planFirst = false
                     once = nil
                 }
-                composer.text = ""
-                quoted = nil
-                attachments = []
-                model.keep(draft: "", of: thread)
+                model.sentDraft(sentWords, quote: sentQuote, files: sentFiles, in: thread)
+                guard loadedDraft == thread else { return }
+                if composer.text == sentWords { composer.text = "" }
+                if quoted == sentQuote { quoted = nil }
+                let ids = Set(sentFiles.map(\.id))
+                attachments.removeAll { ids.contains($0.id) }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }

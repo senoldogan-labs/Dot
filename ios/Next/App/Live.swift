@@ -814,6 +814,7 @@ struct BotNewChat: View {
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var text: String = ""
     @State private var attachments: [ComposerAttachment] = []
+    @State private var loadedDraft: String?
     @State private var keepingMessage: Bool = false
     @State private var settings: ChatSettingsDraft = ChatSettingsDraft(choices: .daemons, planFirst: false, once: nil)
     @State private var choosing: Bool = false
@@ -903,8 +904,16 @@ struct BotNewChat: View {
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
-        .onAppear { text = model.draft(of: draftKey) }
-        .onChange(of: text) { _, words in model.keep(draft: words, of: draftKey) }
+        .onChange(of: draftKey, initial: true) { _, key in
+            let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
+            loadedDraft = key
+            text = draft.words
+            attachments = files
+        }
+        .onChange(of: text) { _, words in if loadedDraft == draftKey { model.keep(draft: words, of: draftKey) } }
+        .onChange(of: attachments) { _, files in
+            if loadedDraft == draftKey, !model.keepExtras(quote: nil, files: files, of: draftKey) { notKept = true }
+        }
         .sheet(isPresented: $choosing) {
             ChatSettingsSheet(
                 initial: settings, providers: model.models, defaults: model.chatDefaults, problem: model.modelsProblem,
@@ -969,13 +978,15 @@ struct BotNewChat: View {
         let once: String? = messageOnce(armed: settings.once, typed: words, efforts: efforts)
         let start: ChatStart = (team.map { ChatStart(team: $0.record.id, choices: settings.choices, planFirst: planFirst, once: once) }
             ?? ChatStart(choices: settings.choices, planFirst: planFirst, once: once)).with(picks: typedPicks)
+        let sentWords = text
+        let sentFiles = attachments
         keepingMessage = true
         Task {
             defer { keepingMessage = false }
             if let key = await model.startChat(words, files: files, start: start, agent: agent) {
-                model.keepSentFiles(key, attachments)
+                model.keepSentFiles(key, sentFiles)
                 notKept = false
-                model.keep(draft: "", of: draftKey)
+                model.sentDraft(sentWords, quote: nil, files: sentFiles, in: draftKey)
                 opened(key)
             } else {
                 notKept = true
