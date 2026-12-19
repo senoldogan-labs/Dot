@@ -24,6 +24,8 @@ struct WatcherFormSheet: View {
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
+    /// The owner moved the minutes stepper: the options loading late must not overwrite that choice, even back at 5.
+    @State private var minutesTouched: Bool = false
 
     init(watcher: WatcherView?, save: @escaping (WatcherRequest) async -> SettingsFailure?) {
         self.watcher = watcher
@@ -57,7 +59,7 @@ struct WatcherFormSheet: View {
                 }
                 watches
                 GroupedSection(header: String(localized: "When", comment: "New schedule: when it runs"), footer: nil) {
-                    Stepper(value: $minutes, in: 1...1440) {
+                    Stepper(value: Binding(get: { minutes }, set: { minutes = $0; minutesTouched = true }), in: 1...1440) {
                         Text(kind == "calendar"
                             ? String(localized: "\(minutes) minutes before an event", comment: "Watcher: how long before an event a calendar watcher tells")
                             : String(localized: "Looks every \(minutes) minutes", comment: "Watcher: how often it looks")).textRole(.body)
@@ -179,7 +181,7 @@ struct WatcherFormSheet: View {
         let baseAccount: String = opened.account.isEmpty ? options.accounts.first?.address ?? "" : opened.account
         let baseMinutes: Int = options.minutes[opened.kind] ?? opened.minutes
         if account == opened.account { account = baseAccount }
-        if minutes == opened.minutes { minutes = options.minutes[kind] ?? minutes }
+        if minutes == opened.minutes && !minutesTouched { minutes = options.minutes[kind] ?? minutes }
         opened = WatcherRequest(
             name: opened.name, kind: opened.kind, enabled: opened.enabled, account: baseAccount, words: opened.words, minutes: baseMinutes,
             action: opened.action, goal: opened.goal, check: opened.check)
