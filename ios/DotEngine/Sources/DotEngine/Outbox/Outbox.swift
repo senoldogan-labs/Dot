@@ -104,9 +104,15 @@ public actor Outbox {
         }
         struct Header: Decodable { let schema: Int }
         let decoder = JSONDecoder()
-        if let header = try? decoder.decode(Header.self, from: data), header.schema != OutboxFile.schema {
-            // Its items may not decode as ours. Its own version can still read them.
+        if let header = try? decoder.decode(Header.self, from: data), header.schema > OutboxFile.schema {
+            // A newer version wrote it: its items may not decode as ours, and that version can still read them.
             throw OutboxReadNotice.Blocked(data, "Unsupported outbox schema: \(header.schema)")
+        }
+        if let header = try? decoder.decode(Header.self, from: data), header.schema < OutboxFile.schema {
+            // An older version wrote it: no version of this app reads it again, so it is kept aside as an unreadable
+            // file is, and the queue goes on empty.
+            try OutboxReadNotice.archive(file, bytes: data)
+            return []
         }
         let stored: OutboxFile
         do { stored = try decoder.decode(OutboxFile.self, from: data) }
@@ -908,6 +914,7 @@ public actor Outbox {
         items = []
         claimed = []
         unread = nil
+        setReadNotice(nil)
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: imageFolder)
         for watcher in changeWatchers.values { watcher.yield([]) }

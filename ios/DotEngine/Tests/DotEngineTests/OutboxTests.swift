@@ -883,6 +883,20 @@ final class OutboxTests: XCTestCase {
         await outbox.suspend()
     }
 
+    func testAnOlderSchemaIsKeptAsideAndTheQueueGoesOn() async throws {
+        let file = folder.appending(path: "outbox.json")
+        let bytes = Data(#"{"schema":1,"items":[{"old-only":true}]}"#.utf8)
+        try bytes.write(to: file)
+        XCTAssertLessThan(1, OutboxFile.schema)
+        let outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let notice = await outbox.readNotice
+        XCTAssertNotNil(notice, "the owner is told the old queue was not read")
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: "outbox.unreadable.json")), bytes)
+        try await outbox.enqueue(message("after"), id: newMessageKey(), images: [])
+        XCTAssertEqual(try onDisk().map(\.text), ["after"])
+        await outbox.suspend()
+    }
+
     func testUnarchivableCorruptionDoesNotBecomeAnEmptyWritableQueue() async throws {
         let file = folder.appending(path: "outbox.json")
         let bytes = Data("invalid queue".utf8)
