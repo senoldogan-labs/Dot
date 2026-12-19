@@ -1,9 +1,9 @@
 // The queue of a chat (item 148): what is sent while a run works waits above the composer and starts
-// as the chat's next run, one message after the other, once the run before it has ended done. A message can be moved
+// as the chat's next run, one message after the other, once the run before it has ended done or failed. A message can be moved
 // (its up and down arrows, which a finger, a pointer and the keys press alike), edited in the composer, started now in
 // place of the run at work, which stops (Send now, item 2106), or taken out; ⌘⇧Enter with the box empty steers the
-// first one into the run at work. A stop, a failure or a crash of the daemon holds the queue until Resume; a run that a stop of the daemon
-// cut leaves it to go on once the run, continued, ends done. The daemon keeps the queue, so it goes on with no page
+// first one into the run at work. A stop, a model refusal, a limit, a stall or a crash of the daemon holds the queue until Resume
+// (item 3129); a run that a stop of the daemon cut leaves it to go on once the run, continued, ends done or fails. The daemon keeps the queue, so it goes on with no page
 // open, and every open page shows it as it changes; a queue the page could not read says so, with Read again.
 
 import { api } from "./api.js";

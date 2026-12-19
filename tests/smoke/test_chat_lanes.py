@@ -33,6 +33,7 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
+from dotagent.store.endings import PREFIX_MODEL_REFUSED
 from dotagent.store.models import NO_PICKS, ApprovalRecord, QueuedMessage, RunRecord, ThreadRecord, ThreadSummary
 from dotagent.tools.meta import ASK_USER_TOOL
 from dotagent.tools.shell import read_login_env
@@ -410,7 +411,8 @@ async def test_send_now_hands_a_queued_answer_to_the_run_that_goes_on_with_its_t
 class _Failing(_Model):
     """As :class:`_Model`, but a run waits for the gate a word of the owner's own words names (the last line of its
     first message: a lane's opening quotes what its chat said before, and a run is told of the others at work), and
-    one whose messages hold ``BROKEN`` fails at its first step."""
+    one whose messages hold ``BROKEN`` ends at its first step as a model refusal, a failed end that holds its queue
+    for the owner (item 3129)."""
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         if any(spec.name == SEPARATE_TOOL for spec in request.tools):
@@ -423,7 +425,9 @@ class _Failing(_Model):
             return await ScriptedProvider(_PROVIDER, [routed]).complete(request, sink)
         users: list[str] = [message.content for message in request.messages if message.role == "user"]
         if any("BROKEN" in said for said in users):
-            raise ProviderError("the model is out of order", {"said": "BROKEN"})
+            raise ProviderError(
+                f"{PREFIX_MODEL_REFUSED} (scripted). Its words:\n\nI can't help with that.", {"said": "BROKEN"}
+            )
         owners: str = users[0].strip().splitlines()[-1] if users and users[0].strip() else ""
         for word, gate in self.gates.items():
             if word in owners:
@@ -435,7 +439,7 @@ async def test_a_task_that_fails_holds_its_queue_for_the_owner_though_it_waited_
     login_env: dict[str, str],
 ) -> None:
     """A message waited in a task's queue for a free task of a full chat; the answer to a question of that task started
-    its continuation, which failed. The queue waits for the owner, as after any end that is not done: the end of
+    its continuation, which the model refused. The queue waits for the owner, as after a refusal (item 3129): the end of
     another task of the chat does not start the message after the failure."""
     gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "FORM": asyncio.Event(), "DENTIST": asyncio.Event()}
     async with _served(login_env, _Failing(gates), 2) as (runtime, manager, client):

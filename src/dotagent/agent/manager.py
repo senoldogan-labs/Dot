@@ -227,6 +227,7 @@ from dotagent.store.endings import (
     RESULT_STOPPED,
     Ending,
     classify_ending,
+    queue_moves_on,
 )
 from dotagent.store.models import (
     COMMAND_MODEL,
@@ -1009,7 +1010,7 @@ class RunManager:
         """Close the runs that ``dotx`` commands (``run``, ``resume``, ``chat``) left active when they died without
         recording their end (killed, or crashed): failed, with a result that names the command rather than the daemon,
         and ``run_finished`` stored with that end and told to the pages that follow them. Their pending approvals
-        expire, the queue of their chat is held until the owner resumes it, as after any end that is not done.
+        expire, and the queue of their chat is held until the owner resumes it: a cut-off end holds it (item 3129).
         The files of the owners that are gone go, those of commands that ended well too. For the daemon, every
         ``COMMAND_CHECK_S`` while it runs; :meth:`recover` closes, when it starts, what any process that is gone left.
         Returns the number of runs closed."""
@@ -3254,9 +3255,10 @@ class RunManager:
         sent_claim: SentClaim | None = None,
     ) -> QueuedMessage:
         """Put a message at the end of a chat's queue (item 148): it starts as the chat's next run, with these choices,
-        once the run at work there has ended done (:meth:`_follow_queue`), one message after the other. A chat where no
-        run works starts it at once, unless its queue is held. The thread of a delegated run takes no queue: it is
-        no chat, and the run that delegated it decides what follows (:meth:`_follow_queue` leaves it alone). Fast mode
+        once the run at work there has ended done or failed (:meth:`_follow_queue`, item 3129), one message after the
+        other. A chat where no run works starts it at once, unless its queue is held. The thread of a delegated run
+        takes no queue: it is no chat, and the run that delegated it decides what follows (:meth:`_follow_queue`
+        leaves it alone). Fast mode
         is refused at once for a model without it (item 223), and so is a choice for one message whose level the model
         does not offer (item 251), and picks the run could not start with (item 318, :meth:`_check_picks`). The
         follow-up of a reaction (``follow_up``, item 586) carries what it follows up through the queue to its run. A
@@ -6692,14 +6694,16 @@ class RunManager:
         return True
 
     async def _follow_queue(self, run: RunRecord, status: RunStatus) -> None:
-        """Move the queue of a run's chat on as the run ends: an end done starts its next message (:meth:`_drain`), or,
-        with none waiting, the run that tells the chat of a command in the background that ended in the run's last
-        step (:meth:`_tell_ended_commands`); any other end holds the queue until the owner resumes it, since what failed
-        would likely fail the next message too and a stop stops the chat, and leaves such a command to the next run of
-        the chat, which is told at its first step. A failed end a try helps is tried once more first (item 3251,
-        :meth:`_retry_transient`), and the queue moves on as that run ends. A delegated run leaves it alone, and so
-        does a process that leaves the queues to the daemon (:meth:`leave_queues`). A run stopped for a queued
-        message sent now (:meth:`send_queued_now`) starts that message, however it ended."""
+        """Move the queue of a run's chat on as the run ends: an end done, and a failed end but for the ones that wait
+        for the owner (item 3129, :func:`~dotagent.store.endings.queue_moves_on`: a stop, the emergency stop, a model
+        refusal, a limit, a stall, a cut-off), starts its next message (:meth:`_drain`); with none waiting, an end
+        done also starts the run that tells the chat of a command in the background that ended in the run's last step
+        (:meth:`_tell_ended_commands`), and a failed end leaves such a command to the next run of the chat, which is
+        told at its first step. An end that waits for the owner holds the queue until they resume it. A failed end a
+        try helps is tried once more first (item 3251, :meth:`_retry_transient`), and the queue moves on as that run
+        ends. A delegated run leaves it alone, and so does a process that leaves the queues to the daemon
+        (:meth:`leave_queues`). A run stopped for a queued message sent now (:meth:`send_queued_now`) starts that
+        message, however it ended."""
         sent_now: bool = run.id in self._sent_now
         self._sent_now.discard(run.id)
         if run.parent_run_id is not None or self._leaves_queues:
@@ -6709,16 +6713,17 @@ class RunManager:
             # Stopped for the queue's first message (:meth:`send_queued_now`): it starts now.
             await self._drain(run.thread_id, run.id)
         elif status == "failed" and await self._retry_transient(run):
-            # Tried once more on its own (item 3251): the queue moves on as that run ends, and is held then if it
-            # fails too, as any failed run holds it.
+            # Tried once more on its own (item 3251): the queue moves on as that run ends, by the same rule.
             pass
-        elif status == "done":
-            # A crash held the queue until this continuation ended. An owner hold stays until the owner resumes it.
+        elif status == "done" or (status == "failed" and await self._failed_moves_queue(run)):
+            # A crash held the queue until this continuation ended. An owner hold stays until the owner resumes it:
+            # the drain claims nothing while the queue is held.
             if run.source == RESUME_SOURCE:
                 await store.release_hold(run.thread_id, "crash")
             await self._drain(run.thread_id, run.id)
-            await self._tell_ended_commands(run.thread_id)
-            await self._tell_helper_reports(run.thread_id)
+            if status == "done":
+                await self._tell_ended_commands(run.thread_id)
+                await self._tell_helper_reports(run.thread_id)
         elif await store.list_queued(run.thread_id):
             await store.hold_queue(run.thread_id)
             await self._queue_changed(run.thread_id, None, None, None)
@@ -6726,6 +6731,20 @@ class RunManager:
         self._ends_to_follow.pop(run.id, None)
         if self._runtime.config.agent.chat_tasks > 1:
             await self._free_tasks(run.thread_id)
+
+    async def _failed_moves_queue(self, run: RunRecord) -> bool:
+        """Whether the failed ``run`` starts its chat's next queued message (item 3129,
+        :func:`~dotagent.store.endings.queue_moves_on`), read from the end as stored: the record handed to
+        :meth:`_follow_queue` may predate the end, and a plan limit is told by the kind of the error its
+        ``run_finished`` event holds, not by its ending."""
+        store: Store = self._runtime.store
+        ended: RunRecord = await store.get_run(run.id)
+        finished: EventRecord | None = await store.last_event(run.id, "run_finished")
+        error: JsonValue = None if finished is None else finished.data.get("error")
+        kind: JsonValue = error.get("kind") if isinstance(error, dict) else None
+        return queue_moves_on(
+            classify_ending(ended.status, ended.result, ended.end_reason), kind if isinstance(kind, str) else None
+        )
 
     async def _retry_transient(self, run: RunRecord) -> bool:
         """Try ``run`` once more on its own when its end is one a try helps (item 3251,
@@ -7147,8 +7166,8 @@ class RunManager:
         (:func:`ended_notices`). It starts only when no run works on the chat, in any process, nothing waits in its
         queue and the queue is not held; any other chat is told by its next run, at its first step (the run at work, a
         queued message that starts, a message of the owner after a stop), and the queue is never touched. A chat whose
-        newest run did not end done (the owner stopped it, or it failed) is told by the owner's next run, as the queue
-        of such a chat waits for them, and none starts while the emergency stop is engaged (item 553): what the owner
+        newest run did not end done (the owner stopped it, or it failed) is told by the next run of the chat, and none
+        starts while the emergency stop is engaged (item 553): what the owner
         stopped is not started again by a command that ends. A chat that a rewind emptied (item 282) is not told: the
         turn that started the command is gone from it. A run that another start of the chat beat to it leaves the news
         to that run. The pages hear that the run started as they hear of a queued message's
@@ -7168,7 +7187,8 @@ class RunManager:
             newest: RunRecord = runs[0]
             if newest.status in WORKING_STATUSES or newest.parent_run_id is not None:
                 return
-            # Only the end of a run that ended done starts it, as only that end moves the queue (:meth:`_follow_queue`).
+            # Only the end of a run that ended done starts it: a failed end starts a queued message (item 3129),
+            # not this news.
             if newest.status != "done":
                 return
             if await store.queue_held(thread_id) or await store.list_queued(thread_id):
@@ -7345,9 +7365,9 @@ class RunManager:
         reached a run while its end was checked, after the loop's last look at its inbox, was accepted and then
         dropped.
 
-        A run that was stopped, failed or was blocked keeps the answers in its thread, as the user's messages: its
-        chat's queue is held after such an end, so the next run on the thread finds them there; the messages of the
-        owner's wait in that queue, and are held with it. An answer of the owner clears the run's taint as it ended,
+        A run that was stopped, failed or was blocked keeps the answers in its thread, as the user's messages, so the
+        next run on the thread finds them there; the messages of the owner's wait in its chat's queue, which that end
+        then starts or holds (item 3129). An answer of the owner clears the run's taint as it ended,
         and Dot's words vouch for nothing (item 482).
 
         Each message has its own try: one the store refuses is logged with what it was, and the next message, and the
@@ -7391,14 +7411,15 @@ class RunManager:
         log.warning("answer_kept_in_thread", run_id=run.id, approval_id=sent.question_id)
 
     async def _queue_late_message(self, run: RunRecord, sent: UserInput) -> None:
-        """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's queue
-        (item 2737): it starts after a run that ended done, and waits in the held queue after any other end. It keeps
-        the source it was sent from (a spoken one still asks for the owner's tap, item 2652) and, for a reaction's
-        queued follow-up the owner sent on, what it follows up. Its choices are the run's, but for its level: the run's
-        is the one it ran at, which a model without levels gave by default and would refuse as a choice, so the message
-        starts at the model's own. A delegated run's thread is no chat and takes no queue, so a message to a helper is
-        logged and dropped, as before. Nothing here asks the router or a provider: one that fails must not lose the
-        message nor keep the end from being recorded."""
+        """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's
+        queue (item 2737): it starts after a run that ended done or failed, and waits in the held queue after an
+        end that holds it (item 3129). It keeps the source it was sent from (a spoken one still asks for the
+        owner's tap, item 2652) and, for a reaction's queued follow-up the owner sent on, what it follows up.
+        Its choices are the run's, but for its level: the run's is the one it ran at, which a model without
+        levels gave by default and would refuse as a choice, so the message starts at the model's own. A
+        delegated run's thread is no chat and takes no queue, so a message to a helper is logged and dropped, as
+        before. Nothing here asks the router or a provider: one that fails must not lose the message nor keep
+        the end from being recorded."""
         if run.parent_run_id is not None:
             log.warning(
                 "late_message_dropped",

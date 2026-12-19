@@ -7321,7 +7321,8 @@ class Store:
         (the owner resumes it), ``crash`` (the run that goes on from a cut-off releases it when that run ends
         done) or ``tasks`` (its chat has as many tasks at work as it may, item 2012: one ending releases it). A queue
         already held keeps the reason it has, but for one held for a free task that the owner's hold comes to: the end
-        of another task must not let go what now waits for the owner (a run of the task failed or was stopped)."""
+        of another task must not let go what now waits for the owner (a run of the task ended in a way that holds
+        its queue, item 3129)."""
         if reason not in ("owner", "crash", "tasks"):
             raise InvalidValueError(
                 "a queue is held for the owner, for a crash or for a free task of its chat", {"reason": reason}
