@@ -16,7 +16,7 @@ from dotagent.oauth.accounts import CameBack
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import from_a_phone
-from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess
+from dotagent.server.phone_routes import PHONE_CONDITIONS, PHONE_ROUTES, PhoneAccess
 from dotagent.server.phone_routes import route_keys as phone_route_keys
 from dotagent.server.phones import PairedPhones
 
@@ -65,6 +65,42 @@ async def test_every_registered_route_has_its_own_phone_declaration(
     assert not (PHONE_ROUTES.keys() - keys.keys() - {"MOUNT /voice/static voice"})
     assert PHONE_ROUTES["GET /api/outbox/receipt"] is PhoneAccess.PAIRED
     assert PHONE_ROUTES["WS /api/voice/live"] is PhoneAccess.PAIRED
+
+
+def test_every_conditional_route_carries_the_condition_its_handler_enforces() -> None:
+    conditional = {key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.CONDITIONAL}
+    assert conditional == set(PHONE_CONDITIONS)
+    assert PHONE_CONDITIONS == {
+        "DELETE /api/rules/{rule_id}": (
+            "a phone may delete only an allow or pre-approved rule, and not an allow rule that an enabled "
+            "pre-approved rule after it would stand in for"
+        ),
+        "PATCH /api/rules/{rule_id}": (
+            "a phone may switch on only a rule that asks or hands the step to you, and switch off only an allow or "
+            "pre-approved rule that no enabled pre-approved rule after it would stand in for"
+        ),
+        "POST /api/mcp/servers": (
+            "a phone may add only a catalogue service that signs in with Dot's own client at its address, takes "
+            "no key, does not move money and does not come back to this Mac alone, named alone with no key, "
+            "client, name or address of its own, and not in place of a different server of that name"
+        ),
+        "POST /api/rules": (
+            "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"
+        ),
+        "POST /api/skills/elsewhere/import": "a phone may import only skills found elsewhere, never a connected app",
+        "PUT /api/mcp/servers/{name}/read-only": (
+            "a phone may make the connected app read only, not let it write again"
+        ),
+        "PUT /api/policy/free": "a phone may switch free mode off, and on only with confirmed",
+        "PUT /api/shell/sandbox": "a phone may switch the safe box of Dot's commands on, not off",
+        "PUT /api/skills/elsewhere": (
+            "a phone may add or take back a skill found elsewhere and take back a connected app, "
+            "but not add a connected app"
+        ),
+    }
+    # The extra checker has no phone condition in its handler: the owner may switch it on or off from the
+    # phone (item 3191), so it is paired, not conditional.
+    assert PHONE_ROUTES["PUT /api/judge"] is PhoneAccess.PAIRED
 
 
 async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installation_token(
