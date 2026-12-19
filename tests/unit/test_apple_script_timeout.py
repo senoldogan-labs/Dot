@@ -34,6 +34,7 @@ def _ctx() -> ToolContext:
                 protected=(),
                 dot_paths=(),
                 sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
+                approvals=SimpleNamespace(free=False),
             ),
             workspace=Path("/nonexistent-workspace"),
             approvals="yolo",

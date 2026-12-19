@@ -347,7 +347,7 @@ class _Desk:
 
 class _Terminals:
     def get(self, thread_id: str, session: str) -> Any:
-        return SimpleNamespace(id=session, command="python3", pending_line="", awaiting_secret=False)
+        return SimpleNamespace(id=session, command="python3", pending_line="", awaiting_secret=False, confinement=())
 
 
 class _Phone:

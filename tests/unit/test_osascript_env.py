@@ -50,6 +50,7 @@ async def test_the_apple_script_tool_gives_its_script_the_environment_of_a_runs_
                 protected=(),
                 dot_paths=(),
                 sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
+                approvals=SimpleNamespace(free=False),
             ),
             workspace=Path("/nonexistent-workspace"),
             approvals="yolo",
