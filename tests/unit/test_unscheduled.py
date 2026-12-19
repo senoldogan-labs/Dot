@@ -16,7 +16,7 @@ from dotagent.server.context import ServerContext
 from dotagent.server.routes_agents import agents_router
 from dotagent.server.routes_unscheduled import unscheduled_router
 from dotagent.store.db import Store
-from dotagent.store.models import ObjectiveWorkflow, TodoRecord
+from dotagent.store.models import TodoRecord
 
 
 @pytest.fixture
@@ -60,8 +60,6 @@ class _Context:
 
 async def test_the_route_lists_them_and_offers_no_way_to_add_a_trigger(store: Store) -> None:
     await _todo(store, "Book the dentist", OWNER_SOURCE)
-    # An objective in the store (slice 4 drops the records) is not carried by either route any more.
-    await store.add_objective("Learn Finnish", "A move.", "Weekly lessons", ObjectiveWorkflow(), False)
     app: FastAPI = FastAPI()
     app.include_router(unscheduled_router(cast(ServerContext, _Context(store))))
     app.include_router(agents_router(cast(ServerContext, _Context(store))))

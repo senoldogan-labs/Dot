@@ -69,7 +69,6 @@ from dotagent.store.models import (
     BOT_HELD_WORK_ORDERS,
     DOT_AGENT_ID,
     NO_PICKS,
-    OBJECTIVE_MOVES,
     OCCUPIED_STATUSES,
     OPEN_WORK_ORDERS,
     OWNER_EDIT,
@@ -118,10 +117,6 @@ from dotagent.store.models import (
     MentionChat,
     MergedSource,
     ModeAudit,
-    ObjectiveNote,
-    ObjectiveRecord,
-    ObjectiveStatus,
-    ObjectiveWorkflow,
     OwnerWord,
     ProposedChange,
     PushSubscription,
@@ -243,18 +238,11 @@ CREATE INDEX IF NOT EXISTS todos_status ON todos(status, created_at);
 CREATE INDEX IF NOT EXISTS todos_title_key ON todos(title_key, updated_at);
 CREATE TABLE IF NOT EXISTS work_orders (
     id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, acceptance TEXT NOT NULL,
-    objective_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL, run_ids TEXT NOT NULL, run_id TEXT,
+    status TEXT NOT NULL, attempts INTEGER NOT NULL, run_ids TEXT NOT NULL, run_id TEXT,
     thread_id TEXT, lead_run_id TEXT, due_at REAL, tainted INTEGER NOT NULL, note TEXT NOT NULL,
     created_at REAL NOT NULL, updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS work_orders_status ON work_orders(status, created_at);
-CREATE INDEX IF NOT EXISTS work_orders_objective ON work_orders(objective_id);
-CREATE TABLE IF NOT EXISTS objectives (
-    id TEXT PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, measure TEXT NOT NULL, status TEXT NOT NULL,
-    notes TEXT NOT NULL, tainted INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
-    workflow TEXT NOT NULL DEFAULT '{}'
-);
-CREATE INDEX IF NOT EXISTS objectives_status ON objectives(status, created_at);
 CREATE TABLE IF NOT EXISTS drafts (
     id TEXT PRIMARY KEY, run_id TEXT NOT NULL, channel TEXT NOT NULL, recipients TEXT NOT NULL, cc TEXT NOT NULL,
     subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, decided_at REAL,
@@ -1129,7 +1117,6 @@ _RUN_IDS: TypeAdapter[tuple[str, ...]] = TypeAdapter(tuple[str, ...])
 _OWNER_WORDS: TypeAdapter[tuple[OwnerWord, ...]] = TypeAdapter(tuple[OwnerWord, ...])
 # Who wrote a schedule's goal (item 2611), as ``schedules.made_by_run`` keeps it: NULL the owner, else a JSON object.
 _RUN_MADE: TypeAdapter[RunMade] = TypeAdapter(RunMade)
-_OBJECTIVE_NOTES: TypeAdapter[tuple[ObjectiveNote, ...]] = TypeAdapter(tuple[ObjectiveNote, ...])
 
 
 def _work_order(row: aiosqlite.Row) -> WorkOrderRecord:
@@ -1139,7 +1126,6 @@ def _work_order(row: aiosqlite.Row) -> WorkOrderRecord:
         title=row["title"],
         brief=row["brief"],
         acceptance=row["acceptance"],
-        objective_id=row["objective_id"],
         status=row["status"],
         attempts=row["attempts"],
         run_ids=_RUN_IDS.validate_json(row["run_ids"]),
@@ -1151,21 +1137,6 @@ def _work_order(row: aiosqlite.Row) -> WorkOrderRecord:
         note=row["note"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
-    )
-
-
-def _objective(row: aiosqlite.Row) -> ObjectiveRecord:
-    return ObjectiveRecord(
-        id=row["id"],
-        title=row["title"],
-        why=row["why"],
-        measure=row["measure"],
-        status=row["status"],
-        notes=_OBJECTIVE_NOTES.validate_json(row["notes"]),
-        tainted=bool(row["tainted"]),
-        created_at=row["created_at"],
-        updated_at=row["updated_at"],
-        workflow=ObjectiveWorkflow.model_validate_json(row["workflow"]),
     )
 
 
@@ -1840,8 +1811,6 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     # A draft's place in the owner's Gmail or Outlook (item 2047), a DraftMailbox as JSON; NULL for Mail's and
     # Messages'.
     await _add_columns(connection, "drafts", (("mailbox", "TEXT"),))
-    # How a continuing piece of work is done (item 1227; an ``ObjectiveWorkflow`` as JSON): an older objective has none.
-    await _add_columns(connection, "objectives", (("workflow", "TEXT NOT NULL DEFAULT '{}'"),))
     await _add_columns(connection, "queued_messages", _ADDED_QUEUE_COLUMNS)
     await _add_columns(connection, "harness_experiences", _ADDED_HARNESS_EXPERIENCE_COLUMNS)
     await _add_columns(connection, "harness_probes", _ADDED_HARNESS_PROBE_COLUMNS)
@@ -1895,7 +1864,7 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
 # or renamed, data rewritten) is a step of ``_MIGRATIONS`` under the next version, and raises this. A database below
 # the version is copied first; one of a later version (a newer Dot wrote it) is refused, so that this one never writes
 # what it does not know. test_store_schema.py pins the tables of the version.
-SCHEMA_VERSION: int = 11
+SCHEMA_VERSION: int = 12
 
 
 async def _drop_trading_tables(connection: aiosqlite.Connection) -> None:
@@ -2079,6 +2048,19 @@ async def _index_chat_reads(connection: aiosqlite.Connection) -> None:
         await connection.execute(statement)
 
 
+async def _drop_objectives(connection: aiosqlite.Connection) -> None:
+    """Version 12 (item 3502): objectives are gone (their readers and writers went in item 3468), so the
+    ``objectives`` table and ``work_orders.objective_id`` with its index are dropped; ``BotLoad.objectives`` stays
+    on the wire at 0. Idempotent, like the campaign drop: the index goes before the column it names."""
+    await connection.execute("DROP INDEX IF EXISTS objectives_status")
+    await connection.execute("DROP TABLE IF EXISTS objectives")
+    await connection.execute("DROP INDEX IF EXISTS work_orders_objective")
+    async with connection.execute("PRAGMA table_info(work_orders)") as cursor:
+        columns: set[str] = {str(row["name"]) for row in await cursor.fetchall()}
+    if "objective_id" in columns:
+        await connection.execute("ALTER TABLE work_orders DROP COLUMN objective_id")
+
+
 # The steps after the additive layer, each under the version it brings the database to, in order. Version 1 is the
 # additive layer itself, which every open applies: no step.
 _MIGRATIONS: tuple[tuple[int, Callable[[aiosqlite.Connection], Awaitable[None]]], ...] = (
@@ -2092,6 +2074,7 @@ _MIGRATIONS: tuple[tuple[int, Callable[[aiosqlite.Connection], Awaitable[None]]]
     (9, _drop_meeting_tables),
     (10, _limit_saved_title_uniqueness_to_pages),
     (11, _index_chat_reads),
+    (12, _drop_objectives),
 )
 # Where the copy made before a migration goes, beside the database, in a folder of the version it was copied from,
 # which keeps its newest two (``_copy_before_upgrade``); runs neither read nor change them (``runtime._guarded_files``),
@@ -6140,7 +6123,6 @@ class Store:
         title: str,
         brief: str,
         acceptance: str,
-        objective_id: str | None,
         due_at: float | None,
         run_id: str | None,
         thread_id: str | None,
@@ -6155,7 +6137,6 @@ class Store:
             title=title,
             brief=brief,
             acceptance=acceptance,
-            objective_id=objective_id,
             status="assigned",
             attempts=0,
             run_ids=(),
@@ -6169,16 +6150,15 @@ class Store:
             updated_at=now,
         )
         await self._db.execute(
-            "INSERT INTO work_orders(id, agent_id, title, brief, acceptance, objective_id, status, attempts, run_ids,"
+            "INSERT INTO work_orders(id, agent_id, title, brief, acceptance, status, attempts, run_ids,"
             " run_id, thread_id, lead_run_id, due_at, tainted, note, created_at, updated_at)"
-            " VALUES(?, ?, ?, ?, ?, ?, 'assigned', 0, '[]', ?, ?, ?, ?, ?, '', ?, ?)",
+            " VALUES(?, ?, ?, ?, ?, 'assigned', 0, '[]', ?, ?, ?, ?, ?, '', ?, ?)",
             (
                 record.id,
                 agent_id,
                 title,
                 brief,
                 acceptance,
-                objective_id,
                 run_id,
                 thread_id,
                 run_id,
@@ -6275,88 +6255,6 @@ class Store:
         )
         await self._db.commit()
         return await self.get_work_order(order_id)
-
-    # ----- objectives (item 908) ------------------------------------------------------------
-
-    @_writing
-    async def add_objective(
-        self, title: str, why: str, measure: str, workflow: ObjectiveWorkflow, tainted: bool
-    ) -> ObjectiveRecord:
-        """Put an objective on the list, active, with no progress yet."""
-        now: float = time.time()
-        record: ObjectiveRecord = ObjectiveRecord(
-            id=new_id("obj"),
-            title=title,
-            why=why,
-            measure=measure,
-            status="active",
-            notes=(),
-            tainted=tainted,
-            created_at=now,
-            updated_at=now,
-            workflow=workflow,
-        )
-        await self._db.execute(
-            "INSERT INTO objectives(id, title, why, measure, status, notes, tainted, created_at, updated_at, workflow)"
-            " VALUES(?, ?, ?, ?, 'active', '[]', ?, ?, ?, ?)",
-            (record.id, title, why, measure, int(tainted), now, now, workflow.model_dump_json()),
-        )
-        await self._db.commit()
-        return record
-
-    async def get_objective(self, objective_id: str) -> ObjectiveRecord:
-        row = await self._one("SELECT * FROM objectives WHERE id = ?", (objective_id,))
-        if row is None:
-            raise NotFoundError("no such objective", {"objective_id": objective_id})
-        return _objective(row)
-
-    async def list_objectives(self, statuses: Sequence[ObjectiveStatus], limit: int) -> list[ObjectiveRecord]:
-        """The objectives in ``statuses``, the oldest first, ``limit`` at most."""
-        marks: str = ", ".join("?" for _ in statuses)
-        rows = await self._all(
-            f"SELECT * FROM objectives WHERE status IN ({marks}) ORDER BY created_at, rowid LIMIT ?",
-            (*statuses, limit),
-        )
-        return [_objective(row) for row in rows]
-
-    @_writing
-    async def update_objective(
-        self,
-        objective_id: str,
-        status: ObjectiveStatus | None,
-        note: ObjectiveNote | None,
-        workflow: ObjectiveWorkflow | None,
-    ) -> ObjectiveRecord:
-        """Change where an objective stands, add a dated line of progress (the notes only grow), and replace how it
-        is done (``workflow``, item 1227; ``None`` keeps it). A move :data:`OBJECTIVE_MOVES` does not allow is refused.
-        The write matches the status just read, so a move made meanwhile is not overwritten."""
-        current: ObjectiveRecord = await self.get_objective(objective_id)
-        wanted: ObjectiveStatus = current.status if status is None else status
-        if wanted != current.status and wanted not in OBJECTIVE_MOVES[current.status]:
-            raise InvalidValueError(
-                "an objective does not move like that",
-                {"objective_id": objective_id, "from": current.status, "to": wanted},
-            )
-        notes: tuple[ObjectiveNote, ...] = current.notes if note is None else (*current.notes, note)
-        kept: ObjectiveWorkflow = current.workflow if workflow is None else workflow
-        cursor = await self._db.execute(
-            "UPDATE objectives SET status = ?, notes = ?, workflow = ?, updated_at = ? WHERE id = ? AND status = ?",
-            (
-                wanted,
-                _OBJECTIVE_NOTES.dump_json(notes).decode(),
-                kept.model_dump_json(),
-                time.time(),
-                objective_id,
-                current.status,
-            ),
-        )
-        await self._db.commit()
-        if cursor.rowcount == 0:
-            raise InvalidValueError(
-                "the objective moved meanwhile",
-                {"objective_id": objective_id, "from": current.status, "to": wanted},
-            )
-        return await self.get_objective(objective_id)
 
     async def get_draft(self, draft_id: str) -> DraftRecord:
         row = await self._one("SELECT * FROM drafts WHERE id = ?", (draft_id,))
@@ -9443,8 +9341,8 @@ class Store:
         self, since: float, prior_since: float, skipped_sources: tuple[str, ...]
     ) -> list[BotLoadRow]:
         """What each bot carries (item 2067), Dot's row first, then each agent's: its open work orders (not one
-        escalated to the owner, which the bot no longer holds), its routines, the active objectives its open orders
-        serve (Dot's: every active one) and its runs started at or after ``since`` and between ``prior_since`` and
+        escalated to the owner, which the bot no longer holds), its routines, ``objectives`` at 0 (item 3502) and
+        its runs started at or after ``since`` and between ``prior_since`` and
         ``since`` (a bot's order attempts and the parts its runs hand out are its own; the parts Dot's runs hand out,
         which carry no bot, are not Dot's runs but parts of them), of the stored runs and of the ledger of those whose
         chats were deleted (item 1323), the runs of ``skipped_sources`` aside (the pre-push code reviews are not a
@@ -9470,20 +9368,15 @@ class Store:
             f" open_orders AS (SELECT agent_id AS aid, count(*) AS n FROM work_orders WHERE status IN ({held})"
             "  GROUP BY agent_id),"
             " routines AS (SELECT coalesce(agent_id, ?) AS aid, sum(enabled) AS active, count(*) AS n FROM schedules"
-            "  GROUP BY 1),"
-            " aims AS (SELECT w.agent_id AS aid, count(DISTINCT w.objective_id) AS n FROM work_orders AS w"
-            "  JOIN objectives AS o ON o.id = w.objective_id"
-            f"  WHERE o.status = 'active' AND w.status IN ({held}) GROUP BY w.agent_id)"
+            "  GROUP BY 1)"
             " SELECT bots.id AS agent_id, coalesce(open_orders.n, 0) AS open_orders,"
             " coalesce(routines.active, 0) AS active_routines, coalesce(routines.n, 0) AS routines,"
-            " CASE WHEN bots.id = ? THEN (SELECT count(*) FROM objectives WHERE status = 'active')"
-            "  ELSE coalesce(aims.n, 0) END AS objectives,"
+            " 0 AS objectives,"
             " coalesce(ran.runs, 0) AS runs, coalesce(ran.done, 0) AS done, coalesce(ran.failed, 0) AS failed,"
             " coalesce(ran.steps, 0) AS steps, coalesce(ran.prior_runs, 0) AS prior_runs,"
             " coalesce(ran.prior_done, 0) AS prior_done, ran.last_run_at AS last_run_at"
             " FROM bots LEFT JOIN ran ON ran.aid = bots.id"
-            " LEFT JOIN open_orders ON open_orders.aid = bots.id LEFT JOIN routines ON routines.aid = bots.id"
-            " LEFT JOIN aims ON aims.aid = bots.id",
+            " LEFT JOIN open_orders ON open_orders.aid = bots.id LEFT JOIN routines ON routines.aid = bots.id",
             (
                 DOT_AGENT_ID,
                 DOT_AGENT_ID,
@@ -9497,8 +9390,6 @@ class Store:
                 since,
                 prior_since,
                 since,
-                *BOT_HELD_WORK_ORDERS,
-                DOT_AGENT_ID,
                 *BOT_HELD_WORK_ORDERS,
                 DOT_AGENT_ID,
             ),

@@ -68,7 +68,7 @@ async def _escalated(runtime: Runtime, title: str) -> WorkOrderRecord:
     store = runtime.store
     agent: AgentRecord = await store.create_agent("Scout", "Reads and reports", "", None, None, (), None, None, "")
     order: WorkOrderRecord = await store.add_work_order(
-        agent.id, title, "Brief.", "Done means checked.", None, None, None, None, False
+        agent.id, title, "Brief.", "Done means checked.", None, None, None, False
     )
     await store.move_work_order(order.id, "working", ("assigned",), new_run="run_x")
     await store.move_work_order(order.id, "in_review", ("working",), note="attempt 1 ended as done")
@@ -103,7 +103,7 @@ async def test_an_order_in_review_past_its_timeout_goes_to_the_owner_and_can_be_
     store = runtime.store
     agent: AgentRecord = await store.create_agent("Checker", "Checks", "", None, None, (), None, None, "")
     order: WorkOrderRecord = await store.add_work_order(
-        agent.id, "Check the export", "Brief.", "Done means checked.", None, None, None, None, False
+        agent.id, "Check the export", "Brief.", "Done means checked.", None, None, None, False
     )
     await store.move_work_order(order.id, "working", ("assigned",), new_run="run_y")
     waiting: WorkOrderRecord | None = await store.move_work_order(
