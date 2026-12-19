@@ -24,7 +24,7 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 **Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
 every row below that says unproven: proof checks, custom providers, the Cua background driver,
-webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
+command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
 and pages shown in chat.
 Proven but with gaps a row names: the watchers' GitHub kind and
@@ -80,7 +80,6 @@ content of a run is copied here, only counts and dates.
 | Custom providers (`[providers.*]`, item 1949) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Cua background driver (items 2007 and 2489) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Command schedules (item 2323) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| Webhook routines (`POST /api/hooks/<id>`, item 1970) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Charts and product cards (`show_cards`, items 1967 and 2123) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Talk to Dot (item 2652) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Making pictures (`generate_image`, item 1969) | unproven | No real run has used it (inventory of 2026-12-04); off by default since item 3259 (`[image_generation] enabled`) | **Experimental** |

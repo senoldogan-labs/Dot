@@ -93,7 +93,6 @@ async def test_gallery_pages_are_scoped_and_gallery_save_uses_saved_outputs(
             token="test-installation-key",
             port=18766,
             reach=frozenset(),
-            hook_hosts=frozenset(),
             phones=phones,
             routes=app.routes,
         )

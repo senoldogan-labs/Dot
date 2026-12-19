@@ -5,7 +5,7 @@ The shell guard (:mod:`dotagent.policy.shell`) reads a line, not what the progra
 and then runs, or code that builds a path, reaches whatever the user's account reaches. So the processes of a run (a
 shell command, a terminal session, an AppleScript and what it runs, the search tools' ripgrep) start under
 ``sandbox-exec``: those of a run the owner started outside yolo, and those of a run nobody started (a schedule's, a
-watcher's, a hook's, Dot's own initiative's) in every mode (item 2016, ``[shell] sandbox_unattended``,
+watcher's, Dot's own initiative's) in every mode (item 2016, ``[shell] sandbox_unattended``,
 :meth:`SwitchedSandbox.for_run`). Its profile allows everything but four things: reading or changing Dot's own files
 (its keys, token, settings, database, browser profiles and journals) and the stores no program has any use for
 (``[policy] sealed_paths``: the data of the user's browsers, Mail and Messages, item 531), changing what it loads and
@@ -435,7 +435,7 @@ async def check_sandbox(sandbox: Sandbox) -> None:
 class SwitchedSandbox:
     """Where the processes of a run start. A run the owner started: outside yolo, in the sandbox while ``[shell]
     sandbox`` says so at the daemon's start or as the owner switched it since in Settings › Rules (item 262). A run
-    nobody started (a schedule's, a watcher's, a hook's, Dot's own initiative: item 2016): in the sandbox in every
+    nobody started (a schedule's, a watcher's, Dot's own initiative: item 2016): in the sandbox in every
     mode, yolo and free mode too, whatever that switch says, while ``[shell] sandbox_unattended`` holds
     (``unattended``). The sandbox is built at start whatever the settings, and checked to start each time it is
     switched on, so that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""

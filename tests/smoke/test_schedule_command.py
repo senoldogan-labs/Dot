@@ -286,11 +286,9 @@ async def test_a_schedule_whose_command_cannot_be_read_reads_switched_off_and_th
     scheduler: Scheduler = Scheduler(runtime, manager)
     await scheduler.tick(due)
     await asyncio.wait_for(scheduler.drain(), _WAIT_S)
-    # Nor by hand or by its hook, which start a run whatever its switch says.
+    # Nor by hand, which starts a run whatever its switch says.
     with pytest.raises(RunConflict, match="command cannot be read"):
         await scheduler.fire_by_hand(broken.id, time.time())
-    with pytest.raises(RunConflict, match="command cannot be read"):
-        await scheduler.fire_by_hook(broken.id, time.time(), "nightly", "{}")
     assert await runtime.store.schedule_firings(broken.id, SCHEDULE_SOURCE, 5) == []
     assert await runtime.store.schedule_runs(broken.id, SCHEDULE_SOURCE, 5) == []
 

@@ -917,7 +917,7 @@ function mountList(root, ctx) {
   const initiative = mountInitiative();
   // What you do with the tells (item 1743), under the initiative: it only counts.
   const tells = mountTells();
-  // Standing orders (item 2846), at the top: every schedule, loop, watcher and hook in one read-only list. A brief, a
+  // Standing orders (item 2846), at the top: every schedule, loop and watcher in one read-only list. A brief, a
   // check-in and a watcher are edited on their cards below, which Edit brings up.
   const standing = mountStandingOrders({
     onShow: (order) => {

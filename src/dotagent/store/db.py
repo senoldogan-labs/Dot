@@ -1447,7 +1447,7 @@ COMMAND_UNREADABLE_STATUS: str = "switched off: its command cannot be read"
 
 def command_unreadable(record: ScheduleRecord) -> bool:
     """Whether ``record``'s command could not be read (item 2323): such a schedule starts no run, at its time, by hand
-    or by its hook, and an edit of it must say what it runs now."""
+    and an edit of it must say what it runs now."""
     return record.last_status.startswith(COMMAND_UNREADABLE_STATUS)
 
 

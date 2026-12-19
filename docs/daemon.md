@@ -1115,7 +1115,7 @@ first match; it reads each page's name, its line and its words), then the settin
 sheet), and at its foot **Back to chats**, to the chat last open (item 852). Every page that configures Dot is a row:
 **Access** (item 2623, [what Dot can reach](phone.md#access-what-dot-can-reach-items-2622-and-2623)), **General**,
 **Appearance** and **Snapshots**; under **Agents**
-Bots, Web search and **Scheduled tasks** (item 1337: what was the Schedules page); under **Connections** Connectors, AI services, Channels and Hooks; under
+Bots, Web search and **Scheduled tasks** (item 1337: what was the Schedules page); under **Connections** Connectors, AI services and Channels; under
 **Maintenance** System, Problems, Diagnostics and Speed; under **About** Open source licences. The pages Access holds
 (Rules, Memory, Vault, Plugins, Phone and Browser, item 2649: one place per job) have no row of their own: Access's rows
 open them, the search shows each as a row under Access while it matches, and on one of them Access is the marked row and
@@ -1368,7 +1368,7 @@ of room, two of yours in a row on a touch screen joined at a 4 px corner, and wh
 answer and the lines along the way, in a quiet bubble of their own beside the face (`--msg-agent`, the card tone since
 item 2315, the same corner and room as yours, as wide as its words up to the column; a quiet note on the way, which reads as a note in a log, keeps no
 fill), on every width and in the iPhone app alike (item 2122, the owner's ask of 2026-11-28; items 854 and 1335 had
-these words on no fill before); the steps, the cards and the pages stand outside a bubble; a message a routine sent (a schedule's, a watcher's or a hook's
+these words on no fill before); the steps, the cards and the pages stand outside a bubble; a message a routine sent (a schedule's or a watcher's
 run, item 2021) is the one box you did not write: one compact row on the same surface, a pill closed, with the
 calendar-clock mark, "Routine", the routine's title cut at its end and a chevron that unfolds its whole message; the group of the steps of a turn is one quiet line, its words
 in the muted ink with the small icon and the time, a chevron at its end; the
@@ -1480,14 +1480,12 @@ The server listens on `127.0.0.1:8765` (`[server]`) and refuses to start on any 
 `127.0.0.1`, `localhost` or `::1`, written so (another spelling of a loopback address, such as `127.0.0.2` or `::1` in
 full, would start a server that refuses every request, its own client's too: item 561). Every request must carry
 a path without a `.` or `..` segment (`..%2F`, as a browser sends it, reads as one; item 419), a `Host` of the loopback
-address or a name of `[server] reach` (and, for a call to a hook alone, one of `[server] hook_hosts`) and, when it has
-one, an `Origin` of the server itself; every call under `/api` except
-`/api/health`, `/api/proof`, `/api/phone/pair` and a call to a hook (`POST /api/hooks/<id>`, signed with the hook's own
-secret instead, [Hooks](hooks.md)) needs the bearer token in `<home>/api-token` (mode 0600), or the key
-of a paired phone that is still listed (item 670, [Dot on the phone](phone.md)), which pairing codes, the paired
-phones' routes and the hooks' own routes do not take (403). A request's body is read whole only within its limit, after
-the guard let it through: 4 KB on what it lets through without a token (the three routes, the pages and the files),
-64 KiB on a call to a hook, 32 MB on every route that needs the token or a phone's key (an attachment of 20 MB in base64); a longer one, declared
+address or a name of `[server] reach` and, when it has one, an `Origin` of the server itself; every call under `/api`
+except `/api/health`, `/api/proof` and `/api/phone/pair` needs the bearer token in `<home>/api-token` (mode 0600), or
+the key of a paired phone that is still listed (item 670, [Dot on the phone](phone.md)), which pairing codes and the
+paired phones' routes do not take (403). A request's body is read whole only within its limit, after the guard let it
+through: 4 KB on what it lets through without a token (the three routes, the pages and the files), 32 MB on every route
+that needs the token or a phone's key (an attachment of 20 MB in base64); a longer one, declared
 or streamed, is answered 413 and read no further (item 942). The one route that takes a file as its raw body,
 `PUT /api/attachments/stream`, is not read whole: a declared length over 200 MiB is answered 413 at once, and the route
 counts the rest as it writes it (item 1933). A page a run showed
@@ -1595,7 +1593,7 @@ dotx service uninstall   # stop the daemon and remove the job
 - **A run restarts the daemon with `dotx service restart --when-idle`, never with a launchd job of its own** (item 441;
   the shell tool's description tells the model so). A run that merged a change of Dot's own code wants the daemon
   restarted once it has ended, and restarting at once would cut the run itself off. A run you started reaches
-  launchctl only in `yolo` or with `[shell] sandbox` off; a run nobody started (a schedule's, a watcher's, a hook's, Dot's
+  launchctl only in `yolo` or with `[shell] sandbox` off; a run nobody started (a schedule's, a watcher's, Dot's
   own initiative's) reaches it in no mode while `[shell] sandbox_unattended` holds (item 2016). The sandbox keeps a
   run's commands from launchctl (see [Safety](safety.md#safety)), and the run then says in its answer that the daemon needs `dotx service restart`. The
   option loads a one-shot launchd job, `dev.dotagent.restart-when-idle` (its property list is in Dot's home:
@@ -1786,7 +1784,6 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 | `GET /phone/phones`, `DELETE /phone/phones/{id}` (the token only, never a phone's key) | the phones that hold a key of their own, with their names and when they were paired and last used, never the key; a phone removed, its key refused from then on and its open streams ended (404 when it is not paired) (item 670) |
 | `GET /channels`, `POST /channels/imessage/switch` (`{"on": true}`; the switch, the code, the confirmation and the removal take the token only, never a phone's key: item 670) | the channels of Settings › Channels (item 572, [Channels](channels.md)): iMessage's switch, paired numbers and addresses, a code that waits, what macOS granted (`database`, `automation`), what keeps it from working (`problem`, `needs`) and what the channel sees of Messages' database (`seen`, item 595: when it looked, the cursor, the newest row, the sizes and times of `chat.db` and `chat.db-wal`, the last command and error, a `warning` when the log changed for two minutes and nothing Dot reads did, and `cursor_reset`, item 611, when the cursor had to come down to the newest row of a database rebuilt or restored: `{"from_row", "to_row", "at"}`), and the address its links open at (`links`: the name `[server] reach` gives, `null` when it names none and no link is sent); the switch, at once and in `[channels] imessage` (422 when the config file cannot be changed, and the switch stays as it was); `POST /channels/progress` (`{"on": true}`) turns on or off the messages of progress of a run started from a channel (item 618; `progress` in `GET /channels`), at once and in `[channels] progress` (`"steps"` or `"off"`; 422 when the config file cannot be changed) |
 | `POST /channels/imessage/code` (`{"handle": "+358401234567"}`), `POST /channels/imessage/confirm` (`{"code": "482 913"}`), `POST /channels/imessage/remove` (`{"handle": …}`), `POST /channels/imessage/check`, `POST /channels/imessage/poll` | send a pairing code to a number (with its country code) or an address through Messages; pair it when the code is typed back (422 for a wrong one, with the tries left, and for one out of date or used up); forget a paired one; show macOS's question whether Dot may control Messages, a minute for the answer; look at Messages' database now (Check now, item 595): a poll like the loop's, never reading a row twice with it, when the channel is on and a number paired, else a look that reads no message |
-| `POST /hooks/{id}` (no token: signed with the hook's secret, `X-Dot-Timestamp` and `X-Dot-Signature`), `GET /hooks`, `POST /hooks` (`{"name", "binding": "schedule"` or `"agent", "target_id", "template", "fields", "per_minute"}`), `POST /hooks/{id}/rotate`, `POST /hooks/{id}/switch` (`{"enabled": false}`), `POST /hooks/{id}/delete` | the hooks ([Hooks](hooks.md)): a call starts the bound schedule or agent, tainted (202 with `run_id`; 401, 413, 422, 429, 409 or 503 otherwise); the list (no secret), a new hook and a rotated secret (the one answers that carry the secret); every route but the call takes the token only, never a phone's key |
 | `GET /snapshots`, `POST /snapshots/settings` (`{"key": "sound", "value": "pop"}`), `POST /snapshots/claim` | Snapshots (item 405): the settings as they stand, whether the Command key is watched and the captures waiting; a setting changed, live and in the config file; the captures a composer takes into its draft |
 | `GET /desktop/permissions`, `POST /desktop/permissions`, `POST /desktop/permissions/open` (`{"pane": "screen_recording"}`), `POST /system/restart`, `GET /system/restart/when-idle`, `POST /system/restart/when-idle` | the desktop permissions as macOS reports them, make macOS ask for the missing ones, show a pane, start the service's daemon again (item 409), read back whether a restart waits for Dot to be idle, and ask for one (item 3367) |
 | `POST /voice/allow` (`{"pane": "microphone"}` or `{"pane": "speech"}`)         | for the composer's microphone in the desktop app (item 636): show System Settings at the pane where Dot.app is allowed the microphone, or speech recognition, from this Mac's own address with the installation's token only (422 from any other address and for any other pane; a phone's key gets the Mac-only 403, item 3288). It reads the Dot.app that runs first and answers `{"opened", "app"}`: `ready`, it asks macOS for the microphone, and the pane is shown; `old`, it was built before it asked, so macOS gives it none whatever System Settings shows, and nothing is shown (`opened` false); `unknown`, none was found running, and the pane is shown all the same. A Dot.app or a `codesign` that cannot be read is an error (500), not an answer. It changes no setting: you switch Dot on |

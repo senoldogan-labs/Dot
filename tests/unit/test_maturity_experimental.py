@@ -62,9 +62,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
     "Proof checks (`--proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
-    "Webhook routines (`POST /api/hooks/<id>`, item 1970)": Place(
-        "docs/hooks.md", "src/dotagent/server/static/js/views/hooks.js"
-    ),
     "One-time codes from Mail and Messages (`code_fetch`)": Place("docs/safety.md", _TOOLS_SCREEN),
     "Recon (`recon`)": Place("docs/recon.md", _TOOLS_SCREEN),
     "Security scan (`security_scan`)": Place("docs/security.md", _TOOLS_SCREEN),
