@@ -2524,7 +2524,7 @@ TR.update(
         "Saved: write to change it": "Kaydedildi: değiştirmek için yazın",
         "New login": "Yeni oturum bilgisi",
         "Edit login": "Oturum bilgisini düzenle",
-        "A site and the account you sign in with. Dot types it for you where you ask, only on that site.": "Bir site ve oturum açtığınız hesap. Dot onu yalnızca o sitede, siz istediğinizde sizin için yazar.",
+        "A site and the account you sign in with. Dot types it for you where you ask, on that site, a page under it, or where that site signs you in.": "Bir site ve oturum açtığınız hesap. Dot onu siz istediğinizde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde sizin için yazar.",
         "Website": "Web sitesi",
         "Username or email (optional)": "Kullanıcı adı ya da e-posta (isteğe bağlı)",
         "Password": "Parola",
