@@ -520,10 +520,14 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     closed: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (dot_home(), log_dir()))
     workspace: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (workspace_dir(),))
     ports: tuple[int, ...] = phone_ports(config.phone.wda_urls)
-    built: Sandbox = build_sandbox(sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports)
+    built: Sandbox = build_sandbox(
+        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
+        daemon_port=config.server.port,
+    )  # fmt: skip
     paths_open: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports, paths_open=True
-    )
+        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
+        daemon_port=config.server.port, paths_open=True,
+    )  # fmt: skip
     # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
     # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:

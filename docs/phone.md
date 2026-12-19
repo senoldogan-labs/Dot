@@ -1693,6 +1693,8 @@ on and input needs the phone's own signed hold; turning off and the stop need on
 refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
 cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
 a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
+key cannot call these routes (item 3514).
 
 ### GET /api/threads/search
 
