@@ -420,7 +420,8 @@ struct ChatListView: View {
 
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
         if selecting {
-            ToolbarItem(placement: .topBarLeading) {
+            // Every list action sits on the trailing edge: a sheet's ✕ is leading and stands alone there (item 3518).
+            ToolbarItem(placement: .topBarTrailing) {
                 let all: Bool = !rows.isEmpty && pickedRows.count == rows.count
                 Button(all ? String(localized: "Deselect all", comment: "Chat list select mode: clears the checks") : String(localized: "Select all", comment: "Chat list select mode: checks every chat shown")) {
                     picked = all ? [] : Set(rows.map(\.summary.id))
@@ -447,7 +448,7 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.deletePicked")
             }
         } else {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(String(localized: "Select", comment: "Chat list toolbar: checks chats to act on several")) { beginSelecting(with: nil) }
                     .disabled(rows.isEmpty)
                     .accessibilityIdentifier("chats.select")
