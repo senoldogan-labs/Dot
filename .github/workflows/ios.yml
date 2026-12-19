@@ -410,6 +410,7 @@ jobs:
         timeout-minutes: 45
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          DOT_E2E_USE_PREBUILT: "1"
         run: |
           export DOT_HOME="$RUNNER_TEMP/home" DOT_LOG_DIR="$RUNNER_TEMP/logs" DOT_CHROME_DIR="$RUNNER_TEMP/chrome"
           mkdir -p "$RUNNER_TEMP/try1" "$RUNNER_TEMP/try2"

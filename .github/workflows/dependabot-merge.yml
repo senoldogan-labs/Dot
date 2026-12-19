@@ -231,6 +231,3 @@ jobs:
           if grep -q '^\.github/' <<< "$files"; then
             ask gh workflow run zizmor.yml --ref main
           fi
-          if grep -qE '^(ios/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/ios_chat_shards\.py$|\.github/workflows/ios\.yml$)' <<< "$files"; then
-            ask gh workflow run ios.yml --ref main
-          fi

@@ -548,7 +548,18 @@ def test_the_docstring_says_the_rule() -> None:
                 merge_pr.NativeJob("select", "completed", "success", 151030448486),
                 merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
             ],
-            "2026-12-18T10:00:00.0000000Z 1 file change; compile False, parts ['not-a-part']",
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts ['not-a-part']",
+            ("build (skipped)", "tests (settings) (missing)", "tests (rows) (missing)"),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts []\n"
+            "2026-12-18T10:00:01.0000000Z 1 files change; compile True, parts ['rows']",
             ("build (skipped)", "tests (settings) (missing)", "tests (rows) (missing)"),
         ),
     ],

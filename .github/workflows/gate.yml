@@ -84,15 +84,10 @@ permissions:
 # macOS; since item 1886 main's runs are the only macOS jobs of the gate, and over 44 hours of December 2026, 21 of 48
 # runs of main held their five macOS runners to the end (906 runner-minutes) while a newer commit's run waited behind
 # them, 14 minutes at the median and 101 at most. scripts/main_macos_green.py reads a run of main cancelled for a newer
-# one as saying nothing of its commit. A release's tag (through `workflow_call`) is never stopped halfway.
-# A release's tag (through `workflow_call`) and a Merge Queue batch (`merge_group`) are never stopped halfway.
+# one as saying nothing of its commit. A release's tag (through `workflow_call`) and a Merge Queue batch
+# (`merge_group`) are never stopped halfway.
 concurrency:
-  group: >-
-    gate-${{
-      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)
-      || github.event_name == 'merge_group' && github.ref
-      || github.ref
-    }}
+  group: gate-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The work is spread so a change waits on its slowest part. The checks run on Linux and take none of the five macOS
@@ -364,8 +359,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          # Saved per run (run_id-run_attempt) so reruns never collide; always restores the newest main map below.
-          key: impact-map-v2-${{ github.event.pull_request.base.sha || github.sha }}
+          key: impact-map-v2-${{ github.sha }}
           restore-keys: |
             impact-map-v2-
       - name: Which test files run, in which shards

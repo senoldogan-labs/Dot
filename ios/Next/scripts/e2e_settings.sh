@@ -41,10 +41,15 @@ curl -fsS -X POST -H "$main" -H "Content-Type: application/json" \
 notification_run=$(curl -fsS -H "$phone" "$base/api/runs?limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
 
 # The UI test's own assertions (what each page shows) count as much as the daemon's side below: its status is kept.
-# Reuse a prebuilt .xctestrun from build-for-testing when present (CI e2e downloads dotnext-build); build otherwise.
+# Reuse a prebuilt .xctestrun only when asked explicitly (CI sets DOT_E2E_USE_PREBUILT=1 after unpacking dotnext-build),
+# so local runs with a reused DerivedData folder always rebuild instead of passing against stale binaries.
 fail=0
-xctestrun=$(find "$derived/Build/Products" -maxdepth 1 -name '*.xctestrun' 2>/dev/null | head -1 || true)
-if [ -n "$xctestrun" ]; then
+if [ "${DOT_E2E_USE_PREBUILT:-0}" = "1" ]; then
+    xctestrun=$(find "$derived/Build/Products" -maxdepth 1 -name '*.xctestrun' 2>/dev/null | head -1 || true)
+    if [ -z "$xctestrun" ]; then
+        echo "FAIL  DOT_E2E_USE_PREBUILT=1 but no .xctestrun found under $derived/Build/Products" >&2
+        exit 1
+    fi
     mkdir -p "$derived/Logs/Test"
     rm -rf "$derived/Logs/Test/e2e.xcresult"
     if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_NOTIFICATION_RUN="$notification_run" xcodebuild test-without-building -xctestrun "$xctestrun" \
