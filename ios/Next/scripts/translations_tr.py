@@ -2956,6 +2956,11 @@ TR["Open the affected chat on Home to check why work stopped."] = "İşin neden 
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
+# Item 3398: memory embeddings switch on the phone.
+TR["Memory embeddings"] = "Bellek gömmeleri"
+TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
+TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
+TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
 # Item 3415: the problems page and manual check results.
 TR.update(
     {

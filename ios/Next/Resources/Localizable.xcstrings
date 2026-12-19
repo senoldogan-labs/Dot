@@ -4488,6 +4488,17 @@
         }
       }
     },
+    "Changes take effect after Dot restarts.": {
+      "comment": "Memory: changing memory embeddings requires restarting Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
+          }
+        }
+      }
+    },
     "Changes vs. current files": {
       "comment": "Inspector history: these diffs compare files tracked through this run with the files on the Mac now",
       "localizations": {
@@ -12213,6 +12224,17 @@
         }
       }
     },
+    "Memory embeddings": {
+      "comment": "Memory: switch for finding notes by meaning",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bellek gömmeleri"
+          }
+        }
+      }
+    },
     "Menu language": {
       "comment": "Maintenance: the language of Dot.app's own menus and words",
       "localizations": {
@@ -17859,6 +17881,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'u yeniden başlat"
+          }
+        }
+      }
+    },
+    "Restart Dot on your Mac for this change to take effect.": {
+      "comment": "Memory: memory embeddings changed and waits for a daemon restart",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
           }
         }
       }
@@ -25293,6 +25326,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışırken"
+          }
+        }
+      }
+    },
+    "When off, search falls back to words only and nothing is deleted.": {
+      "comment": "Memory: what turning off memory embeddings changes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
           }
         }
       }

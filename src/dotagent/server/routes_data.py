@@ -1,7 +1,9 @@
 """Routes for what Dot keeps: rules for the policy, memories and schedules."""
 
+import asyncio
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -11,8 +13,10 @@ from pydantic import FiniteFloat
 
 from dotagent.agent.held_notes import WaitingProposal, waiting_proposals
 from dotagent.agent.review import RuleDrafter, RuleWordsRequest, ToolBrief, rule_drafter_for
-from dotagent.config import SchedulerConfig
+from dotagent.config import SchedulerConfig, load_config
+from dotagent.config_edit import set_memory_setting
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
+from dotagent.core.paths import config_path
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.pricing import PriceBook, tier_sizes
 from dotagent.memory.document import memory_section
@@ -85,6 +89,8 @@ from dotagent.server.views import (
     ForgetProposalsView,
     ForgetProposalView,
     MemoriesQuery,
+    MemoryEmbeddingsRequest,
+    MemoryEmbeddingsView,
     MemoryPage,
     MemoryRequest,
     NoteIdsRequest,
@@ -446,12 +452,41 @@ async def _pin_or_unpin(index: MemoryIndex, memory_id: str, pinned: bool) -> Mem
 def memories_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     index: MemoryIndex = ctx.runtime.memory
-    # In this order: "owner", "about-you", "search", "proposed" and "waiting" are not ids, so the routes that name
-    # them register before "/memories/{memory_id}".
+    # In this order: "owner", "about-you", "embeddings", "search", "proposed" and "waiting" are not ids, so the routes
+    # that name them register before "/memories/{memory_id}".
     _memory_collection_routes(router, index)
     _memory_waiting_routes(router, ctx, index)
+    _memory_embeddings_routes(router, index)
     _memory_note_routes(router, index)
     return router
+
+
+def _read_embeddings(active: bool) -> MemoryEmbeddingsView:
+    """``[memory] embed_enabled`` from ``config.toml`` (or the startup state before a file exists), paired with
+    whether this running daemon embeds notes now. Blocking."""
+    path: Path = config_path()
+    configured: bool = load_config(path).memory.embed_enabled if path.exists() else active
+    return MemoryEmbeddingsView(embed_enabled=configured, active=active, restart_needed=configured != active)
+
+
+def _write_embeddings(active: bool, embed_enabled: bool) -> MemoryEmbeddingsView:
+    """Write ``[memory] embed_enabled`` into ``config.toml`` and read the resulting state back. Blocking."""
+    set_memory_setting(config_path(), "embed_enabled", embed_enabled)
+    return _read_embeddings(active)
+
+
+def _memory_embeddings_routes(router: APIRouter, index: MemoryIndex) -> None:
+    """Whether notes are embedded to be found by meaning as well as by words (``[memory] embed_enabled``, item 3398)."""
+    changing: asyncio.Lock = asyncio.Lock()
+
+    @router.get("/memories/embeddings")
+    async def get_memory_embeddings() -> MemoryEmbeddingsView:
+        return await asyncio.to_thread(_read_embeddings, index.embedder is not None)
+
+    @router.put("/memories/embeddings")
+    async def put_memory_embeddings(request: MemoryEmbeddingsRequest) -> MemoryEmbeddingsView:
+        async with changing:
+            return await asyncio.to_thread(_write_embeddings, index.embedder is not None, request.embed_enabled)
 
 
 def _memory_collection_routes(router: APIRouter, index: MemoryIndex) -> None:

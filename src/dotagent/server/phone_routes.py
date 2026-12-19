@@ -179,6 +179,7 @@ GET /api/mcp/servers
 GET /api/mcp/servers/{name}/offered
 GET /api/memories
 GET /api/memories/about-you
+GET /api/memories/embeddings
 GET /api/memories/owner
 GET /api/memories/proposals
 GET /api/memories/proposed
@@ -459,6 +460,7 @@ PUT /api/initiative
 PUT /api/judge # The owner may switch the extra checker on or off from the phone (item 3191).
 PUT /api/mcp/servers/{name}/allow
 PUT /api/mcp/servers/{name}/switch
+PUT /api/memories/embeddings
 PUT /api/memories/owner
 PUT /api/memories/{memory_id}/pin
 PUT /api/phone/access
