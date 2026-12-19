@@ -228,11 +228,22 @@ struct ActivityHome: View {
             GroupedSection(header: header, footer: nil) {
                 ForEach(shown) { row in
                     let run: String? = runOpened(by: row)
-                    ActivityItem(
-                        symbol: activitySymbol(row), title: row.title, line: activityLine(row, now: .now, locale: locale),
-                        tone: row.status == "failed" ? .failure : tone, opens: run != nil
-                    ) {
-                        if let run { actions.openRun(run, row.rootThreadId) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        ActivityItem(
+                            symbol: activitySymbol(row), title: row.title, line: activityLine(row, now: .now, locale: locale),
+                            tone: row.status == "failed" ? .failure : tone, opens: run != nil
+                        ) {
+                            if let run { actions.openRun(run, row.rootThreadId) }
+                        }
+                        if row.status == "failed", let reason = row.failureReason {
+                            // A separate text element: the button keeps its existing opening action and VoiceOver label.
+                            Text(verbatim: reason)
+                                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.leading, Space.groupedGutter + Metric.iconSlot + Space.s)
+                                .padding(.trailing, Space.groupedGutter).padding(.bottom, Space.s)
+                                .accessibilityIdentifier("activity.failureReason.\(row.id)")
+                        }
                     }
                 }
             }

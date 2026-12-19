@@ -1091,6 +1091,7 @@ async def test_the_evening_check_in_tells_the_day_done_and_the_next_step_in_its_
     assert off.json()["enabled"] is False
 
 
+@pytest.mark.browser
 async def test_the_evening_check_in_card_switches_it_on_at_its_time_on_a_desktop_and_a_phone(
     runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:

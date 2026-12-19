@@ -110,7 +110,8 @@ jobs:
       - uses: $/.github/actions/prepare
         with:
           ripgrep: true
-          browsers: true
+          # The PR selection runs only native offline tests. Browser cases run in browser.yml.
+          browsers: ${{ github.event_name != 'pull_request' }}
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
       - name: Offline smoke tests

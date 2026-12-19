@@ -113,6 +113,12 @@ extension DaemonAPI {
         try await send("PUT", "/api/mcp/servers/\(name)/read-only", body: Self.json(McpReadOnlyChange(on: on)))
     }
 
+    /// `PUT /api/mcp/servers/{name}/switch` (items 583 and 3397): switches a server that comes with Dot on or off,
+    /// writes `[builtin_mcp]`, and answers with the updated listing.
+    public func setMcpServerSwitch(_ name: String, on: Bool) async throws(DaemonRequestError) -> McpServersView {
+        try await send("PUT", "/api/mcp/servers/\(name)/switch", body: Self.json(McpServerSwitch(on: on)))
+    }
+
     /// `DELETE /api/vault`: Dot forgets 1Password's service account token.
     public func disconnectVault() async throws(DaemonRequestError) -> VaultStateView { try await send("DELETE", "/api/vault", body: nil) }
 
