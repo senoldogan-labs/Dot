@@ -9,11 +9,26 @@ public struct GalleryPlugin: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let does: String
+    private let repository: String?
+    private let commit: String?
     public let state: State
     public let revertible: Bool
 
     public enum State: String, Decodable, Sendable {
         case available, installed, outdated, updated, taken
+    }
+
+    /// The full pin an install would fetch, the repository and its whole commit: what a confirmation is checked
+    /// against. A legacy row still reads, but cannot invite an install without identifying the pinned source.
+    public var pinnedSource: String? {
+        guard state == .available, let repository, !repository.isEmpty, let commit, !commit.isEmpty else { return nil }
+        return "\(repository) @ \(commit)"
+    }
+
+    /// The pin as the owner reads it: the commit short, as git shows it. Display only; compare `pinnedSource`.
+    public var installSource: String? {
+        guard pinnedSource != nil, let repository, let commit else { return nil }
+        return "\(repository) @ \(commit.prefix(7))"
     }
 
     public var installed: Bool {
@@ -36,6 +51,10 @@ public struct OtherPlugin: Decodable, Identifiable, Sendable {
 extension DaemonAPI {
     public func installedPlugins() async throws(DaemonRequestError) -> InstalledPlugins {
         try await get("/api/plugin-gallery", query: [])
+    }
+
+    public func installGalleryPlugin(_ id: String) async throws(DaemonRequestError) -> InstalledPlugins {
+        try await send("POST", "/api/plugin-gallery/\(id)", body: nil)
     }
 
     public func revertInstalledPlugin(_ id: String) async throws(DaemonRequestError) -> InstalledPlugins {
