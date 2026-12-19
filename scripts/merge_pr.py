@@ -5,9 +5,7 @@ other open one back to run its checks again. What that costs is two pull request
 `main` together. Most such breaks are in a file both changed; this script merges at once when `main` has moved since
 the pull request's checks began under none of its files, and otherwise brings the branch up to `main`
 (`gh pr update-branch`) and stops, so that the checks run again on what the merge would make. A pull request's checks
-are its Linux jobs (item 1886) and, since items 3039 and 3040, the parts of the long UI suites its files can affect: the
-browser test files they reach, run on the owner's Mac right before the merge (below), and on GitHub the iPhone compile
-and UI test parts (ios.yml, items 3013 and 3039) and the smoke test files the gate chose, on macOS (smoke-macos.yml).
+are the gate, the selected iPhone compile and the selected macOS smoke tests (item 3485).
 What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
 `main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
 and of ios.yml (`engine` and `build`), and in the night's whole runs of the three workflows (item 2723). The issue "main
@@ -75,11 +73,11 @@ No browser test runs before a merge (item 3190, the owner's decision of 2026-12-
 item 3040). The phone is Dot's only surface now, and the web interface and the Mac app take no new work; the run of the
 browser tests a change could reach took 27 minutes on the Mac for a pull request that changed one Mac file, at a load
 average of 32, and refused it on tests that were red on `main`. The whole browser suite still runs every night on
-GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone UI
-tests and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
+GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone
+build and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
 
 A successful workflow is not evidence that a selected job ran (item 3089). The selected desktop and engine
-jobs in the gate and the selected iPhone build and test parts must have their own successful conclusions. A smoke
+jobs in the gate and the selected iPhone build must have their own successful conclusions. A smoke
 run can legitimately select zero files on its hosted impact map; if the smoke job did not run, only that result
 from its own succeeded selector suffices for a change that can reach the suite.
 
@@ -275,8 +273,8 @@ def _required_native_jobs(workflow: str, paths: list[str]) -> tuple[str, ...]:
             if any(re.match(pattern, path) for path in paths)
         )
     if workflow == "ios.yml":
-        build: tuple[str, ...] = ("build",) if ui_ci.ios_build(paths) else ()
-        return (*build, *(f"tests ({part})" for part in ui_ci.ios_parts(paths)))
+        # Item 3485: pull requests are compile-only on ios.yml (UI parts run at night and on demand).
+        return ("build",) if ui_ci.ios_build(paths) else ()
     if workflow == "smoke-macos.yml":
         return ("smoke",) if ui_ci.smoke_affected(paths) else ()
     raise ValueError(f"unknown native workflow: {workflow}")
@@ -304,12 +302,41 @@ def _zero_smoke_selection(log: str) -> bool:
     return decisions == ["0 files"]
 
 
+_IOS_SELECTION_LINE: re.Pattern[str] = re.compile(
+    r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?\d+ files change; compile (True|False), parts (\[[^\]]*\])"
+)
+
+
+def _ios_delta_jobs(log: str) -> tuple[str, ...] | None:
+    """Required jobs printed by main's ``ui_ci.py ios`` in the ``select`` log (item 3456), or ``None`` if absent or
+    invalid (fail closed to the whole diff)."""
+    matches: list[re.Match[str]] = [
+        match for line in log.splitlines() if (match := _IOS_SELECTION_LINE.fullmatch(line.strip()))
+    ]
+    if len(matches) != 1:
+        return None
+    compile_flag, raw_parts = matches[0].groups()
+    try:
+        parsed: object = json.loads(raw_parts.replace("'", '"'))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, list) or not all(isinstance(part, str) and part in ui_ci.IOS_PARTS for part in parsed):
+        return None
+    # Item 3485: pull requests run `build` only (UI test parts moved to night and manual runs).
+    return ("build",) if compile_flag == "True" else ()
+
+
 def missing_native_jobs(
     workflow: str, paths: list[str], jobs: list[NativeJob], smoke_selection_log: str
 ) -> tuple[str, ...]:
     """Required jobs that lack a unique completed success, with their actual result (or absence). Pure."""
+    required: tuple[str, ...] = _required_native_jobs(workflow, paths)
+    if workflow == "ios.yml" and _job_result(jobs, "select") == "success":
+        narrowed: tuple[str, ...] | None = _ios_delta_jobs(smoke_selection_log)
+        if narrowed is not None:
+            required = narrowed
     missing: list[str] = []
-    for name in _required_native_jobs(workflow, paths):
+    for name in required:
         result: str = _job_result(jobs, name)
         if result == "success":
             continue
@@ -443,13 +470,25 @@ def _failed_jobs(run_id: int) -> str:
     return raw.strip()
 
 
-def _smoke_selection_log(jobs: list[NativeJob]) -> str:
-    """Fetch only the successful selector's log, and only when its native job did not run."""
-    if _job_result(jobs, "smoke") not in {"missing", "skipped"} or _job_result(jobs, "select") != "success":
+def _selection_log(workflow: str, jobs: list[NativeJob], required: tuple[str, ...]) -> str:
+    """Fetch only the successful selector's log, and only when a required native job did not run."""
+    if _job_result(jobs, "select") != "success":
+        return ""
+    if workflow == "smoke-macos.yml":
+        needed: bool = _job_result(jobs, "smoke") in {"missing", "skipped"}
+    elif workflow == "ios.yml":
+        needed = any(_job_result(jobs, name) in {"missing", "skipped"} for name in required)
+    else:
+        return ""
+    if not needed:
         return ""
     job_id: int = next(job.job_id for job in jobs if job.name == "select")
     # A job's log carries the colours of its echoed script lines, which gh refuses to print without this flag.
     return _run(["gh", "api", "--allow-escape-sequences", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
+
+
+def _smoke_selection_log(jobs: list[NativeJob]) -> str:
+    return _selection_log("smoke-macos.yml", jobs, ("smoke",))
 
 
 def _ui_refusals(head: str, changed: list[str]) -> list[str]:
@@ -470,9 +509,10 @@ def _ui_refusals(head: str, changed: list[str]) -> list[str]:
         if refusal is not None:
             refusals.append(refusal)
             continue
-        if deciding is not None and _required_native_jobs(workflow, changed):
+        required: tuple[str, ...] = _required_native_jobs(workflow, changed)
+        if deciding is not None and required:
             jobs: list[NativeJob] = _run_jobs(deciding.run_id)
-            log: str = _smoke_selection_log(jobs) if workflow == "smoke-macos.yml" else ""
+            log: str = _selection_log(workflow, jobs, required)
             missing: tuple[str, ...] = missing_native_jobs(workflow, changed, jobs, log)
             if missing:
                 refusals.append(f"{_native_refusal(workflow, deciding.run_id, missing)} ({deciding.url})")

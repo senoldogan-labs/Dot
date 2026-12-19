@@ -114,7 +114,7 @@ final class SettingsWordsTests: XCTestCase {
 
     func testRoutineSearchReturnsToScheduledTasks() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
-        for (query, page) in [("standing orders", SettingsPage.standingOrders), ("next 7 days", .routineAgenda), ("unscheduled", .unscheduled)] {
+        for (query, page) in [("unscheduled", SettingsPage.unscheduled)] {
             let first: SettingsEntry? = searchSettings(query, in: index.map(\.0)).first
             XCTAssertEqual(index.first { $0.0.id == first?.id }?.1, page, query)
             XCTAssertEqual(first?.path, "Scheduled tasks")

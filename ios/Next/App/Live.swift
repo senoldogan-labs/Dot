@@ -1,5 +1,6 @@
 import DotEngine
 import SwiftUI
+import UIKit
 
 // The N0 screens wired to the engine (wave N1-client, plan §14): the chat list, one chat's transcript, the helpers and
 // background sheets, pairing. The chat itself is `ChatScreen.swift` (wave N2).
@@ -362,11 +363,11 @@ struct ChatListView: View {
                     .listRowBackground(Tone.ground)
             }
             let grouped: ChatListSections = chatListSections(rows)
-            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned)
-            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou)
-            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working)
-            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent)
-            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork)
+            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
+            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, identifier: "chats.section.needsYou")
+            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working, identifier: "chats.section.working")
+            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent, identifier: "chats.section.recent")
+            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, identifier: "chats.section.dotsWork")
             let hidden: Int = hiddenRows.count
             if hidden > 0, !selecting, query.isEmpty {
                 Button { showsHidden = true } label: {
@@ -495,6 +496,20 @@ struct ChatListView: View {
         }
     }
 
+    /// Copy link (item 3450), where the web's menu puts it: the same link the web makes, on the pasteboard. No
+    /// paired Mac (a fixture) or no run a link may carry, no item.
+    @ViewBuilder private func copyLink(_ row: ThreadRow) -> some View {
+        if let host: DaemonHost = model.host, let link: String = PhoneRunLink.webLink(origin: host.origin, run: row.summary.latestRunId) {
+            Button(String(localized: "Copy link", comment: "Chat menu: copies the link that opens this chat"), systemImage: "link") {
+                UIPasteboard.general.string = link
+                toast = ToastMessage(
+                    id: UUID(), text: String(localized: "Link copied", comment: "Toast: the chat's link is on the pasteboard"),
+                    systemImage: "checkmark.circle", actionTitle: nil)
+            }
+            .accessibilityIdentifier("chats.copyLink")
+        }
+    }
+
     /// A row, with its check in select mode (a tap checks it there and opens nothing).
     @ViewBuilder private func selectableRow(_ row: ThreadRow) -> some View {
         if selecting {
@@ -513,9 +528,9 @@ struct ChatListView: View {
             .buttonStyle(.plain)
             .haptic(.selection, trigger: on)
             .accessibilityAddTraits(on ? [.isSelected] : [])
-            .accessibilityIdentifier("chats.row")
+            .accessibilityIdentifier("chats.row." + row.summary.id)
         } else {
-            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots)).accessibilityIdentifier("chats.row")
+            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots)).accessibilityIdentifier("chats.row." + row.summary.id)
         }
     }
 
@@ -524,7 +539,7 @@ struct ChatListView: View {
         listStatus(model)
     }
 
-    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow]) -> some View {
+    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow], identifier: String) -> some View {
         if !rows.isEmpty {
             Section {
                 ForEach(rows, id: \.summary.id) { row in
@@ -557,6 +572,7 @@ struct ChatListView: View {
                                     newTitle = row.summary.title
                                     renaming = row
                                 }
+                                copyLink(row)
                                 Button(row.summary.pinnedAt != nil ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat") : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: row.summary.pinnedAt != nil ? "pin.slash" : "pin") {
                                     model.perform(.pin(thread: row.summary.id, pinned: row.summary.pinnedAt == nil))
                                 }
@@ -567,7 +583,7 @@ struct ChatListView: View {
                         }
                 }
             } header: {
-                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)
             }
         }
     }
@@ -901,6 +917,7 @@ struct BotNewChat: View {
         .navigationTitle(team?.record.name ?? (botChat == nil ? bot?.record.name ?? "" : ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, library: nil, call: nil, sendResult: nil, mascot: mascotHead) } }
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).

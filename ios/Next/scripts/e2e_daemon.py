@@ -241,12 +241,19 @@ class ScriptProvider:
         calls: tuple[ToolCall, ...] = ()
         text: str = ""
         if any(tool.name == "goal_verdict" for tool in request.tools):
-            # The goal check asks the same model: the work is taken as done.
+            # The goal check asks the same model: the work is taken as done. A run whose record lists no call is
+            # reached only as an answer alone (``answer_only``, item 2097), else the check refuses the verdict and the
+            # run fails (item 3310: the phone's new chat asks for a one-word reply).
             calls = (
                 ToolCall(
                     id=f"call_{self._calls}",
                     name="goal_verdict",
-                    arguments={"decision": "achieved", "reason": "The scripted step is done.", "unproven_steps": []},
+                    arguments={
+                        "decision": "achieved",
+                        "reason": "The scripted step is done.",
+                        "unproven_steps": [],
+                        "answer_only": True,
+                    },
                 ),
             )
         elif latest.startswith("The need:"):

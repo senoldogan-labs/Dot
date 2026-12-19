@@ -2638,6 +2638,8 @@ class ActivityRow(FrozenModel):
     # The chat the row's run works in, or the chat a due schedule fires into (item 2289): a group chat's profile shows
     # the activity of its team's chats by it. None for a row of no chat (a run of none).
     thread_id: str | None = None
+    # The run's stable failure line; an ask, schedule or run not shown failed has none.
+    failure_reason: str | None = None
 
 
 class ActivityView(FrozenModel):
