@@ -10,14 +10,8 @@
 # the screenshots in it for 7 days.
 #
 # The account runs five macOS runners at once and the gate's own jobs need them, so a run holds two at most: `engine`
-# beside `build`, then the `tests` parts two at a time (`max-parallel`), then `e2e` alone. A review-ready pull request from
-# this repository with native files runs `build` (item 3013) and the `tests` parts its files can affect (item 3039, the
-# owner's decision of 2026-12-09): the Linux `select` job asks scripts/ui_ci.py, main's copy, which parts a change to
-# those files reaches (a UI test class's file the parts that hold it, a settings page the settings parts that reach it, the chat
-# screens the chat parts, what the whole app shares two canary parts), with a read-only token and no secret. Brought
-# up to main after a run that passed with a build, the pull request selects only from the files changed since that
-# head that it changes too (scripts/ios_delta.py, item 3456), so a merge of main's Markdown runs no part. The
-# build is kept as an artifact for one day only when a part runs. A pull request that touches no native file runs the
+# beside `build`, then the `tests` parts two at a time (`max-parallel`), then `e2e` alone. A native pull request compiles DotNextCI without uploading products or running UI tests.
+# A pull request that touches no native file runs the
 # `select` job alone, a draft or a fork's runs no Mac job, and scripts/merge_pr.py waits for the run and refuses a
 # merge while it is red or going. `e2e` stays at night. The push to main that changes what the app is made or tested
 # from runs `engine` and `build` only, so a build that breaks on the merged tip is seen at once (item 2714). The whole
@@ -194,7 +188,7 @@ jobs:
       # only the editor's. One cold build on a Mac: 73 s before, 42 s.
       - name: Build DotNext and its tests
         run: |
-          xcodebuild build-for-testing -project ios/Dot.xcodeproj -scheme DotNext \
+          xcodebuild build-for-testing -project ios/Dot.xcodeproj -scheme DotNextCI \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary \
             CODE_SIGN_IDENTITY=- -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || {
@@ -207,34 +201,27 @@ jobs:
       # the check reads every one of them and fails on a test no shard holds, one two hold, or a name no test declares.
       - name: The chat shards cover every test
         run: python3 scripts/ios_chat_shards.py check
+      # Pull requests are compile-only (item 3485); only whole runs (night/dispatch) download dotnext-build.
       - name: Keep the build for the tests
-        if: ${{ github.event_name != 'pull_request' || needs.select.outputs.parts != '0' }}
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/products.tgz" Products
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ github.event_name != 'pull_request' || needs.select.outputs.parts != '0' }}
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         with:
           name: dotnext-build
           path: ${{ runner.temp }}/products.tgz
           retention-days: 1
 
   tests:
-    # The night's whole run or one asked for runs every part; a pull request the parts `select` names (a chat shard
-    # alone is 20 macOS minutes), and its `engine` is the gate's.
+    # The night's whole run or one asked for runs every part; pull requests skip the 17-33 minute UI shards (item 3485,
+    # owner's <=10 minute merge goal) and compile DotNextCI in `build` only.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success'
-      && (needs.engine.result == 'success' || (github.event_name == 'pull_request' && needs.engine.result == 'skipped'))
-      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-      || (github.event_name == 'pull_request' && needs.select.outputs.parts != '0')) }}
+      && needs.engine.result == 'success'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     # After `engine` too, so that `engine` never runs beside two parts: two macOS runners at most.
     needs: [select, build, engine]
-    # Split between the two (items 3448 and 3455): with every part on Dot's two Macs, one job at a time with a reset
-    # between jobs, about 100 short jobs queued behind them; with every part on GitHub's runner, 146 macOS jobs queued
-    # there while Dot's Macs sat idle. A pull request of this repository runs its three short parts on Dot's Mac, the
-    # long ones on GitHub's runner; a fork's, and every other event's, keeps GitHub's runner.
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["controls","rows","chat-detail"]'), matrix.part) &&
-      fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
     # names them in that order (scripts/ui_ci.py IOS_PARTS). With two slots this leaves shorter parts to fill the gaps

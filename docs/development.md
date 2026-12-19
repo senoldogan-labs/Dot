@@ -25,9 +25,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   (`browser.yml`) and on the Mac by hand ("Browser tests on the Mac" below), and a red night opens its fix item.
   `ios.yml` and `smoke-macos.yml` start for every pull request, a Linux `select` job asks
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
-  iPhone the compile of any native change and the UI test parts that hold what changed (a test class's file its parts, a
-  settings page's file the settings parts whose classes open that page and not all four, the chat screens the chat
-  parts, what the whole app shares two canary parts); for the smoke tests, of the files the gate's own selection chose,
+  iPhone, the `DotNextCI` compile check (`build`, skipping `DotEngineTests` and `DotLookTests`, which the gate's
+  `engine` job tests) for any native change (item 3485, the owner's decision of 2026-12-19 for a ten-minute merge
+  target; the 17-33 minute UI test parts run at night and by hand only, and `build` skips uploading `products.tgz` on
+  pull requests); for the smoke tests, of the files the gate's own selection chose,
   the tests that need macOS (`--macos-smoke-only`), which the gate's Linux run leaves out (item 3199). `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
   its macOS minutes. A pull request that touches no iPhone or macOS-facing file runs neither (one Linux job each), and
   neither does a draft or a fork's (a Mac runner is not spent on a draft; marking it ready starts the runs). A newer
@@ -57,8 +58,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   asks for a macOS runner, so a newer push replaces it (item 2714), and it runs the Linux smoke shards on the merged
   tip, the unit tests and the smoke tests that need macOS. Separate from the gate, `ios.yml` compiles the iPhone app
   and its test bundles on a review-ready pull request from this repository that changes native files, the workflow
-  itself or the chat shard checker (item 3013), checks the String Catalog, and runs the UI test parts those files reach
-  from that build (it keeps the build for a day for them; no secret, the read-only token). Drafts and forks do not
+  itself or the chat shard checker (item 3013), checks the String Catalog and the chat shard list.
+  Drafts and forks do not
   get a Mac runner here; a newer push or a change back to draft cancels an older run. Main's `ios.yml` push runs the
   engine's tests and the app build as before. The night runs the whole on macOS: `ios.yml` the iPhone app's unit
   and UI tests and its end to end, `smoke-macos.yml` every offline smoke test, and the owner's Mac and `browser.yml`
@@ -110,8 +111,7 @@ The owner's decision of 2026-12-09 (item 3040) ran the browser suite on the owne
 Night-only runs on GitHub let merges break `main` for days, and the Mac is faster: measured on it that day (10 cores,
 16 GB), the whole suite (1,176 tests, `browser and not live and not internet and not hosted and not desktop`) took 23
 minutes with `-n 6`, load average peaking near 18, memory fine, against about 39 minutes of wall clock over four macOS
-runners. The iPhone UI tests are not part of this: they stay on GitHub, on a pull request that touches `ios/`
-(`ios.yml`).
+runners. The iPhone UI tests are not part of this: they run in the full iPhone workflow on GitHub.
 
 Every command runs in the repository's root. The first one makes what a fresh clone lacks and every other command does
 the same first (`--no-prepare` skips it):
