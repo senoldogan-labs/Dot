@@ -15,6 +15,21 @@ final class ChatListTests: XCTestCase {
         return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
     }
 
+    @MainActor func testMarkingATaskOnlyBotReadReportsTheRefusedWrite() async throws {
+        let json = """
+            {"summary":{"id":"chat","title":"Chat","source":"ui","created_at":1,"updated_at":1,
+            "run_count":1,"latest_run_id":"run","latest_status":"done","latest_created_at":1,"unread":false,
+            "unread_tasks":["task"],"last_message":"Done","last_role":"assistant"},"revision":1,"asks":0}
+            """
+        let chat = try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        let bot = try XCTUnwrap(DotEngine.bots(
+            agents: [], rows: [chat], pinned: [], fallbackDot: AppModel.fallbackDot, gone: [], teams: []).first)
+        XCTAssertEqual(bot.unread, 1)
+        let model = AppModel() // No paired Mac: no seen write can succeed.
+        let refusal = await model.markRead(bot)
+        XCTAssertEqual(refusal, .unreachable, "the bot's task needs a write even when its parent is read")
+    }
+
     func testWorkingHomeKeepsPinnedChatsAndDoesNotIncludeWaitingOrFinishedChats() throws {
         let pinned = try row("pinned", status: "running", asks: 0, pinned: true, actor: nil)
         let queued = try row("queued", status: "queued", asks: 0, pinned: false, actor: nil)
