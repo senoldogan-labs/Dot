@@ -61,6 +61,14 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
     }
 
+    /// Item 3475: while the Mac's schedule defaults are still being read, a run choice's Default row claims neither a
+    /// value nor that the value is unavailable; only a failed read (or a Mac that names none) says unavailable.
+    func testAScheduleDefaultRowSaysUnavailableOnlyOnceTheReadFailed() {
+        XCTAssertEqual(scheduleDefaultWords(nil, status: .loading), "Use Mac setting")
+        XCTAssertEqual(scheduleDefaultWords(nil, status: .failed(.unreachable)), "Use Mac setting (value unavailable)")
+        XCTAssertEqual(scheduleDefaultWords("The last task", status: .loading), "Default (The last task)")
+    }
+
     func testARhythmReadsAsTheWebSaysIt() {
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }

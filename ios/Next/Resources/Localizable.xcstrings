@@ -6807,7 +6807,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nShare sheet: closes it once the message is kept\nStatus word: the run finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nShare sheet: closes it once the message is kept\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10461,7 +10461,7 @@
       }
     },
     "Idle": {
-      "comment": "Bot profile: the bot has no run at work",
+      "comment": "Bot profile: the bot has no run at work\nVoiceOver, the mascot's state: Dot is at rest",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -11644,7 +11644,7 @@
       }
     },
     "Listening": {
-      "comment": "Talk: the voice listens",
+      "comment": "Talk: the voice listens\nVoiceOver, the mascot's state: Talk is live and the microphone is open",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16740,7 +16740,7 @@
       }
     },
     "Preferences": {
-      "comment": "Memory document: preferences heading",
+      "comment": "Memory document: preferences heading\nSettings section for this device",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18503,7 +18503,7 @@
       }
     },
     "Routines": {
-      "comment": "Bot profile: the bot's scheduled tasks",
+      "comment": "Bot profile: the bot's scheduled tasks\nRelated views in Scheduled tasks",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23250,7 +23250,7 @@
       }
     },
     "Thinking": {
-      "comment": "Capsule: the run's model is thinking",
+      "comment": "Capsule: the run's model is thinking\nVoiceOver, the mascot's state: Dot's model is thinking",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24604,6 +24604,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kullan"
+          }
+        }
+      }
+    },
+    "Use Mac setting": {
+      "comment": "Schedule edit: inherit the Mac's setting while its value is still being read",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ayarını kullan"
           }
         }
       }
@@ -26189,7 +26200,7 @@
       }
     },
     "Writing": {
-      "comment": "Capsule: the run's model is writing its words",
+      "comment": "Capsule: the run's model is writing its words\nVoiceOver, the mascot's state: Dot writes a message or a file",
       "localizations": {
         "tr": {
           "stringUnit": {
