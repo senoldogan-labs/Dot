@@ -485,6 +485,8 @@ final class SyncTests: XCTestCase {
             $0.outbox.isEmpty && $0.chats["thr_1"]?.runs["run_1"]?.events.contains { $0.kind == "steer" } == true
         }
         XCTAssertEqual(daemon.steers("run_1"), ["Also check the logs"], "the unrelated request was not given to the run")
+        // The store can show the steer before the collector has read the second outcome off the stream (item 3497).
+        try await outcomes.wait { $0.count == 2 }
         let seen: [OutboxOutcome] = outcomes.all
         guard seen.count == 2, case .delivered(_, let queue) = seen[0], case .steered(let item) = seen[1] else {
             return XCTFail("a routed start, then a steer: \(seen)")
