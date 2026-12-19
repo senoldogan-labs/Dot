@@ -112,6 +112,12 @@ async def test_a_claim_refused_by_the_restart_fence_stays_first_unheld_and_marke
         assert not await store.queue_held(thread.id)
         assert await store.claim_owners() == []
         assert await store.restart_drain_marked(thread.id)
+        # A mark whose fence never led to a restart expires with that fence: it no longer drains or unholds.
+        await store.kv_set(f"queue_restart_drain:{first.id}", "0")
+        assert not await store.restart_drain_marked(thread.id)
+        assert not await store.take_restart_drain(thread.id)
+        assert await store.claim_queued(thread.id, "owner-b") == first
+        await store.release_claimed(thread.id)
         assert await store.take_restart_drain(thread.id)
         assert not await store.restart_drain_marked(thread.id)
         assert not await store.take_restart_drain(thread.id)
