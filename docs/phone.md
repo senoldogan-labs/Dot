@@ -142,7 +142,7 @@ the version replaced by a revert to the Mac's Trash. Remove and Revert ask first
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
-use the browser. Sign in opens Chrome on the Mac. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
+use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
 **Ready-made bots** are below the list.
