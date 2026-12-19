@@ -598,6 +598,19 @@ final class SettingsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the run's chat is pushed over the history")
     }
 
+    /// Item 3436: the new-schedule sheet carries the four run-choice rows, by identifier only.
+    func testANewScheduleOffersTheFourRunChoices() {
+        let app: XCUIApplication = launch("settings-schedules")
+        XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
+        app.buttons["schedules.new"].tap()
+        XCTAssertTrue(app.buttons["scheduleNew.add"].waitForExistence(timeout: 5))
+        for identifier in ["scheduleNew.historyRuns", "scheduleNew.sameChat", "scheduleNew.notify", "scheduleNew.stopAfterFailures"] {
+            let row: XCUIElement = app.descendants(matching: .any)[identifier].firstMatch
+            for _ in 0..<6 where !row.exists { app.swipeUp() }
+            XCTAssertTrue(row.waitForExistence(timeout: 5), identifier)
+        }
+    }
+
     // MARK: AI services (item 2054)
 
     func testAKeyIsReplacedNeverShownBackAndCheckedThenRemovedAfterItAsks() {
