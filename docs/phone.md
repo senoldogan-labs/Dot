@@ -404,7 +404,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    tap taking one back. A drag of the chat to the left (item 2450) slides
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
    scroll, the swipe to the right that quotes and the edge swipe back stay theirs. Live Activity taps and task
-   notifications open the linked run's chat. Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
+   notifications open the linked run's chat. The latest link or notification tap wins, including during launch
+   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
+   Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
    it also finds other chats. Bots and groups show what they do when a role or purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
    the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
