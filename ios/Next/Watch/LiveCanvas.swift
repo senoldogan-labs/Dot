@@ -295,6 +295,10 @@ struct LiveCanvasView: UIViewRepresentable {
     func updateUIView(_ canvas: LiveCanvas, context: Context) {
         canvas.pictureSize = pictureSize
         canvas.control = control
+        // The zoom hint is only for watching: while the page is held, touches go to the page, not the picture.
+        canvas.accessibilityHint = control == nil
+            ? String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
+            : String(localized: "You control this page.", comment: "VoiceOver hint: the owner holds the run's page and touches go to it")
         canvas.onWatchTap = onWatchTap
         if context.coordinator.fitToken != fitToken {
             context.coordinator.fitToken = fitToken

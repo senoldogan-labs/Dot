@@ -320,7 +320,7 @@ check from the simulator with no Google key. The same by hand:
    `ProfileLayout` in `ios/Next/App/Profile.swift`, item 2289: the header (the face, a group's overlapping faces, the
    name, one line, a bot's role or a group's purpose or "Group chat · N bots", and Edit), Chats (Start fresh and Chats,
    at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as the Chats button's sheet;
-   a bot's profile also shows its five newest chats, item 3004), the notices,
+   no recent chats are listed on a profile, item 3505), the notices,
    Library and Computer, Configure and Notifications, in that order, with the
    same rows, then what is one's alone (Dot's Mac); a group's Library is its latest chat's,
    its Computer follows its chats' runs (Dot's, leading the team, on the Mac), its Set up the group holds Bots (each opening its own profile),
@@ -329,7 +329,7 @@ check from the simulator with no Google key. The same by hand:
    by the rows' `thread_id` and `root_thread_id`), its Notifications switch counts by the team's id, its notice says
    when no bot is left, and its Edit renames it, says again what it is for and names its bots in their order, dragged,
    taken out or put in (`PUT /api/teams/{id}`); Pause and the manager review (of all the bots, made
-   from one of them) are a bot's alone; a bot and a group have no model row and no Work section, item 2734: a bot's runs take the
+   from one of them) are a bot's alone; no profile has a model row or a Work section, items 2734 and 3505: a bot's runs take the
    chat's model, else Dot's main one, and the work orders are read on the web's Orders part), and one settings sheet from an avatar button; a bot's unread mark counts the
    chats held with it, not Dot's own work (its schedules', its initiative's, what it sends the agents; the pre-push
    hook's code reviews, the helpers' chats and the work sent to a bot are in no list, items 2464 and 2718, but a helper's or a bot's work while it waits on the owner; a code review asks nobody, item 2761), which marks it only while it waits on the owner, and a tap on a bot opens its main chat
@@ -372,9 +372,8 @@ On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, *
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
 
-A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens
-to the names, item 3268), and up to five recent chats.
-Tap a chat to open it. Technical settings are under **Advanced** on the bot’s page in Agents.
+A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
+its chats are behind its Chats row. Technical settings are under **Advanced** on the bot’s page in Agents.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
    an answer opens in a preview sheet, an image zoomable, a PDF's pages, a video or a sound playing with the system's
@@ -404,7 +403,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    tap taking one back. A drag of the chat to the left (item 2450) slides
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
    scroll, the swipe to the right that quotes and the edge swipe back stay theirs. Live Activity taps and task
-   notifications open the linked run's chat. Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
+   notifications open the linked run's chat. The latest link or notification tap wins, including during launch
+   and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
+   Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
    it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
    bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
    purpose is available.
@@ -1650,11 +1651,14 @@ web uses:
 - **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=` read as long as the viewer is open, in the format of
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `hd` is the page's (1920 pixels on the longest
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
-  frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic quality
+  frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row
   came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal (no
-  Screen Recording on the Mac) is said in the daemon's words with Try again.
+  Screen Recording on the Mac) is said in the daemon's words with Try again. The status is said once: in the header
+  while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
+  "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture's
+  VoiceOver hint names the zoom only while watching and says "You control this page." while the page is held.
 - **Following a run** (a chat): a mini player floats at the top of the chat after a frame arrives from the run's
   browser (`GET /api/runs/{id}/screencast`) or from the Mac's screen during a desktop call. It closes when the task
   ends, the browser loses its page, the desktop call ends, the run waits for you or is queued, or five seconds pass

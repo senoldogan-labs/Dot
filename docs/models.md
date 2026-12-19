@@ -7,7 +7,7 @@ of task. The `[models]` table of the configuration sets these keys:
 
 | Key                 | Used for                                                                                  | Default                     |
 | ------------------- | ----------------------------------------------------------------------------------------- | --------------------------- |
-| `main`              | the model of a run with no chosen model, and of every question of Dot's own work; the composer's model picker, a chat's or a bot's profile and `POST /api/models/main` make another the default | `ollama:glm-5.3-flash:cloud` |
+| `main`              | the model of a run with no chosen model, and of every question of Dot's own work; the composer's model picker and `POST /api/models/main` make another the default; no bot profile shows a model row (item 3505) | `ollama:glm-5.3-flash:cloud` |
 | `search`            | relaying a web search through the Anthropic API's own search tool (see [Tools](runs.md#tools))   | `anthropic:claude-haiku-5-5` |
 | `effort`            | default reasoning level of a run on `main` (see below)                                    | `medium`                    |
 | `helpers`           | models a run may ask for advice or hand a part of its work to (see below)                 | `[]`                        |
