@@ -20,6 +20,18 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    "Asleep": "Uyuyor",
+    "Blocked": "Engellendi",
+    "Browsing": "Tarayıcıda geziniyor",
+    "Creating": "Oluşturuyor",
+    "DotType roles": "DotType rolleri",
+    "Goal achieved": "Hedefe ulaşıldı",
+    "Named by meaning; today's points, body 16/23.": "Anlamlarıyla adlandırılır; bugünkü punto değerleri, gövde 16/23.",
+    "Remembering": "Hatırlıyor",
+    "Running a scheduled task": "Zamanlanmış görevi çalıştırıyor",
+    "Searching": "Arıyor",
+    "Using the Mac": "Mac'i kullanıyor",
+    "Waiting for your approval": "Onayını bekliyor",
     # Item 3446: editing a scheduled task’s time zone.
     "The date and clock time you pick will use this time zone.": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır.",
     "Time zone": "Saat dilimi",

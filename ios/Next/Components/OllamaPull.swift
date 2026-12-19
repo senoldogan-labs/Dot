@@ -124,10 +124,10 @@ struct OllamaPullSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes the sheet"), systemImage: "xmark") { dismiss() }
+                    Button { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes the sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Pull", comment: "Model picker: pulls a model into the Mac's Ollama"), systemImage: "arrow.down") { Task { await start() } }
+                    Button { Task { await start() } } label: { AppLabel(String(localized: "Pull", comment: "Model picker: pulls a model into the Mac's Ollama"), systemImage: "arrow.down", textStyle: .body) }
                         .disabled(pulling || ollamaPullName(name).isEmpty)
                         .accessibilityIdentifier("ollamaPull.start")
                 }

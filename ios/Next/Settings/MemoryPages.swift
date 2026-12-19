@@ -136,7 +136,7 @@ struct MemoryPage: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(String(localized: "New note", comment: "Memory: adds a note"), systemImage: "plus") { adding = true }
+                Button { adding = true } label: { AppLabel(String(localized: "New note", comment: "Memory: adds a note"), systemImage: "plus", textStyle: .body) }
             }
         }
         .sheet(item: $opened) { note in
@@ -443,13 +443,13 @@ struct MemoryNoteSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") { if editing { editing = false } else { dismiss() } }
+                    Button { if editing { editing = false } else { dismiss() } } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 if editing {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") {
+                        Button {
                             Task { await run(.edit(MemoryWrite(content: content.trimmingCharacters(in: .whitespacesAndNewlines), tags: parsedTags(tags)))) }
-                        }
+                        } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(working || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -503,10 +503,10 @@ struct MemoryNewNoteSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") { dismiss() }
+                    Button { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") { Task { await run() } }
+                    Button { Task { await run() } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
                         .disabled(working || words.isEmpty)
                 }
             }
@@ -627,7 +627,7 @@ struct TrashedNoteSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark") { dismiss() }
+                    Button { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
             }
         }

@@ -384,7 +384,7 @@ struct ComposerAttachmentChip: View {
 
     private var fileChip: some View {
         HStack(spacing: Space.xs) {
-            Image(systemName: attachment.icon).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+            AppGlyph(name: attachment.icon, size: 18).foregroundStyle(Tone.secondary)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(verbatim: attachment.name).textRole(.footnote).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: nameWidth, alignment: .leading)

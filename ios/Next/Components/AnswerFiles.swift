@@ -88,7 +88,7 @@ struct FilePreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                     }
                     if case .ready(_, .text(_, _, .markdown, _, _)) = state {
                         ToolbarItem(placement: .principal) { markdownPicker }
@@ -162,7 +162,7 @@ struct FilePreviewSheet: View {
                         Button {
                             openOnMac(file)
                         } label: {
-                            Label(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer")
+                            AppLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer", textStyle: .body)
                                 .frame(maxWidth: .infinity, minHeight: Metric.hit)
                         }
                         .buttonStyle(.borderedProminent)
@@ -171,7 +171,7 @@ struct FilePreviewSheet: View {
                     Button {
                         revealOnMac(file)
                     } label: {
-                        Label(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass")
+                        AppLabel(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass", textStyle: .body)
                             .frame(maxWidth: .infinity, minHeight: Metric.hit)
                     }
                     .buttonStyle(.bordered)
@@ -222,22 +222,22 @@ struct FilePreviewSheet: View {
     /// lines wrapped, a sound or a video kept in Files, and the file shown in the Finder.
     @ViewBuilder private func moreMenu(_ file: ShownFile, _ shown: FileContent) -> some View {
         Menu {
-            Button(String(localized: "Copy path", comment: "File preview menu: copies the file's path on the Mac"), systemImage: "link") {
+            Button {
                 UIPasteboard.general.string = file.path
-            }
+            } label: { AppMenuLabel(String(localized: "Copy path", comment: "File preview menu: copies the file's path on the Mac"), systemImage: "link") }
             if let text: String = copiedText(shown) {
-                Button(String(localized: "Copy contents", comment: "File preview menu: copies the text of the file"), systemImage: "doc.on.doc") {
+                Button {
                     UIPasteboard.general.string = text
-                }
+                } label: { AppMenuLabel(String(localized: "Copy contents", comment: "File preview menu: copies the text of the file"), systemImage: "doc.on.doc") }
             }
             if canWrap(shown) {
-                Toggle(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft", isOn: $wraps)
+                Toggle(isOn: $wraps) { AppMenuLabel(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft") }
             }
             if case .media = shown {
-                Button(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") { saveMedia(file) }
+                Button { saveMedia(file) } label: { AppMenuLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") }
                     .disabled(mediaSave.isBusy)
             }
-            Button(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass") { revealOnMac(file) }
+            Button { revealOnMac(file) } label: { AppMenuLabel(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -296,16 +296,16 @@ struct FilePreviewSheet: View {
         ToolbarItem(placement: .primaryAction) { moreMenu(file, shown) }
         ToolbarItemGroup(placement: .bottomBar) {
             if file.opens {
-                Button(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer") { openOnMac(file) }
+                Button { openOnMac(file) } label: { AppLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer", textStyle: .body) }
                     .disabled(opening)
                     .accessibilityIdentifier("file.openOnMac")
             }
             Spacer()
             if let local: URL = localFile(shown) {
                 ShareLink(item: local) {
-                    Label(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up")
+                    AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
                 }
-                Button(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") { saving = local }
+                Button { saving = local } label: { AppLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder", textStyle: .body) }
             }
         }
     }

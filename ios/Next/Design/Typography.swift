@@ -1,8 +1,72 @@
+import DotLook
 import SwiftUI
 import UIKit
 
+/// DotType's scale on the phone (item 3067): one source of sizes for both kinds of site. A role named by its meaning
+/// (a screen title, a section header, a name pill, a card's title and meta, code) is drawn with `dotRole(_:)`; body
+/// text stays on `textRole(_:)`, whose roles take their size and line height from the DotType role they match below.
+/// The points are today's, not the system styles': body stays 16/23 and headline 18/23, because moving everything to
+/// the system styles (body 16→17, headline 18→17, no explicit line heights) changes how the whole app looks and
+/// waits for the owner to see before-and-after screenshots. Weight, tracking and casing are the role's own
+/// (`DotType.style`); the design is the area's face (item 2779), which always wins over the role's default design —
+/// except `code` and `cardMeta`, which stay monospaced in every face. The area's size steps reach both kinds of site
+/// through the `dynamicTypeSize` environment `TextAreaPreferences` sets.
+extension DotType {
+    /// Size and line height at the default text size (Large).
+    var points: (size: CGFloat, lineHeight: CGFloat) {
+        switch self {
+        case .screenTitle, .profileName: (21, 28)
+        case .profileHeaderName, .sheetTitle, .rowTitle, .cardTitle: (18, 23)
+        case .body: (16, 23)
+        case .namePill: (15, 20)
+        case .rowSubtitle: (14, 19)
+        case .code: (13, 19)
+        case .sectionHeader: (13, 17)
+        case .caption, .cardMeta: (12, 16)
+        }
+    }
+
+    /// The system text style this role scales with: the style `DotType.style` names, as a `UIFont` style.
+    var uiTextStyle: UIFont.TextStyle {
+        switch style.textStyle {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .body: .body
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        @unknown default: .body
+        }
+    }
+
+    /// The role's size and line height at the phone's text size, scaled as `TypeRole.scaled(at:)` scales.
+    func scaled(at type: DynamicTypeSize) -> (size: CGFloat, lineHeight: CGFloat) {
+        let traits: UITraitCollection = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
+        let size: CGFloat = UIFontMetrics(forTextStyle: uiTextStyle).scaledValue(for: points.size, compatibleWith: traits)
+        return (size, points.lineHeight * size / points.size)
+    }
+}
+
+/// The design a DotType role is drawn in under an area's face: the face wins over the role's default design, and
+/// `code` and `cardMeta` stay monospaced whatever the face choice.
+func dotRoleDesign(_ role: DotType, face: TextFace) -> Font.Design {
+    role == .code || role == .cardMeta ? .monospaced : face.design
+}
+
+/// The design a `TypeRole` is drawn in under an area's face: the same rule, the code role staying monospaced.
+func typeRoleDesign(_ role: TypeRole, face: TextFace) -> Font.Design {
+    role == .code ? .monospaced : face.design
+}
+
 /// The type roles (plan §3): the system font at the reference's sizes, each scaled with Dynamic Type relative to the
-/// system text style it stands for, with an explicit line height (body 16/23).
+/// system text style it stands for, with an explicit line height (body 16/23). A role that matches a DotType role
+/// takes its size and line height from that role's scale above, so the two kinds of site cannot drift apart;
+/// `micro` (a status word) and `largeTitle` (a shown page's heading) match no DotType role and keep their own step.
 enum TypeRole: String, CaseIterable, Sendable {
     case micro
     case caption
@@ -14,18 +78,28 @@ enum TypeRole: String, CaseIterable, Sendable {
     case largeTitle
     case code
 
-    /// Size and line height at the default text size (Large).
-    var points: (size: CGFloat, lineHeight: CGFloat) {
+    /// The DotType role this role matches, whose scale gives it its size and line height; `nil` for the two steps
+    /// DotType does not name.
+    var dotType: DotType? {
         switch self {
-        case .micro: (11, 14)
-        case .caption: (12, 16)
-        case .label: (13, 17)
-        case .footnote: (14, 19)
-        case .body: (16, 23)
-        case .headline: (18, 23)
-        case .title: (21, 28)
-        case .largeTitle: (26, 32)
-        case .code: (13, 19)
+        case .micro, .largeTitle: nil
+        case .caption: .caption
+        case .label: .sectionHeader
+        case .footnote: .rowSubtitle
+        case .body: .body
+        case .headline: .rowTitle
+        case .title: .screenTitle
+        case .code: .code
+        }
+    }
+
+    /// Size and line height at the default text size (Large): the matching DotType role's, or the role's own step.
+    var points: (size: CGFloat, lineHeight: CGFloat) {
+        if let dotType { return dotType.points }
+        switch self {
+        case .micro: return (11, 14)
+        case .largeTitle: return (26, 32)
+        default: return DotType.body.points
         }
     }
 
@@ -99,7 +173,7 @@ struct ResolvedTypeRole {
             role == .code
             ? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
             : face.uiFont(size: size, weight: role.weight.uiWeight)
-        font = .system(size: size, weight: role.weight, design: role == .code ? role.design : face.design)
+        font = .system(size: size, weight: role.weight, design: typeRoleDesign(role, face: face))
         leading = lineSpacing(
             roleSize: role.points.size, roleLineHeight: role.points.lineHeight, scaledSize: size,
             naturalLineHeight: uiFont.lineHeight)
@@ -117,10 +191,40 @@ struct TypeRoleModifier: ViewModifier {
     }
 }
 
+/// Applies a DotType role by name (item 3067): its size and line height from the scale above, its weight, tracking
+/// and casing from `DotType.style`, and its design from the area's face (`dotRoleDesign`), all following Dynamic
+/// Type. Colour stays the caller's, as with `DotType` itself.
+struct DotRoleModifier: ViewModifier {
+    let role: DotType
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// The face of the area this view is in (item 2779); `code` and `cardMeta` stay monospaced in every face.
+    @Environment(\.textFace) private var face: TextFace
+
+    func body(content: Content) -> some View {
+        let size: CGFloat = role.scaled(at: dynamicTypeSize).size
+        let design: Font.Design = dotRoleDesign(role, face: face)
+        let uiFont: UIFont =
+            design == .monospaced
+            ? UIFont.monospacedSystemFont(ofSize: size, weight: role.style.weight.uiWeight)
+            : face.uiFont(size: size, weight: role.style.weight.uiWeight)
+        return content
+            .font(.system(size: size, weight: role.style.weight, design: design))
+            .tracking(role.style.tracking)
+            .textCase(role.style.isUppercase ? .uppercase : nil)
+            .lineSpacing(
+                lineSpacing(
+                    roleSize: role.points.size, roleLineHeight: role.points.lineHeight, scaledSize: size,
+                    naturalLineHeight: uiFont.lineHeight))
+    }
+}
+
 extension View {
     func resolvedTextRole(_ style: ResolvedTypeRole) -> some View { font(style.font).lineSpacing(style.leading) }
 
     func textRole(_ role: TypeRole) -> some View { modifier(TypeRoleModifier(role: role)) }
+
+    /// Draws this view's text in a DotType role named by its meaning (see `DotRoleModifier`).
+    func dotRole(_ role: DotType) -> some View { modifier(DotRoleModifier(role: role)) }
 
     /// Clocks and counts: digits of one width, so a ticking time does not jitter.
     func tabularNumbers() -> some View { monospacedDigit() }
