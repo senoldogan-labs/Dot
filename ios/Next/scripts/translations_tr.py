@@ -1471,6 +1471,7 @@ TR: dict[str, str] = {
     "Library": "Kitaplık",
     "Make a bot with + to give a job its own chat.": "Bir işe kendi sohbetini vermek için + ile bot oluştur.",
     "Mark as read": "Okundu olarak işaretle",
+    "Mark as unread": "Okunmadı olarak işaretle",
     "Messages": "Mesajlar",
     "Messages could not be searched: %@": "Mesajlarda aranamadı: %@",
     "Model": "Model",

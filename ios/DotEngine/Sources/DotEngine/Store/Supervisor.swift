@@ -57,6 +57,9 @@ public actor Supervisor {
     private var watchers: [Task<Void, Never>] = []
     /// The revision of each open chat's row it was last marked seen at (item 1905).
     private var seenSent: [String: Int] = [:]
+    /// An explicit unread mark on a chat behind its list survives automatic reads until the owner opens it again.
+    private var keptUnread: Set<String> = []
+    private var automaticSeen: [String: (revision: Int, write: Task<Void, Never>)] = [:]
     /// How many screens hold each chat open (item 1913): a chat shown twice (a switch back to it before the old screen
     /// went, a chat and its helper's) stays open until the last one leaves, whichever order their calls arrive in.
     private var openCounts: [String: Int] = [:]
@@ -108,6 +111,7 @@ public actor Supervisor {
 
     /// Opens a chat: its picture from the cache, its stream and its view.
     public func openChat(_ thread: String) async {
+        keptUnread.remove(thread)
         openCounts[thread, default: 0] += 1
         await store.chatOpened(thread)
         await seeOpenChats()
@@ -120,6 +124,7 @@ public actor Supervisor {
         let left: Int = (openCounts[thread] ?? 0) - 1
         openCounts[thread] = left > 0 ? left : nil
         guard left <= 0 else { return }
+        keptUnread.remove(thread)
         end(.chat(thread))
         paused.remove(.chat(thread))
         await store.chatClosed(thread)
@@ -470,19 +475,51 @@ public actor Supervisor {
             return (lane, view.revision)
         }
         for (thread, revision) in rows + lanes {
+            guard !keptUnread.contains(thread), seenSent[thread] != revision else { continue }
             seenSent[thread] = revision
-            Task {
+            let previous = automaticSeen[thread]?.write
+            let write = Task {
+                // A later revision must still be written if it arrived during the previous write.
+                await previous?.value
+                defer { if automaticSeen[thread]?.revision == revision { automaticSeen[thread] = nil } }
                 do throws(DaemonRequestError) {
                     try await api.markSeen(thread: thread)
                 } catch {
                     logger.warning("a chat could not be marked seen thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
-                    self.forgetSeen(thread)
+                    if seenSent[thread] == revision { seenSent[thread] = nil }
                 }
             }
+            automaticSeen[thread] = (revision, write)
         }
     }
 
-    private func forgetSeen(_ thread: String) { seenSent[thread] = nil }
+    /// Picking the chat behind its own sheet is also an open, even though its view never left the screen.
+    public func pickedChat(_ thread: String) async {
+        if keptUnread.remove(thread) != nil { await seeOpenChats() }
+    }
+
+    /// Read the shared list after the writes, without waiting for the stream to deliver a change. If a later
+    /// task refuses its mark, the list still reflects the writes the Mac accepted.
+    public func applyChatReadMark(_ mark: ChatReadMark) async throws(DaemonRequestError) {
+        do throws(DaemonRequestError) {
+            switch mark {
+            case .unread(let thread):
+                if openCounts[thread] != nil { keptUnread.insert(thread) }
+                await automaticSeen[thread]?.write.value
+                try await api.markSeen(thread: thread, seen: false)
+            case .read(let threads):
+                for thread in threads {
+                    try await api.markSeen(thread: thread)
+                    keptUnread.remove(thread)
+                }
+            }
+        } catch {
+            if case .unread(let thread) = mark { keptUnread.remove(thread) }
+            await readList()
+            throw error
+        }
+        await readList()
+    }
 
     /// How many of the newest chats the list asks the Mac for: its own 100 until the owner asks for more (item 2983).
     private var listLimit: Int? = nil
