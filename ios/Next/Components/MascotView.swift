@@ -107,7 +107,7 @@ struct MascotAtWork: Equatable, Sendable {
     }
 }
 
-/// Dot in the middle of a chat's header (item 3009): the avatar on its round ground, the name under it and the status
+/// Dot in the middle of a chat's header (item 3009): the mascot alone in a round glass circle, the name under it and the status
 /// word under the name. `atWork` is what Dot does while a run works (`nil` when none does), `ended` the status of the
 /// chat's newest run, and `composing` says whether the owner's words wait in the composer: it is read in this view's body
 /// alone, so that a key the owner types draws the header and never the chat screen (item 2633), and only while no run
@@ -118,7 +118,7 @@ struct MascotHead: View {
     let ended: String?
     let composing: @MainActor () -> Bool
 
-    static let side: CGFloat = 30
+    static let side: CGFloat = Metric.headerMascot
 
     var body: some View {
         VStack(spacing: 0) {
@@ -126,7 +126,8 @@ struct MascotHead: View {
                 state: atWork?.state ?? mascotState(endedAs: ended, composing: composing()),
                 side: Self.side
             )
-            .background(Tone.card, in: Circle())
+            .padding(Space.xs)
+            .interactiveGlass(in: Circle())
             Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
             if let atWork, atWork.showsWords {
                 Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)

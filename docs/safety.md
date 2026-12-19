@@ -1422,8 +1422,13 @@ checks hold for such a run, and neither asks you:
   the command may not), whatever program does it: a script the run wrote, code that builds the path, a symbolic link,
   another letter case. macOS answers `Operation not permitted`. A hard link is not closed, because the profile names
   paths: a hard link to one of those files that a process outside the sandbox made earlier (a `yolo` run, a run while
-  `[shell] sandbox = false`) is another path to the same file, and a command reads it. The daemon says in its log, when
-  it starts, which of the files above have another name on the Mac (`sealed_file_has_other_names`, item 561). The search
+  `[shell] sandbox = false`) is another path to the same file, and a command reads it. So the daemon refuses to start
+  while `[shell] sandbox` or `sandbox_unattended` is on and a sealed file, or a file in a sealed folder, has another
+  name outside the sealed places, and names it; switching the sandbox on in Settings › Rules checks again and is
+  refused the same way (items 561 and 3466). A file whose names all lie in the sealed places is closed by every one
+  of them and passes. The check runs at the start and on switching on, not before every run, as it reads every file
+  name in the sealed folders; a link made while the daemon runs is caught at the next start or switch-on. While both
+  settings are off the daemon only logs it (`sealed_file_has_other_names`). The search
   tools may not read your protected locations either; a command still may (ssh and git read their keys there), and for
   those the guard reads its line. A search that meets a place it may not read shows what it found elsewhere and names
   the places it did not read, as a search of any run does with a folder whose reading macOS broke off (it does now and
@@ -1450,7 +1455,7 @@ checks hold for such a run, and neither asks you:
   registered a bundle it made can give it too. Settings › Rules switches it while the daemon runs (under Advanced, "Keep
   Dot's commands in a safe box", `PUT /api/shell/sandbox`): from the next command on, with no restart, and the config
   file keeps it; a terminal session already open keeps how it started. Switching it on where `sandbox-exec` does not
-  start is refused, and nothing changes.
+  start, or while a sealed file has another name outside the sealed places, is refused, and nothing changes.
 - **A run nobody started keeps the sandbox in every mode** (item 2016, `[shell] sandbox_unattended`, on by default):
   a run of a schedule, a watcher, Dot's own
   initiative, a mail's reply handed on, a notice, and what goes on from one of them (its helpers, a run

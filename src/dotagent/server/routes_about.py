@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Query
 
 from dotagent.claude_code.versions import CLAUDE_VERSIONS, VersionVerdict, claude_version, parse_version, verdict_of
-from dotagent.core.errors import StoreError
+from dotagent.config import UpdatesConfig
+from dotagent.core.errors import StoreError, UpdateError
 from dotagent.core.paths import claude_code_command, db_path, log_dir, opencode_command
 from dotagent.core.types import FrozenModel
 from dotagent.health.night import summary_of
@@ -21,6 +22,7 @@ from dotagent.health.report import HealthSummary
 from dotagent.loop_watch import STALL_S, LoopStall
 from dotagent.opencode.server import find_program
 from dotagent.repair.look import LOG_NAME
+from dotagent.restart_flag import FLAG_KEY, parse_flag, pending_for
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import (
     MAX_TAIL_LINES,
@@ -36,6 +38,8 @@ from dotagent.server.diagnostics import (
 from dotagent.server.licences import LicencesView, read_licences
 from dotagent.store.daily import DailyMetric, local_day
 from dotagent.store.perf import PerfTable, PerfWindow
+from dotagent.updates.plan import PROGRAMS
+from dotagent.updates.state import UpdatesState, read_state, state_path
 
 # How many days the Speed page's daily numbers show at most (item 2304), today among them.
 DAILY_DAYS_MOST: int = 60
@@ -68,10 +72,25 @@ class ProviderProgram(FrozenModel):
     why: str
 
 
+class UpdatesFreshness(FrozenModel):
+    """What the daily program and pin check last recorded, and whether a deferred restart waits (item 3394)."""
+
+    schedule_time: str
+    auto_install: bool
+    checked_at: float | None
+    newer_programs: list[str]
+    pinned_total: int
+    pinned_newer: int
+    restart_pending: bool = False
+    state_problem: str | None = None
+
+
 class ProgramsView(FrozenModel):
     programs: list[ProviderProgram]
+    updates: UpdatesFreshness | None = None
 
 
+_PROGRAM_NAMES: dict[str, str] = {program.id: program.name for program in PROGRAMS}
 # OpenCode has no table of versions Dot was measured on, as Claude Code has (item 1673).
 _OPENCODE_UNMEASURED: str = "Dot keeps no list of the OpenCode versions it was measured on"
 
@@ -110,6 +129,34 @@ async def _opencode_program(command: str, env: dict[str, str]) -> ProviderProgra
         version=version,
         support="unknown",
         why=_OPENCODE_UNMEASURED,
+    )
+
+
+def _state_counts(state: UpdatesState | None) -> tuple[float | None, list[str], int, int]:
+    if state is None:
+        return None, [], 0, 0
+    newer = [_PROGRAM_NAMES.get(r.check.program, r.check.program) for r in state.programs if r.check.state == "newer"]
+    behind = sum(1 for r in state.pinned if r.newest != "" and r.newest != r.pinned)
+    return state.checked_at, newer, len(state.pinned), behind
+
+
+def read_updates_freshness(config: UpdatesConfig, path: Path, restart_pending: bool = False) -> UpdatesFreshness:
+    """Read ``updates/state.json`` without asking any registry; a corrupt file answers a path-free problem."""
+    problem: str | None = None
+    try:
+        state: UpdatesState | None = read_state(path)
+    except UpdateError as error:
+        state, problem = None, error.message
+    checked_at, newer, total, behind = _state_counts(state)
+    return UpdatesFreshness(
+        schedule_time=config.time,
+        auto_install=config.auto,
+        checked_at=checked_at,
+        newer_programs=newer,
+        pinned_total=total,
+        pinned_newer=behind,
+        restart_pending=restart_pending,
+        state_problem=problem,
     )
 
 
@@ -173,16 +220,18 @@ def about_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/diagnostics/programs")
     async def programs() -> ProgramsView:
-        """The provider programs Dot starts (Claude Code, OpenCode): where each is on the login shell's PATH, the
-        version it says and how Dot fares on it (item 1794). Each is asked ``--version`` once per request."""
+        """The provider programs Dot starts (Claude Code, OpenCode) with how Dot fares on them (item 1794), and what
+        the daemon's last update check recorded for managed programs and pinned packages (item 3394)."""
         env: dict[str, str] = ctx.runtime.shell_env
-        found: list[ProviderProgram] = list(
-            await asyncio.gather(
-                _claude_program(claude_code_command(ctx.runtime.config.providers.claude_code.command), env),
-                _opencode_program(opencode_command(ctx.runtime.config.providers.opencode.command), env),
-            )
+        claude, opencode, raw_flag = await asyncio.gather(
+            _claude_program(claude_code_command(ctx.runtime.config.providers.claude_code.command), env),
+            _opencode_program(opencode_command(ctx.runtime.config.providers.opencode.command), env),
+            ctx.runtime.store.kv_get(FLAG_KEY),
         )
-        return ProgramsView(programs=found)
+        waiting: bool = pending_for(parse_flag(raw_flag), ctx.started_at) is not None
+        cfg: UpdatesConfig = ctx.runtime.config.updates
+        updates: UpdatesFreshness = await asyncio.to_thread(read_updates_freshness, cfg, state_path(), waiting)
+        return ProgramsView(programs=[claude, opencode], updates=updates)
 
     @router.get("/licences")
     async def licences() -> LicencesView:

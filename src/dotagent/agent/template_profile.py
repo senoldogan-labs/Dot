@@ -76,7 +76,6 @@ _SERVICES: Final[dict[str, tuple[tuple[str, ...], str]]] = {
     "notion": ((), _CONNECTOR),
     "google drive": ((), _CONNECTOR),
     "google docs": ((), _CONNECTOR),
-    "google search console": ((), _CONNECTOR),
     "stripe": ((), _CONNECTOR),
 }
 # Words that say a job reads the web: its instructions then name the web tools.

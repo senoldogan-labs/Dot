@@ -60,6 +60,9 @@ on:
       - "**/AGENTS.md"
       - "**/CLAUDE.md"
       - "**/CONTRIBUTING.md"
+  # GitHub Merge Queue validates the combined batch tip against `main` (grouping_strategy HEADGREEN) before landing.
+  merge_group:
+    types: [checks_requested]
   # The release runs the whole gate again on the tagged commit before it publishes (release.yml, item 457); a call
   # ignores the paths above, so the gate always runs whole there.
   workflow_call:
@@ -81,10 +84,11 @@ permissions:
 # macOS; since item 1886 main's runs are the only macOS jobs of the gate, and over 44 hours of December 2026, 21 of 48
 # runs of main held their five macOS runners to the end (906 runner-minutes) while a newer commit's run waited behind
 # them, 14 minutes at the median and 101 at most. scripts/main_macos_green.py reads a run of main cancelled for a newer
-# one as saying nothing of its commit. A release's tag (through `workflow_call`) is never stopped halfway.
+# one as saying nothing of its commit. A release's tag (through `workflow_call`) and a Merge Queue batch
+# (`merge_group`) are never stopped halfway.
 concurrency:
   group: gate-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The work is spread so a change waits on its slowest part. The checks run on Linux and take none of the five macOS
 # runners. The unit tests and the first half of the smoke tests run here, the eval references and the second half in
@@ -312,7 +316,9 @@ jobs:
       - name: Types
         run: uv run mypy src
       - name: Keep the types cache
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: >-
+          ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
@@ -517,6 +523,7 @@ jobs:
     needs: [prose]
     if: >-
       ${{ !cancelled() && (github.event_name == 'pull_request'
+      || github.event_name == 'merge_group'
       || github.event_name == 'push' && github.ref == 'refs/heads/main')
       && needs.prose.outputs.prose_only != 'true' }}
     runs-on: ubuntu-latest
@@ -548,6 +555,7 @@ jobs:
         id: decide
         env:
           EVENT: ${{ github.event_name }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
@@ -568,6 +576,10 @@ jobs:
               BASE=""
             fi
             echo "the merge's first parent: ${BASE:-none found}"
+          fi
+          if [[ "$EVENT" == "merge_group" ]]; then
+            BASE="$MERGE_BASE"
+            echo "the merge group's base: ${BASE:-none found}"
           fi
           if [[ "$EVENT" == "push" ]]; then
             if ! BASE="$(gh api "repos/$REPO/actions/workflows/gate.yml/runs?branch=main&status=success&per_page=1" \
@@ -642,7 +654,9 @@ jobs:
       # On main's push the smoke tests that run on Linux in a pull request (item 2703) are not run again here: only the
       # ones tests/smoke/linux_macos_only.tsv names or whose file Linux cannot import (`tests` runs the rest, on this
       # push too). A run by hand and the night's (smoke-macos.yml) run all of them.
-      SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
+      SMOKE_SCOPE: >-
+        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        && '--macos-smoke-only' || '' }}
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
@@ -688,7 +702,9 @@ jobs:
       # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       TZ: UTC
-      SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
+      SMOKE_SCOPE: >-
+        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        && '--macos-smoke-only' || '' }}
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder

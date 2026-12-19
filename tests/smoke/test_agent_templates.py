@@ -538,6 +538,7 @@ async def test_an_imported_profile_opens_the_new_bot_form_as_a_draft_with_only_t
                 await browser.close()
 
 
+@pytest.mark.browser
 async def test_each_template_becomes_an_agent_in_one_click_and_its_file_makes_the_same_agent_in_another_home(
     login_env: dict[str, str], tmp_path: Path
 ) -> None:

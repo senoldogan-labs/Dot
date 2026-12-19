@@ -1242,7 +1242,8 @@ programs Dot starts, Claude Code and OpenCode, are read with their versions for 
 where each is on the owner's PATH (or that it is not), the version its `--version` says, and how Dot fares on it, by
 the versions Claude Code was measured on (item 1673: `supported`, `graceful`, `broken`, `unknown`) and `unknown` for
 OpenCode, of which Dot keeps no such list (`GET /api/diagnostics/programs`: `programs` with `name`, `command`, `path`,
-`version`, `support`, `why`). **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
+`version`, `support`, `why`, and `updates` with `[updates]`'s `schedule_time` and `auto_install`, `checked_at`,
+`newer_programs`, `pinned_total`, `pinned_newer`, `restart_pending` and `state_problem`, item 3394). **Speed** (`#/settings/speed`, item 2003) is the table `dotx perf` prints, for the last
 24 hours or 7 days, read from what the runs recorded: per stage, each row's count (n), its 50th, 95th and 99th
 percentiles, its longest and how many took over 3 s. The stages: a run's start to its first model call; each read of that
 start (`start_reads`: the model's profile, the agent, the agents, the accounts, the skills, the notes, the last call of
@@ -1738,6 +1739,7 @@ The REST API (all under `/api`; bodies and replies are JSON, event streams are s
 | `GET /rules/usage?days=` (1–90)                                                  | how each enabled rule was used on the steps of the last days, with today's rules: the steps it fits and decides, those in yolo runs or settled before any rule, the earlier rules that decide first; writes nothing (item 473; 422 without days or past 90) |
 | `POST /rules/preview` (`{"behavior", "tool_glob", "match_regex", "days": 1–90}`) | what the rule would have done on the steps of the last days, before it is added; writes nothing (item 469; 422 for a pattern that is not one) |
 | `GET /memories` (`order`: `changed`, `used`, `most_used` or `least_used`), `GET /memories/search`, `POST /memories`, `GET\|PATCH\|DELETE /memories/{id}` | notes; a page of them says since when each that rests does (`rested`); `DELETE` moves a note to the trash (item 584) |
+| `GET\|PUT /memories/embeddings` (`{"embed_enabled": true\|false}`) | `[memory] embed_enabled` as `config.toml` holds it, whether this running daemon embeds notes now (`active`), and whether a restart is needed (`restart_needed`) (item 3398); stored notes and vectors stay untouched, and a paired phone's key reads and switches it |
 | `PUT /memories/{id}/pin` (`{"pinned": true}`), `POST /memories/{id}/unmerge` | pin a note, so that it never rests (a resting one wakes), or take the pin off; take back the merge that made a note: its sources wake apart and it goes to the trash (422 for a note no merge made) (item 584) |
 | `GET /memories/proposals`, `POST /memories/proposals/forget` and `/keep` (`{"ids": […]}`) | the notes that rested for `[memory] forget_after_days`, the longest first; forget or keep the notes of the ids the page showed, the ones not proposed any more left as they are and named in `skipped` (item 584) |
 | `GET /memories/trash`, `POST /memories/trash/{id}/restore`, `DELETE /memories/trash/{id}` | the notes you forgot, the newest 200 first (`total` says how many there are), each with when it is deleted for good; bring one back awake; delete one for good (404 for one that is not in the trash) (item 584) |

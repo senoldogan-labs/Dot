@@ -18,9 +18,9 @@ assistant and not a coding tool. It is one setting of the daemon, `[assistant] d
 
 - the settings list no Problems, Diagnostics or Speed (`DEVELOPER_TABS` in `settingstabs.js`; an address of one
   still opens it), and the System page keeps the emergency stop, the permissions and going on after a restart but not
-  the tiles, the health checks or the daemon's facts; on Dot Next, Settings has no Health and version, and Maintenance
-  keeps the updates, Dot app, Snapshots and the licences but not the versions, Diagnostics, Speed or this phone's
-  performance (the app has no Problems page since item 3001);
+  the tiles, the health checks or the daemon's facts; on Dot Next, Settings has no Health and version or Problems, and
+  Maintenance keeps the updates, Dot app, Snapshots and the licences but not the versions, Diagnostics, Speed or this
+  phone's performance;
 - the run's panel has no Lineage, Automations, Facts and cost (the task ID, the chat size, the model, who handed the
   task over, the cost) or Mac at a glance (`DEVELOPER_SECTIONS` in `views/run.js`), and the top bar no helpers button;
   Dot Next's This chat has no Model for this chat (the model, its service and the chat space used), no Helpers, no Cost,

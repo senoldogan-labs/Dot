@@ -255,7 +255,7 @@
                 {"run":\(secondRun),"title":"Dentist and the website","active":\(runB == "running"),"held":false,"choices":null}
                 """
                 : "null"
-            return """
+            let json = """
                 {"revision":7,
                  "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
                  "summary":null,
@@ -276,6 +276,17 @@
                  "schedules":\(schedules),
                  "tasks":\(tasks)}
                 """
+            guard self == .failed else { return json }
+            let failed = #""status":"failed""#
+            switch UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") {
+            case "failed":
+                return json.replacingOccurrences(of: failed, with: failed + #","failure_reason":"The service could not finish this task.""#)
+            case "unverified":
+                return json.replacingOccurrences(
+                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Dot could not confirm the reservation.""#)
+            default:
+                return json
+            }
         }
 
         private func eventsJSON(now: Double) -> String {

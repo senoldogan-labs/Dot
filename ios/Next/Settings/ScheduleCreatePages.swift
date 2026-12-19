@@ -158,20 +158,23 @@ struct ScheduleWhen: View {
 
 /// Settings › Scheduled tasks › +: a new schedule, as the Mac's form makes one, within what a phone is for: its name and
 /// what Dot does, when (every day, weekdays, one weekday, every hour, once, or a cron form), the agent it runs as, task
-/// or research, the model and its reasoning, the approvals and goal mode. Each choice left on Default takes the Mac's
-/// configured one (or the agent's) when it fires; the time zone, history, chat and notification choices stay on the
-/// Mac's form.
+/// or research, the model and its reasoning, the approvals and goal mode, and the four run choices each firing takes
+/// (item 3436, as the web form offers them for a once too). Each choice left on Default takes the Mac's configured one
+/// (or the agent's) when it fires and is left out of the body; the time zone choice stays on the Mac's form.
 struct ScheduleCreateSheet: View {
     /// The agent a bot's Routines makes it for; `nil`: Dot.
     let agentId: String?
     let save: (ScheduleCreate) async -> SettingsFailure?
     @Environment(\.dismiss) private var dismiss: DismissAction
+    @Environment(AppModel.self) private var model: AppModel
     @State private var name: String = ""
     @State private var goal: String = ""
     @State private var rhythmDraft = ScheduleRhythmDraft()
     @State private var runner: ScheduleRunner
     @State private var approvals: String?
     @State private var goalMode: Bool = false
+    @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    @State private var scheduleDefaults: ScheduleRunChoices?
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
@@ -205,6 +208,7 @@ struct ScheduleCreateSheet: View {
                         systemImage: nil, title: String(localized: "Goal mode", comment: "Schedule edit: keep working until the goal is met"),
                         description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
                 }
+                ScheduleRunChoicesSection(choices: $runChoices, defaults: scheduleDefaults, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -222,6 +226,10 @@ struct ScheduleCreateSheet: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(dirty || saving)
+        .task {
+            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
+            scheduleDefaults = status?.scheduleDefaults
+        }
     }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -234,12 +242,13 @@ struct ScheduleCreateSheet: View {
     /// Any choice moved from where the sheet opened: a swipe or Cancel then asks before throwing it away.
     private var dirty: Bool {
         !name.isEmpty || !goal.isEmpty || rhythmDraft.selection != .daily(hour: 9, minute: 0) || runner != ScheduleRunner(agentId: agentId) || approvals != nil || goalMode
+            || runChoices != ScheduleRunChoices()
     }
 
     private func commit() async {
         let body: ScheduleCreate = ScheduleCreate(
             name: trimmedName, goal: trimmedGoal, rhythm: rhythmDraft.selection, zone: .current, mode: runner.mode, model: runner.modelRef, effort: runner.effort,
-            approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId)
+            approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId, runChoices: runChoices)
         saving = true
         problem = await save(body)
         saving = false

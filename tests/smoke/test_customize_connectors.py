@@ -313,10 +313,9 @@ async def test_connectors_shows_where_each_service_stands_and_takes_its_step(
                 slack: Locator = _tile(page, "slack")
                 await expect(slack.locator(".badge")).to_have_text("Not signed in")
                 await expect(slack.get_by_role("button")).to_have_count(0)
-                # A service Dot cannot reach is not listed (item 542); Vercel, untried until item 535, signs in now, and
-                # Canva since item 2461.
+                # A service Dot cannot reach or no longer lists is absent (items 542 and 3417); Vercel signs in.
                 await expect(_tile(page, "asana")).to_have_count(0)
-                await expect(_tile(page, "canva").locator(".chip")).to_have_text("Sign in")
+                await expect(_tile(page, "canva")).to_have_count(0)
                 await expect(_tile(page, "vercel").locator(".chip")).to_have_text("Sign in")
                 await expect(_tile(page, "linear").locator(".chip")).to_have_text("Sign in")
                 await expect(_tile(page, "linear").get_by_role("button", name="Connect Linear")).to_be_visible()
@@ -336,9 +335,9 @@ async def test_connectors_shows_where_each_service_stands_and_takes_its_step(
                 await expect(page.locator(".plugin-section-title")).to_have_text(["Communication"])
                 await expect(page.locator(".settings-pane")).not_to_contain_text("null")
                 # The search finds the skills too, as the phone's does (item 2473), without linking to the retired page.
-                await search.fill("site-report")
+                await search.fill("captcha")
                 found: Locator = page.locator(".plugin-section[data-section='skills'] .plugin-name")
-                await expect(found).to_have_text(["site-report"])
+                await expect(found).to_have_text(["captcha"])
                 await expect(found).not_to_have_attribute("href", re.compile(r".+"))
                 await search.fill("")
                 await page.get_by_role("button", name=re.compile(r"^Connected \d+$")).click()
@@ -581,35 +580,6 @@ async def test_your_own_mcp_server_is_added_from_a_dialog(address: str, mac_at_r
                 await expect(name).to_have_value("My-Server")
                 await expect(dialog.get_by_label("Address or command")).to_have_value("https://example.com/mcp")
                 await asks_before_dropping(page, dialog, name, "my-server")
-                await page.close()
-        finally:
-            await browser.close()
-
-
-async def test_search_console_add_dialog_shows_local_adc_setup_on_wide_and_narrow_screens(
-    address: str, mac_at_rest: None
-) -> None:
-    port: int = int(address.rpartition(":")[2])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for width, height in ((1440, 900), (390, 844)):
-                page: Page = await browser.new_page(viewport={"width": width, "height": height})
-                await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"{address}/#/customize/connectors")
-                await page.locator("[data-chip='all']").click()
-                tile = _tile(page, "google-search-console")
-                await expect(tile.locator("[data-experimental]")).to_have_text("Experimental")
-                button = tile.get_by_role("button", name="Connect Google Search Console")
-                dialog = await open_form(page, button, "Add Google Search Console")
-                await expect(dialog).to_contain_text("webmasters.readonly")
-                await expect(dialog.get_by_label("Google Search Console: Local ADC file path")).to_have_attribute(
-                    "type", "password"
-                )
-                await expect(dialog.get_by_label("Redirect address")).to_have_count(0)
-                await keeps_inside_the_window(page)
-                await foot_is_in_view(page, dialog)
                 await page.close()
         finally:
             await browser.close()

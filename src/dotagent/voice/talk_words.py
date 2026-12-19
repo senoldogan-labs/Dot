@@ -67,7 +67,6 @@ _PREFIXES: tuple[tuple[str, StepKind], ...] = (
     ("calendar_", "calendar"),
     ("mail_", "mail"),
     ("browser_", "browser"),
-    ("safari_", "browser"),
     ("desktop_", "desktop"),
     ("terminal_", "command"),
     ("phone_", "phone"),

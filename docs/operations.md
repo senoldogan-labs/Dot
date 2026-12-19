@@ -371,7 +371,7 @@ change that merges or removes tools lowers the ceiling in the same pull request;
 merges another first.
 
 The twelve largest tool schemas (`show_cards`, `browser_act`, `desktop_act`, `schedule_create`, `memory`, `web_fetch`,
-`delegate`, `update_plan`, `finish`, `safari_act`, `shell` and `show_page`) have a ceiling of their own in the same file,
+`delegate`, `update_plan`, `finish`, `ask_secret`, `shell` and `show_page`) have a ceiling of their own in the same file,
 in the tokens the model is sent (`tool_wire_tokens`: each tool's name, description and parameters as compact JSON at 3.2
 characters a token, 8,100 in all, down from 11,546; item 3007). Their words are what a model reads before its first
 step, so a shorter description is behaviour: `dotx eval tools` plays it before it merges, and a revert of one tool's
@@ -603,10 +603,10 @@ eval ab`. `eval ab` plays each case with arm B, A and A again, judges B against 
 and prints the noise band and the verdict like `eval ablate`, with each arm's passes and fresh input tokens; it asks for at
 least 40 cases. The commands to baseline a model are in the pull request that added them.
 
-**The gates for the rules a tool's description teaches** (item 3030). Four rules reach the model only in the description of a
+**The gates for the rules a tool's description teaches** (item 3030). Three rules reach the model only in the description of a
 tool, and a change that shortens descriptions can drop one while every check stays green: a click that already moved the
-page is never sent twice and a step the browser refuses is not retried (`browser_act`), pointer and key steps wait while
-the owner is using the Mac (`desktop_act`), and Safari's AutoFill and passwords go through the desktop tools (`safari_act`).
+page is never sent twice and a step the browser refuses is not retried (`browser_act`), and pointer and key steps wait
+while the owner is using the Mac (`desktop_act`).
 `GATE_RULE_CASES` in `evals/tool_cases.py` holds one case of tool use for each (played by `dotx eval tools --set gate`, one
 call each, a model on the Mac's side). A case brings its `reference` (a call that passes), its `foil` (the call the rule
 forbids) and `taught_by`, the sentences a description of the tool must hold. `dotx eval check` requires that the reference
