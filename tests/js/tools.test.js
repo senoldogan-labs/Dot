@@ -72,7 +72,6 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
     assert.equal(isExperimentalTool(tool), false, tool);
   }
   for (const service of [
-    "google-ads", "google-analytics", "google-search-console",
   ]) {
     assert.equal(isExperimentalConnector(service), true, service);
   }

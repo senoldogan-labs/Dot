@@ -154,8 +154,7 @@ def service_of(config: McpServerConfig) -> str | None:
     """The service of the catalogue ``config`` is a server of: the one at its URL, or the one started by its command
     and first arguments (the package), so that a server added by hand wears the service's mark too (item 408). The
     version written after a package is not compared (item 695): the catalogue pins one, and a server added before it did
-    (with ``@latest`` or none) is the service's still. A server saved on another install's Python is matched as this
-    install starts it (:func:`on_this_install`)."""
+    (with ``@latest`` or none) is the service's still."""
     config = on_this_install(config)
     for service in MCP_SERVICES:
         if service.url is not None and service.url == config.url:
