@@ -175,6 +175,7 @@ struct RootView: View {
         .background { ChatWarmUp(wanted: ChatWarmUp.wanted(launch, .standard)) }
         .tint(Tone.text)
         .appearancePreferences()
+        .modifier(ShakeToReport())
         .sheet(item: Binding(get: { model.phoneQuestion }, set: { model.phoneQuestion = $0 })) { asked in
             PhoneTakeSheet(asked: asked, answered: { model.phoneQuestion = nil })
         }
@@ -230,7 +231,7 @@ struct RootView: View {
                     shows
                         ? ChatSwitch(
                             open: ChatFixture.thread, scope: .groupChats(team: ChatFixture.groupTeam.record.id),
-                            chats: botChatRows(model.list.rows, open: ChatFixture.thread), select: { _ in })
+                            chats: botChatRows(model.list.rows, open: ChatFixture.thread, group: true, muted: false), select: { _ in })
                         : nil)
         }
 

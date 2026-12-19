@@ -112,7 +112,7 @@ private func titled(_ name: String) -> String {
 /// Whether a tool belongs to a feature still unproven in docs/maturity.md, as in the web's experimental.js.
 func isExperimentalTool(_ tool: String) -> Bool {
     switch tool {
-    case "add_proof", "browser_extension_load", "mcp_resource", "search_flights", "show_cards":
+    case "add_proof", "browser_extension_load", "search_flights", "show_cards":
         true
     default:
         ["objective_", "safari_", "theme_"].contains { tool.hasPrefix($0) }

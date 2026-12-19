@@ -24,7 +24,7 @@ dollar estimates, and the iPhone's calendar read through Dot Next.
 **Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
 every row below that says unproven: proof checks, custom providers, the seven added connectors
-(Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid), `mcp_resource`,
+(Google Ads, Analytics 4 and Search Console, Canva, Higgsfield, Datadog, Plaid),
 Safari read and act, the Cua background driver,
 webhook routines, command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
@@ -87,7 +87,6 @@ content of a run is copied here, only counts and dates.
 | Higgsfield connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Datadog connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Plaid Dashboard connector (item 2461) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
-| MCP resource reads (`mcp_resource`, item 2029) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Safari read and act (item 1959) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Cua background driver (items 2007 and 2489) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Command schedules (item 2323) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
