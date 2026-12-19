@@ -9,6 +9,10 @@ reaches the network.
   after it puts the message in the box of the chat, and nothing is sent that the owner did not send.
 """
 
+import asyncio
+import json
+import re
+
 import httpx
 import pytest
 import pytest_asyncio
@@ -222,3 +226,73 @@ async def test_the_daemon_keeps_what_a_rewind_answered_and_a_chat_not_rewound_ha
                 assert (await client.get(f"/runs/{first.id}/rewind")).status_code == 404
                 events: httpx.Response = await client.get(f"/runs/{second.id}/events", params={"limit": 100})
                 assert "rewind_receipt" not in {event["kind"] for event in events.json()}
+
+
+async def test_the_opening_curtain_lifts_when_another_page_opens_under_it(login_env: dict[str, str]) -> None:
+    """The curtain Dot opens with (item 328) belongs to the opening page (item 3452): opening on the later run
+    with its read held, then going to the earlier run, leaves one dock box, not the curtain's beside the page's.
+    The same chat going on at its newest run is the same page, so the curtain stays over it until it shows."""
+    turns: list[ScriptedTurn] = [_said("Kızılırmak, Fırat and Dicle."), _said("The Fırat, at first.")]
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, turns) as (runtime, manager, address), async_playwright() as playwright:
+            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
+            try:
+                first, second = await _two_turns(manager, runtime)
+
+                def look(run: RunRecord) -> str:
+                    kept: str = json.dumps(
+                        {
+                            "runId": run.id,
+                            "name": "Dot",
+                            "title": "Chat",
+                            "sub": "",
+                            "placeholder": "Message",
+                            "mascot": False,
+                        }
+                    )
+                    return f"localStorage.setItem('dot.chatLook', {json.dumps(kept)})"
+
+                # Another page under the curtain: it lifts at once.
+                context, page = await _page(browser, address)
+                release: asyncio.Event = asyncio.Event()
+
+                async def hold_second(route: Route) -> None:
+                    await release.wait()
+                    await route.continue_()
+
+                await page.evaluate(look(second))
+                # The curtain's own three seconds stand still, so only opening another page can lift it here.
+                await page.add_init_script(
+                    "const realSetTimeout = window.setTimeout;"
+                    "window.setTimeout = (cb, ms, ...args) => realSetTimeout(cb, ms === 3000 ? 30000 : ms, ...args);"
+                    "document.addEventListener('dot:page-ready', (event) => event.stopPropagation(), true);"
+                )
+                await page.route(re.compile(rf"/api/runs/{second.id}$"), hold_second)
+                await page.goto(f"{address}/?open=curtain#/runs/{second.id}")
+                await expect(page.locator(".waiting .dock textarea")).to_have_count(1)
+                await page.evaluate(f"location.hash = '#/runs/{first.id}'")
+                await expect(page.locator("article.answer").last).to_contain_text("Kızılırmak", timeout=15000)
+                await expect(page.locator(".dock textarea")).to_have_count(1, timeout=1000)
+                release.set()
+                await context.close()
+
+                # The same chat going on at its newest run: the curtain stays. The page-ready frame is held, so
+                # the curtain is still up when the chat goes on; the newest run's read is held too.
+                context, page = await _page(browser, address)
+                release = asyncio.Event()
+                await page.evaluate(look(first))
+                await page.add_init_script(
+                    "document.addEventListener('dot:page-ready', (event) => event.stopPropagation(), true);"
+                )
+                await page.add_init_script(f"sessionStorage.setItem('dot.chatShown.{first.thread_id}', '{first.id}')")
+                await page.route(re.compile(rf"/api/runs/{second.id}$"), hold_second)
+                await page.goto(f"{address}/?open=curtain-again#/runs/{first.id}")
+                await page.wait_for_function("hash => location.hash === hash", arg=f"#/runs/{second.id}", timeout=15000)
+                await expect(page.locator(".waiting")).to_have_count(1)
+                release.set()
+                await expect(page.locator("article.answer").last).to_contain_text("The Fırat, at first.")
+                await expect(page.locator(".waiting")).to_have_count(0)
+                await expect(page.locator(".dock textarea")).to_have_count(1)
+                await context.close()
+            finally:
+                await browser.close()

@@ -138,8 +138,11 @@ const CURTAIN_MAX_MS = 3000;
 
 const root = document.getElementById("app");
 let session = null;
-// The curtain over the page while Dot opens (waiting.js), lifted once the page shows what it was opened for.
+// The curtain over the page while Dot opens (waiting.js), lifted once the page shows what it was opened for. It
+// belongs to the opening page alone: once a later page is shown under it, it is lifted at once, so the opening
+// chat's bar and composer never stand over another page (item 3452).
 let curtain = null;
+let curtainPath = null;
 // The direct page link, if there was one before the catalogue or a sign-in loaded.
 let directOpeningPath = null;
 
@@ -445,7 +448,8 @@ function renderFailed(error) {
  * this browser showed before. */
 function renderWaiting() {
   liftCurtain();
-  const found = findRoute(currentPath());
+  curtainPath = currentPath();
+  const found = findRoute(curtainPath);
   curtain = openingCurtain(found !== null && found.route.layout === "run" ? found.params[0] : null);
   root.replaceChildren(curtain.element);
 }
@@ -455,6 +459,7 @@ function liftCurtain() {
     curtain.lift();
     curtain = null;
   }
+  curtainPath = null;
 }
 
 /** Lift the curtain once the page of `layout` shows what it was opened for: a chat's page says so (PAGE_READY_EVENT),
@@ -653,7 +658,9 @@ function beginSession() {
    * empty the chat, lift it to its top and drop it back to its foot. */
   function goOn() {
     leavePage();
-    return openPage();
+    // The same chat at another of its runs is the same page (above), so a curtain still over it stays until that
+    // page says it shows its chat, as it would have at the run it opened on (item 3452).
+    return openPage(true);
   }
 
   function leavePage() {
@@ -665,10 +672,21 @@ function beginSession() {
     forgetSentPictures();
   }
 
-  async function openPage() {
+  async function openPage(sameChat = false) {
     const path = currentPath();
+    if (curtain !== null && sameChat) {
+      curtainPath = path;
+    } else if (curtain !== null && path !== curtainPath) {
+      // A page after the opening one: the curtain was made for the opening page, and what it shows (that chat's
+      // bar and composer) is not this page's, so it goes now rather than when its timer ends (item 3452).
+      liftCurtain();
+    }
     const moved = movedTo(path);
     if (moved !== undefined) {
+      // The address it leads to is the curtain's page, not another one (item 3452).
+      if (curtain !== null) {
+        curtainPath = moved;
+      }
       location.replace(`${location.pathname}${location.search}#${moved}${currentQuery()}`);
       return;
     }
