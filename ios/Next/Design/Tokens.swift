@@ -16,7 +16,8 @@ extension PaletteVariant {
 
 /// The theme a trait collection draws with (item 2282): one trait, set on each window scene's `traitOverrides` from the
 /// owner's choice, so that every `Tone` colour resolves again when it changes, as it does for the appearance, with no
-/// view of its own reading it. Bridged to SwiftUI's environment as `appTheme`.
+/// view of its own reading it. Bridged to SwiftUI's environment as `appTheme`. The app uses the phone's family
+/// until a saved choice is applied; the share extension explicitly sets its own Graphite override.
 struct ThemeTrait: UITraitDefinition {
     static let defaultValue: AppTheme = .standard
     static let affectsColorAppearance: Bool = true

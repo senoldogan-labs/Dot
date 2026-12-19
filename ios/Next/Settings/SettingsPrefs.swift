@@ -43,9 +43,10 @@ enum PrefKey {
 }
 
 extension AppTheme {
-    /// The theme's name, as the web's Settings › Appearance names it (Nord and Solarized stay in English there too).
+    /// The theme's name in Settings › Appearance (Nord and Solarized stay in English there too).
     var title: String {
         switch self {
+        case .obsidian: String(localized: "Obsidian", comment: "Appearance › Theme: a warm pearl action on Obsidian Dark, or Porcelain Light")
         case .neutral: String(localized: "Neutral", comment: "Appearance › Theme: Dot's own neutral grey theme")
         case .paper: String(localized: "Paper", comment: "Appearance › Theme: warm paper with a terracotta accent")
         case .clean: String(localized: "Clean", comment: "Appearance › Theme: near-white grey with a blue accent")
@@ -59,7 +60,7 @@ extension AppTheme {
         case .solarized: "Solarized"
         case .sepia: String(localized: "Sepia", comment: "Appearance › Theme: old paper and coffee")
         case .forest: String(localized: "Forest", comment: "Appearance › Theme: moss and pine")
-        case .graphite: String(localized: "Graphite", comment: "Appearance › Theme: neutral greys with a white action, the default")
+        case .graphite: String(localized: "Graphite", comment: "Appearance › Theme: neutral greys with a white action")
         case .highContrast: String(localized: "High contrast", comment: "Appearance › Theme: pure black and white, bold accents")
         }
     }

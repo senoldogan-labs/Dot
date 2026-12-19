@@ -56,9 +56,8 @@ enum PaletteVariant: String, CaseIterable, Sendable {
     case darkIncreased
 }
 
-/// The themes of the web's Settings › Appearance (item 2282), with its ids and in its order. Graphite, the phone's own
-/// family from before the themes, is the default and keeps its hand-made palettes; every other theme's palettes are
-/// made from the web's colours by `ios/Next/scripts/theme_palettes.mjs` (`ThemePalettes.swift`).
+/// Appearance families: the shared theme ids keep their order and their colours. Obsidian is the phone's default;
+/// its light variant is Porcelain. The colour scheme is a separate preference and still follows the system by default.
 enum AppTheme: String, CaseIterable, Sendable {
     case neutral
     case paper
@@ -75,27 +74,28 @@ enum AppTheme: String, CaseIterable, Sendable {
     case forest
     case graphite
     case highContrast = "contrast"
+    case obsidian
 
-    static let standard: AppTheme = .graphite
+    static let standard: AppTheme = .obsidian
 
-    /// Whether a chat is drawn in the chat look (item 2997): the default theme's, and the web's Neutral, which the web draws it
+    /// Whether a chat is drawn in the chat look (item 2997): Graphite's, and the web's Neutral, which the web draws it
     /// in; the other themes keep their own ground and bubbles in a chat.
     var hasChatLook: Bool { self == .graphite || self == .neutral }
 
-    /// The theme kept under `raw`, Graphite when none is or the one kept is gone.
+    /// A saved id wins, including Graphite. An absent or unknown id draws the phone's default.
     static func chosen(_ raw: String) -> AppTheme { AppTheme(rawValue: raw) ?? standard }
 }
 
-/// The colour tokens of DotNext (plan §3, §13 S3, owner's decisions §15): one graphite family started from the old
-/// app's `DotPalette` (the web's Graphite theme), light and dark, each with an Increase Contrast step; the other themes
-/// fill the same roles (item 2282, `Palette.of(_:_:)`).
+/// Dot Next’s stable colour roles, shared by every family (item 3338). Each family provides light and dark
+/// palettes, each with its own Increase Contrast step. Pick a family and variant with `Palette.of(_:_:)`.
 ///
 /// - Surfaces: `ground` (pages), `card` (a standalone card AND a grouped section: one step for both, review S3),
 ///   `nested` (a fill inside a card and the pressed row: the owner's bubble, a code block, a chip), `sheet` (a
 ///   sheet's own ground), `glassFallback` (the opaque fill floating chrome uses under Reduce Transparency).
 ///   No surface has a stroke.
 /// - Ink: `text`, `secondary`, `tertiary` (every one ≥ 4.5:1 on every surface), `glyph` (chevrons and decorative
-///   symbols, ≥ 3:1). The primary action is the ink itself (`action` with `onAction` on it): there is no accent hue.
+///   symbols, ≥ 3:1). `action` is the primary control with `onAction` as its label: warm pearl on Obsidian Dark
+///   (#E7D5C0 on #050608) and a darker warm action on Porcelain Light (#6D4C36 on #F6F6F8).
 /// - Colour means three things only: `warn` (amber) = waits on you, `failure` (red) = failed, `live` (blue) = a helper
 ///   at work, on its row only (item 1957, the owner's reference of another coding agent's subagents); the run's own
 ///   work stays in the ink.
@@ -118,7 +118,7 @@ struct Palette: Equatable, Sendable {
     /// The opacity of `text` for a hairline in a dense list (≤ 6 %, plan §3); the only line the app draws.
     let separatorOpacity: Double
 
-    /// Graphite's palette of `variant` (the default theme's).
+    /// The original Graphite palette of `variant`.
     static func of(_ variant: PaletteVariant) -> Palette {
         switch variant {
         case .light: light

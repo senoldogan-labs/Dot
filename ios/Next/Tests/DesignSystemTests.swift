@@ -15,14 +15,14 @@ final class PaletteContrastTests: XCTestCase {
             failures, [],
             failures.map { "\($0.theme) \($0.variant) \($0.ink) on \($0.surface): \(String(format: "%.2f", $0.ratio)) < \($0.minimum)" }
                 .joined(separator: "\n"))
-        // The audit measures every theme: fifteen themes, four palettes, the same pairs in each.
+        // The audit measures every theme: four palettes, the same pairs in each.
         let perPalette: Int = ContrastAudit.pairs(of: .graphite, .dark).count
         for theme in AppTheme.allCases {
             for variant in PaletteVariant.allCases {
                 XCTAssertEqual(ContrastAudit.pairs(of: theme, variant).count, perPalette, "\(theme) \(variant)")
             }
         }
-        XCTAssertEqual(AppTheme.allCases.count, 15)
+        XCTAssertEqual(AppTheme.allCases.count, 16)
     }
 
     func testTheAuditCoversEveryTextInkAndSurface() {
@@ -104,10 +104,21 @@ final class PaletteContrastTests: XCTestCase {
         }
     }
 
-    /// Graphite, the default, keeps the phone's own colours from before the themes.
+    func testDefaultFamilyUsesPorcelainAndObsidianWithoutOverridingSavedThemes() {
+        XCTAssertEqual(AppTheme.standard, .obsidian)
+        XCTAssertEqual(AppTheme.chosen("gone"), .obsidian)
+        for theme in AppTheme.allCases {
+            XCTAssertEqual(AppTheme.chosen(theme.rawValue), theme)
+        }
+        XCTAssertEqual(Palette.of(.obsidian, .dark).ground, RGB(hex: 0x050608))
+        XCTAssertEqual(Palette.of(.obsidian, .dark).action, RGB(hex: 0xE7D5C0))
+        XCTAssertEqual(Palette.of(.obsidian, .light).ground, RGB(hex: 0xF6F6F8))
+        XCTAssertEqual(Palette.of(.obsidian, .light).action, RGB(hex: 0x6D4C36))
+    }
+
+    /// The stored Graphite choice keeps the phone's original colours.
     func testGraphiteIsThePhonesOwnFamily() {
-        XCTAssertEqual(AppTheme.standard, .graphite)
-        XCTAssertEqual(AppTheme.chosen("gone"), .graphite)
+        XCTAssertEqual(AppTheme.chosen("graphite"), .graphite)
         for variant in PaletteVariant.allCases {
             XCTAssertEqual(Palette.of(.graphite, variant), Palette.of(variant))
         }
@@ -155,9 +166,9 @@ final class PaletteContrastTests: XCTestCase {
                 XCTAssertEqual(Double(blue), expected.blue, accuracy: 0.002, "\(theme) \(variant)")
             }
         }
-        // With no theme in the traits, Graphite's.
+        // With no theme override, the phone uses Porcelain in light appearance.
         let plain: UITraitCollection = UITraitCollection(userInterfaceStyle: .light)
-        XCTAssertEqual(UIColor.dynamic(\.ground).resolvedColor(with: plain), UIColor(rgb: Palette.light.ground))
+        XCTAssertEqual(UIColor.dynamic(\.ground).resolvedColor(with: plain), UIColor(rgb: Palette.of(.obsidian, .light).ground))
     }
 
     func testContrastMatchesKnownWCAGValues() {

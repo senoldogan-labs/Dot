@@ -13,6 +13,8 @@ import os
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Sharing has its own look and does not read the app's Appearance preference.
+        traitOverrides.appTheme = .graphite
         let model: ShareModel = ShareModel(
             items: (extensionContext?.inputItems as? [NSExtensionItem]) ?? [],
             onDone: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) },
