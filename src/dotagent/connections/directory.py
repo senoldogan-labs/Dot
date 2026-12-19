@@ -243,15 +243,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         ways=(_mcp("plaid"),),
     ),
     PluginListing(
-        id="railway",
-        name="Railway",
-        section="code",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("railway"),),
-    ),
-    PluginListing(
         id="supabase",
         name="Supabase",
         section="code",
@@ -1110,15 +1101,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         ways=(_mcp("semrush"),),
     ),
     PluginListing(
-        id="ahrefs",
-        name="Ahrefs",
-        section="research",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("ahrefs"),),
-    ),
-    PluginListing(
         id="parallel",
         name="Parallel",
         section="research",
@@ -1345,15 +1327,6 @@ PLUGINS: tuple[PluginListing, ...] = (
         logo=None,
         glyph=None,
         ways=(_mcp("fireflies"),),
-    ),
-    PluginListing(
-        id="otter",
-        name="Otter.ai",
-        section="productivity",
-        does=None,
-        logo=None,
-        glyph=None,
-        ways=(_mcp("otter"),),
     ),
     PluginListing(
         id="tldv",
