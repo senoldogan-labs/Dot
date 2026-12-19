@@ -87,7 +87,7 @@ class _Session:
     id: str = "t1"
     command: str = "zsh"
     awaiting_secret: bool = False
-    sandboxed: bool = True
+    confinement: tuple[str, ...] = ("sandbox-exec", "-p", "full")
     cwd_known: bool = False
     cwd: Path = Path.home()
 
@@ -102,7 +102,9 @@ async def test_a_terminal_line_typed_over_several_calls_is_refused_when_it_is_su
     runtime: Any = SimpleNamespace(
         **vars(ctx.runtime),
         terminals=SimpleNamespace(get=lambda thread_id, session_id: session),
-        sandbox=SimpleNamespace(for_run=lambda approvals, unattended: SimpleNamespace(commands=None)),
+        sandbox=SimpleNamespace(
+            for_run=lambda approvals, unattended, *, free: SimpleNamespace(commands=("sandbox-exec", "-p", "full"))
+        ),
     )
     with pytest.raises(PolicyDenied):
         await _tool("terminal_send").prepare(

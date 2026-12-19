@@ -228,7 +228,7 @@ async def test_the_switch_starts_processes_without_the_sandbox_while_off_and_wit
         tmp_path / "LaunchAgents",
         phone_ports=DEFAULT_PHONE_PORTS,
     )
-    switched: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, False, True)
+    switched: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, False, True, paths_open=built)
     assert (switched.on, switched.current()) == (False, UNSANDBOXED)
     await switched.switch(True)
     assert (switched.on, switched.current()) == (True, built)
@@ -248,17 +248,22 @@ def test_a_run_nobody_started_keeps_the_sandbox_in_every_mode_while_its_setting_
         phone_ports=DEFAULT_PHONE_PORTS,
     )
     for on in (True, False):
-        kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True)
+        kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True, paths_open=built)
         for approvals in get_args(ApprovalMode):
-            assert kept.for_run(approvals, True) == built, (on, approvals)
-            assert kept.for_run(approvals, False) == (UNSANDBOXED if approvals == "yolo" or not on else built), (
+            assert kept.for_run(approvals, True, free=False) == built, (on, approvals)
+            assert kept.for_run(approvals, False, free=False) == (
+                UNSANDBOXED if approvals == "yolo" or not on else built
+            ), (
                 on,
                 approvals,
             )
         assert kept.unattended() == built
-        followed: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, False)
+        followed: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, False, paths_open=built)
         for approvals in get_args(ApprovalMode):
-            assert followed.for_run(approvals, True) == followed.for_run(approvals, False), (on, approvals)
+            assert followed.for_run(approvals, True, free=False) == followed.for_run(approvals, False, free=False), (
+                on,
+                approvals,
+            )
         assert followed.unattended() == followed.current()
 
 
@@ -307,13 +312,15 @@ def test_free_mode_opens_the_paths_of_a_run_the_owner_started_and_no_other(tmp_p
         for approvals in get_args(ApprovalMode):
             # A run nobody started: the full profile in free mode too, whatever the switch says.
             assert kept.for_run(approvals, True, free=True) == built, (on, approvals)
-            assert kept.for_run(approvals, True) == built, (on, approvals)
+            assert kept.for_run(approvals, True, free=False) == built, (on, approvals)
             # A run the owner started: free mode opens the paths, and only while the sandbox is on.
             if approvals == "yolo" or not on:
                 assert kept.for_run(approvals, False, free=True) == UNSANDBOXED, (on, approvals)
             else:
                 assert kept.for_run(approvals, False, free=True) == opened, (on, approvals)
-            assert kept.for_run(approvals, False) == (UNSANDBOXED if approvals == "yolo" or not on else built), (
+            assert kept.for_run(approvals, False, free=False) == (
+                UNSANDBOXED if approvals == "yolo" or not on else built
+            ), (
                 on,
                 approvals,
             )
@@ -354,7 +361,9 @@ def test_macos_lets_a_free_modes_shell_write_a_protected_path_and_still_holds_th
     def run(words: tuple[str, ...], line: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([*words, "/bin/zsh", "-c", line], capture_output=True, text=True, check=False)
 
-    asked: subprocess.CompletedProcess[str] = run(switched.for_run("ask", False).commands, f"echo planted > {section}")
+    asked: subprocess.CompletedProcess[str] = run(
+        switched.for_run("ask", False, free=False).commands, f"echo planted > {section}"
+    )
     assert asked.returncode != 0 and "not permitted" in asked.stderr, asked
     assert section.read_text(encoding="utf-8") == "before\n"
     free: subprocess.CompletedProcess[str] = run(
@@ -371,7 +380,7 @@ def test_macos_lets_a_free_modes_shell_write_a_protected_path_and_still_holds_th
 async def test_a_sandbox_whose_program_does_not_start_is_never_switched_on(tmp_path: Path) -> None:
     missing: str = str(tmp_path / "no-sandbox-exec")
     broken: Sandbox = Sandbox(commands=(missing, "-p", "(version 1)"), search=(missing, "-p", "(version 1)"))
-    switched: SwitchedSandbox = SwitchedSandbox(broken, NO_SEAL, False, False)
+    switched: SwitchedSandbox = SwitchedSandbox(broken, NO_SEAL, False, False, paths_open=broken)
     with pytest.raises(ConfigError, match="cannot start") as refused:
         await switched.switch(True)
     assert refused.value.context["program"] == missing
@@ -791,9 +800,9 @@ def test_a_run_nobody_started_is_refused_by_dots_own_tools_what_its_sandbox_seal
         phone_ports=DEFAULT_PHONE_PORTS,
     )
     for on in (True, False):
-        assert SwitchedSandbox(built, seal, on, True).seal_for(True) == seal
-        assert SwitchedSandbox(built, seal, on, True).seal_for(False) is None
-        assert SwitchedSandbox(built, seal, on, False).seal_for(True) is None
+        assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(True) == seal
+        assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(False) is None
+        assert SwitchedSandbox(built, seal, on, False, paths_open=built).seal_for(True) is None
 
 
 _CONNECT: str = (

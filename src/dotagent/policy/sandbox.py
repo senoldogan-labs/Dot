@@ -361,11 +361,9 @@ class SwitchedSandbox:
     sandboxes are built at start whatever the settings, and checked to start each time the switch is turned on, so
     that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
 
-    def __init__(
-        self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox | None = None
-    ) -> None:
+    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox) -> None:
         self._built: Sandbox = built
-        self._paths_open: Sandbox | None = paths_open
+        self._paths_open: Sandbox = paths_open
         self._seal: Seal = seal
         self._on: bool = on
         self._unattended: bool = unattended
@@ -390,7 +388,7 @@ class SwitchedSandbox:
         sandbox seals, in every mode while ``[shell] sandbox_unattended`` holds; any other run nothing (``None``)."""
         return self._seal if unattended and self._unattended else None
 
-    def for_run(self, approvals: ApprovalMode, unattended: bool, *, free: bool = False) -> Sandbox:
+    def for_run(self, approvals: ApprovalMode, unattended: bool, *, free: bool) -> Sandbox:
         """The sandbox a process of a run in the approval mode ``approvals`` starts in: one nobody started
         (``unattended``, decided by Dot as the run starts, never by a model) in the built one in every mode, free
         mode too, while ``[shell] sandbox_unattended`` holds, as its file tools keep the seal; else a yolo run's
@@ -402,7 +400,7 @@ class SwitchedSandbox:
             return self._built
         if approvals == "yolo" or not self._on:
             return UNSANDBOXED
-        if free and self._paths_open is not None:
+        if free:
             return self._paths_open
         return self._built
 
@@ -413,7 +411,6 @@ class SwitchedSandbox:
         (:func:`check_sandbox`): when they do not start, nothing changes and the error says why."""
         if on:
             await check_sandbox(self._built)
-            if self._paths_open is not None:
-                await check_sandbox(self._paths_open)
+            await check_sandbox(self._paths_open)
         self._on = on
         log.info("sandbox_switched", on=on)

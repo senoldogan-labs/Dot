@@ -375,7 +375,7 @@ class World:
             protected=(home / ".ssh", home / "Library" / "Keychains"),
             dot_paths=(self.dot_home,),
             # A run the owner started in yolo, whose processes start with no sandbox (item 2016).
-            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False),
+            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             approvals=SimpleNamespace(free=False),
             mcp=_Hub(),
             judge=_Judge(),

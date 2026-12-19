@@ -321,7 +321,7 @@ class _Terminals:
             command=command,
             pending_line="",
             awaiting_secret=False,
-            sandboxed=False,
+            confinement=(),
             cwd_known=False,
             cwd=Path.home(),
         )
@@ -399,7 +399,7 @@ class World:
             config=CONFIG,
             protected=(home / ".ssh", home / "Library" / "Keychains"),
             dot_paths=(self.dot_home,),
-            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False),
+            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             approvals=SimpleNamespace(free=False),
             mcp=_Hub(),
             judge=_Judge(),

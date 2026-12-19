@@ -33,7 +33,7 @@ def _ctx() -> ToolContext:
                 shell_env={"PATH": "/usr/bin:/bin"},
                 protected=(),
                 dot_paths=(),
-                sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False),
+                sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             ),
             workspace=Path("/nonexistent-workspace"),
             approvals="yolo",
