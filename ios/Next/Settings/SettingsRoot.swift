@@ -30,8 +30,20 @@ struct SettingsSheet: View {
         _connectApps = State(initialValue: start.connectApps)
     }
 
+    private var navigationPath: Binding<[SettingsPage]> {
+        #if DEBUG
+            if VaultOpenMeter.enabled {
+                return Binding(get: { path }, set: { next, transaction in
+                    VaultOpenMeter.shared.transition(from: path, to: next)
+                    $path.transaction(transaction).wrappedValue = next
+                })
+            }
+        #endif
+        return $path
+    }
+
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: navigationPath) {
             Group {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty { root } else { results }
             }
@@ -44,6 +56,9 @@ struct SettingsSheet: View {
                 }
             }
         }
+        #if DEBUG
+            .overlay(alignment: .topTrailing) { if VaultOpenMeter.enabled { VaultOpenReadout() } }
+        #endif
         .task { failsafe = await model.read { api throws(DaemonRequestError) in try await api.failsafe() } }
         .task { await readOwner() }
         .task { await readToCheck() }
