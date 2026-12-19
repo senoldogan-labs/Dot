@@ -656,6 +656,7 @@ async def test_the_removed_objective_tools_refuse(
         runtime: Runtime = await open_runtime(config, login_env)
         manager: RunManager = RunManager(runtime)
         try:
+
             def lead(request: ChatRequest) -> ScriptedTurn:
                 if not _results(request, "objective_add"):
                     return _turn(
