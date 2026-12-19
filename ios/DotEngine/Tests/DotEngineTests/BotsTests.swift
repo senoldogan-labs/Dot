@@ -231,6 +231,22 @@ final class BotsTests: XCTestCase {
         XCTAssertEqual(renamed.tools, ["web_fetch"])
         XCTAssertEqual(renamed.look, saved.look)
         XCTAssertEqual(renamed.refuses, "Never pays")
+        // The edit page (item 3515): role and instructions as written, the rest carried as saved.
+        let edited: AgentRequest = AgentRequest.edited(
+            saved, name: " Scout ", role: " Watch the market ", instructions: "\nWatch it.\nTell me.\n",
+            look: AgentLook(shape: "cloud", expression: "happy", colour: "teal"))
+        XCTAssertEqual(edited.name, "Scout")
+        XCTAssertEqual(edited.role, "Watch the market")
+        XCTAssertEqual(edited.instructions, "Watch it.\nTell me.")
+        XCTAssertEqual(edited.effort, "high")
+        XCTAssertEqual(edited.approvals, "ask")
+        XCTAssertEqual(edited.tools, ["web_fetch"])
+        XCTAssertEqual(edited.refuses, "Never pays")
+        let long: AgentRequest = AgentRequest.edited(
+            saved, name: "Scout", role: String(repeating: "r", count: 200),
+            instructions: String(repeating: "i", count: 60_000), look: saved.look)
+        XCTAssertEqual(long.role.count, AgentRequest.roleLimit)
+        XCTAssertEqual(long.instructions.count, AgentRequest.instructionsLimit)
     }
 
     func testTheAgentsListDecodesAsTheDaemonWritesIt() throws {

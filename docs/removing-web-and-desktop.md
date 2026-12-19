@@ -35,7 +35,7 @@ From item 3122's inventory, the gaps that block removal, in the order they must 
    engage it.
 4. **Daily journeys (P1).** The all-handoffs team screen has no dedicated phone counterpart; the Problems/repair screen has no phone destination; queue steering differs
    (the phone's send-now stops the current task where the Mac steers it); bot and group profile editing
-   is partial (name and look, advanced fields carried through); scheduled-task and plugin forms are
+   is partial (a bot's name, role, instructions and look on the phone, item 3515; effort, approvals and tools carried through); scheduled-task and plugin forms are
    partial. Each of these is either built on the phone, kept as a deliberate local path in the Pair app
    or the command line, or dropped by an explicit owner decision recorded on its item. Silence is not a
    decision.
