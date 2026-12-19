@@ -20,11 +20,13 @@ private final class StopReply: URLProtocol, @unchecked Sendable {
         if key == "Bearer fixture-offline" {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
         } else if key == "Bearer fixture-ok" {
+            // URLProtocol is not Sendable; the loading system keeps this instance alive until it finishes.
+            nonisolated(unsafe) let loading = self
             Task { @MainActor in
                 let beforeReceipt = Self.whileSending
                 Self.whileSending = nil
                 await beforeReceipt?()
-                self.finish(url, key: key)
+                loading.finish(url, key: key)
             }
         } else {
             finish(url, key: key)
