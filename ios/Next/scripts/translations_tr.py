@@ -2956,6 +2956,21 @@ TR["Open the affected chat on Home to check why work stopped."] = "İşin neden 
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
+# Item 3415: the problems page and manual check results.
+TR.update(
+    {
+        "Problems": "Sorunlar",
+        "Look now": "Şimdi denetle",
+        "No problems recorded": "Kayıtlı sorun yok",
+        "Settled problems": "Sonuçlanan sorunlar",
+        "Occurrences: %@ · First seen: %@ · Last seen: %@": "Görülme sayısı: %1$@ · İlk görülme: %2$@ · Son görülme: %3$@",
+        "Evidence": "Kanıtlar",
+        "Dot can’t check its record because its scheduler isn’t running.": "Zamanlayıcı çalışmadığı için Dot kayıtlarını denetleyemiyor.",
+        "Release the emergency stop before checking for problems.": "Sorunları denetlemeden önce acil durdurmayı kaldırın.",
+        "Dot couldn’t check its record. See Diagnostics for details.": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın.",
+    }
+)
+
 # Item 3423: deferred restart on the phone.
 TR.update(
     {

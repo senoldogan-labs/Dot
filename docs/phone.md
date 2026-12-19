@@ -134,7 +134,9 @@ and a bar a day.
 for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
 A waiting request is not confirmation of a restart.
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
-The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
+With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
+counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
+If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
@@ -528,7 +530,7 @@ On a phone the settings open on one sheet (item 995, the owner's ask of 2026-11-
 of seven sections, items 330 and 845), which Settings at the foot of the sidebar leads to (item 1328; before, your initials at the top of the home): Access
 (item 2623), General, Appearance and Snapshots, then the groups Agents (Agents, Web search, Scheduled tasks;
 the sidebar has no Schedules icon, so its page is a row here), Connections (Connect apps,
-AI services, Channels, Hooks), Maintenance (System, Problems, Diagnostics, Speed; the web sheet only, the app has no Problems page since item 3001) and About (Open source licences), and under them the first
+AI services, Channels, Hooks), Maintenance (System, Problems, Diagnostics, Speed) and About (Open source licences), and under them the first
 steps while one is left (item 996: over the rows they came late and pushed a row from under a finger). The pages Access
 holds (Rules, Memory, Vault, Plugins, Phone and Browser, item 2649) are opened from Access's rows; the sheet's search
 shows each as a row while it matches, and a phone's Back from one opened by its address leads to Access.

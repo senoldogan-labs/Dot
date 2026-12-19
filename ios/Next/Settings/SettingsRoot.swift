@@ -141,6 +141,8 @@ struct SettingsSheet: View {
                 // Health and version is developer mode's (item 3020); the emergency stop's release stays below.
                 if model.developerMode {
                     PageRow(page: .system, systemImage: "heart.text.square", title: String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), description: nil, detail: nil)
+                    PageRow(page: .problems, systemImage: "exclamationmark.bubble", title: ProblemsPage.title, description: nil, detail: nil)
+                        .accessibilityIdentifier("settings.problems")
                 }
             }
             stopBlock
@@ -241,6 +243,7 @@ struct SettingsDestination: View {
         case .usage: UsagePage()
         case .backups: BackupsPage()
         case .maintenance: MaintenancePage()
+        case .problems: ProblemsPage()
         case .keys: KeysPage()
         case .key(let name): KeyPage(name: name)
         case .channels: ChannelsPage()
@@ -293,7 +296,7 @@ func transportWord(_ transport: Transport) -> String {
 /// app's language, as the web's words) and in the app's language.
 /// The pages only developer mode lists (item 3020): off, their rows and their search entries are left out. Diagnostics is
 /// a row of Maintenance, which leaves it out itself.
-let developerPages: Set<SettingsPage> = [.system, .speed]
+let developerPages: Set<SettingsPage> = [.system, .speed, .problems]
 
 /// Whether Settings lists `page` while developer mode is `developerMode`. Pure.
 func listsPage(_ page: SettingsPage, developerMode: Bool) -> Bool {
@@ -387,6 +390,7 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "skills-elsewhere", String(localized: "Skills", comment: "Skills elsewhere: skills section"), agents,
             "skills other agents claude code codex import found elsewhere",
             String(localized: "skills other ai apps import", comment: "Settings search synonyms of From other agents (space separated)"), .skillsElsewhere),
+        entry("problems", ProblemsPage.title, system, "repair failures errors", "", .problems),
         entry(
             "snapshots", String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), system,
             "snapshots capture screenshot window command double tap shortcut",

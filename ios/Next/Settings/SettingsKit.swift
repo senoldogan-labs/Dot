@@ -28,6 +28,7 @@ enum SettingsPage: Hashable, Sendable {
     case usage
     case backups
     case maintenance
+    case problems
     case keys
     case key(String)
     /// iMessage and progress messages (item 2208).

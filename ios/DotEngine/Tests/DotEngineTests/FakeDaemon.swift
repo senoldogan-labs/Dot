@@ -685,6 +685,9 @@ final class FakeDaemon: @unchecked Sendable {
             return ok(#"{"waiting":\#(waiting),"already":\#(already),"message":"\#(message)"}"#)
         case ("GET", ["api", "diagnostics", "speed"]):
             return ok(#"{"window":"7d","since":0,"until":1,"runs":3,"rows":[{"stage":"tool","name":"shell","n":5,"p50":0.5,"p95":1.5,"p99":2,"max":3,"over_3s":0}]}"#)
+        case ("GET", ["api", "repair"]), ("POST", ["api", "repair", "look"]):
+            let lookedAt = method == "POST" ? "1700000002.5" : "null"
+            return ok(#"{"time":"off","least_seen":3,"looked_at":\#(lookedAt),"problems":[{"id":"prb_open","kind":"daemon","title":"Dot paused","evidence":["Synthetic log entry"],"count":3,"first_at":1700000000.5,"last_at":1700000001.5,"open":true,"note":""},{"id":"prb_settled","kind":"stall","title":"Earlier pause","evidence":[],"count":1,"first_at":1700000000.5,"last_at":1700000000.5,"open":false,"note":"No longer seen."}]}"#)
         case ("GET", ["api", "licences"]):
             return ok(#"{"packages":[{"name":"fastapi","version":"1","licence":"MIT","url":"https://x"}],"bundled":[],"tools":[]}"#)
         default:

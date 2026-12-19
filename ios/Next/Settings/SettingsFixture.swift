@@ -267,6 +267,9 @@
                     Self.developerMode = change.developerMode
                 }
                 return (200, #"{"name":"Dot","owner":"Şenol","mac_name":"MacBook Air","introduced":true,"developer_mode":\#(Self.developerMode)}"#)
+            case ("GET", "/api/repair"), ("POST", "/api/repair/look"):
+                let lookedAt = method == "POST" ? "1700000002.5" : "null"
+                return (200, #"{"time":"off","least_seen":3,"looked_at":\#(lookedAt),"problems":[{"id":"prb_open","kind":"daemon","title":"Dot paused","evidence":["Synthetic log entry"],"count":3,"first_at":1700000000.5,"last_at":1700000001.5,"open":true,"note":""},{"id":"prb_settled","kind":"stall","title":"Earlier pause","evidence":[],"count":1,"first_at":1700000000.5,"last_at":1700000000.5,"open":false,"note":"No longer seen."}]}"#)
             case ("GET", "/api/phone"):
                 return (
                     200,
