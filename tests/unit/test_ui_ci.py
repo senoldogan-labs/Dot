@@ -78,7 +78,10 @@ def test_the_parts_are_the_night_s_in_the_night_s_order() -> None:
     workflow = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))
     whole = next(step for step in workflow["jobs"]["select"]["steps"] if step.get("id") == "whole")
     include = json.loads(re.search(r"matrix=(\{.*\})' >>", whole["run"]).group(1))["include"]  # type: ignore[union-attr]
-    assert list(ui_ci.IOS_PARTS) == [entry["part"] for entry in include]
+    walks = workflow["jobs"]["walks"]["strategy"]["matrix"]["part"]
+    assert walks == ["controls", "rows"]
+    assert [part for part in ui_ci.IOS_PARTS if part in walks] == walks
+    assert [part for part in ui_ci.IOS_PARTS if part not in walks] == [entry["part"] for entry in include]
 
 
 def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:

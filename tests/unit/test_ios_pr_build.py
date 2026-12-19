@@ -83,7 +83,7 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     assert len(artifact_steps) == 2
     # The build is kept for the night's and manual runs' tests only: pull requests are compile-only (item 3485).
     assert all(
-        step["if"] == "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
+        step["if"] == "${{ env.FULL == 'true' || github.event_name == 'repository_dispatch' }}"
         for step in artifact_steps
     )
     assert "-scheme DotNextCI" in next(step["run"] for step in steps if "build-for-testing" in step.get("run", ""))
@@ -98,7 +98,8 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
     assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
-        "${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}"
+        "${{ always() && github.event_name != 'pull_request' && "
+        "github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main' }}"
     )
     assert "github.ref" in workflow["concurrency"]["group"]
     assert "'whole' || 'short'" in workflow["concurrency"]["group"]
@@ -130,3 +131,22 @@ def test_pull_requests_compile_dotnextci_without_running_ui_shards() -> None:
         "&& (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}"
     )
     assert jobs["tests"]["runs-on"] == "macos-26"
+
+
+def test_batch_and_night_require_their_own_jobs() -> None:
+    import subprocess
+
+    verdict: str = _workflow()["jobs"]["ios"]["steps"][0]["run"]
+    for event, required in (
+        ("repository_dispatch", ("BUILD", "BATCH")),
+        ("schedule", ("ENGINE", "BUILD", "TESTS", "WALKS", "E2E")),
+        ("workflow_dispatch", ("ENGINE", "BUILD", "TESTS", "WALKS", "E2E")),
+        ("push", ("ENGINE", "BUILD")),
+    ):
+        jobs = ("ENGINE", "BUILD", "TESTS", "WALKS", "BATCH", "E2E")
+        results = {job: "success" if job in required else "skipped" for job in jobs}
+        env = {**results, "EVENT": event, "FULL": "true" if "E2E" in required else "false"}
+        subprocess.run(["/bin/bash", "-ec", verdict], env=env, check=True)
+        for job in required:
+            missing = subprocess.run(["/bin/bash", "-ec", verdict], env={**env, job: "skipped"}, check=False)
+            assert missing.returncode != 0, (event, job)

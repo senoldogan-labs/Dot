@@ -18,6 +18,13 @@ struct DotNextApp: App {
         WindowGroup {
             RootView(launch: LaunchOptions.read(UserDefaults.standard))
                 .environment(model)
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { note in
+                    guard ProcessInfo.processInfo.arguments.contains("-DotFastUITests"),
+                          let window = note.object as? UIWindow else { return }
+                    window.layer.speed = 4
+                }
+                #endif
                 .onOpenURL { url in model.open(url: url) }
         }
         .onChange(of: scenePhase) { _, phase in model.scene(phase) }

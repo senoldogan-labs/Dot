@@ -130,13 +130,20 @@ def _night_parts() -> list[str]:
 def test_the_night_s_run_holds_every_part_and_every_chat_shard() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     strategy = loaded["jobs"]["tests"]["strategy"]
-    part = _night_parts()
+    walks = loaded["jobs"]["walks"]
+    part = _night_parts() + walks["strategy"]["matrix"]["part"]
 
     assert strategy["matrix"] == "${{ fromJSON(needs.select.outputs.matrix) }}"
     assert len(part) == len(set(part)), "a part named twice"
     assert set(part) == {"controls", "rows", "settings", "chat-detail", "settings-detail", *shards.SHARDS}
     assert strategy["max-parallel"] == 2 and strategy["fail-fast"] is False
-    assert part.index("rows") > part.index("chat3"), "queue the slower chat shard before the short settings rows"
+    assert walks["strategy"]["max-parallel"] == "${{ needs.select.outputs.walks == 'true' && 2 || 1 }}"
+    assert "dot-mac" in walks["runs-on"]
+    assert walks["steps"] == loaded["jobs"]["tests"]["steps"]
+    batch = loaded["jobs"]["batch"]
+    assert batch["strategy"]["matrix"]["part"] == ["chat1", "settings"]
+    assert batch["if"] == "${{ github.event_name == 'repository_dispatch' }}"
+    assert batch["steps"] == walks["steps"]
 
 
 def test_the_repository_s_own_shards_cover_every_chat_test() -> None:
@@ -146,10 +153,13 @@ def test_the_repository_s_own_shards_cover_every_chat_test() -> None:
 def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     triggers = loaded[True]
-    assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch"}
+    assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch", "repository_dispatch"}
+    assert triggers["repository_dispatch"]["types"] == ["ios-ten-merges"]
     jobs = loaded["jobs"]
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
-    assert jobs["engine"]["if"] == "${{ github.event_name != 'pull_request' }}"
+    assert jobs["engine"]["if"] == (
+        "${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}"
+    )
     tests = " ".join(jobs["tests"]["if"].split())
     assert "needs.build.result == 'success'" in tests
     assert "needs.engine.result == 'success'" in tests
