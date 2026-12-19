@@ -27,6 +27,24 @@ private struct McpServiceAdd: Encodable {
     }
 }
 
+/// `POST /api/mcp/servers/challenge` (item 3511): the one-use challenge this phone signs with Face ID.
+private struct McpAddChallengeBody: Encodable { let name: String; let address: String }
+
+public struct McpAddChallenge: Decodable, Sendable {
+    public let nonce: String
+    public let expiresAt: Int
+    public let message: String
+
+    enum CodingKeys: String, CodingKey { case nonce, message; case expiresAt = "expires_at" }
+}
+/// `POST /api/mcp/servers` by address (item 3511): the name and https address, the challenge answered and its
+/// Face ID signature; no service, key or client.
+private struct McpAddressAdd: Encodable {
+    let name: String; let address: String; let origin: String; let back: McpBack = .app
+    let nonce: String; let expiresAt: Int; let signature: String
+    enum CodingKeys: String, CodingKey { case name, address, origin, back, nonce, signature; case expiresAt = "expires_at" }
+}
+
 /// `POST /api/mcp/servers/{name}/connect` (item 2459).
 private struct McpServerReconnect: Encodable {
     let origin: String
@@ -84,6 +102,18 @@ extension DaemonAPI {
     /// answer's `link` is the authorization server's page once its server asks for a sign-in.
     public func addMcpService(_ id: String) async throws(DaemonRequestError) -> McpServerView {
         try await send("POST", "/api/mcp/servers", body: Self.json(McpServiceAdd(service: id, origin: originWord)))
+    }
+
+    /// `POST /api/mcp/servers/challenge` (item 3511): the challenge to sign to add `name` at `address`.
+    public func mcpAddChallenge(name: String, address: String) async throws(DaemonRequestError) -> McpAddChallenge {
+        try await send("POST", "/api/mcp/servers/challenge", body: Self.json(McpAddChallengeBody(name: name, address: address)))
+    }
+
+    /// `POST /api/mcp/servers` (item 3511): adds `name` at the https `address`, answering `challenge` signed.
+    public func addMcpServer(name: String, address: String, challenge: McpAddChallenge, signature: String) async throws(DaemonRequestError) -> McpServerView {
+        let body: McpAddressAdd = McpAddressAdd(
+            name: name, address: address, origin: originWord, nonce: challenge.nonce, expiresAt: challenge.expiresAt, signature: signature)
+        return try await send("POST", "/api/mcp/servers", body: Self.json(body))
     }
 
     /// `POST /api/mcp/servers/{name}/connect` (item 2459): tries the server `name` again, signing in to it once more

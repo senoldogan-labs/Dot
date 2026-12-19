@@ -336,6 +336,7 @@ POST /api/initiative/todos/{todo_id}/drop
 POST /api/keys/{name}
 POST /api/keys/{name}/check
 POST /api/mcp/prompts/expand
+POST /api/mcp/servers/challenge
 POST /api/mcp/servers/{name}/connect
 POST /api/memories
 POST /api/memories/proposals/forget
@@ -507,7 +508,9 @@ _CONDITIONS: dict[str, str] = {
     "POST /api/mcp/servers": (
         "a phone may add only a catalogue service that signs in with Dot's own client at its address, takes "
         "no key, does not move money and does not come back to this Mac alone, named alone with no key, "
-        "client, name or address of its own, and not in place of a different server of that name"
+        "client, name or address of its own, or a remote https server it signed for with Face ID over a "
+        "one-use challenge for that name and address, with no key or client typed in, and not in place of "
+        "a different server of that name"
     ),
     "POST /api/rules": (
         "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"

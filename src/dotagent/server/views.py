@@ -2456,15 +2456,34 @@ class McpServerAdd(FrozenModel):
     (over SSE when its path ends in ``/sse``, else streamable HTTP) or a command line. ``origin`` is the page's own
     origin, where the authorization server sends the browser back after a sign-in; ``back``, where Dot sends it on."""
 
-    service: str | None
-    name: str | None
-    address: str | None
+    service: str | None = None
+    name: str | None = None
+    address: str | None = None
     origin: str
     back: McpBack = "page"
     # The values of the service's secrets, by name (item 408): kept in Dot's ``.env``, never in the record.
     secrets: dict[str, str] = Field(default_factory=dict)
     # An OAuth client the owner registered for a server added by its address (item 2111).
     client: McpClientAdd | None = None
+    # A phone adding by address (item 3511): the one-use challenge it was issued and its Face ID signature over it.
+    nonce: str = Field(default="", max_length=256)
+    expires_at: int = 0
+    signature: str = Field(default="", max_length=4096)
+
+
+class McpAddChallenge(FrozenModel):
+    """``POST /mcp/servers/challenge`` (item 3511): the server a paired phone asks to add by its address."""
+
+    name: str
+    address: str
+
+
+class McpAddChallengeView(FrozenModel):
+    """The one-use challenge a phone signs with Face ID to add that server, and the exact message to sign."""
+
+    nonce: str
+    expires_at: int
+    message: str
 
 
 class McpReconnect(FrozenModel):
