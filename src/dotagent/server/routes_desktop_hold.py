@@ -105,8 +105,8 @@ class _HoldDeps:  # the hold, its lock and the registered keys as last read; a p
     async def facts(self) -> TargetFacts:
         return self.hold.facts() if self.hold.facts is not None else await asyncio.to_thread(_real_facts)
 
-    async def refuse_failsafe(self) -> None:
-        if await asyncio.to_thread(failsafe_path().exists):
+    def refuse_failsafe(self) -> None:
+        if failsafe_path().exists():
             raise RunConflict("the failsafe is engaged, so no hold starts or takes input", {})
 
 
@@ -140,9 +140,11 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
         phone: str = asking_phone(http)
         async with deps.lock, _mapped():
             scope: Scope = _scope(body)
-            await deps.refuse_failsafe()
+            deps.refuse_failsafe()
             await deps.refresh()
-            lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, await deps.facts(), time.time())
+            facts = await deps.facts()
+            deps.refuse_failsafe()
+            lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, time.time())
             return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at))
 
     @router.post("/desktop/hold/{hold_id}/input")
@@ -151,11 +153,13 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
         if body.kind not in ("pointer", "keyboard"):
             raise InvalidValueError("an input kind is pointer or keyboard", {})
         async with deps.lock, _mapped():
-            await deps.refuse_failsafe()
             kind: InputClass = cast(InputClass, body.kind)
-            deps.hold.record_input(phone, hold_id, kind, body.count, body.frame_generation, tuple(body.pressed),
-                                   await deps.facts(), time.time())  # fmt: skip
-            return HoldView(accepted=body.count, expires_at=int(cast(Lease, deps.hold.lease).expires_at))
+            facts = await deps.facts()
+            deps.refuse_failsafe()
+            with deps.hold.mutex:  # an agent worker may lazily expire the lease at its cap
+                deps.hold.record_input(phone, hold_id, kind, body.count, body.frame_generation, tuple(body.pressed),
+                                       facts, time.time())  # fmt: skip
+                return HoldView(accepted=body.count, expires_at=int(cast(Lease, deps.hold.lease).expires_at))
 
     @router.delete("/desktop/hold/{hold_id}")
     async def drop(hold_id: str, http: Request) -> Response:
