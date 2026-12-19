@@ -974,7 +974,7 @@ before it), whose URL names no host, or whose entry holds values of the wrong ki
 Runs do not see them: Dot uses one only once you add it (below), or name its folder in `[skills] dirs` or
 `[plugins] dirs`.
 
-**Adding what is found.** On iPhone, Settings › **From other AI apps** keeps the controls for adding or taking back a skill.
+**Adding what is found.** On iPhone, Settings › **Skills** keeps the controls for adding or taking back a skill.
 The daemon API for skills and servers remains `PUT /api/skills/elsewhere` (`kind`, `agent`, `name` and `added`;
 `dotx skills list` marks what you added). A skill is copied into `<home>/skills/<name>`, without its hidden files and
 with a hidden marker of where it came from, and every run is offered it at once. The copy is what you said yes to: it

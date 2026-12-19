@@ -135,10 +135,10 @@ final class SettingsUITests: XCTestCase {
             seen.formUnion(app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map { $0.label })
             app.scrollViews.firstMatch.swipeUp()
         }
-        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins", "Skills"] {
+        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins"] {
             XCTAssertFalse(seen.contains { $0 == gone || $0.hasPrefix(gone + ",") }, "\(gone) has a row of its own: \(seen.sorted())")
         }
-        XCTAssertTrue(seen.contains { $0.hasPrefix("From other AI apps") }, "the rows were read: \(seen.sorted())")
+        XCTAssertTrue(app.buttons["settings.skills"].exists, "the rows were read: \(seen.sorted())")
     }
 
     func testMacPermissionsRecheckReadsTheGrantAgain() {

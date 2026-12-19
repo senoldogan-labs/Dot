@@ -465,7 +465,7 @@ TR: dict[str, str] = {
     "One fact, like: I work from Oulu": "Tek bir bilgi, örneğin: Oulu'dan çalışıyorum",
     "Up to 300 characters.": "En fazla 300 karakter.",
     "notes remember proposals pin trash restore forget about me": "notlar hatırla öneriler sabitle çöp geri yükle unut hakkımda",
-    "From other AI apps": "Diğer yapay zekâ uygulamalarından",
+    "Add to Dot": "Dot'a ekle",
     "skills other ai apps import": "beceriler diğer yapay zekâ uygulamaları içe aktar",
     "No other AI app on your Mac has a skill Dot does not.": "Mac'indeki başka hiçbir yapay zekâ uygulamasının Dot'ta olmayan bir becerisi yok.",
     "An added skill is copied into Dot's skills and offered to its tasks from their next look.": "Eklenen beceri Dot'un becerilerine kopyalanır ve görevlerine bir sonraki bakışlarından itibaren sunulur.",

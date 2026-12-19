@@ -114,8 +114,9 @@ the night rewrites, read only, and your own lines, added (**Tell Dot something a
 kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
 "Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
-**From other AI apps** (item 2212, `PUT /api/skills/elsewhere`) adds or takes back a skill of the Mac's other
-agents; their connected apps are listed, and one is added on the Mac alone (Dot runs its command outside the sandbox,
+**Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
+of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
+Their connected apps are listed below, and one is added on the Mac alone (Dot runs its command outside the sandbox,
 item 678), though one added can be taken back here. **Maintenance › Snapshots** switches
 the Mac's window captures and their capture and feedback settings (`POST /api/snapshots/settings`). **Maintenance ›
 Speed** and **Open source licences** (item 2214) show the Mac's Speed table for the last day or week and the licences of

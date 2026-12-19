@@ -108,6 +108,25 @@ struct GroupedSection<Content: View>: View {
     }
 }
 
+/// A row that folds its details away until tapped (item 3271): each skill of Settings › Skills. Closed by default;
+/// the label is the row itself, its detail the one fact worth seeing closed.
+struct DetailFold<Content: View>: View {
+    let systemImage: String?
+    let title: String
+    let detail: String?
+    @ViewBuilder let content: () -> Content
+    @State private var open: Bool = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            content()
+        } label: {
+            ListRow(systemImage: systemImage, title: title, description: nil,
+                    accessory: detail.map { RowAccessory.detail($0) } ?? .none)
+        }
+    }
+}
+
 /// The mark of a feature `docs/maturity.md` lists as experimental (item 2492): not yet proven by a real run of the
 /// owner's own Dot. The web draws the same word beside the feature's name (`experimental.js`).
 struct ExperimentalBadge: View {

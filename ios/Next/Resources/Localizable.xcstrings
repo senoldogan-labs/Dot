@@ -2604,6 +2604,17 @@
         }
       }
     },
+    "Add to Dot": {
+      "comment": "Skills elsewhere: the switch that adds a skill to Dot or takes it back",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a ekle"
+          }
+        }
+      }
+    },
     "Add to the list": {
       "comment": "Own initiative: the field of a new thing",
       "localizations": {
@@ -9224,17 +9235,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld görevden. Sağdaki değer ortancadır."
-          }
-        }
-      }
-    },
-    "From other AI apps": {
-      "comment": "Skills: the skills and connected apps of the Mac's other agents (item 2212)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diğer yapay zekâ uygulamalarından"
           }
         }
       }
