@@ -276,6 +276,11 @@ class _Desk:
     """The desktop as ``desktop_act`` reads it before it acts: the application, its kind as the real desk finds it (by
     the bundle the running application has) and the control each step lands on, by the ref the step names."""
 
+    def __init__(self) -> None:
+        from dotagent.desktop.remote_hold import RemoteHold
+
+        self.remote_hold = RemoteHold(lambda *_: False)
+
     BUNDLES: ClassVar[dict[str, str]] = {
         "Mail": "com.apple.mail",
         "Messages": "com.apple.MobileSMS",

@@ -1,4 +1,4 @@
-"""Item 3521: inert desktop admission and process lifetime tests."""
+"""Item 3521: the desktop worker and opaque app scripts must yield to the paired owner."""
 
 import asyncio
 import threading
@@ -7,18 +7,48 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from tests.unit.test_apple_script_timeout import _ctx
 from tests.unit.test_desktop_remote_hold import NOW, READY, SCOPE, _enabled, _hold, _started
 
 from dotagent.core.errors import ToolSteer
 from dotagent.desktop.remote_hold import HoldRefused, Lease, RemoteHold
 from dotagent.desktop.script import _owned_spawn
+from dotagent.tools import apple
 
 
 def _start(hold: RemoteHold) -> Lease:
     _enabled(hold)
     return _started(hold, now=time.time())
+
+
+async def test_script_pauses_and_requires_a_fresh_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _ctx()
+    hold = ctx.runtime.desktop.remote_hold
+    hold.set_verify(lambda *_: True)
+    post = AsyncMock(return_value="called")
+    monkeypatch.setattr(apple, "run_osascript", post)
+    monkeypatch.setattr(apple, "installed_identities", dict)
+    tool = apple.build_apple_tool()
+    args = {"script": 'tell application "Test" to activate'}
+    pending = await tool.prepare(args, ctx)
+    lease = _start(hold)
+    hold.unpair("another phone")
+    with pytest.raises(ToolSteer, match="paused"):
+        await (await tool.prepare(args, ctx)).run(ctx)
+    post.assert_not_awaited()
+    hold.end("phone-a", lease.hold_id, time.time(), "drop")
+    with pytest.raises(ToolSteer, match="paused"):
+        await pending.run(ctx)
+    post.assert_not_awaited()
+    result = await (await tool.prepare(args, ctx)).run(ctx)
+    assert not result.is_error
+    post.assert_awaited_once()
+    expired = _start(hold)
+    monkeypatch.setattr(time, "time", lambda: expired.expires_at)
+    assert hold.send(hold.ticket(), lambda: "fresh") == "fresh" and expired.ended == "expiry"
 
 
 @pytest.mark.parametrize("end", ["retry", "drop", "unpair", "disable", "revoke", "physical_input", "expiry"])
@@ -46,6 +76,7 @@ def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
             hold.end("phone-a", challenge.hold_id, NOW, "drop")
         elif end == "expiry":
             monkeypatch.setattr(time, "time", lambda: NOW + 120)
+            assert hold.agent_may_send_input  # Expiry must be visible without a ticket or an HTTP operation.
         elif end in ("unpair", "disable"):
             getattr(hold, end)("phone-a")
             _enabled(hold)
@@ -80,11 +111,17 @@ async def test_worker_outlives_cancellation_without_releasing_its_reservation() 
         await asyncio.wrap_future(worker)
 
 
-@pytest.mark.parametrize("wait_status", ["normal", "error", "cancelled", "pipes-open"])
+@pytest.mark.parametrize("wait_status", ["normal", "error", "cancelled", "pipes-open", "stuck", "unknown"])
 async def test_cancelled_script_holds_admission_until_child_exit(
     wait_status: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    hold = RemoteHold(lambda *_: True)
+    now = NOW
+    monkeypatch.setattr(time, "time", lambda: now)
+    hold = _hold()
+    _enabled(hold)
+    original_epoch = hold.ticket()
+    request = hold.challenge("phone-a", SCOPE, now)
+    args = ("phone-a", request.hold_id, SCOPE, f"sig:phone-a:{request.message('phone-a').decode()}", READY)
     launching, spawned, killed, proceed, exited, released = (asyncio.Event() for _ in range(6))
     original = hold.admit
 
@@ -105,7 +142,22 @@ async def test_cancelled_script_holds_admission_until_child_exit(
         await exited.wait()
         return 0
 
-    child = SimpleNamespace(wait=wait, returncode=None, pid=1)
+    child = SimpleNamespace(wait=wait, returncode=None, pid=12345)
+    group_seen = asyncio.Event()
+    group_present = True
+    quarantine = wait_status in ("stuck", "unknown")
+    if quarantine:
+        monkeypatch.setattr("dotagent.desktop.script._GROUP_DRAIN_S", 0.0, raising=False)
+
+    def probe(pid: int, signal: int) -> None:
+        assert (pid, signal) == (child.pid, 0)  # No signal to a group ID after the leader was reaped.
+        group_seen.set()
+        if not group_present:
+            raise ProcessLookupError()
+        if wait_status in ("error", "unknown"):
+            raise PermissionError()  # An unreadable group is not known to be gone.
+
+    monkeypatch.setattr("dotagent.desktop.script.os.killpg", probe)
 
     async def start():
         launching.set()
@@ -125,8 +177,33 @@ async def test_cancelled_script_holds_admission_until_child_exit(
     if wait_status in ("error", "cancelled"):
         await asyncio.wait_for(killed.wait(), 2)
     with pytest.raises(HoldRefused, match="finishing"):
-        _start(hold)
+        hold.start(*args, now)
     child.returncode = 0
     if wait_status != "pipes-open":
         exited.set()
-    await asyncio.wait_for(released.wait(), 2)
+    await asyncio.wait_for(group_seen.wait(), 2)
+    if quarantine:
+        await asyncio.wait_for(released.wait(), 2)
+        assert hold._writers == 0
+        now += 110  # Same proof: outside the initial challenge window, still inside signed pending priority.
+        lease = hold.start(*args, now)
+        with pytest.raises(ToolSteer, match="owner control"):
+            hold.ticket()
+        if wait_status == "unknown":
+            group_present = False  # A departed group cannot reopen input under an active owner hold.
+            with pytest.raises(ToolSteer, match="owner control"):
+                hold.ticket()
+        hold.end("phone-a", lease.hold_id, now, "drop")
+        if group_present:
+            with pytest.raises(ToolSteer, match="earlier script group"):
+                hold.ticket()
+            with pytest.raises(ToolSteer, match="earlier script group"), hold.admit(hold._epoch):
+                pytest.fail("the quarantined group must continue to fence fresh agent actions")
+        group_present = False
+        assert hold.ticket() != original_epoch
+        with pytest.raises(ToolSteer, match="paused"), hold.admit(original_epoch):
+            pytest.fail("an old preparation must not replay after control returns")
+    else:
+        assert not released.is_set()
+        group_present = False
+        await asyncio.wait_for(released.wait(), 2)

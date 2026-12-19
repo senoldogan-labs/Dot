@@ -48,6 +48,7 @@ from dotagent.desktop.cua import DriverRefused, DriverStart, NoDriver, RunningDr
 from dotagent.desktop.memory import AppMemory, ThreadDesktop
 from dotagent.desktop.pointer import PointerOverlay, label_of
 from dotagent.desktop.presence import WAITS_FOR_AWAY, OwnerPresence, owner_back_note, owner_here_note
+from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.render import describe_step
 from dotagent.desktop.safety import StepContext
 from dotagent.desktop.types import (
@@ -455,6 +456,7 @@ def _unmeasured_stop(index: int, error: DesktopError) -> str:
 @dataclass(slots=True)
 class _Front:
     before: int | None
+    epoch: int
     left: int | None = None
 
 
@@ -631,6 +633,7 @@ class DesktopSession:
         presence: OwnerPresence | None = None,
         background: DriverStart | None = None,
     ) -> None:
+        self.remote_hold = RemoteHold(lambda *_: False)
         self._config: DesktopConfig = config
         # What starts the background driver of ``[desktop] background_driver`` (item 2007), on the first batch that
         # acts, and the driver it started; ``None`` when the setting is off: the steps take the Mac's own pointer.
@@ -689,6 +692,16 @@ class DesktopSession:
         except asyncio.CancelledError:
             stop.set()
             raise
+
+    async def _input[T](self, work: Callable[[], T]) -> T:
+        return await self._call(partial(self.remote_hold.send, self.remote_hold.ticket(), work))
+
+    @contextlib.asynccontextmanager
+    async def _input_turn(self) -> AsyncIterator[None]:
+        with self.remote_hold.plan(self.remote_hold.ticket()):
+            async with self._turn():
+                self.remote_hold.ticket()
+                yield
 
     def _queue(self, work: Callable[[], None]) -> None:
         """``work`` on the desktop's worker thread, after what it runs now, not awaited: for what a cancelled call still
@@ -1007,8 +1020,8 @@ class DesktopSession:
             return await self._call(hid.read_clipboard)
 
     async def write_clipboard(self, text: str) -> None:
-        async with self._turn():
-            await self._call(partial(hid.write_clipboard, text))
+        async with self._input_turn():
+            await self._input(partial(hid.write_clipboard, text))
 
     # -- opening ---------------------------------------------------------------------------------------------------
 
@@ -1026,12 +1039,12 @@ class DesktopSession:
         """Open (or bring forward) an application, make it the thread's target and show its window, at most
         ``max_chars`` of its text. ``bundle`` is the path a check of ``query`` came to, and is what starts
         (item 418)."""
-        async with self._turn():
+        async with self._input_turn():
             await self._prepare(self._prepare_acting)
             await self._note_front_before(thread_id)
             working_in: int | None = self._thread(thread_id).pid
             try:
-                opened, fresh = await self._call(
+                opened, fresh = await self._input(
                     lambda: _open_job(self._config, query, self._browser_chrome(), bundle, working_in)
                 )
             finally:
@@ -1171,7 +1184,7 @@ class DesktopSession:
         One the driver refused before sending anything goes the Mac's own way (item 2489), as any other step of it."""
         if actions.in_background(env, step):
             try:
-                return await self._call(partial(actions.execute_step, env, step, inspection))
+                return await self._input(partial(actions.execute_step, env, step, inspection))
             except DriverRefused as refused:
                 return await self._on_the_mac(
                     env, step, partial(actions.execute_refused, env, step, inspection, refused)
@@ -1183,13 +1196,14 @@ class DesktopSession:
         macOS's clock of the last input counts it as a touch, which must not read as the owner's."""
         presence: OwnerPresence | None = self._presence
         if presence is None or env.owner_here or not (step.action == "click" or actions.takes_input(step)):
-            return await self._call(job)
+            return await self._input(job)
         began: float = presence.now()
         try:
-            effect: Effect = await self._call(job)
-        except BaseException:
-            # What a step that failed halfway posted is not known: it is taken as Dot's own.
-            presence.note_own_input(began, presence.now())
+            effect: Effect = await self._input(job)
+        except BaseException as error:
+            # A paused step posted nothing; an interrupted admitted step may have posted.
+            if not isinstance(error, DesktopInputPaused):
+                presence.note_own_input(began, presence.now())
             raise
         # A click done as a press through accessibility posted nothing, and leaves the owner's input as it was.
         if actions.takes_input(step) or effect.pointer is not None:
@@ -1247,6 +1261,10 @@ class DesktopSession:
             try:
                 await self._refuse_shown_already(env.app, step)
                 effect: Effect = await self._run_step(env, step, index, reviewer)
+            except DesktopInputPaused as pause:
+                stopped = pause.message
+                reports.append(_step_report(index, step, "skipped", stopped, "not_sent"))
+                continue
             except FailSafeTriggered:
                 raise
             except (PolicyDenied, ApprovalRejected, HandedOff, DesktopError) as error:
@@ -1353,14 +1371,14 @@ class DesktopSession:
         fails and stops the batch. ``who`` is the name Dot's pointer says does the steps (item 869). ``first`` is the
         number of the first step: a batch that waited for the owner to step away goes on from there (item 1890), and
         ``waits_from`` of the outcome names the step that waits."""
-        async with self._turn():
+        async with self._input_turn():
             await self._prepare(self._prepare_acting)
             await self._note_front_before(thread_id)
             if self._config.show_pointer:
                 # Started now, the helper is ready to draw by the time the first step has gone somewhere.
                 await self._pointer.warm()
             state: ThreadDesktop = self._thread(thread_id)
-            env: StepEnv = await self._call(partial(self._open_env, state, app, steps, secure_field))
+            env: StepEnv = await self._input(partial(self._open_env, state, app, steps, secure_field))
             _log.info("desktop_act", thread=thread_id, app=env.app.name, steps=len(steps))
             batch: _Batch = await self._run_steps(
                 thread_id, memory.targeting(state, env.app.pid), env, steps, reviewer, who, first
@@ -1407,9 +1425,13 @@ class DesktopSession:
         presence.away()
         began: float = presence.now()
         try:
-            return await work
-        finally:
-            presence.note_own_input(began, presence.now())
+            result = await work
+        except BaseException as error:
+            if not isinstance(error, DesktopInputPaused):
+                presence.note_own_input(began, presence.now())
+            raise
+        presence.note_own_input(began, presence.now())
+        return result
 
     async def preview(self, thread_id: str, app: str | None, steps: Sequence[Step]) -> tuple[StepContext, ...]:
         """The context of each step as far as it is known before anything runs: used to judge a batch up front."""
@@ -1421,7 +1443,7 @@ class DesktopSession:
 
     async def _note_front_before(self, thread_id: str) -> None:
         if self._config.give_front_back and thread_id not in self._fronts:
-            self._fronts[thread_id] = _Front(before=await self._call(_front_or_none))
+            self._fronts[thread_id] = _Front(before=await self._call(_front_or_none), epoch=self.remote_hold.ticket())
 
     async def _note_front_left(self, thread_id: str) -> None:
         front: _Front | None = self._fronts.get(thread_id)
@@ -1455,8 +1477,10 @@ class DesktopSession:
             return
         try:
             async with self._turn():
-                name: str | None = await self._call(partial(self._give_front_job, front))
-        except DesktopError as error:
+                name: str | None = await self._call(
+                    partial(self.remote_hold.send, front.epoch, partial(self._give_front_job, front))
+                )
+        except (DesktopInputPaused, DesktopError) as error:
             _log.info("desktop_front_not_given_back", thread=thread_id, error=error.message)
             return
         if name is not None:

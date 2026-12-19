@@ -134,10 +134,8 @@ class PendingHold:
 class DesktopInputPaused(ToolSteer):
     """Nothing new goes to the Mac. Do not retry the old target or miscount this as a failed tool."""
 
-    def __init__(self) -> None:
-        super().__init__(
-            "Desktop input paused for owner control. After release, observe the Mac and plan a fresh action.", {}
-        )
+    def __init__(self, reason: str = "for owner control") -> None:
+        super().__init__(f"Desktop input paused {reason}. Observe the Mac before planning a fresh action.", {})
 
 
 def _serialized[**P, T](fn: Callable[Concatenate["RemoteHold", P], T]) -> Callable[Concatenate["RemoteHold", P], T]:
@@ -154,6 +152,7 @@ class RemoteHold:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
         self._writers = 0
+        self._script_quarantine: dict[int, Callable[[], bool]] = {}
         self._epoch = 0
         self._planned: ContextVar[int | None] = ContextVar("desktop_input_plan", default=None)
         self._verify: Verify = verify
@@ -166,9 +165,10 @@ class RemoteHold:
 
     @_serialized
     def ticket(self) -> int:
-        self._expire(time.time())
-        if not self.agent_may_send_input or self._planned.get() not in (None, self._epoch):
-            raise DesktopInputPaused()
+        if (reason := self._agent_pause_reason()) is not None:
+            raise DesktopInputPaused(reason)
+        if self._planned.get() not in (None, self._epoch):
+            raise DesktopInputPaused("because this action was prepared before control changed")
         return self._epoch
 
     @contextmanager
@@ -182,7 +182,7 @@ class RemoteHold:
 
     @contextmanager
     def admit(self, epoch: int) -> Iterator[None]:
-        # Never hold the mutex during OS work. Start refuses an admitted operation until its *worker*
+        # Never hold the mutex while the admitted operation runs. Start refuses it until its *worker*
         # returns, even if the coroutine awaiting it timed out or was cancelled.
         with self.mutex:
             if self.ticket() != epoch:
@@ -198,16 +198,29 @@ class RemoteHold:
         with self.admit(epoch):
             return work()
 
+    @_serialized
+    def quarantine_script(self, group_id: int, is_gone: Callable[[], bool]) -> None:
+        self._script_quarantine[group_id] = is_gone
+        self._epoch += 1  # Managed plans become stale; the owner's already-authenticated pending proof is unchanged.
+
+    def _script_may_be_live(self) -> bool:
+        for group_id, is_gone in tuple(self._script_quarantine.items()):
+            if is_gone():
+                del self._script_quarantine[group_id]
+        return bool(self._script_quarantine)
+
     def set_verify(self, verify: Verify) -> None:
         self._verify = verify
 
     # Enable: only a phone's own signed enable creates its allowlist entry (H6).
+    @_serialized
     def enable_challenge(self, phone_id: str, now: float) -> tuple[str, int, bytes]:
         nonce: str = token_hex(_NONCE_BYTES)
         expires_at: int = int(now + CHALLENGE_WINDOW_S)
         self._enable_challenges[phone_id] = (nonce, expires_at)
         return nonce, expires_at, f"dot-desktop-enable:v1:{phone_id}:{nonce}:{expires_at}".encode()
 
+    @_serialized
     def enable(self, phone_id: str, nonce: str, expires_at: int, signature: str, now: float) -> None:
         issued: tuple[str, int] | None = self._enable_challenges.pop(phone_id, None)
         if issued != (nonce, expires_at) or now > expires_at or nonce in self._spent:
@@ -231,6 +244,7 @@ class RemoteHold:
         if self._pending is not None and self._pending.phone_id == phone_id:
             self._clear_pending()
 
+    @_serialized
     def challenge(self, phone_id: str, scope: Scope, now: float) -> Challenge:
         if phone_id not in self._enabled:
             raise HoldRefused(403, "remote input is not enabled for this phone")
@@ -344,8 +358,17 @@ class RemoteHold:
         self._end("physical")
 
     @property
+    @_serialized
     def agent_may_send_input(self) -> bool:
-        return self.lease is None and self._pending is None
+        return self._agent_pause_reason() is None
+
+    def _agent_pause_reason(self) -> str | None:
+        self._expire(time.time())
+        if self.lease is not None or self._pending is not None:
+            return "for owner control"
+        if self._script_may_be_live():
+            return "because an earlier script group has not been confirmed stopped"
+        return None
 
     def _clear_pending(self) -> None:
         if self._pending is not None:

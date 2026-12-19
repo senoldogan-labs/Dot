@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dotagent.core.errors import PolicyDenied
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON
 from dotagent.policy.types import ApprovalMode
 from dotagent.tools.apple import build_apple_tool
@@ -26,7 +27,8 @@ _AT_LIMIT: str = ("echo " + "word " * GUARDED_LINE_CHARS)[:GUARDED_LINE_CHARS]
 
 
 def _context(tmp_path: Path, approvals: ApprovalMode, free: bool) -> ToolContext:
-    runtime: Any = SimpleNamespace(protected=(), dot_paths=(), approvals=SimpleNamespace(free=free))
+    desktop = SimpleNamespace(remote_hold=RemoteHold(lambda *_: False))
+    runtime: Any = SimpleNamespace(desktop=desktop, protected=(), dot_paths=(), approvals=SimpleNamespace(free=free))
     return ToolContext(
         runtime=cast(Any, runtime),
         browser=cast(Any, None),

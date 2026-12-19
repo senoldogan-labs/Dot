@@ -7,6 +7,7 @@ import os
 import re
 import signal
 from collections.abc import Callable, Coroutine, Mapping
+from functools import partial
 from typing import Any, Literal
 
 from dotagent.core.errors import DesktopError
@@ -20,6 +21,9 @@ type ScriptLanguage = Literal["AppleScript", "JavaScript"]
 _OSASCRIPT: str = "/usr/bin/osascript"
 _SCRIPT_CONTEXT_CHARS: int = 600
 _REAP_TIMEOUT_S: float = 5.0
+_LEADER_POLL_S: float = 0.05
+_GROUP_POLL_S: float = 0.5
+_GROUP_DRAIN_S: float = 2.0
 _WINDOW_LOOK_TIMEOUT_S: float = 2.0
 _WINDOWS_NAMED: int = 3
 _TITLE_CHARS: int = 80
@@ -111,17 +115,49 @@ async def _reaped(process: asyncio.subprocess.Process) -> None:
 _own_waiters: set[asyncio.Task[int]] = set()
 
 
-def _release_on_exit(process: asyncio.subprocess.Process, guard: contextlib.ExitStack) -> None:
+def _group_is_gone(pgid: int) -> bool:
+    # A reaped leader's number may be reused. Probe without signaling any process; uncertainty keeps the fence.
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _release_on_exit(process: asyncio.subprocess.Process, guard: contextlib.ExitStack, hold: RemoteHold) -> None:
     loop = asyncio.get_running_loop()
-    timer: asyncio.TimerHandle
+    timer: asyncio.TimerHandle | None
+    deadline: float | None = None
+    is_gone = partial(_group_is_gone, process.pid)
+
+    def release() -> None:
+        nonlocal timer
+        timer = None
+        try:
+            waiter.cancel()  # A detached process can hold pipes open beyond this group's lifetime.
+        finally:
+            guard.close()
 
     def confirmed() -> None:
-        nonlocal timer
-        if process.returncode is not None:
-            guard.close()
-            waiter.cancel()  # A descendant keeping the pipes open must not pin the exited leader's reservation.
+        nonlocal timer, deadline
+        if process.returncode is None:
+            timer = loop.call_later(_LEADER_POLL_S, confirmed)
+        elif is_gone():
+            release()
         else:
-            timer = loop.call_later(0.05, confirmed)
+            now = loop.time()
+            if deadline is None:
+                deadline = now + _GROUP_DRAIN_S
+            if now < deadline:
+                timer = loop.call_later(min(_GROUP_POLL_S, deadline - now), confirmed)
+                return
+            hold.quarantine_script(process.pid, is_gone)  # Install the fence before dropping the writer.
+            try:
+                _log.error("owned_script_group_quarantined", pid=process.pid, waited_s=_GROUP_DRAIN_S)
+            finally:
+                release()  # No timer remains; later admissions probe on demand.
 
     def exited(task: asyncio.Task[int]) -> None:
         _own_waiters.discard(task)
@@ -131,13 +167,13 @@ def _release_on_exit(process: asyncio.subprocess.Process, guard: contextlib.Exit
                 _log.warning("owned_script_wait_interrupted", pid=process.pid)
                 _kill_group(process)
         finally:
-            if process.returncode is not None:
+            if timer is not None and process.returncode is not None:
                 timer.cancel()
-                guard.close()  # Never free an unconfirmed live process on waiter failure.
+                confirmed()
 
     waiter = loop.create_task(process.wait())
     _own_waiters.add(waiter)
-    timer = loop.call_later(0.05, confirmed)
+    timer = loop.call_later(_LEADER_POLL_S, confirmed)
     waiter.add_done_callback(exited)
 
 
@@ -152,7 +188,7 @@ async def _owned_spawn(
         if task.cancelled() or task.exception() is not None:
             guard.close()
         else:
-            _release_on_exit(task.result(), guard)
+            _release_on_exit(task.result(), guard, hold)
 
     launching.add_done_callback(launched)
     try:
@@ -175,6 +211,7 @@ async def run_osascript(
     timeout_s: float,
     env: Mapping[str, str] | None = None,
     targets: tuple[str, ...] = (),
+    owner_hold: RemoteHold | None = None,
 ) -> str:
     """The script's result as text, ``osascript`` started by ``confinement`` (the words of a run's sandbox, or
     none) with the environment ``env`` (``None``: Dot's own). ``argv`` reaches the script's ``run`` handler as its
@@ -185,7 +222,8 @@ async def run_osascript(
     (``do shell script``) has ``env`` too, so a run's script is given the environment its commands are: without the
     variables that look like secrets (items 555 and 1293). ``targets`` are the applications the
     script names: when it times out, the windows they show say what it may be waiting for (item 751)."""
-    process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
+    start = partial(
+        asyncio.create_subprocess_exec,
         *confinement,
         _OSASCRIPT,
         "-l",
@@ -199,6 +237,7 @@ async def run_osascript(
         env=env,
         start_new_session=True,
     )
+    process = await start() if owner_hold is None else await _owned_spawn(start, owner_hold)
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout_s)
     except TimeoutError as error:

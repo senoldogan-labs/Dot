@@ -9,6 +9,7 @@ from typing import cast
 import pytest
 
 from dotagent.config import load_default_config
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.desktop.script import run_osascript
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.tools.apple import build_apple_tool
@@ -45,6 +46,7 @@ async def test_the_apple_script_tool_gives_its_script_the_environment_of_a_runs_
         ToolContext,
         SimpleNamespace(
             runtime=SimpleNamespace(
+                desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
                 config=load_default_config(),
                 shell_env=_commands_env(),
                 protected=(),

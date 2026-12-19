@@ -10,6 +10,7 @@ from typing import cast
 import pytest
 
 from dotagent.config import load_default_config
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.desktop.safety import (
     UNREAD_LINE,
     AppRole,
@@ -267,7 +268,7 @@ def _fake_context(contexts: tuple[StepContext, ...], authorized: list[ActionInfo
         authorized.append(info)
         return ""
 
-    desktop = SimpleNamespace(preview=preview)
+    desktop = SimpleNamespace(preview=preview, remote_hold=RemoteHold(lambda *_: False))
     runtime = SimpleNamespace(
         config=config,
         desktop=desktop,
