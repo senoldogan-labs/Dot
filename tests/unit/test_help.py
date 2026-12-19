@@ -14,7 +14,7 @@ import pytest
 from dotagent.help import meaning
 from dotagent.help.apps import scriptable_apps
 from dotagent.help.meaning import _BATCH, _COLD_TEXTS, _KEPT_TEXTS, HelpVectors, HelpVectorsCold
-from dotagent.help.rank import rank, words
+from dotagent.help.rank import fitting, rank, words
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
 
@@ -69,6 +69,31 @@ def _bundle(root: Path, name: str, info: dict[str, object], sdef: str | None) ->
 def test_words_are_compared_in_lower_case_without_common_words_plurals_or_underscores() -> None:
     assert words("Add the Events to my_calendar, weekly-report") == ["add", "event", "calendar", "weekly", "report"]
     assert words("Classes, repositories and branches; its status") == ["class", "repository", "branch", "status"]
+
+
+def test_a_text_and_a_need_are_counted_once_for_ranking_while_their_words_stay_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run's start ranks the same skills at every message: the words of a text and of a need are counted once and
+    kept for the same words, and a text whose words changed is counted anew."""
+    from dotagent.help import rank as rank_module
+
+    counted: list[str] = []
+    original = rank_module.words
+
+    def spy(text: str) -> list[str]:
+        counted.append(text)
+        return original(text)
+
+    monkeypatch.setattr(rank_module, "words", spy)
+    first: str = "memo qzxone Keep the qzxone notes."
+    second: str = "memo qzxtwo Write the qzxtwo report."
+    assert fitting([first, second], "qzxone notes") == [0]
+    assert fitting([first, second], "qzxone notes") == [0]
+    assert counted.count(first) == 1 and counted.count(second) == 1
+    changed: str = "memo qzxchanged Change the qzxchanged ledger."
+    assert fitting([changed, second], "qzxchanged ledger") == [0]
+    assert counted.count(changed) == 1
 
 
 def test_the_item_that_shares_the_most_telling_words_with_the_need_comes_first() -> None:

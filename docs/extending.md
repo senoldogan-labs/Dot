@@ -918,7 +918,9 @@ used; hooks, commands and agents are not. A server of `.mcp.json` may also carry
 and `call_timeout_s`, as an `[[mcp]]` table does, so a plugin whose server offers many tools names the ones the model
 gets and how long it has to start and to answer. Dot always looks in `<home>/plugins`; `[plugins] dirs` lists more
 directories (each holds plugins, or is one plugin itself; `~` expands). Plugins are read when Dot starts, and again
-when the gallery installs one or Remove plugin takes one out (item 542); skills are read at the start of every run. The
+when the gallery installs one or Remove plugin takes one out (item 542); skills are read at the start of every run:
+a `SKILL.md` whose file has not changed since it was read is not parsed again, and the words of its text are kept for
+ranking it at the next message (item 3231). The
 MCP servers of a plugin that came while Dot runs start when Dot starts again.
 
 `dotx skills list` shows every plugin and skill found, and anything left out and why; `dotx doctor` has a row for each.
