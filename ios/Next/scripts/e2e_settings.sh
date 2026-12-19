@@ -41,8 +41,21 @@ curl -fsS -X POST -H "$main" -H "Content-Type: application/json" \
 notification_run=$(curl -fsS -H "$phone" "$base/api/runs?limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
 
 # The UI test's own assertions (what each page shows) count as much as the daemon's side below: its status is kept.
+# Reuse a prebuilt .xctestrun from build-for-testing when present (CI e2e downloads dotnext-build); build otherwise.
 fail=0
-if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_NOTIFICATION_RUN="$notification_run" xcodebuild test -project "$ios/Dot.xcodeproj" -scheme DotNext \
+xctestrun=$(find "$derived/Build/Products" -maxdepth 1 -name '*.xctestrun' 2>/dev/null | head -1 || true)
+if [ -n "$xctestrun" ]; then
+    mkdir -p "$derived/Logs/Test"
+    rm -rf "$derived/Logs/Test/e2e.xcresult"
+    if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_NOTIFICATION_RUN="$notification_run" xcodebuild test-without-building -xctestrun "$xctestrun" \
+        -destination "id=$udid" -resultBundlePath "$derived/Logs/Test/e2e.xcresult" \
+        -only-testing:DotNextUITests/SettingsLiveUITests -only-testing:DotNextUITests/SettingsMaintenanceLiveUITests \
+        -only-testing:DotNextUITests/ConnectAppsLiveUITests -only-testing:DotNextUITests/PushLinkLiveUITests \
+        -only-testing:DotNextUITests/RealDaemonWalkUITests >"$t/xcodebuild.log" 2>&1; then
+        echo "FAIL  Settings or Live Activity link UI tests (xcodebuild test-without-building failed; its log: $t/xcodebuild.log)" >&2
+        fail=1
+    fi
+elif ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_NOTIFICATION_RUN="$notification_run" xcodebuild test -project "$ios/Dot.xcodeproj" -scheme DotNext \
     -destination "id=$udid" -configuration Debug CODE_SIGN_IDENTITY=- -derivedDataPath "$derived" \
     -only-testing:DotNextUITests/SettingsLiveUITests -only-testing:DotNextUITests/SettingsMaintenanceLiveUITests \
     -only-testing:DotNextUITests/ConnectAppsLiveUITests -only-testing:DotNextUITests/PushLinkLiveUITests \

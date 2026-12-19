@@ -304,12 +304,41 @@ def _zero_smoke_selection(log: str) -> bool:
     return decisions == ["0 files"]
 
 
+_IOS_SELECTION_LINE: re.Pattern[str] = re.compile(
+    r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z +)?\d+ files change; compile (True|False), parts (\[[^\]]*\])"
+)
+
+
+def _ios_delta_jobs(log: str) -> tuple[str, ...] | None:
+    """Required jobs printed by main's ``ui_ci.py ios`` in the ``select`` log (item 3456), or ``None`` if absent or
+    invalid (fail closed to the whole diff)."""
+    matches: list[re.Match[str]] = [
+        match for line in log.splitlines() if (match := _IOS_SELECTION_LINE.fullmatch(line.strip()))
+    ]
+    if len(matches) != 1:
+        return None
+    compile_flag, raw_parts = matches[0].groups()
+    try:
+        parsed: object = json.loads(raw_parts.replace("'", '"'))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, list) or not all(isinstance(part, str) and part in ui_ci.IOS_PARTS for part in parsed):
+        return None
+    build: tuple[str, ...] = ("build",) if compile_flag == "True" else ()
+    return (*build, *(f"tests ({part})" for part in parsed))
+
+
 def missing_native_jobs(
     workflow: str, paths: list[str], jobs: list[NativeJob], smoke_selection_log: str
 ) -> tuple[str, ...]:
     """Required jobs that lack a unique completed success, with their actual result (or absence). Pure."""
+    required: tuple[str, ...] = _required_native_jobs(workflow, paths)
+    if workflow == "ios.yml" and _job_result(jobs, "select") == "success":
+        narrowed: tuple[str, ...] | None = _ios_delta_jobs(smoke_selection_log)
+        if narrowed is not None:
+            required = narrowed
     missing: list[str] = []
-    for name in _required_native_jobs(workflow, paths):
+    for name in required:
         result: str = _job_result(jobs, name)
         if result == "success":
             continue
@@ -443,13 +472,25 @@ def _failed_jobs(run_id: int) -> str:
     return raw.strip()
 
 
-def _smoke_selection_log(jobs: list[NativeJob]) -> str:
-    """Fetch only the successful selector's log, and only when its native job did not run."""
-    if _job_result(jobs, "smoke") not in {"missing", "skipped"} or _job_result(jobs, "select") != "success":
+def _selection_log(workflow: str, jobs: list[NativeJob], required: tuple[str, ...]) -> str:
+    """Fetch only the successful selector's log, and only when a required native job did not run."""
+    if _job_result(jobs, "select") != "success":
+        return ""
+    if workflow == "smoke-macos.yml":
+        needed: bool = _job_result(jobs, "smoke") in {"missing", "skipped"}
+    elif workflow == "ios.yml":
+        needed = any(_job_result(jobs, name) in {"missing", "skipped"} for name in required)
+    else:
+        return ""
+    if not needed:
         return ""
     job_id: int = next(job.job_id for job in jobs if job.name == "select")
     # A job's log carries the colours of its echoed script lines, which gh refuses to print without this flag.
     return _run(["gh", "api", "--allow-escape-sequences", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
+
+
+def _smoke_selection_log(jobs: list[NativeJob]) -> str:
+    return _selection_log("smoke-macos.yml", jobs, ("smoke",))
 
 
 def _ui_refusals(head: str, changed: list[str]) -> list[str]:
@@ -470,9 +511,10 @@ def _ui_refusals(head: str, changed: list[str]) -> list[str]:
         if refusal is not None:
             refusals.append(refusal)
             continue
-        if deciding is not None and _required_native_jobs(workflow, changed):
+        required: tuple[str, ...] = _required_native_jobs(workflow, changed)
+        if deciding is not None and required:
             jobs: list[NativeJob] = _run_jobs(deciding.run_id)
-            log: str = _smoke_selection_log(jobs) if workflow == "smoke-macos.yml" else ""
+            log: str = _selection_log(workflow, jobs, required)
             missing: tuple[str, ...] = missing_native_jobs(workflow, changed, jobs, log)
             if missing:
                 refusals.append(f"{_native_refusal(workflow, deciding.run_id, missing)} ({deciding.url})")

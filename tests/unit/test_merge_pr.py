@@ -509,6 +509,48 @@ def test_the_docstring_says_the_rule() -> None:
             "a draft or a fork's pull request runs no smoke test on macOS",
             ("smoke (missing)",),
         ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 3 files change; compile False, parts []",
+            (),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/App/ChatScreen.swift", "ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "success", 151030448487),
+                merge_pr.NativeJob("tests (rows)", "completed", "success", 151030448488),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            (),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "success", 151030448487),
+                merge_pr.NativeJob("tests (rows)", "completed", "skipped", 151030448488),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            ("tests (rows) (skipped)",),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 file change; compile False, parts ['not-a-part']",
+            ("build (skipped)", "tests (settings) (missing)", "tests (rows) (missing)"),
+        ),
     ],
 )
 def test_a_successful_run_still_needs_its_selected_native_jobs(
