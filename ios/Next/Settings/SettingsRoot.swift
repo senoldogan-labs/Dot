@@ -119,17 +119,14 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.devices")
             }
             GroupedSection(header: String(localized: "Bot", comment: "Settings section: how Dot and the bots work"), footer: nil) {
-                PageRow(page: .standingOrders, systemImage: "list.bullet.clipboard", title: String(localized: "Standing orders", comment: "Settings row and page: everything Dot does later or when something happens"), description: nil, detail: nil)
-                PageRow(page: .routineAgenda, systemImage: "calendar", title: String(localized: "Next 7 days", comment: "Settings row and page: the coming week's runs of the schedules"), description: nil, detail: nil)
                 PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
-                PageRow(page: .unscheduled, systemImage: "tray", title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts"), description: nil, detail: nil)
                 PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)"), description: nil, detail: nil)
                 PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
                 PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: String(localized: "iMessage and progress messages", comment: "Settings: the line under Channels"), detail: nil)
-            }
-            GroupedSection(header: nil, footer: nil) {
                 PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
                 PageRow(page: .webSearch, systemImage: "magnifyingglass", title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), description: nil, detail: nil)
+            }
+            GroupedSection(header: String(localized: "Preferences", comment: "Settings section for this device"), footer: nil) {
                 PageRow(page: .notifications, systemImage: "bell", title: String(localized: "Notifications", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .appearance, systemImage: "paintbrush", title: String(localized: "Appearance", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .chat, systemImage: "bubble.left.and.bubble.right", title: String(localized: "Chat", comment: "Settings row: chat preferences"), description: nil, detail: nil)
@@ -182,12 +179,11 @@ struct SettingsSheet: View {
         }
     }
 
-    /// The row that opens Connect apps (item 1862, PLAN §27, which overrides §26's cut of Connectors), until the settings
-    /// sheet of PLAN §27 carries it.
     // MARK: Search
 
     private var results: some View {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: model.developerMode).filter { listsPage($0.1, developerMode: model.developerMode) }
+        let pages: [String: SettingsPage] = Dictionary(uniqueKeysWithValues: index.map { ($0.0.id, $0.1) })
         let found: [SettingsEntry] = searchSettings(query, in: index.map(\.0))
         return Group {
             if found.isEmpty {
@@ -196,14 +192,11 @@ struct SettingsSheet: View {
                 SettingsScroll(title: String(localized: "Settings", comment: "Title of the settings tab")) {
                     GroupedSection(header: nil, footer: nil) {
                         ForEach(found) { entry in
-                            if index.first(where: { $0.0.id == entry.id })?.1 == .connectApps {
-                                Button { connectApps = .list } label: {
-                                    ListRow(systemImage: nil, title: entry.title, description: entry.path.isEmpty ? nil : entry.path, accessory: .chevron)
-                                }
-                                .buttonStyle(RowPressStyle())
-                            } else if let page = index.first(where: { $0.0.id == entry.id })?.1 {
-                                // A page Access holds opens over Access (item 2649), where its row stands.
-                                Button { path = settingsTrail(page) } label: {
+                            if let page = pages[entry.id] {
+                                Button {
+                                    if page == .connectApps { connectApps = .list }
+                                    else { path = settingsTrail(page) }
+                                } label: {
                                     ListRow(systemImage: nil, title: entry.title, description: entry.path.isEmpty ? nil : entry.path, accessory: .chevron)
                                 }
                                 .buttonStyle(RowPressStyle())
@@ -323,6 +316,7 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
         String(localized: "Install", comment: "Plugin proposal: installs it"),
         String(localized: "Manage plugins", comment: "Connect apps: opens plugin management"),
     ].joined(separator: " ")
+    let scheduleTitle = String(localized: "Scheduled tasks", comment: "Settings row")
     var all: [(SettingsEntry, SettingsPage)] = [
         entry(
             "mac", String(localized: "Devices", comment: "Access row: the phones paired with Dot"), "", "devices phone this mac connection tailscale address key pair diagnose network status proof",
@@ -346,7 +340,7 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "voice", String(localized: "Voice", comment: "Settings row: voice typing"), "", "voice dictation microphone transcribe speech bluetooth airpods carplay",
             String(localized: "voice dictation microphone transcribe speech", comment: "Settings search synonyms of Voice (space separated)"), .voice),
         entry(
-            "schedules", String(localized: "Scheduled tasks", comment: "Settings row"), agents, "schedules cron repeat morning brief loops automations",
+            "schedules", scheduleTitle, agents, "schedules cron repeat morning brief loops automations",
             String(localized: "schedules repeat morning brief", comment: "Settings search synonyms of Scheduled tasks (space separated)"), .schedules),
         entry(
             "rules", String(localized: "Permissions", comment: "Settings row: the approval mode and the rules"), access, "rules permissions approvals policy ask safety allow deny sandbox checker judge typesafe free mode",
@@ -411,6 +405,9 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "access permissions connect contacts calendar location mail passwords devices browser",
             String(localized: "permissions connect contacts calendar location", comment: "Settings search synonyms of Access (space separated)"), .access),
     ]
+    for link in ScheduleLink.links {
+        all.append(entry(link.id, link.title, scheduleTitle, link.keywords, ScheduleLink.heading, link.page))
+    }
     all.append(keysIndexEntry())
     return all
 }

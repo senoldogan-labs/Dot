@@ -88,7 +88,7 @@ func agendaNote(_ agenda: RoutineAgenda, locale: Locale) -> String {
         : String(localized: "Dot is set not to keep the Mac awake. A run due while it sleeps starts late when it wakes, within \(window), or not at all.", comment: "Next 7 days: what a sleeping Mac does to a run; the argument is how late it may still start")
 }
 
-/// Settings › Next 7 days: the coming week's runs of every enabled schedule, by day, read-only, as the web's section at the
+/// Settings › Scheduled tasks › Next 7 days: the coming week's runs of every enabled schedule, by day, read-only, as the web's section at the
 /// top of Scheduled tasks. Nothing here starts, moves or switches a run.
 struct RoutineAgendaPage: View {
     @Environment(AppModel.self) private var model: AppModel

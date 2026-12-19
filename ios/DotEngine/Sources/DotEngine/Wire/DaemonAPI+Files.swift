@@ -90,7 +90,7 @@ public struct ShownFile: Decodable, Sendable, Hashable {
     }
 }
 
-private struct OpenFileBody: Encodable { let path: String }
+private struct OpenFileBody: Encodable { let path: String; let thread: String? }
 
 /// Why a copy of a video or a sound was not kept (`DaemonAPI.saveFileMedia`).
 public enum MediaSaveFailure: Error, Equatable, Sendable {
@@ -111,27 +111,27 @@ public func phonePageWidth(_ widths: [Int]) -> Int? {
 extension DaemonAPI {
     /// What the Mac shows of the file at `path`: absolute, under `~/`, or relative to the workspace. 404 when there is
     /// no such file; 422 when it is outside the places the panel shows.
-    public func shownFile(path: String) async throws(DaemonRequestError) -> ShownFile {
-        try await get("/api/files/preview", query: [URLQueryItem(name: "path", value: path)])
+    public func shownFile(path: String, thread: String? = nil) async throws(DaemonRequestError) -> ShownFile {
+        try await get("/api/files/preview", query: fileQuery(path, thread))
     }
 
     /// The bytes of the image at `path`.
-    public func fileImage(path: String) async throws(DaemonRequestError) -> Data {
-        try await bytes("/api/files/image", query: [URLQueryItem(name: "path", value: path)])
+    public func fileImage(path: String, thread: String? = nil) async throws(DaemonRequestError) -> Data {
+        try await bytes("/api/files/image", query: fileQuery(path, thread))
     }
 
     /// Page `number` (from 1) of the PDF at `path` as a PNG `width` pixels wide, one of the preview's `widths`.
-    public func filePage(path: String, number: Int, width: Int) async throws(DaemonRequestError) -> Data {
+    public func filePage(path: String, number: Int, width: Int, thread: String? = nil) async throws(DaemonRequestError) -> Data {
         try await bytes(
             "/api/files/page",
-            query: [URLQueryItem(name: "path", value: path), URLQueryItem(name: "number", value: String(number)), URLQueryItem(name: "width", value: String(width))])
+            query: fileQuery(path, thread) + [URLQueryItem(name: "number", value: String(number)), URLQueryItem(name: "width", value: String(width))])
     }
 
     /// Where a player streams the video or the sound at `path` from, in ranges, and the headers its requests carry: a
     /// player has no other way to carry the phone's key (item 2671).
-    public func fileMedia(path: String) async throws(DaemonRequestError) -> (url: URL, headers: [String: String]) {
+    public func fileMedia(path: String, thread: String? = nil) async throws(DaemonRequestError) -> (url: URL, headers: [String: String]) {
         try await proveDaemon()
-        let built: URLRequest = request(method: "GET", path: "/api/files/media", query: [URLQueryItem(name: "path", value: path)], body: nil)
+        let built: URLRequest = request(method: "GET", path: "/api/files/media", query: fileQuery(path, thread), body: nil)
         var headers: [String: String] = built.allHTTPHeaderFields ?? [:]
         headers["Accept"] = nil
         return (built.url ?? host.url(path: "/api/files/media"), headers)
@@ -148,9 +148,9 @@ extension DaemonAPI {
     /// whole in memory, and stopped at `limit` bytes whatever the Mac says its length is (a header may be absent or wrong).
     /// Cancelling the task that calls it stops the transfer. Whatever stops it, a failure or a cancel or the ceiling, the
     /// partial file is removed before it throws.
-    public func saveFileMedia(path: String, to destination: URL, limit: Int) async throws(MediaSaveFailure) {
+    public func saveFileMedia(path: String, thread: String? = nil, to destination: URL, limit: Int) async throws(MediaSaveFailure) {
         try await saveFileTransfer(
-            route: "/api/files/media", query: [URLQueryItem(name: "path", value: path)], to: destination, limit: limit)
+            route: "/api/files/media", query: fileQuery(path, thread), to: destination, limit: limit)
     }
 
     func saveFileTransfer(route: String, query: [URLQueryItem], to destination: URL, limit: Int) async throws(MediaSaveFailure) {
@@ -233,13 +233,19 @@ extension DaemonAPI {
     }
 
     /// Shows the file at `path` selected in the Finder on the Mac, whatever its kind (item 2781).
-    public func revealFileOnMac(path: String) async throws(DaemonRequestError) {
-        try await sendVoid("POST", "/api/files/reveal", body: Self.json(OpenFileBody(path: path)))
+    public func revealFileOnMac(path: String, thread: String? = nil) async throws(DaemonRequestError) {
+        try await sendVoid("POST", "/api/files/reveal", body: Self.json(OpenFileBody(path: path, thread: thread)))
     }
 
     /// Opens the document at `path` in its application on the Mac; 422 for a file that opens in none.
-    public func openFileOnMac(path: String) async throws(DaemonRequestError) {
-        try await sendVoid("POST", "/api/files/open", body: Self.json(OpenFileBody(path: path)))
+    public func openFileOnMac(path: String, thread: String? = nil) async throws(DaemonRequestError) {
+        try await sendVoid("POST", "/api/files/open", body: Self.json(OpenFileBody(path: path, thread: thread)))
+    }
+
+    /// A file route's query: the path, and the chat that named it when known, so a bare name first matches where
+    /// that chat's runs wrote or read it (item 3307); no chat, the workspace search as before.
+    private func fileQuery(_ path: String, _ thread: String?) -> [URLQueryItem] {
+        [URLQueryItem(name: "path", value: path)] + (thread.map { [URLQueryItem(name: "thread", value: $0)] } ?? [])
     }
 
     private func bytes(_ path: String, query: [URLQueryItem], timeout: TimeInterval = 30) async throws(DaemonRequestError) -> Data {

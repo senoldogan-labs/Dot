@@ -1,0 +1,79 @@
+{
+  "about": "What a bot's or a group's Chats sheet lists and how each chat stands (items 2722, 3084 and 3125). Read by DotEngine's BotChatRowsTests and by tests/js/botchatwords.test.js, so that the phone and the web cannot drift apart on it again: a muted bot's or group's unread stands at rest while its asks still wait, a group's work chats are listed and count unread where a bot's own work does not, and a chat that needs the owner (an ask, or a blocked run) is listed whatever it is, hidden and work chats among them. `group` says the chats are a team's (every source counts); `muted` is that bot's or group's. `expect.attention` is what the Chats button counts among the other chats.",
+  "cases": [
+    {
+      "name": "a bot's chats: waits and works first, then unread, then the rest by latest move", "group": false, "muted": false, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "old", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 2},
+        {"asks": 0, "hidden_at": null, "id": "unread", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 3},
+        {"asks": 0, "hidden_at": null, "id": "work", "latest_status": "running", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 4},
+        {"asks": 1, "hidden_at": null, "id": "ask", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 5},
+        {"asks": 0, "hidden_at": null, "id": "newer", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 6}
+      ],
+      "expect": {"attention": 3, "ids": ["ask", "work", "unread", "newer", "open", "old"], "stands": ["needs", "working", "unread", "rest", "rest", "rest"]}
+    },
+    {
+      "name": "a muted bot: its unread stands at rest, its asks and blocked work still wait, its unread work stays out", "group": false, "muted": true, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "unread", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 2},
+        {"asks": 1, "hidden_at": null, "id": "ask", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 3},
+        {"asks": 0, "hidden_at": null, "id": "blocked", "latest_status": "blocked", "source": "schedule", "unread": false, "unread_tasks": [], "updated_at": 4},
+        {"asks": 0, "hidden_at": null, "id": "work", "latest_status": "done", "source": "schedule", "unread": true, "unread_tasks": [], "updated_at": 5}
+      ],
+      "expect": {"attention": 2, "ids": ["blocked", "ask", "unread", "open"], "stands": ["needs", "needs", "rest", "rest"]}
+    },
+    {
+      "name": "a group: its work chats are listed and count unread, as its chats all count", "group": true, "muted": false, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "unread", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 2},
+        {"asks": 1, "hidden_at": null, "id": "ask", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 3},
+        {"asks": 0, "hidden_at": null, "id": "blocked", "latest_status": "blocked", "source": "schedule", "unread": false, "unread_tasks": [], "updated_at": 4},
+        {"asks": 0, "hidden_at": null, "id": "work", "latest_status": "done", "source": "schedule", "unread": true, "unread_tasks": [], "updated_at": 5}
+      ],
+      "expect": {"attention": 4, "ids": ["blocked", "ask", "work", "unread", "open"], "stands": ["needs", "needs", "unread", "unread", "rest"]}
+    },
+    {
+      "name": "a hidden chat that waits on the owner stays listed; a hidden chat only unread stays out, a group's work among them", "group": true, "muted": false, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 1, "hidden_at": 2, "id": "asks", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 2},
+        {"asks": 0, "hidden_at": 3, "id": "blocked", "latest_status": "blocked", "source": "schedule", "unread": false, "unread_tasks": [], "updated_at": 3},
+        {"asks": 0, "hidden_at": 4, "id": "work", "latest_status": "done", "source": "schedule", "unread": true, "unread_tasks": [], "updated_at": 4},
+        {"asks": 0, "hidden_at": 5, "id": "hidden", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 5}
+      ],
+      "expect": {"attention": 2, "ids": ["blocked", "asks", "open"], "stands": ["needs", "needs", "rest"]}
+    },
+    {
+      "name": "the open chat is listed whatever it is, but a hidden unread does not stand unread; a task's unread marks its chat", "group": false, "muted": false, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": 9, "id": "open", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "lane", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": ["task-1"], "updated_at": 2},
+        {"asks": 0, "hidden_at": null, "id": "seen", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 3}
+      ],
+      "expect": {"attention": 1, "ids": ["lane", "seen", "open"], "stands": ["unread", "rest", "rest"]}
+    },
+    {
+      "name": "work that is still going beats the unread mark; the same last move, the later id first", "group": false, "muted": false, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "b-queued", "latest_status": "queued", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 5},
+        {"asks": 0, "hidden_at": null, "id": "a-ending", "latest_status": "ending", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 5},
+        {"asks": 0, "hidden_at": null, "id": "c-running", "latest_status": "running", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 4}
+      ],
+      "expect": {"attention": 3, "ids": ["b-queued", "a-ending", "c-running", "open"], "stands": ["working", "working", "working", "rest"]}
+    },
+    {
+      "name": "a muted group: a task's unread and a chat's stand at rest, an ask still waits", "group": true, "muted": true, "open": "open",
+      "rows": [
+        {"asks": 0, "hidden_at": null, "id": "open", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 1},
+        {"asks": 0, "hidden_at": null, "id": "unread", "latest_status": "done", "source": "phone", "unread": true, "unread_tasks": [], "updated_at": 2},
+        {"asks": 0, "hidden_at": null, "id": "lane", "latest_status": "done", "source": "schedule", "unread": false, "unread_tasks": ["task-1"], "updated_at": 3},
+        {"asks": 1, "hidden_at": null, "id": "ask", "latest_status": "done", "source": "phone", "unread": false, "unread_tasks": [], "updated_at": 4}
+      ],
+      "expect": {"attention": 1, "ids": ["ask", "lane", "unread", "open"], "stands": ["needs", "rest", "rest", "rest"]}
+    }
+  ]
+}

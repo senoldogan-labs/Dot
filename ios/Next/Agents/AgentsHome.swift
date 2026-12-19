@@ -28,7 +28,7 @@ struct AgentsHome: View {
             LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
-                    footer: String(localized: "Ask Dot for a big job and it hands parts to them. New agents are made on your Mac.", comment: "Agents: what agents are for")
+                    footer: String(localized: "Ask Dot for a big job and it hands parts to them. On this iPhone, open Bots, tap + and choose New bot.", comment: "Agents: what agents are for and how to create a bot from the Bots home on iPhone")
                 ) {
                     ForEach(model.agentList) { item in
                         switch item {

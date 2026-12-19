@@ -580,6 +580,23 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(ended.accepted.isEmpty)
     }
 
+    func testAQueuedSteerRefusedAfterTheRunEndsLeavesTheMessageQueued() async throws {
+        daemon.setQueueSilently("thr_1", texts: ["Add a follow-up"])
+        let api: DaemonAPI = rig.engine.api
+        let before: ThreadView = try await api.threadView("thr_1", tail: 1)
+        let message: QueuedMessageView = try XCTUnwrap(before.queue.messages.first)
+        daemon.say("run_1", "run_finished", ["status": .string("done")])
+        do throws(DaemonRequestError) {
+            _ = try await api.steerQueued(message.id)
+            XCTFail("the task already ended")
+        } catch {
+            XCTAssertEqual(error.statusCode, 409)
+        }
+        let after: ThreadView = try await api.threadView("thr_1", tail: 1)
+        XCTAssertEqual(after.queue.messages.map(\.id), [message.id])
+        XCTAssertEqual(daemon.count("POST", "/api/queue/\(message.id)/steer"), 1)
+    }
+
     /// Item 2107: a queued message taken out of the queue from this phone starts nothing and is steered nowhere; its overlay
     /// goes once the Mac took the removal, rather than standing as "Sent" with a "Starting…" line for good.
     func testAQueuedMessageRemovedFromThisPhoneLeavesNoOverlay() async throws {
@@ -744,6 +761,34 @@ final class SeenTests: XCTestCase {
         XCTAssertFalse(daemon.isUnread("thr_1"))
         let seen: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: try XCTUnwrap(daemon.bodies("PATCH", "/api/threads/thr_1").first))
         XCTAssertEqual(seen["seen"]?.bool, true)
+    }
+
+    func testMenuMarkUpdatesTheListAndAnOpenChatStaysUnreadUntilOpenedAgain() async throws {
+        await rig.supervisor.start()
+        await rig.supervisor.openChat("thr_1")
+        _ = try await snapshot(of: rig.store, "opening read the chat") { seenRow($0)?.summary.unread == false }
+        let path = "/api/threads/thr_1"
+        try await rig.supervisor.applyChatReadMark(.unread("thr_1"))
+        let unread = await rig.store.snapshot
+        XCTAssertEqual(seenRow(unread)?.summary.hasUnread, true)
+        let body = try XCTUnwrap(daemon.bodies("PATCH", path).last)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["seen": false])
+        await rig.supervisor.closeChat("thr_1")
+        await rig.supervisor.openChat("thr_1")
+        _ = try await snapshot(of: rig.store, "reopening reads the chat normally") { seenRow($0)?.summary.unread == false }
+        let reopened = try XCTUnwrap(daemon.bodies("PATCH", path).last)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: reopened), ["seen": true])
+    }
+
+    func testMenuMarksOnlyTheUnreadThreadsOnTheChosenRow() async throws {
+        daemon.addChat("thr_lane", title: "Its task")
+        try await rig.supervisor.applyChatReadMark(.read(["thr_lane", "thr_1"]))
+        for id in ["thr_lane", "thr_1"] {
+            let writes = daemon.bodies("PATCH", "/api/threads/\(id)")
+            XCTAssertEqual(writes.count, 1)
+            let body = try XCTUnwrap(writes.first)
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["seen": true])
+        }
     }
 
     func testARunThatEndsWhileTheChatIsOpenIsSeenToo() async throws {
