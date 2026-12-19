@@ -15,11 +15,13 @@ by its address may carry one (``client``). Dot keeps both in its ``.env`` as ``M
 takes them out with the server. GitHub's server has a read-only switch (item 2113, ``PUT .../read-only``)."""
 
 import asyncio
+import ipaddress
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from secrets import token_hex
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Request
@@ -29,12 +31,20 @@ from mcp.types import GetPromptResult
 from pydantic import JsonValue, ValidationError
 from starlette.types import Scope
 
+from dotagent.browser.safety import browser_host
 from dotagent.config import McpOwnerClient, McpServerConfig
 from dotagent.config_edit import set_builtin_server
 from dotagent.connections.directory import logo_of_service, mark_of_service
-from dotagent.core.errors import ConfigError, DotError, McpError, NotFoundError, RunConflict
+from dotagent.core.errors import ConfigError, DotError, McpError, NotFoundError, PhoneRefused, RunConflict
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import added_servers_path, config_path, connected_servers_path, env_file_path, plugins_dir
+from dotagent.core.paths import (
+    added_servers_path,
+    config_path,
+    connected_servers_path,
+    env_file_path,
+    payment_keys_path,
+    plugins_dir,
+)
 from dotagent.help.added import read_added_servers
 from dotagent.help.added import remove_server as take_back_added_server
 from dotagent.help.elsewhere import dot_server_name
@@ -59,6 +69,7 @@ from dotagent.mcp.signin import (
 from dotagent.mcp.starters import prompt_draft
 from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure
 from dotagent.oauth.accounts import CameBack, denial_reason
+from dotagent.payments.keys import PaymentKeys, mcp_add_message, phone_signed
 from dotagent.plugins.catalog import read_again
 from dotagent.plugins.removal import is_dots_own, move_to_trash, trash_folder
 from dotagent.plugins.types import Plugin
@@ -66,8 +77,11 @@ from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.secrets import remove_env_value, write_env_value
 from dotagent.server.callback_page import Callback, Outcome, Subject, account_callback, render, status_of
 from dotagent.server.context import ServerContext
-from dotagent.server.guard import PHONE_STATE, from_a_phone, origin_is_local, refuse_from_a_phone
+from dotagent.server.guard import PHONE_STATE, from_a_phone, mac_only_context, origin_is_local, refuse_from_a_phone
+from dotagent.server.routes_phone import asking_phone
 from dotagent.server.views import (
+    McpAddChallenge,
+    McpAddChallengeView,
     McpAllow,
     McpBack,
     McpClientAdd,
@@ -88,6 +102,7 @@ from dotagent.server.views import (
     ServiceSecretView,
 )
 from dotagent.tools.mcp import refresh_mcp_tools
+from dotagent.web.addresses import is_private_text
 
 log = get_logger(__name__)
 
@@ -334,6 +349,61 @@ def refuse_phone_add(scope: Scope, body: McpServerAdd) -> None:
         refuse_from_a_phone(scope, "add this connected app")
 
 
+# The Face ID challenges a phone was issued to add a server by address (item 3511), by phone id: nonce, expiry,
+# name and address. One per phone, in memory only, claimed before the signature is judged, as item 3499's are.
+type _AddChallenges = dict[str, tuple[str, int, str, str]]
+_ADD_CHALLENGE_TTL_S: int = 60
+
+
+def _phone_address_refusal(address: str) -> str | None:
+    """Why a phone may not add a server at ``address`` even with Face ID, or ``None`` for a remote https address:
+    a command Dot would start, a typed key in the address, and a local or private address stay on the Mac."""
+    if not address.startswith("https://"):
+        return "a phone cannot add a connected app that is not at an https address: do it on your Mac"
+    parts = urlsplit(address)
+    host: str = (browser_host(parts.hostname or "") or "").removesuffix(".")  # as a browser reads it
+    if parts.username is not None or parts.password is not None:
+        return "a phone cannot add a connected app with a key typed into its address: do it on your Mac"
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        local: bool = host == "localhost" or host.endswith((".localhost", ".local", ".internal"))
+    else:
+        local = is_private_text(host)
+    if not host or local:
+        return "a phone cannot add a connected app at a local or private address: do it on your Mac"
+    return None
+
+
+async def _check_phone_add(scope: Scope, body: McpServerAdd, challenges: _AddChallenges) -> None:
+    """Refuse what a phone asks to add but a catalogue service :func:`refuse_phone_add` lets it add, or a remote
+    https server whose issued challenge, spent here, its own registered key signed (item 3511)."""
+    if body.service is not None:
+        refuse_phone_add(scope, body)
+        return
+    if body.secrets or body.client is not None:
+        raise PhoneRefused("a phone cannot add a connected app with a key or a client typed in: do it on your Mac",
+                           mac_only_context())  # fmt: skip
+    if body.name is None or body.address is None:
+        refuse_from_a_phone(scope, "add this connected app")
+        return
+    name, address = body.name.strip(), body.address.strip()
+    refusal: str | None = _phone_address_refusal(address)
+    if refusal is not None:
+        raise PhoneRefused(refusal, mac_only_context())
+    phone: str = str(scope["state"][PHONE_STATE])
+    issued: tuple[str, int, str, str] | None = challenges.pop(phone, None)
+    message: bytes = mcp_add_message(phone, body.nonce, body.expires_at, name, address)
+    keys = await asyncio.to_thread(PaymentKeys(payment_keys_path()).read)
+    if (
+        issued != (body.nonce, body.expires_at, name, address)
+        or time.time() > body.expires_at
+        or not phone_signed(keys, phone, message, body.signature)
+    ):
+        log.warning("mcp_phone_add_refused", server=name, phone=phone)
+        raise PhoneRefused("adding this connected app needs a fresh Face ID yes on this phone", {})
+
+
 def requested_server(body: McpServerAdd) -> McpServerConfig:
     """The server ``body`` asks to add: a service of the catalogue (with its secrets given, item 408), a URL (SSE when
     its path ends in ``/sse``), or a command line. Raises NotFoundError for a service the catalogue does not have,
@@ -427,9 +497,10 @@ async def _add_server(
     everything: _Everything,
     tries: dict[str, _Try],
     start: _Start,
+    challenges: _AddChallenges,
 ) -> McpServerView:
     if from_a_phone(request.scope):
-        refuse_phone_add(request.scope, body)
+        await _check_phone_add(request.scope, body, challenges)
     page: str = page_origin(body.origin)
     config: McpServerConfig = requested_server(body)
     servers: dict[str, tuple[McpServerConfig, McpOrigin]] = await everything()
@@ -1009,6 +1080,7 @@ def _mcp_listing_router(
     everything: _Everything,
     tries: dict[str, _Try],
     start: _Start,
+    challenges: _AddChallenges,
 ) -> APIRouter:
     """The first MCP routes in registration order: the listing, prompt expansion, the left-out tools and adding a
     server, over the state ``mcp_router`` binds."""
@@ -1030,16 +1102,29 @@ def _mcp_listing_router(
         line): ``dotx doctor`` prints them, as it starts no server of its own (item 1001)."""
         return list(hub.omitted)
 
+    @router.post("/api/mcp/servers/challenge")
+    async def add_challenge(body: McpAddChallenge, request: Request) -> McpAddChallengeView:
+        """The one-use challenge a paired phone signs with Face ID to add a remote https server (item 3511)."""
+        phone: str = asking_phone(request)
+        name, address = body.name.strip(), body.address.strip()
+        refusal: str | None = _phone_address_refusal(address)
+        if refusal is not None:
+            raise PhoneRefused(refusal, mac_only_context())
+        requested_server(McpServerAdd(service=None, name=name, address=address, origin=""))  # the name's rule
+        nonce, expires_at = token_hex(16), int(time.time()) + _ADD_CHALLENGE_TTL_S
+        challenges[phone] = (nonce, expires_at, name, address)
+        message: bytes = mcp_add_message(phone, nonce, expires_at, name, address)
+        return McpAddChallengeView(nonce=nonce, expires_at=expires_at, message=message.decode())
+
     @router.post("/api/mcp/servers")
     async def add_server(body: McpServerAdd, request: Request) -> McpServerView:
         """Add a service of the catalogue or a server by its address: tried first, signed in to when it asks (the
-        answer's ``link``), kept and offered to runs once it answered with its tools. From a phone, only a service that
-        signs in with Dot's own client and takes nothing else (item 2459, :func:`phone_may_add`); the rest is added on
-        the Mac (item 678): a server Dot starts runs its command at each start of the daemon, outside the sandbox, and
-        a key or an address is the owner's to give there."""
-        return await _add_server(
-            body, request, page_origin=page_origin, everything=everything, tries=tries, start=start
-        )
+        answer's ``link``), kept and offered to runs once it answered with its tools. From a phone, a service that
+        signs in with Dot's own client and takes nothing else (item 2459, :func:`phone_may_add`), or a remote https
+        server it signed for with Face ID (item 3511); the rest is added on the Mac (item 678): a server Dot starts
+        runs its command at each start of the daemon, outside the sandbox, and a key is the owner's to give there."""
+        return await _add_server(body, request, page_origin=page_origin, everything=everything, tries=tries,
+                                 start=start, challenges=challenges)  # fmt: skip
 
     return router
 
@@ -1176,6 +1261,7 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     sign_ins: SignIns = SignIns(None)
     # The tries under way, and the last failed try of a server Dot does not have, by server name.
     tries: dict[str, _Try] = {}
+    challenges: _AddChallenges = {}
     # One switch of a server that comes with Dot at a time, so that two pages do not leave the file and the hub apart.
     switching: asyncio.Lock = asyncio.Lock()
 
@@ -1203,11 +1289,8 @@ def mcp_router(ctx: ServerContext) -> APIRouter:
     async def chosen_server(name: str) -> McpServerConfig:
         return await _chosen_server(everything, name)
 
-    router.include_router(
-        _mcp_listing_router(
-            hub=hub, listing=listing, page_origin=page_origin, everything=everything, tries=tries, start=start
-        )
-    )
+    router.include_router(_mcp_listing_router(hub=hub, listing=listing, page_origin=page_origin, everything=everything,
+                                              tries=tries, start=start, challenges=challenges))  # fmt: skip
     router.include_router(
         _mcp_server_router(
             ctx=ctx,
