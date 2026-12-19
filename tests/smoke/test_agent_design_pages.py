@@ -294,7 +294,7 @@ def re_agent() -> re.Pattern[str]:
 async def _order(runtime: Runtime, agent_id: str, title: str, attempts: int, end: str) -> None:
     """A work order of ``agent_id`` that had ``attempts`` and ended ``end`` (accepted or escalated)."""
     store = runtime.store
-    order = await store.add_work_order(agent_id, title, "Brief.", "Done means.", None, None, None, None, False)
+    order = await store.add_work_order(agent_id, title, "Brief.", "Done means.", None, None, None, False)
     await store.move_work_order(order.id, "working", ("assigned",), new_run=f"run_{title}_1")
     for attempt in range(2, attempts + 1):
         await store.move_work_order(order.id, "in_review", ("working",))

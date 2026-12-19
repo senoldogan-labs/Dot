@@ -81,16 +81,6 @@ WORK_ORDER_MOVES: dict[WorkOrderStatus, frozenset[WorkOrderStatus]] = {
 OPEN_WORK_ORDERS: tuple[WorkOrderStatus, ...] = ("assigned", "working", "in_review", "returned", "escalated")
 # The open orders a bot still holds: an escalated one waits for the owner, not for its bot (item 2067).
 BOT_HELD_WORK_ORDERS: tuple[WorkOrderStatus, ...] = ("assigned", "working", "in_review", "returned")
-# Where an objective of the owner's stands (item 908).
-ObjectiveStatus = Literal["active", "done", "dropped"]
-# The moves the store allows. A dropped objective stays dropped. Opening a done one again is the one way back, and the
-# tool still applies the cap on how many may be active. A move to the status an objective already has only adds a note.
-OBJECTIVE_MOVES: dict[ObjectiveStatus, frozenset[ObjectiveStatus]] = {
-    "active": frozenset({"done", "dropped"}),
-    # A done or dropped objective may be opened again, and a done one dropped (the objectives tool's word, item 907).
-    "done": frozenset({"active", "dropped"}),
-    "dropped": frozenset({"active"}),
-}
 Behavior = Literal["allow", "preapproved", "ask", "handoff"]
 # How the end of a schedule's run is told (item 461): every end, only a first failure or an end that needs the owner,
 # or nothing.
@@ -507,7 +497,7 @@ class AgentRecord(FrozenModel):
 
 class BotLoadRow(FrozenModel):
     """What one bot carries, counted from the store with no model (item 2067): its open work orders, its routines
-    switched on (and all of them), the active objectives its open orders serve (Dot's: every active one), and its
+    switched on (and all of them), ``objectives`` (kept on the wire at 0 since item 3502 dropped the table), and its
     runs (Dot's own, not the parts its runs handed out) of the window and of the window before it: how many, how many
     ended done or failed, their steps in all, and when its newest run of any age (of those counted) began.
     ``agent_id`` is Dot's id for Dot."""
@@ -661,7 +651,7 @@ class TodoRecord(FrozenModel):
 
 class WorkOrderRecord(FrozenModel):
     """A piece of work the lead (Dot, or an agent that leads a team) handed to one agent (item 907): what it is
-    (``title``, ``brief``), what done means (``acceptance``), the objective it serves, who has it and where it stands.
+    (``title``, ``brief``), what done means (``acceptance``), who has it and where it stands.
     ``run_ids`` are the runs of its attempts in order (``attempts`` counts them); ``run_id`` and ``thread_id`` are the
     run and the chat that assigned it, and ``lead_run_id`` the run that started the newest attempt, which is told when
     that attempt ends. ``tainted`` says whether the words of the order or of any attempt came of content third parties
@@ -673,7 +663,6 @@ class WorkOrderRecord(FrozenModel):
     title: str
     brief: str
     acceptance: str
-    objective_id: str | None
     status: WorkOrderStatus
     attempts: int
     run_ids: tuple[str, ...]
@@ -685,50 +674,6 @@ class WorkOrderRecord(FrozenModel):
     note: str
     created_at: float
     updated_at: float
-
-
-class ObjectiveNote(FrozenModel):
-    """One dated line of progress on an objective (item 908). ``tainted`` marks a line written by a run that had read
-    content third parties can author."""
-
-    at: float
-    text: str
-    tainted: bool
-
-
-class ObjectiveWorkflow(FrozenModel):
-    """How a continuing piece of work is done (item 1227), beside what it is and how it is measured: where its facts
-    come from (``sources``), the rules its decisions follow (``rules``), what shows a step of it done (``evidence``),
-    what is handled otherwise or brought to the owner (``exceptions``), the step that comes next (``next_step``), and
-    the workspace file that is the one record of its items (``record``, a path under the workspace). Each is empty when
-    not said; an objective of before it has them all empty."""
-
-    sources: str = ""
-    rules: str = ""
-    evidence: str = ""
-    exceptions: str = ""
-    next_step: str = ""
-    record: str = ""
-    # The next step was written by a run that had read content third parties can author: not quoted as the owner's.
-    next_step_tainted: bool = False
-
-
-class ObjectiveRecord(FrozenModel):
-    """Something the owner wants Dot to move forward over time (item 908): what (``title``), why it matters
-    (``why``) and how progress is judged (``measure``). ``notes`` only grow. ``tainted`` says the run that wrote it
-    had read content third parties can author: it is then Dot's note and not the owner's wish, and no run is shown
-    its words as theirs."""
-
-    id: str
-    title: str
-    why: str
-    measure: str
-    status: ObjectiveStatus
-    notes: tuple[ObjectiveNote, ...]
-    tainted: bool
-    created_at: float
-    updated_at: float
-    workflow: ObjectiveWorkflow
 
 
 class DraftMailbox(FrozenModel):

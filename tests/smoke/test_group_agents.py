@@ -209,7 +209,7 @@ async def test_a_bot_is_not_deleted_while_a_run_of_it_works_and_its_orders_are_c
         _PROVIDER, [ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 120"}),))]
     )
     order: WorkOrderRecord = await runtime.store.add_work_order(
-        bot, "Find leads", "Find two.", "", None, None, None, None, False
+        bot, "Find leads", "Find two.", "", None, None, None, False
     )
     started = await client.post("/api/runs", json={"goal": "Work", "agent_id": bot})
     assert started.status_code == 201, started.text

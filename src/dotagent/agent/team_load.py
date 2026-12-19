@@ -37,7 +37,8 @@ class OverloadReason(FrozenModel):
 
 class BotLoad(FrozenModel):
     """What a bot carries as its row and profile show it: its open work orders, routines switched on, the active
-    objectives it serves, its runs of the window, the share of them that ended done and their average steps
+    ``objectives`` (0 on the wire since item 3502), its runs of the window, the share of them that ended done and
+    their average steps
     (``None`` with no run), and why it is overloaded (none: it is not)."""
 
     open_orders: int

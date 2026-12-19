@@ -43,7 +43,7 @@ LEARNED_SKILL_PREFIX: str = "learned-"
 # Carried into the new store byte for byte: the vault, the phones' push registrations (so a paired phone keeps
 # hearing Dot), the owner's allow/deny rules, and the day's spend and pacing counters (a fresh start never lifts
 # a cap a run already used up today). Every other table starts empty (``kv`` carries only the keys below): chats, runs,
-# memories, agents, teams, schedules, todos, objectives, correspondents, the harness tables and both search
+# memories, agents, teams, schedules, todos, correspondents, the harness tables and both search
 # indexes, whose shadow tables follow them. Nothing learned is carried.
 CARRIED_TABLES: tuple[str, ...] = (
     "vault_items", "apns_devices", "push_subscriptions", "rules", "spends", "paced_actions",
@@ -52,7 +52,7 @@ RESET_TABLES: frozenset[str] = frozenset({
     "agents", "approvals", "chat_fts", "chat_index", "chat_permits", "correspondents", "daily_metrics",
     "drafts", "events", "harness_experiences", "harness_probes", "harness_steps", "harness_tasks",
     "harness_versions", "help_vectors", "live_activities", "memories", "memories_fts", "memory_trash",
-    "memory_uses", "memory_vectors", "message_archive", "messages", "objectives",
+    "memory_uses", "memory_vectors", "message_archive", "messages",
     "post_shares", "queue_claims", "queue_holds", "queued_messages", "reactions", "run_ledger",
     "run_stops", "run_taints", "runs", "saved_output_revisions", "saved_outputs", "schedules",
     "sent_messages", "shown_pages", "teams", "thread_taints", "threads", "todos", "work_orders",
