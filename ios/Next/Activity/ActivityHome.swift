@@ -213,8 +213,8 @@ struct ActivityHome: View {
         if view.isEmpty {
             GroupedSection(header: String(localized: "Today", comment: "Activity: the section of today's runs"), footer: nil) {
                 ListRow(
-                    systemImage: "clock.arrow.circlepath", title: String(localized: "Nothing in motion today", comment: "Activity: no run works, waits, ended or is due today"),
-                    description: String(localized: "What Dot does on its own shows here.", comment: "Activity: what fills the list"), accessory: .none)
+                    systemImage: "clock.arrow.circlepath", title: String(localized: "No activity today", comment: "Activity: no run works, waits, ended or is due today"),
+                    description: nil, accessory: .none)
             }
         }
         rows(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), view.waiting, tone: .warn)
@@ -255,7 +255,7 @@ struct ActivityHome: View {
     private var comesToYouSection: some View {
         GroupedSection(
             header: String(localized: "Dot comes to you", comment: "Activity: the brief, the check-in, its own initiative and the watchers"),
-            footer: String(localized: "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac. A watcher is added and changed in Watchers.", comment: "Activity: the brief and check-in switches are here, their timing is edited on the Mac, and a watcher is set up in Watchers")
+            footer: String(localized: "Change brief and check-in times in Settings › Scheduled tasks on your Mac.", comment: "Activity: where the brief and check-in times are set")
         ) {
             if let brief = picture.brief.value {
                 SwitchItem(
@@ -310,7 +310,7 @@ struct ActivityHome: View {
     }
 
     private func watchersLine(_ watchers: [WatcherView]) -> String {
-        if watchers.isEmpty { return String(localized: "None yet: add one in Watchers", comment: "Activity: no watcher; one is added on the Watchers page") }
+        if watchers.isEmpty { return String(localized: "None yet", comment: "Activity: no watchers") }
         let on: Int = watchers.filter(\.enabled).count
         return String(localized: "\(on) of \(watchers.count) on", comment: "Activity: how many watchers are switched on, of all")
     }
