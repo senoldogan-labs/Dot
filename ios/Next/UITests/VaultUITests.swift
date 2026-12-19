@@ -23,16 +23,6 @@ final class VaultUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
     }
 
-    /// Whether `element` exists within `seconds`, looked for every 50 ms.
-    private func appears(_ element: XCUIElement, within seconds: TimeInterval) -> Bool {
-        let deadline: Date = Date().addingTimeInterval(seconds)
-        while !element.exists {
-            if Date() >= deadline { return false }
-            usleep(50_000)
-        }
-        return true
-    }
-
     private func type(_ app: XCUIApplication, _ field: String, _ text: String) {
         let box: XCUIElement = app.descendants(matching: .any)[field].firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 5), field)
@@ -125,34 +115,42 @@ final class VaultUITests: XCTestCase {
         shot(app, "vault-empty-ax3")
     }
 
-    /// The page opened from its row over 200 items, five times: the time from the tap to its first group, measured by
-    /// XCUITest's clock, which includes XCUITest's own tap and wait for the app to settle, printed for the report. The
-    /// slowest open must stay under 3 seconds, a bound for a page that drew every row at once or read the Mac twice. The
-    /// group is looked for every 50 ms (`appears`), not with `waitForExistence`: its expectation is checked about once a
-    /// second, and that second was 1.0 of the 2.4 s an open measured on the iOS 26.5 simulator (its check took 0.12 s),
-    /// while the push waited for 0.87 s against 0.78 s for the pop back that loads nothing.
-    func testTheVaultOpensOverTwoHundredItems() {
-        let app: XCUIApplication = launch("settings-vault-many", extra: [])
-        // The vault opens from Access's Passwords row (item 2649).
+    /// One cold open and five reopens. XCTest drives navigation and collects receipts; its tap, snapshots, polling
+    /// and back animation are not the clock. The slow-page control goes through the same screen and assertions.
+    func testTheVaultOpensOverTwoHundredItems() throws {
+        continueAfterFailure = false
+        var flags: [String] = ["-DotNextVaultMeter"]
+        if ProcessInfo.processInfo.environment["DOTNEXT_SLOW_VAULT"] == "1" { flags.append("-DotNextSlowVault") }
+        let app: XCUIApplication = launch("settings-vault-many", extra: flags)
         let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Passwords,")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        let options: XCTMeasureOptions = XCTMeasureOptions()
-        options.invocationOptions = [.manuallyStart, .manuallyStop]
-        options.iterationCount = 5
-        var took: [Double] = []
-        measure(metrics: [XCTClockMetric()], options: options) {
-            let start: Date = Date()
-            startMeasuring()
+        for round in 1...6 {
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Access has no Passwords row")
             row.tap()
-            XCTAssertTrue(appears(app.staticTexts["Logins · 198"], within: 10))
-            stopMeasuring()
-            took.append(Date().timeIntervalSince(start))
+            XCTAssertTrue(app.staticTexts["debug.vault.drawn.\(round)"].waitForExistence(timeout: 10), "no drawn login header for open \(round)")
+            XCTAssertTrue(app.staticTexts["Logins · 198"].exists, "the rendered group must be the 198 fixture logins")
             app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            let receipt: XCUIElement = app.staticTexts["debug.vault.open.\(round)"]
+            XCTAssertTrue(receipt.waitForExistence(timeout: 10), "no receipt after leaving open \(round)")
+            let line: String = receipt.label
+            let report: String = "VAULT round / seconds / distinct login rows at first frame / list reads / total reads / rows through pop: \(line)"
+            print(report)
+            let attachment: XCTAttachment = XCTAttachment(string: report)
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let fields: [Substring] = line.split(separator: " ")
+            guard fields.count == 6 else { return XCTFail("malformed receipt: \(report)") }
+            XCTAssertEqual(Int(fields[0]), round, "stale receipt: \(report)")
+            let elapsed: Double = try XCTUnwrap(Double(fields[1]))
+            let rows: Int = try XCTUnwrap(Int(fields[2]))
+            let rowsAtPop: Int = try XCTUnwrap(Int(fields[5]))
+            XCTAssertGreaterThan(elapsed, 0, report)
+            XCTAssertLessThan(elapsed, 3.0, report)
+            XCTAssertGreaterThan(rows, 0, "no login row was constructed: \(report)")
+            XCTAssertLessThan(rows, 198, "the entire login list was eagerly constructed: \(report)")
+            XCTAssertGreaterThanOrEqual(rowsAtPop, rows, report)
+            XCTAssertLessThan(rowsAtPop, 198, "all login rows were made without scrolling: \(report)")
+            XCTAssertEqual(Int(fields[3]), 1, "expected exactly one vault list GET for this open: \(report)")
+            XCTAssertEqual(Int(fields[4]), round, "unexpected vault list GET between opens: \(report)")
         }
-        let words: String = "VAULT open over 200 items, seconds: \(took.map { String(format: "%.3f", $0) }.joined(separator: " "))"
-        print(words)
-        add(XCTAttachment(string: words))
-        XCTAssertLessThan(took.max() ?? .infinity, 3.0, words)
     }
 }

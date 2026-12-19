@@ -47,6 +47,47 @@ public struct ReadOnlySwitch: Sendable, Hashable {
     }
 }
 
+/// A server that comes with Dot (`[builtin_mcp]`, items 583 and 3397): its name, whether its switch is on
+/// (`state != "disabled"`), whether Dot is starting it, and why it was left out when on.
+public struct BuiltinServerSwitch: Sendable, Hashable {
+    public let server: String
+    public let isOn: Bool
+    public let isBusy: Bool
+    public let error: String?
+
+    public init(server: String, isOn: Bool, isBusy: Bool = false, error: String? = nil) {
+        self.server = server
+        self.isOn = isOn
+        self.isBusy = isBusy
+        self.error = error
+    }
+}
+
+/// The switch of Dot's built-in `web-research` server (`builtin_mcp.web_research`) from `GET /api/mcp/servers`, or
+/// `nil` when its package is absent or another server holds `web-research`.
+public func builtinWebResearchSwitch(_ servers: [McpServerView]) -> BuiltinServerSwitch? {
+    guard let found = servers.first(where: { $0.name == "web-research" && $0.origin == "builtin" }) else { return nil }
+    return BuiltinServerSwitch(
+        server: found.name,
+        isOn: found.state != "disabled",
+        isBusy: found.state == "trying" || found.state == "signing_in",
+        error: found.state == "left_out" ? found.error : nil)
+}
+
+/// Whether a filtered Connect apps view includes the built-in web research switch: under All or Research when not
+/// filtering to connected external apps alone, and matching every search word.
+public func matchesBuiltinWebResearch(
+    _ builtin: BuiltinServerSwitch?, section: String?, onlyConnected: Bool, query: String, extraWords: [String] = []
+) -> Bool {
+    guard let builtin, !onlyConnected else { return false }
+    if let section, section != "research" { return false }
+    let wanted: [String] = searchWords(query)
+    guard !wanted.isEmpty else { return true }
+    let words: [String] =
+        searchWords(builtin.server) + searchWords("web research built in pages sites crawl") + extraWords.flatMap(searchWords)
+    return covers(wanted, words)
+}
+
 /// A service as the sheet shows it.
 public struct ConnectApp: Sendable, Hashable, Identifiable {
     public let id: String

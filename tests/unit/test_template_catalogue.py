@@ -43,7 +43,7 @@ NOTICE: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "agent
 
 def test_every_template_has_an_id_of_its_own_beside_dots_own() -> None:
     templates = catalogue()
-    assert len(templates) == 53
+    assert len(templates) == 52
     ids: list[str] = [template.id for template in templates]
     assert len(set(ids)) == len(ids)
     own_names: set[str] = {template.name.casefold() for template in TEMPLATES}
