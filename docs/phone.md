@@ -324,7 +324,8 @@ check from the simulator with no Google key. The same by hand:
    One rule decides what needs you and what counts as unread, here and on the web (item 2843, `Sync/Bots.swift`,
    `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
    run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
-   chats you hid and the chats of a muted bot or group add no unread count.
+   chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
+   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering and a small live mark for its time while a run works,

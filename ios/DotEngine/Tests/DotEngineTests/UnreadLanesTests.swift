@@ -38,14 +38,14 @@ final class UnreadLanesTests: XCTestCase {
         let lane: ThreadRow = row("thr_chat", source: "ui", updated: 10, unread: false, lanes: ["thr_lane"], asks: 0)
         let before: Bot = dotBot([lane])
         XCTAssertEqual(before.unread, 1, "Dot's mark counts the chat whose task ended unseen")
-        XCTAssertEqual(chatStand(lane), .unread, "and the chat's row in the Chats sheet says so: the mark and the sheet agree")
-        XCTAssertEqual(botChatRows(before.chats, open: "other").map(\.stand), [.unread])
+        XCTAssertEqual(chatStand(lane, group: false, muted: false), .unread, "and the chat's row in the Chats sheet says so: the mark and the sheet agree")
+        XCTAssertEqual(botChatRows(before.chats, open: "other", group: false, muted: false).map(\.stand), [.unread])
         XCTAssertEqual(unreadChats(bots: [before], groups: [], muted: [], except: nil).map(\.id), ["thr_chat"])
 
         let seen: ThreadRow = row("thr_chat", source: "ui", updated: 10, unread: false, lanes: [], asks: 0)
         let after: Bot = dotBot([seen])
         XCTAssertEqual(after.unread, 0, "once the lane is seen, nothing of the chat counts")
-        XCTAssertEqual(chatStand(seen), .rest)
+        XCTAssertEqual(chatStand(seen, group: false, muted: false), .rest)
         XCTAssertTrue(unreadChats(bots: [after], groups: [], muted: [], except: nil).isEmpty)
     }
 
@@ -81,7 +81,7 @@ final class UnreadLanesTests: XCTestCase {
         let built: Bot = dotBot([brief, quiet])
         XCTAssertEqual(built.unread, 0, "a work chat's unread end is not the owner's conversation")
         XCTAssertEqual(built.asks, 1)
-        XCTAssertEqual(botChatRows(built.chats, open: "other").map(\.id), ["thr_brief"], "the chat whose ask lights the mark is in the sheet")
+        XCTAssertEqual(botChatRows(built.chats, open: "other", group: false, muted: false).map(\.id), ["thr_brief"], "the chat whose ask lights the mark is in the sheet")
         XCTAssertEqual(unreadChats(bots: [built], groups: [], muted: [], except: nil).map(\.id), ["thr_brief"])
     }
 
