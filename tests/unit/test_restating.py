@@ -2,7 +2,7 @@
 description twice, as a reply and as the answer the finish wrote again in other words; a reply that says what the answer
 does not (the review of item 567) stays."""
 
-from dotagent.agent.loop import RunOutcome, _restating_at_finish, _said_last, _with_restated
+from dotagent.agent.loop import RunOutcome, _said_last, restating_at_finish, with_restated
 from dotagent.agent.restating import restates, said_again
 
 # The owner's run, a reply and the finish after the loop's note, as their chat showed them (shortened to three lines).
@@ -101,10 +101,10 @@ def test_a_run_ends_naming_the_step_whose_text_its_finish_says_again() -> None:
     for step, text in ((1, ""), (4, "Önbelleklere bakıyorum."), (5, report), (6, "")):
         said = _said_last(said, step, text)
     assert said == (5, report)
-    held = _restating_at_finish([], said, report)
+    held = restating_at_finish([], said, report)
     assert held == ((5, report),)
     noted = RunOutcome(status="done", result=f"{report}\n\n---\nGoal check: achieved, reasonable", needs="")
-    assert _with_restated(held, noted).restated == (5,)
+    assert with_restated(held, noted).restated == (5,)
     # A finish that says something else leaves the text alone, and a step the loop sent back to finish is kept as is.
-    assert _restating_at_finish([], said, "Bitti.") == ()
-    assert _restating_at_finish([(5, report)], said, report) == ((5, report),)
+    assert restating_at_finish([], said, "Bitti.") == ()
+    assert restating_at_finish([(5, report)], said, report) == ((5, report),)

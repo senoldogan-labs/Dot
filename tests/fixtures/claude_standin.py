@@ -14,6 +14,8 @@ first message on its input, and answers as the message says:
   plain answer that the work failed after all (item 1076's pre-push review: a call after a finish drops it);
 - ``finish then restate``: a call of ``finish`` that succeeded, then a plain answer that says it again in other words
   (the owner's screenshot of 2026-11-11: the chat showed both);
+- ``finish in other words``: as anything else below, but the finish Dot's note asks for says the answer in other words
+  (item 3503: the phone showed the step's answer and the finish's answer, one after the other);
 - ``talk with me``: an init line, a second's pause, an answer and a ``result``; then the same for each message that
   comes on its input, taken in first (item 1076: a run the owner holds waits for their next message);
 - ``make a short plan``: a call of ``finish`` that succeeded with a numbered plan as text and showed no page, then the
@@ -100,6 +102,8 @@ PAUSE_S: float = 0.0
 
 # The answer of the last result the stand-in said, which a note of Dot's telling it to finish is answered with.
 LAST_ANSWER: str = ""
+# Whether the finish Dot's note asks for says the last answer in other words (``finish in other words``).
+REWORD: bool = False
 # The plan ``make a short plan`` answers with, as text.
 PLAN_TEXT: str = "Plan:\n1. Pack.\n2. Move.\n3. Unpack."
 
@@ -131,7 +135,8 @@ def _answer_notes(server: dict[str, object] | None, door: str) -> None:
         message: dict[str, object] = json.loads(line)["message"]
         _say({"type": "user", "isReplay": True, "message": message, "session_id": SESSION})
         if server is not None and "call finish" in json.dumps(message["content"]):
-            asyncio.run(_finish_as_told(server, door, LAST_ANSWER))
+            answer: str = LAST_ANSWER.replace("Done.", "All finished:", 1) if REWORD else LAST_ANSWER
+            asyncio.run(_finish_as_told(server, door, answer))
         _step([("text", "")], "end_turn")
         _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
 
@@ -590,7 +595,8 @@ def main() -> None:
     # the run was started, whose words, "once" among them, would read as a mode).
     said: str = re.sub(r"\[system note\] How this run was started.*?(?:\\n\\n|$)", "", json.dumps(message["content"]))
     resumed: str | None = _flag(args, "--resume") if "--resume" in args else None
-    global SIZE
+    global SIZE, REWORD
+    REWORD = "finish in other words" in said
     sized: re.Match[str] | None = re.search(r"a session of (\d+) tokens", said)
     if sized is not None:
         SIZE = int(sized.group(1))

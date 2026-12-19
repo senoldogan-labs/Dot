@@ -109,9 +109,11 @@ from dotagent.agent.loop import (
     opening_text,
     owners_words,
     plan_note,
+    restating_at_finish,
     run_prompt_inputs,
     run_skills,
     turn_skills,
+    with_restated,
 )
 from dotagent.agent.owed import OwedCheck, emit_outcome_reminder, missing_of, outcome_note, waits_on_owner
 from dotagent.agent.picks import PICKS_EVENT, owner_server_groups, picks_event_data
@@ -673,12 +675,21 @@ class _Record:
     # owner's request owes that its record does not show delivered (item 2581): one reminder for both.
     evidence_reminded: bool = False
     settled: RunOutcome | None = None
+    # The newest words a step showed, by its step (item 3503), and the replies told to finish since the run last acted
+    # (``NO_TOOL_NOTE``): a finish may restate them, as in Dot's own loop (item 620).
+    said: tuple[int, str] | None = None
+    noted: list[tuple[int, str]] = field(default_factory=list)
+    # The replies the last finish restates, which the run's end names (``restated``), so the pages drop them.
+    restating: tuple[tuple[int, str], ...] = ()
 
     def called(self, outcome: ToolOutcome, result: ToolResult) -> None:
         """A call of Dot's tool ended with ``result`` (its ``outcome``'s, with what Dot added to it)."""
         self.used_tools = True
         # A step that acts starts the count of replies told to finish again, as in Dot's own loop.
         self.nudges = 0
+        # A call that is not the finish goes on with the work: the replies told to finish were steps announced.
+        if outcome.call.name != FINISH_TOOL:
+            self.noted = []
         self.history.extend((assistant_message("", None, (outcome.call,)), tool_message(outcome.call, result.text, ())))
         self.facts = with_outcomes(self.facts, (outcome,))
         self.ledger = with_actions(self.ledger, [(outcome.call, not result.is_error, result.text)])
@@ -959,11 +970,20 @@ class _Follow:
             return True
         config: AgentConfig = self.runtime.config.agent
         finished: FinishArgs | None = self.quiet.finished
+        if finished is None:
+            record.restating = ()
+        else:
+            # The replies the finish restates, as Dot's own loop reads them (item 620): the finish takes the replies
+            # told to finish before it, and one sent back is a new start for them (item 3503).
+            record.restating = restating_at_finish(record.noted, record.said, finished.answer)
+            record.noted = []
         uncalled: RunOutcome | SendBack | None = _uncalled_finish(
             finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
         )
         if isinstance(uncalled, SendBack):
             record.nudges += 1
+            if uncalled.note == NO_TOOL_NOTE and record.said is not None and record.said not in record.noted:
+                record.noted.append(record.said)
             await self.note(uncalled.note)
             return False
         if isinstance(uncalled, RunOutcome):
@@ -1092,6 +1112,9 @@ class _Follow:
             self.answer = text.strip()
             if self.record is not None:
                 self.record.history.append(assistant_message(text.strip(), None, ()))
+        if self.record is not None and shown.strip():
+            # The words the step shows, which the run's end may name as restated by its finish (item 3503).
+            self.record.said = (self.steps, shown.strip())
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         await self.emit(
             "assistant",
@@ -1635,6 +1658,7 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord, finished: FinishArgs 
         cut: str = f"{PREFIX_CUT_SHORT} and the run did not finish (the last one ended with '{follow.finish}')."
         return RunOutcome(status="failed", result=cut, needs="")
     settled: RunOutcome | None = None if follow.record is None else follow.record.settled
+    restating: tuple[tuple[int, str], ...] = () if follow.record is None else follow.record.restating
     closing: str = finished.answer if finished is not None else answer
     said: str = (
         settled.result if settled is not None else closing
@@ -1644,13 +1668,14 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord, finished: FinishArgs 
     if settled is not None:
         # As the goal check, the plan's reminders or the nudges to finish settled it (item 1694), with all it carries
         # to the run's end: a goal the check found blocked (``goal_blocked``, which the owner's push tells) and what
-        # validated a wait on the owner (item 2502). Only the words change.
-        return settled.model_copy(update={"result": said})
+        # validated a wait on the owner (item 2502). Only the words change, and the replies the finish restates are
+        # named against them (item 3503), so the pages show the answer once.
+        return with_restated(restating, settled.model_copy(update={"result": said}))
     if finished is not None:
         ended: RunOutcome = RunOutcome(
             status="done" if finished.success else "failed", result=said, needs=finished.needs_from_user or ""
         )
-        return handed_back_end(ended) if hands_back(ended, run) else ended
+        return with_restated(restating, handed_back_end(ended) if hands_back(ended, run) else ended)
     return RunOutcome(status="done", result=said, needs="")
 
 

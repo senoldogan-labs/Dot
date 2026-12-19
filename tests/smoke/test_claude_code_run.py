@@ -427,6 +427,20 @@ async def test_a_reply_after_a_finish_is_not_shown_as_a_second_answer(room: Room
     assert streamed == [], streamed
 
 
+async def test_a_finish_that_rewords_the_reply_before_it_names_that_step_as_restated(room: Room) -> None:
+    """Item 3503: the model answers in a plain reply after its work, is told to call finish (item 1694), and its finish
+    says the answer in other words. The run's end names the reply's step as restated, as Dot's own loop does (item
+    620), so the phone and the web drop the streamed reply and show the answer once; no run on the plan said it (0 of
+    1,494 on the owner's Mac, 2026-12-06 to 12-19), and the phone showed the answer twice."""
+    ended: RunRecord = await _run(room, "Write a note, then finish in other words.")
+    assert ended.status == "done" and ended.result.startswith("All finished:"), ended.result
+    steps: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
+    replied: list[int] = [int(str(step.data["step"])) for step in steps if str(step.data["text"]).startswith("Done.")]
+    assert len(replied) == 1, [step.data for step in steps]
+    finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
+    assert finished[0].data.get("restated") == replied, finished[0].data
+
+
 async def test_a_finish_in_goal_mode_goes_to_the_goal_check_which_sends_the_run_back(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:
