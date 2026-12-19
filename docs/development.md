@@ -27,8 +27,13 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
   iPhone, the `DotNextCI` compile check (`build`, skipping `DotEngineTests` and `DotLookTests`, which the gate's
   `engine` job tests) for any native change (item 3485, the owner's decision of 2026-12-19 for a ten-minute merge
-  target; the 17-33 minute UI test parts run at night and by hand only, and `build` skips uploading `products.tgz` on
-  pull requests); for the smoke tests, of the files the gate's own selection chose,
+  target; `build` skips uploading `products.tgz` on pull requests). The external queue service counts merged PRs
+  and sends a repository dispatch with `event_type=ios-ten-merges` and a unique `client_payload.batch` for
+  each ten. This repository provides the receiver. A checkout without that service has no automatic batches. It tests the current main with `chat1`, `settings`
+  and two Settings navigation checks. This run cannot replace a full scheduled or manual run for deployment.
+  Those full runs keep every part and the end-to-end walk. Set `IOS_SPLIT_WALKS=true` to run `controls` and
+  `rows` on Dot's Macs on main with two independent slots. Enable this only after checking that the Macs can run the
+  hosted build. Otherwise all eight parts share two hosted slots, leaving three available for the gate. For the smoke tests, of the files the gate's own selection chose,
   the tests that need macOS (`--macos-smoke-only`), which the gate's Linux run leaves out (item 3199). `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
   its macOS minutes. A pull request that touches no iPhone or macOS-facing file runs neither (one Linux job each), and
   neither does a draft or a fork's (a Mac runner is not spent on a draft; marking it ready starts the runs). A newer

@@ -12,6 +12,7 @@ final class ChatUITests: XCTestCase {
     private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + defaults + asShipped(defaults)
+        app.launchArguments.append("-DotFastUITests")
         app.launch()
         return app
     }

@@ -22,8 +22,8 @@ _FIXTURE_CLASSES = {
 def _night_parts(workflow: dict) -> list[str]:
     """The parts the night's run holds: the matrix the `select` job echoes when no pull request asked (item 3039)."""
     whole = next(step for step in workflow["jobs"]["select"]["steps"] if step.get("id") == "whole")
-    line = next(row for row in whole["run"].splitlines() if row.startswith("echo 'matrix="))
-    return [entry["part"] for entry in json.loads(line.removeprefix("echo 'matrix=").split("' >>")[0])["include"]]
+    line = next(row for row in whole["run"].splitlines() if row.startswith("matrix='"))
+    return [entry["part"] for entry in json.loads(line.removeprefix("matrix='").removesuffix("'"))["include"]]
 
 
 def test_the_fixture_shards_exist_and_select_the_covered_classes() -> None:

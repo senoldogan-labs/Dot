@@ -227,21 +227,20 @@ with `ChatSettingsUITests`, `SettingsUITests` and `VaultUITests`), `tests (chat-
 throwaway daemon of the same commit), and `ios`, which passes only when all of them did.
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
-  checker gets the `build` job for early compile feedback (item 3013) and the `tests` parts its files reach (item 3039,
-  `scripts/ui_ci.py`: a UI test class's file the parts that hold it, a file of `Settings/` the settings parts that
-  reach its page (not all four), `App/` and `Components/` the chat parts, what the whole app shares `settings` and
-  `chat1`; a change to no part's file, such as a README, runs none), from that build, which it keeps for one day for
-  them and uploads for no other reason. `e2e` stays at night. `scripts/merge_pr.py` waits for the run. It does not
-  replace the required gate. The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
+  checker gets the `DotNextCI` build without a product upload. The merge script waits for that build.
+  For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
+  The latter includes the profile and device navigation checks. Read the batch verdict separately from the night.
+  The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
   `e2e`) runs every night and when asked:
   `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges.
-- A failure opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
+- A push or whole run failure on main opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
   gate blocks. It holds the deploy: `uv run python scripts/main_macos_green.py check` is not green while the newest
   completed night (or manual) run of `ios.yml` on `main` failed, so look at it before `scripts/install_phone.sh`.
 - A test added to `ChatUITests` or one of its three extension files must be dealt to a shard in
   `scripts/ios_chat_shards.py`: `build` fails until it is, so a chat test cannot quietly stop running.
-- A run holds two macOS runners at most, so that three of the account's five stay free for the gate.
+- The night uses at most two hosted slots, leaving three for the gate. With `IOS_SPLIT_WALKS=true` on main,
+  two additional slots on Dot’s Macs run the Settings walks. See `docs/development.md`.
 - A test that fails, unit or UI, runs once more (`-retry-tests-on-failure`; `e2e` runs its whole script once more): a
   fresh runner's simulator sometimes fails to launch the app or start the test runner. A test that fails twice fails
   the part; one that passed only on its retry is named in the job's summary as "passed on retry: <test>" and as a

@@ -9,22 +9,18 @@
 # (scripts/e2e_settings.sh); `ios` is the one check that says all of them passed. Each test job keeps its .xcresult and
 # the screenshots in it for 7 days.
 #
-# The account runs five macOS runners at once and the gate's own jobs need them, so a run holds two at most: `engine`
-# beside `build`, then the `tests` parts two at a time (`max-parallel`), then `e2e` alone. A native pull request compiles DotNextCI without uploading products or running UI tests.
-# A pull request that touches no native file runs the
-# `select` job alone, a draft or a fork's runs no Mac job, and scripts/merge_pr.py waits for the run and refuses a
-# merge while it is red or going. `e2e` stays at night. The push to main that changes what the app is made or tested
-# from runs `engine` and `build` only, so a build that breaks on the merged tip is seen at once (item 2714). The whole
-# tests (the unit tests, `settings`, the chat's three shards, `controls`, `rows`, `chat-detail` and `settings-detail`)
-# and `e2e` run every night and when asked, and the owner's deploy waits for the night's run to pass
-# (scripts/main_macos_green.py check). A branch's whole run: `gh workflow run ios.yml --ref <branch>`. A pull request
-# starts this workflow whatever it changes (the `select` job reads the files, so the merge has a run to wait for); a
+# Native pull requests compile only. A push checks the engine and build. After ten merges a repository
+# dispatch runs chat1 and settings with two focused navigation checks. Only scheduled and manual runs
+# cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix on Dot's Macs
+# when enabled on main. The runner hook accepts scheduled and manual events, never repository dispatch.
+# A pull request starts this workflow whatever it changes (the selector reads the files). A
 # push starts it for the paths below: ios/, this file, the daemon's sync contract the engine's tests read
 # (docs/schemas/thread-sync.schema.json, made from dotagent.server.thread_sync; the app's other calls of the daemon have
 # no file of their own) and the chat shards' list. `main-health` keeps the fix item "ios.yml is red on main", which holds no merge (a red run on main holds none: of
 # main's runs only the gate's red does, the owner's decision of 2026-12-06; docs/development.md). A test in tests/quarantine.toml still runs, but its failure
 # does not fail its part (scripts/quarantine.py xcresult).
 name: ios
+run-name: ${{ github.event_name == 'repository_dispatch' && format('iOS batch {0}', github.event.client_payload.batch) || github.event.pull_request.title || github.event.head_commit.message || 'iOS' }}
 
 on:
   pull_request:
@@ -41,6 +37,8 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [ios-ten-merges]
 
 # The jobs only read the code: the token GitHub hands them can do nothing more.
 permissions:
@@ -53,7 +51,7 @@ permissions:
 # runs. scripts/main_macos_green.py reads a push run cancelled for a newer one as saying nothing of its commit.
 concurrency:
   group: >-
-    ios-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    ios-${{ github.ref }}-${{ github.event_name == 'repository_dispatch' && github.run_id || 'regular' }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     && 'whole' || 'short' }}
   cancel-in-progress: >-
     ${{ github.ref != 'refs/heads/main'
@@ -85,13 +83,21 @@ jobs:
     outputs:
       matrix: ${{ steps.whole.outputs.matrix || steps.pick.outputs.matrix }}
       parts: ${{ steps.whole.outputs.parts || steps.pick.outputs.parts }}
+      walks: ${{ steps.whole.outputs.walks }}
       build: ${{ steps.whole.outputs.build || steps.pick.outputs.build }}
     steps:
       - name: Every part, whole
         id: whole
         if: ${{ github.event_name != 'pull_request' }}
+        env:
+          SPLIT: ${{ vars.IOS_SPLIT_WALKS == 'true' && github.ref == 'refs/heads/main' }}
         run: |
-          echo 'matrix={"include":[{"part":"chat3"},{"part":"controls"},{"part":"settings"},{"part":"chat2"},{"part":"settings-detail"},{"part":"chat1"},{"part":"chat-detail"},{"part":"rows"}]}' >> "$GITHUB_OUTPUT"
+          matrix='{"include":[{"part":"chat3"},{"part":"controls"},{"part":"settings"},{"part":"chat2"},{"part":"settings-detail"},{"part":"chat1"},{"part":"chat-detail"},{"part":"rows"}]}'
+          if [ "$SPLIT" = true ]; then
+            matrix=$(jq -c '.include |= map(select(.part != "controls" and .part != "rows"))' <<< "$matrix")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "walks=$SPLIT" >> "$GITHUB_OUTPUT"
           echo "parts=8" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,7 +147,7 @@ jobs:
           git diff --name-only --no-renames "$base" HEAD | python3 "$delta" | python3 "$script" ios >> "$GITHUB_OUTPUT"
 
   engine:
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -201,12 +207,12 @@ jobs:
       # the check reads every one of them and fails on a test no shard holds, one two hold, or a name no test declares.
       - name: The chat shards cover every test
         run: python3 scripts/ios_chat_shards.py check
-      # Pull requests are compile-only (item 3485); only whole runs (night/dispatch) download dotnext-build.
+      # Pull requests are compile-only (item 3485); whole runs and ten-merge batches reuse the build.
       - name: Keep the build for the tests
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.FULL == 'true' || github.event_name == 'repository_dispatch' }}
         run: tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/products.tgz" Products
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.FULL == 'true' || github.event_name == 'repository_dispatch' }}
         with:
           name: dotnext-build
           path: ${{ runner.temp }}/products.tgz
@@ -219,7 +225,7 @@ jobs:
       ${{ !cancelled() && needs.build.result == 'success'
       && needs.engine.result == 'success'
       && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    # After `engine` too, so that `engine` never runs beside two parts: two macOS runners at most.
+    # The hosted pool keeps two slots. The long Settings walks have a separate limit.
     needs: [select, build, engine]
     runs-on: macos-26
     timeout-minutes: 65
@@ -231,8 +237,8 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     name: tests (${{ matrix.part }})
-    steps:
-      # StringCatalogTests reads Resources/Localizable.xcstrings at its source path.
+    # StringCatalogTests reads Resources/Localizable.xcstrings at its source path.
+    steps: &ios-test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -311,6 +317,9 @@ jobs:
             rows) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryRowOfSettingsOpensItsPage" ;;
             *) echo "no tests named for the part $PART" >&2; exit 2 ;;
           esac
+          if [ "$PART" = settings ]; then
+            ONLY="$ONLY -only-testing:DotNextUITests/SettingsControlsUITests/testProfileAndGeneralOpenDifferentPages -only-testing:DotNextUITests/SettingsControlsUITests/testOpeningThisMacLoadsThePaymentPasskeys"
+          fi
           run=$(ls "$RUNNER_TEMP"/dd/Build/Products/*.xctestrun | head -1)
           # shellcheck disable=SC2086
           set +e
@@ -346,9 +355,35 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  walks:
+    needs: [select, build, engine]
+    if: ${{ success() && needs.select.outputs.walks == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: [self-hosted, macOS, ARM64, dot-mac]
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [controls, rows]
+    name: tests (${{ matrix.part }})
+    steps: *ios-test-steps
+
+  batch:
+    needs: [select, build]
+    if: ${{ github.event_name == 'repository_dispatch' }}
+    runs-on: macos-26
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [chat1, settings]
+    name: batch (${{ matrix.part }})
+    steps: *ios-test-steps
+
   e2e:
     # After the tests, so alone, and whatever they gave: a whole run reports its end to end even when a part failed.
-    needs: [build, tests]
+    needs: [build, tests, walks]
     if: >-
       !cancelled() && needs.build.result == 'success' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -431,12 +466,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # The one check to read: it passes only when every job above passed, `e2e` skipped only in a run that is not the whole
-  # one (a push's), `tests` skipped only on a push to main; a skipped `engine` fails it. On a pull request, read
-  # the build job directly; do not report a compile-only run as a full iPhone verdict.
+  # Each event requires its own jobs. Pull requests read the build conclusion directly.
   ios:
     if: ${{ always() && github.event_name != 'pull_request' }}
-    needs: [engine, build, tests, e2e]
+    needs: [select, engine, build, tests, walks, batch, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -445,12 +478,26 @@ jobs:
           ENGINE: ${{ needs.engine.result }}
           BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.tests.result }}
+          SPLIT: ${{ needs.select.outputs.walks }}
+          WALKS: ${{ needs.walks.result }}
+          BATCH: ${{ needs.batch.result }}
           E2E: ${{ needs.e2e.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "engine=$ENGINE build=$BUILD tests=$TESTS e2e=$E2E full=$FULL event=$EVENT"
-          [ "$ENGINE" = success ] && [ "$BUILD" = success ] || exit 1
-          [ "$TESTS" = success ] || { [ "$EVENT" = push ] && [ "$TESTS" = skipped ]; } || exit 1
+          echo "engine=$ENGINE build=$BUILD tests=$TESTS walks=$WALKS batch=$BATCH e2e=$E2E full=$FULL event=$EVENT"
+          [ "$BUILD" = success ] || exit 1
+          [ "$EVENT" = repository_dispatch ] || [ "$ENGINE" = success ] || exit 1
+          if [ "$EVENT" = repository_dispatch ]; then
+            [ "$BATCH" = success ] || exit 1
+          elif [ "$FULL" = true ]; then
+            [ "$TESTS" = success ] || exit 1
+            case "$SPLIT:$WALKS" in
+              true:success|false:skipped) ;;
+              *) exit 1 ;;
+            esac
+          else
+            [ "$EVENT" = push ] && [ "$TESTS" = skipped ] && [ "$WALKS" = skipped ] || exit 1
+          fi
           [ "$E2E" = success ] || { [ "$FULL" = false ] && [ "$E2E" = skipped ]; } || exit 1
 
   # After a run on main (a push's, the night's, one by hand on main): the fix item "ios.yml is red on main", labelled
@@ -459,7 +506,7 @@ jobs:
   # night's run to pass (scripts/main_macos_green.py check).
   main-health:
     needs: [ios]
-    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ always() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
