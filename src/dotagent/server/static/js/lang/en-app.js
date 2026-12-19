@@ -247,7 +247,7 @@ export const EN_APP = {
   "attention.aTaskHasEnded": "A task has ended",
   "attention.aScheduleDidNotRun": "A scheduled task didn't start",
   "attention.aScheduleWasSwitchedOff": "A routine was switched off",
-  "attention.nameItsLastFailuresTasks": "{name}: its last {failures} tasks failed",
+  "attention.nameItsLastFailuresTasks": "{name}: its last {failures} tasks failed. Switch it back on in Scheduled tasks.",
   // away.js
   "away.showRestMore": "Show {rest} more",
   "away.whileYouWereAway": "While you were away",

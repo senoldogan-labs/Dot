@@ -234,11 +234,55 @@ async def test_a_one_time_schedule_and_one_without_a_limit_are_never_switched_of
     once: ScheduleRecord = await _schedule(
         client, {"name": "once", "goal": "Try.", "cron": None, "at": moment, "stop_after_failures": 1}
     )
-    unlimited: ScheduleRecord = await _schedule(client, {"name": "patient", "goal": "Try.", "cron": "0 9 * * *"})
+    unlimited: ScheduleRecord = await _schedule(
+        client, {"name": "patient", "goal": "Try.", "cron": "0 9 * * *", "stop_after_failures": 0}
+    )
     for schedule in (once, unlimited):
         for _ in range(2):
             ran: ScheduleRecord = await _ran(runtime, manager, scheduler, client, schedule.id, False)
         assert (ran.enabled, ran.runs_failed_in_row) == (True, 2), ran
+
+
+async def test_by_default_the_fifth_failure_in_a_row_switches_it_off_and_tells_once_item_3522(
+    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient
+) -> None:
+    """Item 3522: no limit of its own, so the configured five applies; a run done starts the row again, the fifth
+    failure in a row switches it off and tells the owner once, and a schedule whose own limit is 0 never switches
+    off."""
+    created: ScheduleRecord = await _schedule(client, {"name": "defaulted", "goal": "Try.", "cron": "*/5 * * * *"})
+    assert created.options.stop_after_failures is None
+    told: list[EventRecord] = []
+    async with runtime.bus.subscribe(SYSTEM_RUN_ID) as events:
+
+        async def listen() -> None:
+            while True:
+                event: EventRecord = await events.queue.get()
+                if event.kind == SCHEDULE_STOPPED_EVENT and event.data.get("schedule_id") == created.id:
+                    told.append(event)
+
+        listening: asyncio.Task[None] = asyncio.create_task(listen())
+        try:
+            for expected in (1, 2, 3, 4):
+                after: ScheduleRecord = await _ran(runtime, manager, scheduler, client, created.id, False)
+                assert (after.enabled, after.runs_failed_in_row) == (True, expected)
+            after = await _ran(runtime, manager, scheduler, client, created.id, True)
+            assert (after.enabled, after.runs_failed_in_row) == (True, 0)
+            for expected in (1, 2, 3, 4, 5):
+                after = await _ran(runtime, manager, scheduler, client, created.id, False)
+                assert after.runs_failed_in_row == expected
+                assert after.enabled is (expected < 5)
+            assert after.next_run_at is None
+            assert after.last_status == "switched off: its last 5 tasks failed"
+            await asyncio.sleep(0.2)
+        finally:
+            listening.cancel()
+    assert [event.data for event in told] == [{"schedule_id": created.id, "name": "defaulted", "failures": 5}]
+    never: ScheduleRecord = await _schedule(
+        client, {"name": "never-off", "goal": "Try.", "cron": "0 9 * * *", "stop_after_failures": 0}
+    )
+    for _ in range(6):
+        ran: ScheduleRecord = await _ran(runtime, manager, scheduler, client, never.id, False)
+    assert (ran.enabled, ran.runs_failed_in_row) == (True, 6)
 
 
 @pytest.mark.browser
@@ -279,7 +323,9 @@ async def test_the_row_says_how_many_runs_failed_in_a_row_and_the_form_offers_th
                 )
                 limit: Locator = page.get_by_role("combobox", name="Switch off after")
                 await expect(limit).to_have_value("5")
-                await expect(limit.locator("option")).to_contain_text(["Default (Never)", "Never"])
+                await expect(limit.locator("option")).to_contain_text(
+                    ["Default (After 5 failed tasks in a row)", "Never"]
+                )
                 await page.close()
         finally:
             await browser.close()

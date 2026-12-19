@@ -646,8 +646,9 @@ earlier runs.
   restart the daemon and mark every long run
   interrupted (item 688).
 - A repeating schedule whose runs end failed so many times in a row is switched off, says so as its status ("switched
-  off: its last 3 tasks failed") and tells you once (item 458): **Switch off after** in its form (3, 5, 10, 20, never),
-  else `[scheduler] stop_after_failures` (0, never, by default). Its row says how many failed in a row. A run done sets
+  off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522):
+  **Switch off after** in its form (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0 is
+  never, in the configuration or as the schedule's own choice). Its row says how many failed in a row. A run done sets
   the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
   when the daemon stopped (a crash, the Mac shut down; Dot's own restarts wait for no run to work) counts as a failure
   once the daemon starts again (item 1105; a run that had ended by itself before the daemon stopped, though the end

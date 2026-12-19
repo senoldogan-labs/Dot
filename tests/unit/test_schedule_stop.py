@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.config import load_default_config
 from dotagent.scheduler import stop_limit, switches_off
 from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.store.db import Store
@@ -17,6 +18,16 @@ def test_the_limit_is_the_schedules_own_else_the_configured_one() -> None:
     assert stop_limit(None, 5) == 5
     assert stop_limit(3, 5) == 3
     assert stop_limit(0, 5) == 0
+
+
+def test_by_default_five_failed_runs_in_a_row_switch_a_schedule_off_item_3522() -> None:
+    """Item 3522: the owner's decision: five failures in a row switch a repeating schedule off unless it chose its
+    own limit; its own 0 still means never."""
+    configured: int = load_default_config().scheduler.stop_after_failures
+    assert configured == 5
+    assert switches_off(True, True, 4, stop_limit(None, configured)) is False
+    assert switches_off(True, True, 5, stop_limit(None, configured)) is True
+    assert switches_off(True, True, 99, stop_limit(0, configured)) is False
 
 
 @pytest.mark.parametrize(

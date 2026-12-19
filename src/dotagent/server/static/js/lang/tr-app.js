@@ -248,7 +248,7 @@ export const TR_APP = {
   "attention.aTaskHasEnded": "Bir görev sona erdi",
   "attention.aScheduleDidNotRun": "Zamanlanmış bir görev başlamadı",
   "attention.aScheduleWasSwitchedOff": "Bir rutin kapatıldı",
-  "attention.nameItsLastFailuresTasks": "{name}: son {failures} görevi başarısız oldu",
+  "attention.nameItsLastFailuresTasks": "{name}: son {failures} görevi başarısız oldu. Zamanlanmış görevlerden geri aç.",
   // away.js
   "away.showRestMore": "{rest} tane daha göster",
   "away.whileYouWereAway": "Siz yokken",

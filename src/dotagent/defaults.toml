@@ -1092,9 +1092,9 @@ history_chars = 4000
 # not every step of the earlier runs; item 1950), and a firing whose chat has a run at work waits, due, for it (item
 # 1951).
 same_chat = false
-# How many of a repeating schedule's runs in a row may end failed before it is switched off and you are told (item 458;
-# 0 = never, as before; a schedule may choose its own). A run cancelled counts neither way, and one done starts again.
-stop_after_failures = 0
+# How many failed runs in a row switch a repeating schedule off, telling you once how to switch it back on (items
+# 458 and 3522; 0 = never, a schedule's own 0 too). One cancelled counts neither way; one done starts the row again.
+stop_after_failures = 5
 # How the end of a schedule's run is told on the phone and the desktop (item 461): "always" (every end, as before),
 # "problems" (a failure after a run that went well, and an end that needs you) or "never" (the run's page and the
 # Schedules row still say it); a schedule may choose its own, and a run you start by hand is always told.

@@ -41,9 +41,9 @@ more than 300 characters) is said inside it, with what you typed still there.
 [Schedules](memory-and-schedules.md#schedules)), marked as the brief, so that it shows in the list under the card with a
 **Brief** label, and switches off there too, which the card follows. It fires once at its time; a firing missed because
 the daemon was off or the Mac asleep is skipped, not replayed; its failures count as any schedule's (`[scheduler]
-stop_after_failures`). Its row has no form of its own: **Edit the brief's settings**, in its **…**, opens them, since
-its goal is not text
-you edit. A brief that was never switched on makes no schedule, and one switched off keeps its schedule (switched off)
+stop_after_failures`, five in a row by default, item 3522). Its row has no form of its own: **Edit the brief's
+settings**, in its **…**, opens them, since its goal is not text you edit. A brief that was never switched on makes
+no schedule, and one switched off keeps its schedule (switched off)
 and what you set. When its schedule was changed in the list to times the card cannot show, the card and the phone say
 so instead of showing the card's time; switching the brief off or on, or saving its settings unchanged, keeps those
 times, and only changing the time or the days on the card replaces them with the card's (item 3411).
