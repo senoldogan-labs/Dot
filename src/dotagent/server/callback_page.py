@@ -20,6 +20,7 @@ from pydantic import model_validator
 from dotagent.core.types import FrozenModel
 from dotagent.oauth.accounts import WAIT_S, CameBack
 from dotagent.oauth.providers import PROVIDERS, Provider, ProviderId
+from dotagent.server.shared_assets import ASSET_DIR, FAVICON, MARKS
 
 # How the sign-in came out: the owner signed in to an account, Dot has the yes of an MCP server (the code is traded for
 # its tokens after the page), the owner said no, the way back came after WAIT_S, a refusal, or a state nobody waits for.
@@ -27,14 +28,10 @@ type Outcome = Literal["signed_in", "back", "declined", "expired", "failed", "un
 # The disc of the title: a tick, a cross, or a plain mark for what is neither done nor a fault.
 type Tone = Literal["ok", "bad", "neutral"]
 
-_STATIC: Path = Path(__file__).resolve().parent / "static"
 _STYLESHEET: Path = Path(__file__).resolve().with_name("callback.css")
-# The tab's icon: the app icon (item 2970), a PNG.
-_FAVICON: str = "icons/favicon-64.png"
 _SVG: str = "image/svg+xml"
 _PNG: str = "image/png"
-_MARKS: str = "icons/plugins"
-# The marks of the providers, files of ``static/icons/plugins`` (the Accounts card's, accounts.js).
+# The same provider marks the Accounts card shows.
 PROVIDER_MARKS: dict[ProviderId, str] = {"google": "google-icon.svg", "microsoft": "microsoft-icon.svg"}
 _STATUS_OK: int = 200
 _STATUS_REFUSED: int = 400
@@ -87,15 +84,15 @@ def page_style() -> PageStyle:
 
 @cache
 def _picture(relative: str, media: str) -> str:
-    """A picture of ``static`` (of the media type ``media``) as a ``data:`` address, which the page shows without
+    """A packaged asset (of the media type ``media``) as a ``data:`` address, which the page shows without
     asking the server for it."""
-    body: bytes = (_STATIC / relative).read_bytes()
+    body: bytes = (ASSET_DIR / relative).read_bytes()
     return f"data:{media};base64,{base64.b64encode(body).decode('ascii')}"
 
 
 class Subject(FrozenModel):
     """The account or the service the sign-in was for: its name, a line under it (the account's address, the service's
-    host), and the file of its mark in ``static/icons/plugins`` (None: its tile shows its initial)."""
+    host), and the file of its mark in the server's logo assets (None: its tile shows its initial)."""
 
     name: str
     detail: str | None
@@ -104,7 +101,7 @@ class Subject(FrozenModel):
     @model_validator(mode="after")
     def _a_mark_is_a_file_name(self) -> Self:
         if self.mark is not None and (Path(self.mark).name != self.mark or not self.mark.endswith(".svg")):
-            raise ValueError(f"a mark is the name of an SVG file of {_MARKS}: {self.mark!r}")
+            raise ValueError(f"a mark is the name of an SVG file of {MARKS}: {self.mark!r}")
         return self
 
 
@@ -203,7 +200,7 @@ def _mark_of(subject: Subject) -> str:
     inside: str = (
         _escaped(subject.name[:1])
         if subject.mark is None
-        else f'<img src="{_picture(f"{_MARKS}/{subject.mark}", _SVG)}" alt="" width="24" height="24">'
+        else f'<img src="{_picture(f"{MARKS}/{subject.mark}", _SVG)}" alt="" width="24" height="24">'
     )
     return f'<span class="callback-mark" aria-hidden="true">{inside}</span>'
 
@@ -233,7 +230,7 @@ def render(callback: Callback) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         '<meta name="color-scheme" content="light dark">\n<meta name="referrer" content="no-referrer">\n'
         f"{themes}\n<title>{title} - Dot</title>\n"
-        f'<link rel="icon" href="{_picture(_FAVICON, _PNG)}" type="image/png">\n'
+        f'<link rel="icon" href="{_picture(FAVICON, _PNG)}" type="image/png">\n'
         f"<style>{page_style().text}</style>\n"
         '</head>\n<body>\n<main class="signin"><div class="card"><div class="stack">\n'
         f'<div class="signin-mark">{WORDMARK}</div>\n'
