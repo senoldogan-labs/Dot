@@ -679,6 +679,107 @@ async def test_a_freeing_that_began_before_a_failure_does_not_start_its_queue(lo
         assert [message.text for message in await runtime.store.list_queued(form.thread_id)] == ["Then print the form."]
 
 
+async def test_a_freeing_held_at_its_release_does_not_start_a_failed_tasks_queue(login_env: dict[str, str]) -> None:
+    """Item 3530: the tail test above, with an earlier end's freeing of the queue held open at its release, after
+    it had checked that no end was waiting to be followed and counted a free place, while the failed
+    continuation's tail is held and the chat's other tasks end. That freeing must not let the wait go and start
+    the queued message the failure is about to hold for the owner: the end still to be followed decides the
+    queue first (the flaky smoke gate of main, run 50542065750, started the queued message in that window)."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "FORM": asyncio.Event(), "DENTIST": asyncio.Event()}
+    async with _served(login_env, _Failing(gates), 2) as (runtime, manager, client):
+        report: RunRecord = await _start(manager, "Write the REPORT from the notes.", None)
+        beside: JsonObject = await _send(client, report.thread_id, "Fill the FORM on the site.")
+        form: RunRecord = await runtime.store.get_run(str(beside["beside_run_id"]))
+        question: ApprovalRecord = await runtime.approvals.leave(
+            form.id, ASK_USER_TOOL, "Which e-mail address?", "low", {"question": "Which e-mail address?"}
+        )
+        gates["FORM"].set()
+        assert (await _ended(runtime, form.id)).status == "done"
+        dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
+        assert isinstance(dentist["beside_run_id"], str)
+        await manager.hold_for_free_task(form.thread_id)
+        await manager.queue(
+            form.thread_id,
+            "Then print the form.",
+            (),
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            "standard",
+            None,
+            NO_PICKS,
+            "yolo",
+            False,
+            None,
+            UI_SOURCE,
+        )
+        assert await runtime.store.queue_hold_reason(form.thread_id) == "tasks"
+        # Hold the dentist end's freeing open at its release: its checks that no end waits to be followed and
+        # that a place is free are already behind it then.
+        freeing_entered: asyncio.Event = asyncio.Event()
+        freeing_release: asyncio.Event = asyncio.Event()
+        release_hold = runtime.store.release_tasks_hold
+
+        async def gated_release(chat_id: str, thread_id: str, cap: int) -> bool:
+            if thread_id == form.thread_id and not freeing_entered.is_set():
+                freeing_entered.set()
+                await freeing_release.wait()
+            return await release_hold(chat_id, thread_id, cap)
+
+        runtime.store.release_tasks_hold = gated_release  # type: ignore[method-assign]
+        # Hold the failed continuation's tail open at its tidy step, pinned to that end: a tidy of an earlier
+        # end of the same thread, still on its way, is not the one held.
+        entered: asyncio.Event = asyncio.Event()
+        release: asyncio.Event = asyncio.Event()
+        tidy = runtime.browsers.end_of_run
+
+        async def gated_tidy(thread_id: str, keep_s: float) -> None:
+            newest: list[RunRecord] = await runtime.store.list_runs(1, thread_id)
+            if thread_id == form.thread_id and newest and newest[0].status == "failed" and not entered.is_set():
+                entered.set()
+                await release.wait()
+            await tidy(thread_id, keep_s)
+
+        runtime.browsers.end_of_run = gated_tidy  # type: ignore[method-assign]
+        try:
+            gates["DENTIST"].set()
+            await _ended(runtime, str(dentist["beside_run_id"]))
+            await asyncio.wait_for(freeing_entered.wait(), WAIT_S)
+            # The answer starts the form task's continuation, which fails; its tail is held before its queue
+            # is followed, so the owner hold is not written yet.
+            await manager.decide(question.id, True, UI_SOURCE, "BROKEN address", None)
+
+            async def continued() -> bool:
+                return (await runtime.store.list_runs(1, form.thread_id))[0].id != form.id
+
+            await _until(continued, "the continuation of the form task")
+            (after,) = await runtime.store.list_runs(1, form.thread_id)
+            await asyncio.wait_for(entered.wait(), WAIT_S)
+            assert (await runtime.store.get_run(after.id)).status == "failed"
+            assert after.id not in manager.active_run_ids()
+            # The chat's other task ends while that tail is held, and then the earlier freeing goes on:
+            # neither starts the queued message.
+            gates["REPORT"].set()
+            await _ended(runtime, report.id)
+            freeing_release.set()
+            await asyncio.sleep(0.5)
+            assert [run.id for run in await runtime.store.list_runs(10, form.thread_id)] == [after.id, form.id]
+            assert [message.text for message in await runtime.store.list_queued(form.thread_id)] == [
+                "Then print the form."
+            ]
+            assert await runtime.store.queue_hold_reason(form.thread_id) == "tasks"
+        finally:
+            freeing_release.set()
+            release.set()
+
+        async def held_for_owner() -> bool:
+            return await runtime.store.queue_hold_reason(form.thread_id) == "owner"
+
+        await _until(held_for_owner, "the failed task's queue to wait for the owner")
+        assert [run.id for run in await runtime.store.list_runs(10, form.thread_id)] == [after.id, form.id]
+        assert [message.text for message in await runtime.store.list_queued(form.thread_id)] == ["Then print the form."]
+
+
 async def test_a_failed_end_whose_queue_cannot_be_followed_does_not_hold_it_for_good(
     login_env: dict[str, str],
 ) -> None:
