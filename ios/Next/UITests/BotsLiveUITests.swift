@@ -241,6 +241,8 @@ final class BotsLiveUITests: XCTestCase {
         let nameField: XCUIElement = app.textFields["botEdit.name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 10), "the edit page")
         XCTAssertEqual(nameField.value as? String, "Scout")
+        XCTAssertEqual(app.textFields["botEdit.role"].value as? String, "Watch the market and tell me each morning", "its role, editable here (item 3515)")
+        XCTAssertTrue(app.textViews["botEdit.instructions"].exists || app.textFields["botEdit.instructions"].exists, "its instructions, editable here")
         XCTAssertFalse(app.buttons["botEdit.done"].isEnabled, "nothing changed yet")
         app.buttons["botEdit.avatar"].tap()
         let cloud: XCUIElement = app.buttons["avatar.shape.cloud"]

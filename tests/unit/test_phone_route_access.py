@@ -19,13 +19,15 @@ from dotagent.server.guard import from_a_phone
 from dotagent.server.phone_routes import PHONE_CONDITIONS, PHONE_ROUTES, PhoneAccess
 from dotagent.server.phone_routes import route_keys as phone_route_keys
 from dotagent.server.phones import PairedPhones
+from dotagent.store.db import Store
+from dotagent.store.models import AgentRecord
 
 TOKEN: str = "test-installation-token"
 PORT: int = 18766
 
 
 async def _app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, callback: CameBack | None = None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, callback: CameBack | None = None, store: Store | None = None
 ) -> tuple[FastAPI, dict[str, str]]:
     for name in ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR"):
         folder: Path = tmp_path / name.lower()
@@ -39,6 +41,8 @@ async def _app(
     runtime.config.voice.live = False
     runtime.phone = None
     runtime.accounts.come_back = AsyncMock(return_value=callback)
+    runtime.store = store
+    runtime.registry.tools = {"web_fetch": object()}
     ctx: ServerContext = ServerContext(
         runtime=runtime,
         manager=MagicMock(),
@@ -254,3 +258,35 @@ async def test_sign_in_assets_outlive_the_interface(
         if with_index:
             assert notice_response.text == "Fixture notice"
             assert client.post("/icons/favicon-64.png").status_code == 405
+
+
+async def test_a_paired_phone_changes_a_bots_role_and_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3515: the phone's bot edit writes role and instructions in the one PUT; no phone condition refuses them,
+    and effort, approvals and tools ride along as saved."""
+    assert PHONE_ROUTES["PUT /api/agents/{agent_id}"] is PhoneAccess.PAIRED
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
+    saved: AgentRecord = await store.create_agent(
+        "Scout", "Old role", "Old instructions", "high", "ask", ["web_fetch"], None, None, refuses="Never pays"
+    )
+    app, phone = await _app(tmp_path, monkeypatch, store=store)
+    body = {
+        "name": "Scout",
+        "role": "Watch the market",
+        "instructions": "Watch it.\nTell me each morning.",
+        "effort": saved.effort,
+        "approvals": saved.approvals,
+        "tools": list(saved.tools),
+        "refuses": saved.refuses,
+    }
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        changed = client.put(f"/api/agents/{saved.id}", headers=phone, json=body)
+        assert changed.status_code == 200, changed.text
+        record = changed.json()
+        assert record["role"] == "Watch the market"
+        assert record["instructions"] == "Watch it.\nTell me each morning."
+        assert record["effort"] == "high" and record["approvals"] == "ask" and record["tools"] == ["web_fetch"]
+        too_long = client.put(f"/api/agents/{saved.id}", headers=phone, json={**body, "role": "r" * 121})
+        assert too_long.status_code == 422
+    await store.close()

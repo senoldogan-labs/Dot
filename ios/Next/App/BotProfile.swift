@@ -222,12 +222,15 @@ struct LiveCoverScreen: View {
 
 // MARK: Edit
 
-/// A bot's edit page (item 1963, as Grok's "Edit bot"): its avatar and its name; Done keeps both on the Mac.
+/// A bot's edit page (item 1963, as Grok's "Edit bot"): its avatar, its name, its role and its instructions
+/// (item 3515); Done keeps them all on the Mac in the one update.
 struct BotEditPage: View {
     let botId: String
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var name: String = ""
+    @State private var role: String = ""
+    @State private var instructions: String = ""
     @State private var look: AgentLook?
     @State private var seeded: Bool = false
     @State private var saving: Bool = false
@@ -239,7 +242,11 @@ struct BotEditPage: View {
 
     private var changed: Bool {
         guard let bot else { return false }
-        return trimmed != bot.record.name || look != bot.record.look
+        let record: AgentRecord = bot.record
+        return trimmed != record.name
+            || role.trimmingCharacters(in: .whitespacesAndNewlines) != record.role.trimmingCharacters(in: .whitespacesAndNewlines)
+            || instructions.trimmingCharacters(in: .whitespacesAndNewlines) != record.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            || look != record.look
     }
 
     var body: some View {
@@ -253,6 +260,22 @@ struct BotEditPage: View {
                         .padding(.horizontal, Space.groupedGutter)
                         .frame(minHeight: Metric.row)
                         .accessibilityIdentifier("botEdit.name")
+                }
+                GroupedSection(header: String(localized: "Role", comment: "Bot edit page: the field of the bot's role"), footer: nil) {
+                    TextField(String(localized: "Role", comment: "Bot edit page: the field of the bot's role"), text: $role)
+                        .textRole(.body).foregroundStyle(Tone.text)
+                        .padding(.horizontal, Space.groupedGutter)
+                        .frame(minHeight: Metric.row)
+                        .accessibilityIdentifier("botEdit.role")
+                }
+                GroupedSection(header: String(localized: "Instructions", comment: "New bot: the field of the bot's instructions"), footer: nil) {
+                    TextField(
+                        String(localized: "Instructions", comment: "New bot: the field of the bot's instructions"), text: $instructions, axis: .vertical
+                    )
+                    .textRole(.body).foregroundStyle(Tone.text)
+                    .lineLimit(4...24)
+                    .padding(Space.groupedGutter)
+                    .accessibilityIdentifier("botEdit.instructions")
                 }
                 GroupedSection(header: String(localized: "Appearance", comment: "Bot edit page: the section of how the bot looks"), footer: nil) {
                     NavigationRow(systemImage: nil, title: String(localized: "Avatar", comment: "Bot edit page: opens the bot's shape and colour"), description: nil, detail: nil) {
@@ -269,10 +292,17 @@ struct BotEditPage: View {
                     .accessibilityIdentifier("botEdit.done")
             }
         }
+        // The daemon's limits, kept in the fields themselves so a longer paste stops visibly instead of failing on Done.
+        .onChange(of: role) { _, written in if written.count > AgentRequest.roleLimit { role = String(written.prefix(AgentRequest.roleLimit)) } }
+        .onChange(of: instructions) { _, written in
+            if written.count > AgentRequest.instructionsLimit { instructions = String(written.prefix(AgentRequest.instructionsLimit)) }
+        }
         .onAppear {
             guard !seeded, let bot else { return }
             seeded = true
             name = bot.record.name
+            role = bot.record.role
+            instructions = bot.record.instructions
             look = bot.record.look
         }
     }
@@ -281,9 +311,7 @@ struct BotEditPage: View {
         guard let bot, !trimmed.isEmpty else { return }
         saving = true
         let record: AgentRecord = bot.record
-        let request: AgentRequest = AgentRequest(
-            name: String(trimmed.prefix(AgentRequest.nameLimit)), role: record.role, instructions: record.instructions, effort: record.effort,
-            approvals: record.approvals, tools: record.tools, look: look, refuses: record.refuses, source: nil)
+        let request: AgentRequest = AgentRequest.edited(record, name: name, role: role, instructions: instructions, look: look)
         switch await model.write({ api throws(DaemonRequestError) in try await api.updateAgent(record.id, request) }) {
         case .success:
             await model.loadAgents()

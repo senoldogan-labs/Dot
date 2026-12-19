@@ -2002,7 +2002,6 @@ TR.update(
         "All actions": "Tüm eylemler",
         "%lld actions": "%lld eylem",
         "Instructions": "Talimatlar",
-        "Changed on your Mac.": "Mac'inde değiştirilir.",
         "agent agents bots bots helpers chat": "ajan ajanlar bot botlar yardımcılar sohbet",
         # A2: the Mac's Dot reset.
         "Your Mac's Dot was reset; the old chats are gone from this phone.": "Mac'indeki Dot sıfırlandı; eski sohbetler artık bu telefonda yok.",
