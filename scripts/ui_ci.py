@@ -4,8 +4,8 @@ The browser tests (browser.yml), the iPhone app's UI tests (ios.yml) and the off
 (smoke-macos.yml) run every night. The owner's decision of 2026-12-09 replaces the night-only rule of item 2723: a break
 must show before a merge, not the next morning, because merges broke `main` for days. The browser tests run only at
 night since item 3190 (the owner's decision of 2026-12-17: the phone is Dot's only surface); the Mac ran them before
-each merge from item 3040 until then. GitHub runs before a merge the iPhone compile and UI tests, and the smoke tests
-on macOS. Each of
+each merge from item 3040 until then. Item 3485 keeps the iPhone build and macOS smoke tests before merge. UI parts
+are impact information only. Each of
 those two workflows starts for every pull request, asks this script in a Linux `select` job, and runs its macOS jobs for
 what the script names alone: a change that touches no iPhone or macOS-facing file selects nothing, and the run is the
 one Linux job. `scripts/merge_pr.py` waits for the selected runs (:func:`touches`).
@@ -75,9 +75,7 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     # No class of `controls` or `settings-detail` opens these pages.
     "BrowserSettingsPage.swift": _SETTINGS_PAGE,
     "InstalledPluginsPage.swift": _SETTINGS_PAGE,
-    "RoutineAgendaPage.swift": _SETTINGS_PAGE,
     "SavedPages.swift": _SETTINGS_PAGE,
-    "StandingOrdersPage.swift": _SETTINGS_PAGE,
     "UnscheduledPage.swift": _SETTINGS_PAGE,
     "VaultPages.swift": _SETTINGS_PAGE,
     "VoicePage.swift": _SETTINGS_PAGE,
@@ -289,10 +287,10 @@ def _report(paths: list[str]) -> str:
     parts: list[str] = ios_parts(paths)
     build: bool = ios_build(paths)
     smoke: bool = smoke_affected(paths)
-    ios: float = ios_minutes(parts, build)
+    ios: float = ios_minutes([], build)
     lines: list[str] = [
         f"{len(paths)} files",
-        f"iPhone: compile {'yes' if build else 'no'}, parts {parts}: {ios:.0f} macOS minutes",
+        f"iPhone: compile {'yes' if build else 'no'}: {ios:.0f} macOS minutes (UI parts outside the PR: {parts})",
         f"smoke on macOS: {'its selected files, at most ' + str(SMOKE_FULL_MINUTES) + ' minutes' if smoke else 'no'}",
     ]
     return "\n".join(lines)

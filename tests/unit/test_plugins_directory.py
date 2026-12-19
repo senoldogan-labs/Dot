@@ -73,8 +73,7 @@ def test_every_way_of_a_listing_is_a_catalogue_s_and_says_how_it_connects() -> N
         assert view.ways, view.id
         for way in view.ways:
             assert way.ref and way.how and way.data and way.does, view.id
-    # Their servers let in only the clients registered with them, which Dot cannot be. Canva's has let Dot's own client
-    # reach its sign-in page since 2026-12-02 (item 2461), with this Mac's address alone.
+    # Their servers let in only the clients registered with them, which Dot cannot be.
     assert not {"asana", "box"} & {view.id for view in plugin_views()}
 
 

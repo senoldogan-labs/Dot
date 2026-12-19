@@ -372,15 +372,14 @@ The ways a service connects:
 
   From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
   yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,
-  Plaid, Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
+  Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
   (item 2483); from Connect apps: the system's sign-in sheet
   opens the service's page, which comes back to `/oauth/callback` at the address the phone reaches Dot at
   (`[server] reach`), where the daemon trades the code and keeps the tokens, and the daemon then sends the sheet on to the app's
   own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
-  Mac's own address alone (`mac_callback_only`: Canva, Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
-  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site
-  and Plaid's dashboard, each seen to open its sign-in page to Dot's own client on 2026-12-02;
+  Mac's own address alone (`mac_callback_only`: Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
+  Dot's client found on 2026-12-02) is signed in to on the Mac;
   what is still left out, and why, is in `mcp/catalogue.py`.
 
   This is MCP's own authorization: OAuth with PKCE, Dot registering itself with the service as a client without a
@@ -451,31 +450,6 @@ writes drafts, sends, labels and trashes), which every Gmail tool takes but `cre
 Dot made or you opened with it); Calendar `calendar.calendarlist.readonly` and `calendar.events`.
 Gmail's server has tools that send (`send_message`, `reply`, `forward`): their calls are a message sent for you, which
 the mode asks about as it asks about any ([Safety](safety.md)); a draft is not one.
-
-**Google site reporting (Experimental).** Settings › Connect apps lists Google Ads, Google Analytics 4 and Google Search Console.
-Each Add dialog explains how to make a Desktop OAuth client in your own Google Cloud project and how to generate
-Application Default Credentials (ADC) in a separate Google Cloud CLI configuration directory. Dot stores the ADC
-file's absolute path through the connector's credential field. The credential file stays on the Mac where you
-created it. DotNext shows the setup steps and directs you to the Mac to connect. Disconnect removes the stored path.
-To revoke the OAuth grant, use your Google account's third-party connections.
-
-- **Google Ads** starts Google's [local MCP server](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server)
-  (`google-ads-mcp==0.0.6`). Google offers `adwords` for API access. Sign in as a read-only Ads user.
-  The [API access level belongs to the Google Cloud project](https://developers.google.com/google-ads/api/docs/api-policy/developer-token);
-  Google sunset developer tokens on September 9, 2026. Dot's configuration enables customer discovery,
-  search and field metadata. It disables `manage_labels`, `manage_label_associations`, `create_asset` and
-  `upload_video_asset` at the server. Campaign, bidding and budget operations are outside the tools Dot exposes.
-- **Google Analytics 4** starts Google's [local Analytics MCP server](https://developers.google.com/analytics/devguides/MCP)
-  (`analytics-mcp==1.1.0`) with `analytics.readonly`. The Google user needs Analytics Viewer access. Dot keeps
-  `create_property_annotation`, `create_custom_dimension` and `create_key_event` disabled.
-- **Google Search Console** uses Dot's local adapter for Google's [Search Analytics API](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
-  It takes `webmasters.readonly` and calls only `searchAnalytics.query`. Property changes (`sites.add`,
-  `sites.delete`) and sitemap submissions and deletions are outside the connector.
-
-Ask Dot for a site report with the site, GA4 property and dates. The `site-report` skill reads traffic and key
-events, Search Console clicks and impressions with top queries and pages, and spend and conversions from a verified
-Ads account. It compares equal periods by default, cross-checks linked GA4 and Ads data over the same scope, and
-cites the property, dates and query for each figure. It reports masked, missing or incomparable data explicitly.
 
 **With your own OAuth client** (item 2111): a server whose authorization server registers no client (Google's, Slack's,
 Zoom's) signs in with one you register with the service. A service of the list that takes one says how to make it and
@@ -974,7 +948,7 @@ before it), whose URL names no host, or whose entry holds values of the wrong ki
 Runs do not see them: Dot uses one only once you add it (below), or name its folder in `[skills] dirs` or
 `[plugins] dirs`.
 
-**Adding what is found.** On iPhone, Settings › **From other AI apps** keeps the controls for adding or taking back a skill.
+**Adding what is found.** On iPhone, Settings › **Skills** keeps the controls for adding or taking back a skill.
 The daemon API for skills and servers remains `PUT /api/skills/elsewhere` (`kind`, `agent`, `name` and `added`;
 `dotx skills list` marks what you added). A skill is copied into `<home>/skills/<name>`, without its hidden files and
 with a hidden marker of where it came from, and every run is offered it at once. The copy is what you said yes to: it

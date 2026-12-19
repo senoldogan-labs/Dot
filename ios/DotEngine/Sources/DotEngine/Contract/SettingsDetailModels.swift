@@ -178,6 +178,26 @@ public struct MemoryTrash: Codable, Sendable, Hashable {
     }
 }
 
+/// `GET/PUT /api/memories/embeddings` (item 3398): whether notes are embedded to be found by meaning in `config.toml`,
+/// whether this running daemon embeds them now, and whether Dot needs a restart for a change to take effect.
+public struct MemoryEmbeddingsView: Codable, Sendable, Hashable {
+    public let embedEnabled: Bool
+    public let active: Bool
+    public let restartNeeded: Bool
+
+    public init(embedEnabled: Bool, active: Bool, restartNeeded: Bool) {
+        self.embedEnabled = embedEnabled
+        self.active = active
+        self.restartNeeded = restartNeeded
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case active
+        case embedEnabled = "embed_enabled"
+        case restartNeeded = "restart_needed"
+    }
+}
+
 // MARK: Agents (item 1774)
 
 /// An agent's face (item 102): kept as it is when the phone writes the agent back.

@@ -446,7 +446,7 @@ they saved at its runs' mean, are counted in Usage (Settings › Agents, item 21
 (`scheduler.idle.<id>`), whether the run ended done with `nothing_new` in its finish, and what outside it read, told
 from its tool calls: mail (`mail_*`), the pages it opened (`browser_open`, `browser_new_tab`, `web_fetch`), or something
 a watched source cannot stand for: every tool but those, the browser's reads and the tools that read nothing outside
-(files, notes, plans, the shell), so a web search or crawl, the calendar, contacts, Safari, the Mac's apps, the phone, a
+(files, notes, plans, the shell), so a web search or crawl, the calendar, contacts, the Mac's apps, the phone, a
 chat, a connected server's tool, a helper or a bot it handed work to, a tool added later, and a sign-in, a click, a form
 or a script in a page (a page worked that way is often one the run is signed in to, which a watched source reads without
 the session, as a form that never changes). A call counts as it was made, one the policy refused too. A run started by

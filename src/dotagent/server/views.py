@@ -1837,6 +1837,21 @@ class UnmergeView(FrozenModel):
     woken: list[MemoryRecord]
 
 
+class MemoryEmbeddingsRequest(FrozenModel):
+    """Whether ``[memory] embed_enabled`` is on in ``config.toml`` (item 3398)."""
+
+    embed_enabled: StrictBool
+
+
+class MemoryEmbeddingsView(FrozenModel):
+    """``[memory] embed_enabled`` as ``config.toml`` holds it, whether this running daemon embeds notes now, and
+    whether the two differ so a restart of Dot is needed (item 3398)."""
+
+    embed_enabled: bool
+    active: bool
+    restart_needed: bool
+
+
 class ScheduleAgent(FrozenModel):
     """The agent a schedule's runs run as (item 462), as its row shows it: its name, its face, the approvals its runs
     take when the schedule leaves them open (``None``: the configured ones), and when the owner paused it (item 465),
@@ -2638,6 +2653,8 @@ class ActivityRow(FrozenModel):
     # The chat the row's run works in, or the chat a due schedule fires into (item 2289): a group chat's profile shows
     # the activity of its team's chats by it. None for a row of no chat (a run of none).
     thread_id: str | None = None
+    # The run's stable failure line; an ask, schedule or run not shown failed has none.
+    failure_reason: str | None = None
 
 
 class ActivityView(FrozenModel):
