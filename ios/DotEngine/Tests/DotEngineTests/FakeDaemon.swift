@@ -630,6 +630,8 @@ final class FakeDaemon: @unchecked Sendable {
             let name: String = fields["name"]?.string ?? ""
             return ok(
                 #"{"instructions":"Role\nYou are \#(name).","model":"m:writer","prompt_version":1,"problems":[],"calls":1,"input_tokens":900,"output_tokens":400}"#)
+        case ("GET", ["api", "system", "backups"]):
+            return ok(#"{"state":"none","last_made_at":null,"kept":0,"copies":[],"recovery":"Restore on the Mac.","problem":null}"#)
         case ("GET", ["api", "shell", "sandbox"]):
             return ok(#"{"sandbox":false}"#)
         case ("PUT", ["api", "shell", "sandbox"]):
