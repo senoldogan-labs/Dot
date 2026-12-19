@@ -347,6 +347,25 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(rows["backups.recovery"].firstMatch.label.contains("Restore the database on the Mac."))
     }
 
+    func testGalleryInstallCanBeCancelledThenConfirmed() {
+        let app = launch("settings-plugins")
+        let install = app.buttons["plugins.install.notes"]
+        let remove = app.buttons["plugins.remove.notes"]
+        XCTAssertTrue(install.waitForExistence(timeout: 10))
+        install.tap()
+        let cancel = app.buttons["plugins.install.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(install.exists)
+        XCTAssertFalse(remove.exists)
+        install.tap()
+        let confirm = app.buttons["plugins.install.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertFalse(install.exists)
+    }
+
     func testInstalledPluginRevertAsksFirst() {
         let app: XCUIApplication = launch("settings-access")
         let plugins: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Plugins,")).firstMatch

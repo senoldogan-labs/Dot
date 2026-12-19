@@ -120,7 +120,8 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
   Next: Settings/ConnectAppsSheet.swift:16, :71–88, :567 MCP read-only, :824+ details; SettingsRoot.swift:98 and :390. Phone permissions native AccessPage.swift:114–154.
 
 - **Plugins — settingstabs.js:30, views/plugins.js:499–507,536–564** — Partial
-  Next: Settings/InstalledPluginsPage.swift:32–54, :114–132 installed/revert/remove; ConnectAppsSheet.swift:71,439. No full web gallery equivalent in that list.
+  Next: Settings/InstalledPluginsPage.swift lists what each gallery plugin adds, asks before installing from its pinned source,
+  and shows the Mac’s reason when it refuses. Installed plugins still offer revert or remove as applicable. This is not the full web gallery or its scouting controls.
 
 - **AI services — settingstabs.js:31, views/settings.js:33** — Exists
   Next: Settings/KeysPages.swift:144,173; SettingsRoot.swift:234–235.

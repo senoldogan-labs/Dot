@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@\n\nSource: %@": {
+      "comment": "Plugins: explains what the plugin adds and identifies its pinned source",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n\nKaynak: %@"
+          }
+        }
+      }
+    },
     "%@ (Recommended)": {
       "comment": "Ask dock: the option Dot recommends; the argument is its label",
       "localizations": {
@@ -10708,6 +10719,17 @@
         }
       }
     },
+    "Install %@ on your Mac?": {
+      "comment": "Plugins: confirms installing this plugin on the paired Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Mac’ine kurulsun mu?"
+          }
+        }
+      }
+    },
     "Install a plugin the review rates risky?": {
       "comment": "Plugin proposal: asks before installing one of medium or high risk",
       "localizations": {
@@ -16673,6 +16695,17 @@
         }
       }
     },
+    "Plugin gallery": {
+      "comment": "Plugins: plugins not installed on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti galerisi"
+          }
+        }
+      }
+    },
     "Plugin proposal": {
       "comment": "Activity: the sheet of a plugin proposal",
       "localizations": {
@@ -22325,6 +22358,17 @@
         }
       }
     },
+    "That name is already in use.": {
+      "comment": "Plugins: a local plugin occupies this gallery name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu ad zaten kullanılıyor."
+          }
+        }
+      }
+    },
     "That step failed.": {
       "comment": "Why a routine's replay stopped: the step failed or the page moved elsewhere",
       "localizations": {
@@ -22420,6 +22464,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac yanıt veriyor ama Dot vermiyor. Mac'te Dot'u başlat."
+          }
+        }
+      }
+    },
+    "The Mac did not provide a source.": {
+      "comment": "Plugins: cannot confirm where installation would come from",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac bir kaynak belirtmedi."
           }
         }
       }
@@ -22783,6 +22838,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosya telefon için çok büyük; Mac'te aç."
+          }
+        }
+      }
+    },
+    "The gallery changed. Check the plugin again.": {
+      "comment": "Plugins: an install confirmation no longer matches the gallery",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Galeri değişti. Eklentiyi tekrar kontrol edin."
           }
         }
       }
