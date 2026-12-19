@@ -372,15 +372,14 @@ The ways a service connects:
 
   From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
   yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,
-  Plaid, Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
+  Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
   (item 2483); from Connect apps: the system's sign-in sheet
   opens the service's page, which comes back to `/oauth/callback` at the address the phone reaches Dot at
   (`[server] reach`), where the daemon trades the code and keeps the tokens, and the daemon then sends the sheet on to the app's
   own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
-  Mac's own address alone (`mac_callback_only`: Canva, Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
-  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site
-  and Plaid's dashboard, each seen to open its sign-in page to Dot's own client on 2026-12-02;
+  Mac's own address alone (`mac_callback_only`: Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
+  Dot's client found on 2026-12-02) is signed in to on the Mac;
   what is still left out, and why, is in `mcp/catalogue.py`.
 
   This is MCP's own authorization: OAuth with PKCE, Dot registering itself with the service as a client without a
@@ -974,7 +973,7 @@ before it), whose URL names no host, or whose entry holds values of the wrong ki
 Runs do not see them: Dot uses one only once you add it (below), or name its folder in `[skills] dirs` or
 `[plugins] dirs`.
 
-**Adding what is found.** On iPhone, Settings › **From other AI apps** keeps the controls for adding or taking back a skill.
+**Adding what is found.** On iPhone, Settings › **Skills** keeps the controls for adding or taking back a skill.
 The daemon API for skills and servers remains `PUT /api/skills/elsewhere` (`kind`, `agent`, `name` and `added`;
 `dotx skills list` marks what you added). A skill is copied into `<home>/skills/<name>`, without its hidden files and
 with a hidden marker of where it came from, and every run is offered it at once. The copy is what you said yes to: it

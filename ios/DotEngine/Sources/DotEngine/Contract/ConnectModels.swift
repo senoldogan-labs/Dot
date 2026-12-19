@@ -163,6 +163,11 @@ struct McpReadOnlyChange: Encodable, Sendable {
     let on: Bool
 }
 
+/// `PUT /api/mcp/servers/{name}/switch` (items 583 and 3397).
+struct McpServerSwitch: Encodable, Sendable {
+    let on: Bool
+}
+
 /// A service of the MCP catalogue, the part the sheet reads: whether a server of the config or of a plugin holds its
 /// name already (`added`), and whether this phone may add it and sign in to it (`phone`, item 2459; `false` from a
 /// daemon before it).
@@ -185,7 +190,7 @@ public struct McpServiceView: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/mcp/servers` (and the answer of `DELETE /api/mcp/servers/{name}`).
+/// `GET /api/mcp/servers` (and the answer of `PUT /api/mcp/servers/{name}/switch` and `DELETE /api/mcp/servers/{name}`).
 public struct McpServersView: Codable, Sendable, Hashable {
     public let servers: [McpServerView]
     public let services: [McpServiceView]

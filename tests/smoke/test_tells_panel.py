@@ -123,6 +123,7 @@ async def _answered(runtime: Runtime, tell_id: str, response: str, after_s: floa
     await runtime.store._db.commit()
 
 
+@pytest.mark.browser
 async def test_the_page_says_what_the_owner_did_with_the_tells_by_kind_and_by_watcher(
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:

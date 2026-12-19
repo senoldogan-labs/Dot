@@ -87,9 +87,12 @@ item 2483) is added and signed in to on the phone, in the system's sign-in sheet
 whose code comes back to the Mac's daemon, which keeps the sign-in, and is authorized again there once its sign-in ran
 out (item 2459); its row's pill says Connect, Connecting, Connected or Authorize, and the search lists apps, skills and
 installed plugins (items 2460 and 2473), as the web's Connect apps page does. A service connected there is offered to the
-next task without a restart of Dot. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
-your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows Dot's version and
-the provider programs' (Claude Code, OpenCode) against the versions Dot was measured on, and **Continue after restart**,
+next task without a restart of Dot. Its **Built in** section switches **Web research** (`PUT /api/mcp/servers/{name}/switch`, item 3397), which writes `[builtin_mcp] web_research`: turning it off stops `web-research` at once, removes its page-reading and site-crawling tools from tasks that start after, and skips its search rung in `web_search`. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
+your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows, with developer mode on,
+Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
+moves to the updater row. It always shows the daily **Program updater** schedule and last
+check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
+a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
@@ -100,6 +103,9 @@ on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a
 as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
 as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
+**Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
+and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
+read the folder, the page says so rather than showing an empty list.
 **Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into
@@ -114,8 +120,9 @@ the night rewrites, read only, and your own lines, added (**Tell Dot something a
 kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
 "Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
-**From other AI apps** (item 2212, `PUT /api/skills/elsewhere`) adds or takes back a skill of the Mac's other
-agents; their connected apps are listed, and one is added on the Mac alone (Dot runs its command outside the sandbox,
+**Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
+of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
+Their connected apps are listed below, and one is added on the Mac alone (Dot runs its command outside the sandbox,
 item 678), though one added can be taken back here. **Maintenance › Snapshots** switches
 the Mac's window captures and their capture and feedback settings (`POST /api/snapshots/settings`). **Maintenance ›
 Speed** and **Open source licences** (item 2214) show the Mac's Speed table for the last day or week and the licences of
@@ -126,6 +133,7 @@ and a bar a day.
 **Restart Dot** confirms and shows its connection status as it starts again. **Restart when idle** asks first, then waits
 for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
 A waiting request is not confirmation of a restart.
+In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
@@ -328,7 +336,8 @@ check from the simulator with no Google key. The same by hand:
    `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
    run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
    chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
-   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`).
+   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
+   the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering and a small live mark for its time while a run works,
@@ -605,10 +614,13 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task).
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
-under that line, drawn open when one failed. If the task itself fails, its end line still says so.
+under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
+sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): a round picture
-of the plush character with the bot's name under it and, while a task works, a word of what it does ("🔎 Searching",
+In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the plush character
+large in its own round glass circle, with the bot's name under it. The header itself has no background colour;
+the back button, the mascot and the ⋯ menu each sit in their own glass over the chat. While a task works, a word
+under the name says what it does ("🔎 Searching",
 "✍️ Writing"); it thinks, works, listens while you write, waits for you and is done as the task is, and a tap opens
 Dot's profile as the pill did. When the live line says what the task is doing, Dot Next leaves out the typing bubble
 and the header's “Thinking” caption (item 3139). The picture still moves and a screen reader still gets the status.

@@ -10,22 +10,36 @@ struct SkillsElsewherePage: View {
     private let macPlace: String = "dotx skills list"
 
     var body: some View {
-        SettingsScroll(title: String(localized: "From other AI apps", comment: "Skills: the skills and connected apps of the Mac's other agents (item 2212)")) {
+        SettingsScroll(title: String(localized: "Skills", comment: "Skills elsewhere: skills section")) {
             if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
             LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { found in
                 GroupedSection(
-                    header: String(localized: "Skills", comment: "Skills elsewhere: skills section"),
+                    header: nil,
                     footer: found.skills.isEmpty
                         ? String(localized: "No other AI app on your Mac has a skill Dot does not.", comment: "Skills elsewhere: none found")
                         : String(localized: "An added skill is copied into Dot's skills and offered to its tasks from their next look.", comment: "Skills elsewhere: what adding a skill does")
                 ) {
                     ForEach(found.skills) { skill in
-                        ToggleRow(
-                            systemImage: nil, title: skill.name, description: skillWords(skill),
-                            isOn: Binding(get: { skill.added || skill.used }, set: { on in Task { await change(skill, added: on) } })
-                        )
-                        .disabled(busy || skill.used || (!skill.added && skill.refusal != nil))
-                        .accessibilityIdentifier("elsewhere.skill")
+                        DetailFold(
+                            systemImage: nil, title: skill.name,
+                            detail: skill.added || skill.used
+                                ? String(localized: "In Dot", comment: "Skills elsewhere: Dot has it already") : skill.agent
+                        ) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(skillWords(skill)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, Space.groupedGutter)
+                                ToggleRow(
+                                    systemImage: nil,
+                                    title: String(localized: "Add to Dot", comment: "Skills elsewhere: the switch that adds a skill to Dot or takes it back"),
+                                    description: nil,
+                                    isOn: Binding(get: { skill.added || skill.used }, set: { on in Task { await change(skill, added: on) } })
+                                )
+                                .disabled(busy || skill.used || (!skill.added && skill.refusal != nil))
+                                .accessibilityIdentifier("elsewhere.skill")
+                            }
+                        }
+                        .accessibilityIdentifier("elsewhere.skill.fold")
                     }
                 }
                 if !found.servers.isEmpty {

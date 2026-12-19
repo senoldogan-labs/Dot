@@ -10,6 +10,9 @@
         nonisolated(unsafe) private static var items: [VaultItem] = []
         nonisolated(unsafe) private static var serial: Int = 0
 
+        nonisolated(unsafe) private static var reads: Int = 0
+        static var listReads: Int { lock.withLock { reads } }
+
         /// Starts the vault with `count` items: three of each kind's look for a few, generated ones past that.
         static func seed(count: Int) {
             let now: Double = Date().timeIntervalSince1970
@@ -32,6 +35,7 @@
             lock.withLock {
                 items = Array((few + made).prefix(count))
                 serial = 0
+                reads = 0
             }
         }
 
@@ -41,6 +45,7 @@
             return lock.withLock {
                 switch method {
                 case "GET" where id.isEmpty:
+                    reads += 1
                     return (200, listing())
                 case "POST" where id.isEmpty:
                     guard let made: VaultItem = item(from: body, id: nextId(), before: nil) else { return (422, #"{"message":"the request is not valid","context":{}}"#) }

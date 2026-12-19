@@ -1,5 +1,4 @@
 # Exact offline pytest case (all parameters unless named) followed by a tab and its reason.
-test_agent_templates.py::test_each_template_becomes_an_agent_in_one_click_and_its_file_makes_the_same_agent_in_another_home	starts a browser despite lacking the browser mark; preserve Mac job selection
 test_answer_check.py::test_the_goal_check_reads_the_facts_the_harness_measured	real shell command through Seatbelt; requires measured shell output
 test_approved_paths.py::test_an_application_named_by_its_name_is_named_so_for_the_other_runs	macOS desktop launch and AppKit application bundles
 test_approved_paths.py::test_an_application_whose_link_moved_to_a_bundle_a_run_made_is_not_opened	macOS desktop launch and AppKit application bundles
@@ -57,8 +56,6 @@ test_mail_calendar.py::test_outlook_mail_and_calendar_read_through_the_account_a
 test_mcp.py::test_a_broken_server_is_reported_by_mcp_list_and_named_before_a_run	starts an unpatched dotx child with macOS kernel path APIs
 test_mcp.py::test_a_long_answer_is_kept_whole_in_a_file_whose_reading_is_untrusted	search executes through native sandbox-exec
 test_mcp.py::test_the_daemon_starts_without_a_server_that_cannot_start_and_names_it	starts an unpatched Dot child with macOS kernel path APIs
-test_mcp_sign_in.py::test_plugins_lists_adds_signs_in_to_and_removes_mcp_servers	starts a browser despite lacking the browser mark; preserve Mac job selection
-test_morning_brief.py::test_the_evening_check_in_card_switches_it_on_at_its_time_on_a_desktop_and_a_phone	starts a browser despite lacking the browser mark; preserve Mac job selection
 test_oauth_accounts.py::test_a_code_the_provider_refuses_a_no_and_a_state_nobody_waits_for	real macOS Keychain (/usr/bin/security)
 test_oauth_accounts.py::test_a_google_that_cannot_be_reached_is_asked_every_round_for_a_week_and_then_let_go	real macOS Keychain (/usr/bin/security)
 test_oauth_accounts.py::test_a_refused_revoke_keeps_the_token_to_ask_again_and_the_sign_out_stands	real macOS Keychain (/usr/bin/security)
@@ -97,9 +94,7 @@ test_sandbox.py::test_a_start_checks_its_sandbox_once	executes or verifies Mac S
 test_sandbox.py::test_a_terminal_of_a_run_starts_in_the_sandbox_and_one_of_a_yolo_run_takes_no_line_outside_yolo	executes or verifies Mac Seatbelt in every case
 test_sandbox.py::test_an_applescript_of_a_run_and_what_it_runs_start_in_the_sandbox	executes or verifies Mac Seatbelt in every case
 test_sandbox.py::test_the_login_shell_dot_reads_at_its_start_is_kept_out_of_dots_own_files_too	executes or verifies Mac Seatbelt in every case
-test_sandbox_switch.py::test_a_phone_switches_free_mode_on_after_the_dialog_and_off_with_one_tap	starts a browser despite lacking the browser mark; preserve Mac job selection
 test_sandbox_switch.py::test_a_start_that_keeps_the_runs_nobody_started_in_a_sandbox_that_does_not_start_is_refused	tests native Seatbelt readiness (which the Linux fixture stands in for)
-test_sandbox_switch.py::test_free_mode_is_switched_on_the_rules_page_and_kept	starts a browser despite lacking the browser mark; preserve Mac job selection
 test_sandbox_switch.py::test_the_sandbox_is_switched_off_and_on_through_the_api_and_the_next_command_follows	runs a command under native macOS Seatbelt
 test_schedule_command.py::test_a_command_firing_runs_with_no_model_and_keeps_its_exit_code_and_output	native sandbox-exec wrapping the scheduled command
 test_schedule_command.py::test_a_command_past_its_time_limit_is_killed_and_fails	native sandbox-exec wrapping the scheduled command
@@ -116,7 +111,6 @@ test_skill_bar.py::test_a_command_the_guard_flagged_gives_no_skill_whatever_the_
 test_taint_goes_on.py::test_a_run_cut_off_after_it_read_a_terminal_is_resumed_tainted	expects actual shell/terminal execution under macOS Seatbelt
 test_taint_goes_on.py::test_the_note_that_tells_a_run_of_the_end_of_its_command_clears_no_taint	expects actual shell/terminal execution under macOS Seatbelt
 test_taint_goes_on.py::test_the_run_that_tells_of_a_command_that_ended_starts_as_tainted_as_the_chats_last_run	expects actual shell/terminal execution under macOS Seatbelt
-test_tells_panel.py::test_the_page_says_what_the_owner_did_with_the_tells_by_kind_and_by_watcher	starts a browser despite lacking the browser mark; preserve Mac job selection
 test_tool_eval.py::test_a_calendar_question_with_dot_next_open_is_offered_the_phones_calendars_first	compares against the macOS AppleScript tool in the real registry
 test_unattended_sandbox.py::test_a_schedules_yolo_run_keeps_the_sandbox_and_the_owners_does_not	native Seatbelt on commands
 test_unattended_sandbox.py::test_the_run_that_tells_a_firings_background_command_ended_keeps_the_sandbox_in_the_owners_chat	native Seatbelt on commands
