@@ -624,6 +624,15 @@ final class FakeDaemon: @unchecked Sendable {
             return ok(Self.mcpServersJSON(webResearchOn: on))
         }
         switch (method, parts) {
+        case ("GET", ["api", "team"]):
+            return ok(
+                #"""
+                {"messages":[
+                  {"run_id":"run_a","parent_run_id":"lead_a","from_id":"dot","from_name":"Dot","to_id":"scout","to_name":"Scout",
+                   "message":"Find the note","reply":"Found it","status":"done","ts":100.5,"finished_at":110},
+                  {"run_id":"run_b","parent_run_id":"lead_b","from_id":"scout","from_name":"Scout","to_id":"writer","to_name":"Writer",
+                   "message":"Summarise the note","reply":null,"status":"blocked","ts":120,"finished_at":null}]}
+                """#)
         case ("GET", ["api", "mcp", "servers"]):
             let on: Bool = lock.withLock { builtinWebResearchOn }
             return ok(Self.mcpServersJSON(webResearchOn: on))

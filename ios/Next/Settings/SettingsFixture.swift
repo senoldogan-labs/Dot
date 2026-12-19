@@ -422,6 +422,12 @@
                     200,
                     #"[{"id":"obj_1","title":"Ten clients in Oulu","why":"The pipeline needs them.","measure":"Ten signed.","status":"active","notes":[],"tainted":false,"created_at":\#(now - 864000),"updated_at":\#(now - 3600),"workflow":{"sources":"","rules":"","evidence":"","exceptions":"","next_step":"","record":"","next_step_tainted":false}}]"#
                 )
+            case ("GET", "/api/runs/run_h1"), ("GET", "/api/runs/run_lead"):
+                let isReply = path.hasSuffix("/run_h1")
+                let id = isReply ? "run_h1" : "run_lead"
+                let thread = isReply ? "thr_scout" : "thr_desk1"
+                let parent = isReply ? #""run_lead""# : "null"
+                return (200, #"{"run":{"id":"\#(id)","thread_id":"\#(thread)","parent_run_id":\#(parent),"goal":"Check leads","mode":"task","model":"fixture","status":"done","created_at":1,"result":"Three checked.","source":"ui"}}"#)
             case ("GET", "/api/team"):
                 return (
                     200,

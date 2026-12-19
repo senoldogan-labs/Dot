@@ -2972,6 +2972,9 @@ TR["Open the affected chat on Home to check why work stopped."] = "İşin neden 
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
+TR["Today's handoffs"] = "Bugünkü görev devirleri"
+TR["No handoffs today"] = "Bugün görev devri yok"
+TR["%@ to %@"] = "Gönderen: %1$@, alan: %2$@"
 # Item 3393: quick setup checks next to the Mac connection on Devices.
 TR.update(
     {
