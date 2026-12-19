@@ -6,7 +6,7 @@ took seconds while other work held the daemon's one connection to the database."
 from pathlib import Path
 
 from dotagent.agent.manager import RunManager
-from dotagent.server.activity import activity_count, current_activity
+from dotagent.server.activity import activity_count, activity_view, current_activity
 from dotagent.server.views import ActivityCount, ActivityView
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ThreadRecord
@@ -136,5 +136,27 @@ async def test_the_view_reads_delegated_roots_without_a_query_per_row(tmp_path: 
             **dict.fromkeys((worker.id for worker in workers), main.id),
         }
         assert len(statements) == previous, statements
+    finally:
+        await store.close()
+
+
+async def test_a_failed_activity_row_sends_the_runs_reason(tmp_path: Path) -> None:
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
+    try:
+        thread: ThreadRecord = await store.create_thread("Reason test", "test")
+        failed: RunRecord = await _run(store, thread, "First task")
+        done: RunRecord = await _run(store, thread, "Second task")
+        active: RunRecord = await _run(store, thread, "Third task")
+        await store.finish_run(failed.id, "failed", "The **sample**   step stopped.\nA longer note on the next line.")
+        await store.finish_run(done.id, "done", "Written.")
+        manager: RunManager = _Live([active.id], set())  # type: ignore[assignment]  # only the activity methods
+        view: ActivityView = await activity_view(store, manager, failed.created_at)
+        wire = view.model_dump(mode="json")
+        recent = {row["id"]: row for row in wire["recent"]}
+        assert recent[failed.id]["failure_reason"] == (await store.get_run(failed.id)).failure_reason
+        assert recent[failed.id]["failure_reason"] == "The **sample** step stopped."
+        assert recent[done.id]["failure_reason"] is None
+        assert wire["working"][0]["id"] == active.id
+        assert wire["working"][0]["failure_reason"] is None
     finally:
         await store.close()

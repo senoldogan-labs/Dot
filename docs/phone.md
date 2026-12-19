@@ -605,7 +605,8 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task).
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
-under that line, drawn open when one failed. If the task itself fails, its end line still says so.
+under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
+sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the plush character
 large in its own round glass circle, with the bot's name under it. The header itself has no background colour;

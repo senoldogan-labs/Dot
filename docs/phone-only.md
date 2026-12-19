@@ -7,6 +7,9 @@ Checked source at `387a5d8080398b8709e7fdcd6ffe19be5d97450d`; issues #1961 (web)
 comparisons. Paths below refer to that revision, with `W = src/dotagent/server/static/js/` and `N = ios/Next/`.
 “Exists” means a reachable equivalent purpose; “partial” includes deliberately restricted controls. “Missing” means no reachable counterpart found. This is static evidence, not a native build or device run.
 
+A failed run can be read on the phone: the chat's end line and its Activity row show the same short reason from the Mac,
+when it sends one.
+
 ## What must come first
 
 The frequency labels below are estimates, not measured usage. A one-time setup step is P0 if it blocks all use.
