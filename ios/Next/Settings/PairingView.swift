@@ -30,7 +30,7 @@ struct PairingView: View {
                         DotFace(size: 72)
                         Text(String(localized: "Pair with your Mac", comment: "Title of the pairing screen")).dotRole(.screenTitle).foregroundStyle(Tone.text)
                             .multilineTextAlignment(.center)
-                        Text(String(localized: "Dot Next talks to Dot on your Mac over Tailscale. On the Mac, open Dot › Settings › Devices and show a code.", comment: "Pairing screen: the one line under the title"))
+                        Text(String(localized: "Connect with Tailscale. On your Mac, open Dot › Settings › Devices for a code.", comment: "Pairing screen: the one line under the title"))
                             .textRole(.body).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                     }
                     .padding(.top, Space.xxl)
