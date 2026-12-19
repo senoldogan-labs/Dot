@@ -374,6 +374,7 @@ POST /api/queue/{message_id}/steer
 POST /api/reactions/settings
 POST /api/recon/scopes/remove-hosts
 POST /api/repair/look
+POST /api/reports
 POST /api/rules/draft
 POST /api/rules/preview
 POST /api/runs
