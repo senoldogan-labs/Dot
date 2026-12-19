@@ -479,6 +479,14 @@ struct HomeList: View {
         .scrollIndicators(.hidden)
     }
 
+    /// The thread a filtered row opens (item 3126): on the unread lists, a chat whose only unseen thing is one task
+    /// opens that lane directly, unless the chat also needs the owner (the ask may be in the chat itself, so the
+    /// parent opens); every other filtered row opens its own chat.
+    private func filteredThread(_ chat: UnreadChat, filter: HomeFilter) -> String {
+        guard filter == .unread || filter == .attention, !needsOwner(chat.row) else { return chat.id }
+        return singleUnseenLane(chat.row) ?? chat.id
+    }
+
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
         if filter == .attention { unreadHeader }
@@ -488,7 +496,7 @@ struct HomeList: View {
         }
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
-                Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
+                Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil)) } label: {
                     ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
