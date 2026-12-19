@@ -238,6 +238,8 @@
                 return (200, status(engaged: behaviour == .stopped))
             case ("GET", "/api/failsafe"): return (200, #"{"engaged":\#(behaviour == .stopped),"cancelled_runs":[]}"#)
             case ("DELETE", "/api/failsafe"): return (200, #"{"engaged":false,"cancelled_runs":[]}"#)
+            case ("POST", "/api/queue/q1/steer"), ("POST", "/api/queue/q2/steer"):
+                return (409, #"{"message":"no run works on the chat to steer"}"#)
             case ("GET", "/api/assistant"), ("PUT", "/api/assistant"):
                 if method == "PUT", let body = sentBody(), let change = try? JSONDecoder().decode(DeveloperModeChange.self, from: body) {
                     Self.developerMode = change.developerMode

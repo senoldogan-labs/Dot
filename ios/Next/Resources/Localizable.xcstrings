@@ -13783,6 +13783,17 @@
         }
       }
     },
+    "Not sent: the message or its task is no longer available": {
+      "comment": "Queue sheet: the message or its live chat changed before a queued steer went out",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmedi: Mesaj ya da görevi artık kullanılamıyor"
+          }
+        }
+      }
+    },
     "Not sent: the task had ended": {
       "comment": "Under a message meant for a run that ended before it arrived",
       "localizations": {
@@ -18599,6 +18610,17 @@
         }
       }
     },
+    "Send into the current task": {
+      "comment": "Queue sheet: sends a queued message into the running task without stopping it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut göreve gönder"
+          }
+        }
+      }
+    },
     "Send message": {
       "comment": "Draft card: sends the message",
       "localizations": {
@@ -18611,7 +18633,7 @@
       }
     },
     "Send now": {
-      "comment": "Queue sheet: stops the running task and starts a queued message now",
+      "comment": "Queue sheet: starts a queued message now when no task is shown at work",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20337,6 +20359,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Okumayı durdur"
+          }
+        }
+      }
+    },
+    "Stop task and send now": {
+      "comment": "Queue sheet: stops any running task and starts a queued message now",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevi durdur ve şimdi gönder"
           }
         }
       }

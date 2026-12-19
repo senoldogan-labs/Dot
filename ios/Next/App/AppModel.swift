@@ -79,6 +79,8 @@ final class AppModel {
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     private(set) var outbox: [OutboxItem] = []
+    /// Online-only queue sends still in flight, shared by every instance of the queue sheet.
+    private(set) var steeringQueued: Set<String> = []
     private(set) var accepted: [String: AcceptedMessage] = [:]
     /// The files of the messages this phone sent, by outbox key, drawn in the message's bubble at once while it goes (item
     /// 2109); let go once the key is neither in the outbox nor waiting for the stream to show it.
@@ -839,6 +841,34 @@ final class AppModel {
         } catch {
             logger.error("a new chat could not be kept error=\(String(describing: error), privacy: .public)")
             return nil
+        }
+    }
+
+    /// The chat and the link must both still be live when the owner presses the button.
+    func offersQueuedSteer(in thread: String) -> Bool {
+        canSteerFromQueue(chat(thread), online: online, transport: transport)
+    }
+
+    /// Send once to the task at work when the Mac handles the request. Never keep this press in the outbox for a later task.
+    func steerQueued(_ message: String, in thread: String, finished: @escaping (String?) -> Void) {
+        guard !steeringQueued.contains(message) else { return }
+        let paired: DaemonAPI? = engine?.api ?? fixtureAPI
+        steeringQueued.insert(message)
+        Task {
+            defer { steeringQueued.remove(message) }
+            guard let paired, let api: DaemonAPI = engine?.api ?? fixtureAPI, api.host == paired.host, api.key == paired.key,
+                offersQueuedSteer(in: thread), chat(thread)?.view?.queue.messages.contains(where: { $0.id == message }) == true
+            else {
+                finished(String(localized: "Not sent: the message or its task is no longer available", comment: "Queue sheet: the message or its live chat changed before a queued steer went out"))
+                return
+            }
+            do throws(DaemonRequestError) {
+                _ = try await api.steerQueued(message)
+                finished(nil)
+            } catch {
+                logger.error("a queued steer was not confirmed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
+                finished(queuedSteerFailureWords(error))
+            }
         }
     }
 
