@@ -7,15 +7,27 @@ public struct SystemCheck: Decodable, Sendable {
     public let detail: String
 }
 
-public struct RestartAvailability: Decodable, Sendable {
+/// The paired Mac's read-only permissions report. An older response can contain only the service fields.
+public struct MacPermissions: Decodable, Sendable {
+    private let program: String?
+    public var programName: String? { program?.split(separator: "/").last.map(String.init) }
+    public let accessibility: Bool?
+    public let inputEvents: Bool?
+    public let screenRecording: Bool?
+    public let panes: [String]?
+    public let titles: [String: String]?
     public let service: Bool
     public let serviceProblem: String?
 
     private enum CodingKeys: String, CodingKey {
-        case service
+        case program, accessibility, panes, titles, service
+        case inputEvents = "input_events"
+        case screenRecording = "screen_recording"
         case serviceProblem = "service_problem"
     }
 }
+
+public typealias RestartAvailability = MacPermissions
 
 public struct RestartReceipt: Decodable, Sendable {
     public let restarting: Bool

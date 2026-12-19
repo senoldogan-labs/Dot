@@ -28,7 +28,7 @@ from dotagent.proactive.brief import (
     BriefDays,
     BriefFiring,
     Quoted,
-    brief_cron,
+    kept_cron,
     parse_cron,
     record_parts,
 )
@@ -87,7 +87,8 @@ class CheckinRequest(FrozenModel):
 
 class CheckinView(FrozenModel):
     """The check-in as its card shows it. ``custom`` says that its schedule fires at a time the card cannot show (it was
-    changed in the list), which saving the card replaces, as the brief's card says of its own."""
+    changed in the list): switching it off or on, or saving it unchanged, keeps that schedule, and only a change of
+    the time or the days replaces it (item 3411), as the brief's card says of its own."""
 
     enabled: bool
     time: str
@@ -173,7 +174,9 @@ async def set_checkin(runtime: Runtime, request: CheckinRequest, now: float) -> 
         plan: ScheduleRequest = ScheduleRequest(
             name=CHECKIN_NAME,
             goal=CHECKIN_LISTED_GOAL,
-            cron=brief_cron(request.time, request.days),
+            cron=kept_cron(
+                None if record is None else record.cron, (state.time, state.days), (request.time, request.days)
+            ),
             at=None,
             mode="research",
             options=_OPTIONS,

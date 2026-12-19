@@ -58,6 +58,11 @@ class Skipping(FrozenModel):
     in_row: int = Field(ge=1)
 
 
+class SkippedSchedules(FrozenModel):
+    total: int = Field(ge=0)
+    examples: tuple[Skipping, ...]
+
+
 class WindowFacts(FrozenModel):
     """What one window of time held, as :func:`read_health` reads it. ``endings`` are those of the runs that ended
     other than done; ``median_tokens`` is the tokens of the window's usual run (0 with no run)."""
@@ -71,11 +76,13 @@ class WindowFacts(FrozenModel):
     tool_calls: int = Field(ge=0)
     tool_errors: int = Field(ge=0)
     failing_tools: tuple[Counted, ...]
+    schedule_failure_count: int = Field(ge=0)
     schedule_failures: tuple[Counted, ...]
     stalls: int = Field(ge=0)
     starts: int = Field(ge=0)
     unclean_starts: int = Field(ge=0)
     median_tokens: int = Field(ge=0)
+    outlier_count: int = Field(ge=0)
     outliers: tuple[Outlier, ...]
 
 
@@ -110,7 +117,7 @@ _FAILING_TOOLS_SQL: str = (
     + " GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?"
 )
 _SCHEDULE_FAILURES_SQL: str = (
-    "SELECT COALESCE(s.name, ''), COUNT(*) FROM runs r JOIN threads t ON t.id = r.thread_id"
+    "SELECT COALESCE(s.name, ''), COUNT(*), SUM(COUNT(*)) OVER () FROM runs r JOIN threads t ON t.id = r.thread_id"
     " LEFT JOIN schedules s ON s.id = t.schedule_id"
     " WHERE r.source = 'schedule' AND r.parent_run_id IS NULL AND r.status = 'failed'"
     " AND r.created_at >= ? AND r.created_at < ? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?"
@@ -121,7 +128,7 @@ _UNCLEAN_SQL: str = (
     " AND json_extract(data, '$.unclean') = 1"
 )
 _SKIPPING_SQL: str = (
-    "SELECT name, skipped_in_row FROM schedules WHERE enabled = 1 AND skipped_in_row > 0"
+    "SELECT name, skipped_in_row, COUNT(*) OVER () FROM schedules WHERE enabled = 1 AND skipped_in_row > 0"
     " ORDER BY skipped_in_row DESC, name LIMIT ?"
 )
 
@@ -158,12 +165,12 @@ def _counted(rows: Sequence[Sequence[object]]) -> tuple[Counted, ...]:
     return tuple(Counted(name=str(row[0]), count=_int(row[1])) for row in rows)
 
 
-def outliers_of(runs: Sequence[tuple[str, str, int]], median: int) -> tuple[Outlier, ...]:
+def outliers_of(runs: Sequence[tuple[str, str, int]], median: int) -> tuple[int, tuple[Outlier, ...]]:
     """The runs of ``runs`` (id, goal, tokens) that spent :data:`OUTLIER_FACTOR` times ``median`` and at least
-    :data:`OUTLIER_LEAST` tokens, the most first, :data:`TOP` at most. Pure."""
+    :data:`OUTLIER_LEAST` tokens: their total and at most :data:`TOP` examples, highest first. Pure."""
     bar: float = max(OUTLIER_FACTOR * median, OUTLIER_LEAST)
     found: list[tuple[str, str, int]] = sorted((run for run in runs if run[2] >= bar), key=lambda run: -run[2])
-    return tuple(
+    return len(found), tuple(
         Outlier(run_id=run_id, goal=" ".join(goal.split())[:_GOAL_CHARS], tokens=tokens)
         for run_id, goal, tokens in found[:TOP]
     )
@@ -178,6 +185,8 @@ def _facts(connection: sqlite3.Connection, start: float, end: float) -> WindowFa
     )
     tools: tuple[object, ...] = connection.execute(_TOOLS_SQL, (*span, *LEFT_OUT_SOURCES)).fetchone() or (0, 0)
     median: int = int(statistics.median([run.tokens for run in runs])) if runs else 0
+    failures = connection.execute(_SCHEDULE_FAILURES_SQL, (*span, TOP)).fetchall()
+    outlier_count, outliers = outliers_of([(run.id, run.goal, run.tokens) for run in runs], median)
     return WindowFacts(
         started=len(runs),
         done=sum(1 for run in runs if run.status == "done"),
@@ -188,12 +197,14 @@ def _facts(connection: sqlite3.Connection, start: float, end: float) -> WindowFa
         tool_calls=_int(tools[0]),
         tool_errors=_int(tools[1]),
         failing_tools=_counted(connection.execute(_FAILING_TOOLS_SQL, (*span, *LEFT_OUT_SOURCES, TOP)).fetchall()),
-        schedule_failures=_counted(connection.execute(_SCHEDULE_FAILURES_SQL, (*span, TOP)).fetchall()),
+        schedule_failure_count=_int(failures[0][2]) if failures else 0,
+        schedule_failures=_counted(failures),
         stalls=_int(connection.execute(_COUNT_SQL, ("stall", *span)).fetchone()[0]),
         starts=_int(connection.execute(_COUNT_SQL, ("daemon_ready", *span)).fetchone()[0]),
         unclean_starts=_int(connection.execute(_UNCLEAN_SQL, span).fetchone()[0]),
         median_tokens=median,
-        outliers=outliers_of([(run.id, run.goal, run.tokens) for run in runs], median),
+        outlier_count=outlier_count,
+        outliers=outliers,
     )
 
 
@@ -213,7 +224,7 @@ def read_health(database: Path, start: float, end: float) -> WindowFacts:
         ) from error
 
 
-def read_skipping(database: Path) -> tuple[Skipping, ...]:
+def read_skipping(database: Path) -> SkippedSchedules:
     """The switched-on schedules whose last firings were skipped, the most in a row first, read on a read-only
     connection. Blocking."""
     try:
@@ -223,4 +234,7 @@ def read_skipping(database: Path) -> tuple[Skipping, ...]:
         raise StoreError(
             "the skipped schedules could not be read", {"database": str(database), "error": str(error)}
         ) from error
-    return tuple(Skipping(name=str(row[0]), in_row=_int(row[1])) for row in rows)
+    return SkippedSchedules(
+        total=_int(rows[0][2]) if rows else 0,
+        examples=tuple(Skipping(name=str(row[0]), in_row=_int(row[1])) for row in rows),
+    )

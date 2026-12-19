@@ -20,6 +20,11 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    # Item 3446: editing a scheduled task’s time zone.
+    "The date and clock time you pick will use this time zone.": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır.",
+    "Time zone": "Saat dilimi",
+    "Use the Mac’s time zone": "Mac’in saat dilimini kullan",
+    "If you leave the date unchanged, the saved time (%@) uses this zone unless it already includes an offset.": "Tarihi değiştirmezseniz kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır.",
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın.",
     "Task finished.": "Görev tamamlandı.",
     "Made an image.": "Bir görsel oluşturdu.",
@@ -38,6 +43,18 @@ TR: dict[str, str] = {
     # Item 3020: developer mode in Settings › General.
     "Developer mode": "Geliştirici modu",
     "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac, for the web and this iPhone alike.": "Teknik denetimleri de gösterir: sağlık ve sürüm ayrıntıları, Sorunlar, Tanılama, Hız, bir görevin maliyeti ve modeli, bir sohbetin modu, hedef modu, önce planı, akıl yürütmesi ve hızlı modu. Mac'inizde saklanır; web'de ve bu iPhone'da aynı geçerlidir.",
+    # Item 3430: read-only Mac grants in Health checks.
+    "Mac permissions": "Mac izinleri",
+    "Mac program": "Mac’teki program",
+    "Posting input events": "Giriş olayları gönderme",
+    "Accessibility": "Erişilebilirlik",
+    "Screen Recording": "Ekran Kaydı",
+    "Granted": "Verildi",
+    "Missing": "Eksik",
+    "Turn on missing permissions in System Settings on your Mac.": "Eksik izinleri Mac’inizde Sistem Ayarları’ndan açın.",
+    "Recheck": "Yeniden denetle",
+    "Not reported": "Bildirilmedi",
+    "Read on this iPhone": "Bu iPhone’da okunma zamanı",
     # Item 2970: Settings › Appearance › App icon.
     "App icon": "Uygulama simgesi",
     "appIcon.minimal": "Sade",
@@ -82,9 +99,9 @@ TR: dict[str, str] = {
     "This page is pinned": "Bu sayfa sabitlendi",
     "Unpin from the top": "Üstten sabitlemeyi kaldır",
     "Pin to the top": "En üste sabitle",
-    "This page is saved": "Bu sayfa kaydedildi",
     "Save this page": "Bu sayfayı kaydet",
     "The page was not saved": "Sayfa kaydedilmedi",
+    "The page was not removed": "Sayfa kaldırılamadı",
     # Item 2875: Settings › Next 7 days, the coming week's runs of the schedules (the web's agenda, item 2859).
     "Next 7 days": "Önümüzdeki 7 gün",
     "No run in the next 7 days": "Önümüzdeki 7 günde çalışma yok",
@@ -222,7 +239,7 @@ TR: dict[str, str] = {
     "Dot cannot read your calendars with add-only access: Dot Next needs full access to read your events.": "Yalnızca ekleme erişimiyle Dot takvimlerinizi okuyamaz: etkinlikleri okumak için Dot Next'in tam erişime ihtiyacı var.",
     "Dot looks people up in your contacts, while Dot Next is open, when a task needs a number, an email or an address.": "Dot, Dot Next açıkken, bir iş bir numara, bir e-posta veya bir adres gerektirdiğinde kişilerinizde arama yapar.",
     "Dot looks up only the contacts you chose, while Dot Next is open.": "Dot, Dot Next açıkken yalnızca seçtiğiniz kişilerde arama yapar.",
-    "Dot reads and sends mail from the accounts signed in on your Mac. Add or remove them on the Mac, in Settings › Connect apps.": "Dot, Mac'inizde oturum açılmış hesaplardan e-posta okur ve gönderir. Hesapları Mac'te, Ayarlar › Uygulamaları bağla'da ekleyin veya kaldırın.",
+    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Settings › Connect apps on your Mac.": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Ayarlar › Uygulamaları bağla’yı kullan.",
     "Dot reads your calendars when you ask it to or a task needs them.": "Dot, siz istediğinizde ya da bir iş gerektirdiğinde takvimlerinizi okur.",
     "Dot sees roughly where this iPhone is, only while Dot Next is open.": "Dot, bu iPhone'un yaklaşık nerede olduğunu yalnızca Dot Next açıkken görür.",
     "Dot sees where this iPhone is, only while Dot Next is open.": "Dot, bu iPhone'un nerede olduğunu yalnızca Dot Next açıkken görür.",
@@ -547,7 +564,6 @@ TR: dict[str, str] = {
     # Item 2185: the welcome of an empty Dot in its new chat, and the chat list's empty state in the same tone.
     "Hi! I'm %@. I work for you on your Mac, even while you're away. Let's get started — what would you like me to do?": "Merhaba! Ben %@. Mac'inde senin için çalışırım, sen yokken bile. Hadi başlayalım — ne yapmamı istersin?",
     "Welcome of an empty Dot": "Boş bir Dot'un karşılaması",
-    "Summarise today's email": "Bugünün e-postalarını özetle",
     "Nothing here yet": "Henüz burada bir şey yok",
     "Your first chat with Dot will show up here. Start one with the pencil above.": "Dot'la ilk sohbetin burada görünecek. Yukarıdaki kalemle bir tane başlat.",
     # The home's "+": a bot from a template and a group chat (item 2061).
@@ -666,6 +682,9 @@ TR: dict[str, str] = {
     "Helpers": "Yardımcılar",
     "Queued": "Sırada",
     "Remove": "Kaldır",
+    "Send into the current task": "Mevcut göreve gönder",
+    "Stop task and send now": "Görevi durdur ve şimdi gönder",
+    "Not sent: the message or its task is no longer available": "Gönderilmedi: Mesaj ya da görevi artık kullanılamıyor",
     "Send now": "Şimdi gönder",
     "This chat": "Bu sohbet",
     "done": "bitti",
@@ -699,7 +718,7 @@ TR: dict[str, str] = {
     "Dictation could not start. Type the message instead.": "Dikte başlatılamadı. Mesajı yazarak gönder.",
     "Dictation is not available now. Type the message instead.": "Dikte şu an kullanılamıyor. Mesajı yazarak gönder.",
     "Dictation on this phone is not available for your language. Type the message instead.": "Bu telefonda dilin için cihaz içi dikte yok. Mesajı yazarak gönder.",
-    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it. Taking the browser over from the phone comes in a later version.": "Bu adımı Mac'inde kendin yap (Dot'un penceresi öne gelir ve Dot bekler), sonra Yaptım'a dokun. Tarayıcıyı telefondan devralmak sonraki bir sürümde gelecek.",
+    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.": "Bu adımı Mac’inde kendin yap (Dot’un penceresi öne gelir ve Dot bekler), sonra Yaptım’a dokun.",
     "Done by you": "Sen yaptın",
     "Dot asked and went on": "Dot sordu ve devam etti",
     "Dot asked you": "Dot sana sordu",
@@ -788,7 +807,7 @@ TR: dict[str, str] = {
     "Your answer goes once the phone is online": "Yanıtın telefon çevrimiçi olunca gider",
     "Your answer is needed": "Yanıtın gerekiyor",
     "by %@": "· %@",
-    "by you on the Mac or the web": "· Mac'te ya da web'de sen",
+    "by you elsewhere": "· başka bir ekranda sen",
     "by you on this phone": "· bu telefonda sen",
     "in progress": "sürüyor",
     "skipped": "atlandı",
@@ -1426,7 +1445,7 @@ TR: dict[str, str] = {
     "Pinch to zoom, double-tap to zoom in": "Yakınlaştırmak için iki parmakla aç ya da iki kez dokun",
     "Your taps go to the page.": "Dokunuşların sayfaya gidiyor.",
     "Dot is finishing a step; try again in a moment.": "Dot bir adımı bitiriyor; biraz sonra yeniden dene.",
-    "Using the page from the phone is off on your Mac: Settings › Browser › Use the page from the screen while I hold the task.": "Sayfayı telefondan kullanmak Mac'inde kapalı: Ayarlar › Tarayıcı › Görevi tutarken sayfayı ekrandan kullan.",
+    "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.": "Tarayıcı denetimi kapalı. Dot Next’te Ayarlar › Erişim › Tarayıcı’yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç.",
     "Your Mac does not let a phone do this.": "Mac'in bunu bir telefona yaptırmıyor.",
     "Watch live": "Canlı izle",
     "You": "Sen",
@@ -1457,6 +1476,7 @@ TR: dict[str, str] = {
     "Library": "Kitaplık",
     "Make a bot with + to give a job its own chat.": "Bir işe kendi sohbetini vermek için + ile bot oluştur.",
     "Mark as read": "Okundu olarak işaretle",
+    "Mark as unread": "Okunmadı olarak işaretle",
     "Messages": "Mesajlar",
     "Messages could not be searched: %@": "Mesajlarda aranamadı: %@",
     "Model": "Model",
@@ -1857,7 +1877,7 @@ TR.update(
         "Doing now": "Şimdi yapıyor",
         "Dot comes to you": "Dot sana gelir",
         "Dot no longer works on its own.": "Dot artık kendi başına çalışmıyor.",
-        "Dot tells you on your phone and in the chat Watchers. Their choices are changed on your Mac.": "Dot sana telefonunda ve Watchers sohbetinde haber verir. Seçenekleri Mac'inde değiştirilir.",
+        "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac’inde Ayarlar › Zamanlanmış görevler › İzleyiciler’i aç.",
         "Dot works on its own while the Mac is idle.": "Mac boştayken Dot kendi başına çalışır.",
         "Draft discarded.": "Taslak atıldı.",
         "Earlier today": "Bugün daha önce",
@@ -1914,7 +1934,7 @@ TR.update(
         "Subject": "Konu",
         "Take %@ off the list": "%@ öğesini listeden çıkar",
         "Taken off the list.": "Listeden çıkarıldı.",
-        "Their times and choices are set on your Mac.": "Saatleri ve seçenekleri Mac'inde ayarlanır.",
+        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç.",
         "This draft was answered elsewhere.": "Bu taslak başka bir yerde yanıtlandı.",
         "To %@": "Alıcı: %@",
         "To do": "Yapılacak",
@@ -1968,7 +1988,7 @@ TR.update(
         "%@ on": "%@ açık",
         "Run now": "Şimdi çalıştır",
         "“%@” is running now; its chat shows it.": "“%@” şimdi çalışıyor; sohbetinde görebilirsin.",
-        "A chat schedule is edited on your Mac.": "Bir sohbet zamanlaması Mac'inde düzenlenir.",
+        "This older kind of chat schedule can’t be edited here.": "Bu eski tür sohbet zamanlaması burada düzenlenemez.",
         "You approve every change: files, commands, clicks, messages.": "Her değişikliği sen onaylarsın: dosyalar, komutlar, tıklamalar, mesajlar.",
         "Edits and everyday work go ahead; Dot asks you about the rest.": "Düzenlemeler ve gündelik işler yapılır; geri kalanını Dot sana sorar.",
         "A second AI answers for you; you are asked only what it is unsure about.": "Senin yerine ikinci bir yapay zekâ yanıtlar; yalnızca emin olmadığı şeyler sana sorulur.",
@@ -1987,7 +2007,7 @@ TR.update(
         "Optional, separated by commas.": "İsteğe bağlı, virgülle ayrılır.",
         "Forget": "Unut",
         "Forget this note?": "Bu not unutulsun mu?",
-        "Ask Dot for a big job and it hands parts to them. New agents are made on your Mac.": "Dot'a büyük bir iş ver, parçalarını onlara dağıtsın. Yeni ajanlar Mac'inde oluşturulur.",
+        "Ask Dot for a big job and it hands parts to them. On this iPhone, open Bots, tap + and choose New bot.": "Dot’a büyük bir iş ver; işin parçalarını onlara dağıtır. Bu iPhone’da Botlar’ı aç, + düğmesine dokun ve Yeni bot’u seç.",
         "Leads every task": "Her görevi yönetir",
         "No role yet": "Henüz rolü yok",
         "Agent": "Ajan",
@@ -2065,6 +2085,7 @@ TR.update(
         "At this moment in your time.": "Senin saatinle bu anda.",
         "%@, in your Mac's time zone.": "%@, Mac'inin saat diliminde.",
         "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in your Mac's time zone. Very frequent schedules are refused.": "Boşlukla ayrılmış beş parça: dakika, saat, ayın günü, ay, haftanın günü; Mac'inin saat diliminde. Çok sık zamanlamalar reddedilir.",
+        "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in %@. Very frequent schedules are refused.": "Boşlukla ayrılmış beş parça: dakika, saat, ayın günü, ay, haftanın günü; %@ saat diliminde. Çok sık zamanlamalar reddedilir.",
         "How its tasks run": "Görevleri nasıl çalışır",
         "What is left on Default takes your Mac's setting, or the agent's, when it runs.": "Varsayılan'da bırakılan, çalıştığında Mac'inin ya da ajanın ayarını alır.",
         "Task": "Görev",
@@ -2524,7 +2545,7 @@ TR.update(
         "Saved: write to change it": "Kaydedildi: değiştirmek için yazın",
         "New login": "Yeni oturum bilgisi",
         "Edit login": "Oturum bilgisini düzenle",
-        "A site and the account you sign in with. Dot types it for you where you ask, only on that site.": "Bir site ve oturum açtığınız hesap. Dot onu yalnızca o sitede, siz istediğinizde sizin için yazar.",
+        "A site and the account you sign in with. Dot types it for you where you ask, on that site, a page under it, or where that site signs you in.": "Bir site ve oturum açtığınız hesap. Dot onu siz istediğinizde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde sizin için yazar.",
         "Website": "Web sitesi",
         "Username or email (optional)": "Kullanıcı adı ya da e-posta (isteğe bağlı)",
         "Password": "Parola",
@@ -2686,6 +2707,11 @@ TR.update(
     {
         "Off: only the messages, and one line that says what Dot is doing. No step shows, while a task works or once it ended.": "Kapalı: yalnızca mesajlar ve Dot'un ne yaptığını söyleyen tek bir satır. Görev çalışırken de bittikten sonra da hiçbir adım görünmez.",
         "Opens This chat": "Bu sohbet sayfasını açar",
+        "Task history": "Görev geçmişi",
+        "Model for this task": "Bu görevin modeli",
+        "Status unknown": "Durum bilinmiyor",
+        "Changes vs. current files": "Güncel dosyalarla karşılaştırma",
+        "This task is no longer in the loaded history.": "Bu görev artık yüklenen geçmişte yer almıyor.",
         "Did Dot reach the goal?": "Dot hedefe ulaştı mı?",
     }
 )
@@ -2889,24 +2915,6 @@ TR.update({
     "iPhone apps": "iPhone uygulamaları",
 })
 
-TR.update({
-    "What I can do for you": "Senin için neler yapabilirim?",
-    "Read today's email and tell me what needs an answer. Don't send anything.": "Bugünün e-postalarını oku ve hangilerinin yanıt beklediğini söyle. Hiçbir şey gönderme.",
-    "Check today's calendar": "Bugünün takvimine bak",
-    "Tell me what's on my calendar today and what I should prepare for.": "Bugün takvimimde neler olduğunu ve neye hazırlanmam gerektiğini söyle.",
-    "Tidy my Downloads": "İndirilenler'i düzenle",
-    "Look at my Downloads folder and suggest how to tidy it. Don't move or delete anything yet.": "İndirilenler klasörüme bak ve nasıl düzenleyebileceğimi öner. Henüz hiçbir şeyi taşıma veya silme.",
-    "Draw a little cartoon": "Küçük bir karikatür çiz",
-    "Help me make a simple cartoon as a drawing. Ask me what to draw first.": "Basit bir karikatür çizmemize yardım et. Önce ne çizmek istediğimi sor.",
-    "Plan my week": "Haftamı planla",
-    "Help me make a simple plan for the week. Start by asking what matters most.": "Haftam için basit bir plan yapmama yardım et. Önce benim için en önemli şeyleri sor.",
-    "Draft a message": "Bir mesaj taslağı yaz",
-    "Help me draft a message. Ask who it's for and what I want to say. Don't send it.": "Bir mesaj taslağı yazmama yardım et. Kime yazdığımı ve ne söylemek istediğimi sor. Mesajı gönderme.",
-    "Think through an idea": "Bir fikri birlikte düşün",
-    "Help me think through an idea. Ask me to describe it, then suggest where to start.": "Bir fikir üzerinde düşünmeme yardım et. Önce fikri anlatmamı iste, sonra nereden başlayabileceğimi öner.",
-    "Explain something simply": "Bir konuyu basitçe açıkla",
-    "Ask what I'd like to understand, then explain it in plain language with one example.": "Neyi anlamak istediğimi sor, sonra bir örnekle sade bir dille açıkla.",
-})
 
 # Item 2996: the Memory document.
 TR.update(
@@ -2936,8 +2944,18 @@ TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
 TR["Unknown"] = "Bilinmiyor"
 
+# Item 3269: the Lucide icon set heading in Gallery › Symbols.
+TR["Lucide"] = "Lucide"
+
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
+TR["Last 24 hours · read at %@"] = "Son 24 saat · okunma zamanı %@"
+TR["%lld tasks (%lld done, %lld failed) · %lld/%lld failed tool calls · %lld log errors"] = "%lld görev (%lld bitti, %lld başarısız) · %lld/%lld hatalı araç çağrısı · logda %lld hata"
+TR["No issues found — nothing to do right now."] = "Sorun bulunmadı — şu anda yapılacak bir şey yok."
+TR["Restart warnings — open Logs below to inspect dotx.log, or check Health and version."] = "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i açın ya da Sağlık ve sürüm'ü kontrol edin."
+TR["Open the affected chat on Home to check why work stopped."] = "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti açın."
+TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
+TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
 
 # Item 3393: quick setup checks next to the Mac connection on Devices.
 TR.update(
@@ -2950,8 +2968,26 @@ TR.update(
         "All quick checks passed": "Tüm hızlı denetimler geçti",
         "Checked at %@": "%@ saatinde denetlendi",
         "Warning": "Uyarı",
-        "Recheck": "Tekrar denetle",
         "Setup rechecked": "Kurulum yeniden denetlendi",
+    }
+)
+
+# Item 3138: shake to report a problem, with pictures of the screen.
+TR.update(
+    {
+        "A picture from Photos could not be read.": "Fotoğraflar'dan bir resim okunamadı.",
+        "Add from Photos": "Fotoğraflar'dan ekle",
+        "Could not send: %@": "Gönderilemedi: %@",
+        "Describe what went wrong": "Neyin ters gittiğini yaz",
+        "Pictures": "Resimler",
+        "Problems": "Sorunlar",
+        "Remove picture": "Resmi kaldır",
+        "Report %@ is kept on your Mac. Thank you.": "%@ numaralı rapor Mac'ine kaydedildi. Teşekkürler.",
+        "Report a problem": "Sorun bildir",
+        "Shake the iPhone on another screen to add a picture of it. The report and its pictures are kept on your Mac.": "Başka bir ekranın resmini eklemek için o ekranda iPhone'u salla. Rapor ve resimleri Mac'inde saklanır.",
+        "Shake to report a problem": "Sallayınca sorun bildir",
+        "Shaking the iPhone opens a report with a picture of the screen.": "iPhone'u sallamak, ekranın resmiyle bir rapor açar.",
+        "What happened?": "Ne oldu?",
     }
 )
 # Item 3123: pairing says what went wrong; forgetting this Mac.
