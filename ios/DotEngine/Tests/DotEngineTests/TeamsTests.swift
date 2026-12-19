@@ -6,6 +6,25 @@ import XCTest
 /// The group chats and the bots to start from (PLAN §27's "+"): a team the daemon takes, the answers a template's Use
 /// sends, and the daemon's answers as the phone reads them.
 final class TeamsTests: XCTestCase {
+    func testThePairedPhoneReadsTodaysHandoffsInTheMacsOrder() async throws {
+        let daemon = FakeDaemon(version: "1")
+        let handoffs = try await daemon.api().teamHandoffs()
+        XCTAssertEqual(handoffs.map(\.id), ["run_a", "run_b"])
+        XCTAssertEqual(handoffs.map(\.parentRunId), ["lead_a", "lead_b"])
+        XCTAssertEqual(handoffs.map(\.fromId), ["dot", "scout"])
+        XCTAssertEqual(handoffs.map(\.toId), ["scout", "writer"])
+        XCTAssertEqual(handoffs.map(\.fromName), ["Dot", "Scout"])
+        XCTAssertEqual(handoffs.map(\.toName), ["Scout", "Writer"])
+        XCTAssertEqual(handoffs.map(\.message), ["Find the note", "Summarise the note"])
+        XCTAssertEqual(handoffs.map(\.status), ["done", "blocked"])
+        XCTAssertEqual(handoffs.map(\.reply), ["Found it", nil])
+        XCTAssertEqual(handoffs.map(\.ts), [100.5, 120])
+        XCTAssertEqual(handoffs.map(\.finishedAt), [110, nil])
+        let reads = daemon.requests.filter { $0.path == "/api/team" }
+        XCTAssertEqual(reads.map(\.method), ["GET"])
+        XCTAssertEqual(reads.first?.authorization, "Bearer \(FakeDaemon.key)")
+    }
+
     func testATeamIsCheckedAsTheDaemonChecksIt() {
         XCTAssertEqual(
             TeamEdit.checked(name: "  Launch  ", purpose: " Ship it ", agents: ["a", "b", "a"]),

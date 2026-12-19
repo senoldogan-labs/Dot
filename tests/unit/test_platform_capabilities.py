@@ -24,14 +24,14 @@ from dotagent.server.app import ServerContext, create_app
 from dotagent.server.guard import LocalGuard
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_system import capabilities_router
-from dotagent.tools.groups import _PURPOSES, CORE_GROUP, SAFARI_GROUP
+from dotagent.tools.groups import _PURPOSES, CORE_GROUP
 
 
 def test_detect_capabilities_for_macos_linux_and_windows() -> None:
     real_groups = frozenset({CORE_GROUP, *_PURPOSES})
     mac = detect_capabilities("darwin")
     assert mac.platform == "macos"
-    assert mac.desktop_control and mac.apple_script and mac.safari and mac.imessage and mac.keychain and mac.launchd
+    assert mac.desktop_control and mac.apple_script and mac.imessage and mac.keychain and mac.launchd
     assert mac.shell_sandbox and mac.voice_native and mac.phone_usb and mac.keep_awake
     assert mac.browser and mac.web_ui and mac.schedules and mac.mcp
     assert supported_tool_groups(mac) == real_groups
@@ -42,7 +42,6 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
         assert not (
             caps.desktop_control
             or caps.apple_script
-            or caps.safari
             or caps.imessage
             or caps.keychain
             or caps.launchd
@@ -55,8 +54,8 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
         groups = supported_tool_groups(caps)
         assert groups == PORTABLE_TOOL_GROUPS
         assert groups <= real_groups
-        assert {"core", "browser", "schedule", "accounts", "vault", "mcp_resources"} <= groups
-        assert not ({"desktop", SAFARI_GROUP, "phone", "codes"} & groups)
+        assert {"core", "browser", "schedule", "accounts", "vault"} <= groups
+        assert not ({"desktop", "phone", "codes"} & groups)
 
 
 def test_capabilities_router_behind_local_guard_on_any_platform(tmp_path: Path) -> None:

@@ -14,15 +14,11 @@ enum SettingsPage: Hashable, Sendable {
     case chat
     case voice
     case schedules
-    /// Everything Dot does later or when something happens, read-only (item 2848).
-    case standingOrders
     /// What Dot keeps for the owner with no trigger, and who wrote it, read-only (item 2851).
     case unscheduled
     /// The pages the owner saved from a chat, and one of them with its revisions by the saved output's id (item 2870).
     case saved
     case savedOutput(String)
-    /// The coming week's runs of every enabled schedule, by day, read-only (items 2859 and 2875).
-    case routineAgenda
     case rules
     case memory
     case memoryTrash
@@ -30,7 +26,9 @@ enum SettingsPage: Hashable, Sendable {
     case agents
     case system
     case usage
+    case backups
     case maintenance
+    case problems
     case keys
     case key(String)
     /// iMessage and progress messages (item 2208).
@@ -57,10 +55,11 @@ enum SettingsPage: Hashable, Sendable {
 /// open them, and Settings' list no longer has rows of its own for them. Devices now stands in Settings itself.
 let accessPages: Set<SettingsPage> = [.plugins, .memory, .rules, .vault, .browser]
 
-/// The stack a search result opens (pure): a page Access holds over Access, so Back leads where its row stands; any
-/// other page alone.
+/// Search opens the same stack as tapping the rows so Back returns to the containing page.
 func settingsTrail(_ page: SettingsPage) -> [SettingsPage] {
-    accessPages.contains(page) ? [.access, page] : [page]
+    if accessPages.contains(page) { return [.access, page] }
+    if ScheduleLink.links.contains(where: { $0.page == page }) { return [.schedules, page] }
+    return [page]
 }
 
 /// What a page read from the Mac: still on its way, there, or why not.

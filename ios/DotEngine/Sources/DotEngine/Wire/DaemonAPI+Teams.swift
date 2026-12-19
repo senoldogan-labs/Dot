@@ -307,3 +307,45 @@ extension DaemonAPI {
         return try await send("POST", "/api/schedules", body: Self.json(body))
     }
 }
+
+/// One message in the Mac's daily list of handoffs. The receiving run is its identity, not either agent.
+public struct TeamHandoff: Decodable, Sendable, Identifiable {
+    public let runId: String
+    public let parentRunId: String
+    public let fromId: String
+    public let fromName: String
+    public let toId: String
+    public let toName: String
+    public let message: String
+    public let reply: String?
+    public let status: String
+    public let ts: Double
+    public let finishedAt: Double?
+    public var id: String { runId }
+
+    enum CodingKeys: String, CodingKey {
+        case runId = "run_id"
+        case parentRunId = "parent_run_id"
+        case fromId = "from_id"
+        case fromName = "from_name"
+        case toId = "to_id"
+        case toName = "to_name"
+        case message
+        case reply
+        case status
+        case ts
+        case finishedAt = "finished_at"
+    }
+}
+
+private struct TeamHandoffsView: Decodable {
+    let messages: [TeamHandoff]
+}
+
+extension DaemonAPI {
+    /// Today's handoffs in the Mac's order (oldest first), through the paired read only.
+    public func teamHandoffs() async throws(DaemonRequestError) -> [TeamHandoff] {
+        let view: TeamHandoffsView = try await get("/api/team", query: [])
+        return view.messages
+    }
+}

@@ -30,7 +30,7 @@ final class ChatSwitcherTests: XCTestCase {
             listed("ask", asks: 1, updated: 5),
             listed("newer", updated: 6),
         ]
-        let chats: [BotChatRow] = botChatRows(rows, open: "open")
+        let chats: [BotChatRow] = botChatRows(rows, open: "open", group: false, muted: false)
         XCTAssertEqual(chats.map(\.id), ["ask", "work", "unread", "newer", "open", "old"], "waits for you, works, unread, then the rest newest first")
         XCTAssertEqual(chats.map(\.stand), [.needsYou, .working, .unread, .rest, .rest, .rest])
         XCTAssertEqual(chats.filter(\.current).map(\.id), ["open"])
@@ -43,8 +43,36 @@ final class ChatSwitcherTests: XCTestCase {
             listed("hidden", updated: 3, hidden: 9),
             listed("open", updated: 4, source: "schedule"),
         ]
-        XCTAssertEqual(botChatRows(rows, open: "open").map(\.id), ["open", "talk"])
-        XCTAssertEqual(botChatRows([], open: "open"), [])
+        XCTAssertEqual(botChatRows(rows, open: "open", group: false, muted: false).map(\.id), ["open", "talk"])
+        XCTAssertEqual(botChatRows([], open: "open", group: false, muted: false), [])
+    }
+
+    /// Item 3080 (issue 1958, findings 4 and 15): the Chats button counts unread as the home's mark and the back
+    /// button's number do (item 2843). A muted bot's unread chat is not counted, its ask is; a group's chats all
+    /// count, a work source's among them, where a bot's own work does not; and a chat whose newest run is blocked
+    /// is listed where it is counted, asks counted or not.
+    func testTheChatsSheetCountsUnreadAsTheHomeDoes() {
+        let rows: [ThreadRow] = [
+            listed("open", updated: 1),
+            listed("unread", updated: 2, unread: true),
+            listed("ask", asks: 1, updated: 3),
+            listed("blocked", status: "blocked", updated: 4, source: "schedule"),
+            listed("work", updated: 5, unread: true, source: "schedule"),
+        ]
+        XCTAssertEqual(
+            botChatRows(rows, open: "open", group: false, muted: false).map(\.id), ["blocked", "ask", "unread", "open"],
+            "a blocked work chat is listed; a work chat only unread is not a bot's conversation")
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: false)), 3)
+        XCTAssertEqual(
+            botChatRows(rows, open: "open", group: false, muted: true).map(\.stand), [.needsYou, .needsYou, .rest, .rest],
+            "muted: the unread chat stands at rest, the asks still wait")
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: true)), 2, "muted: only the asks count")
+        XCTAssertEqual(
+            botChatRows(rows, open: "open", group: true, muted: false).map(\.id), ["blocked", "ask", "work", "unread", "open"],
+            "a group's chats all count, a work source's among them")
+        XCTAssertEqual(
+            botChatRows(rows, open: "open", group: true, muted: false).map(\.stand), [.needsYou, .needsYou, .unread, .unread, .rest])
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: true, muted: true)), 2)
     }
 
     func testTheChatsButtonCountsTheOtherChatsAtWorkOrUnread() {
@@ -52,8 +80,8 @@ final class ChatSwitcherTests: XCTestCase {
             listed("open", status: "running", updated: 1), listed("work", status: "running", updated: 2),
             listed("unread", updated: 3, unread: true), listed("rest", updated: 4),
         ]
-        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open")), 2, "the open chat is not counted, nor one at rest")
-        XCTAssertEqual(otherChatsAttention(botChatRows([listed("open", updated: 1), listed("rest", updated: 2)], open: "open")), 0)
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: false)), 2, "the open chat is not counted, nor one at rest")
+        XCTAssertEqual(otherChatsAttention(botChatRows([listed("open", updated: 1), listed("rest", updated: 2)], open: "open", group: false, muted: false)), 0)
     }
 
     func testTheHelpersOfTheNewestRunAreOfferedEachChatOnceInTheOrderTheyStarted() {

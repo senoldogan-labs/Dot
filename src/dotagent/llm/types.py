@@ -110,7 +110,9 @@ class ToolCall(FrozenModel):
 
 
 class Message(FrozenModel):
-    """One conversation turn. ``tool`` messages answer a ``ToolCall`` and may carry screenshots."""
+    """One conversation turn. ``tool`` messages answer a ``ToolCall`` and may carry screenshots. ``thinking_origin``
+    is the ``provider:model`` that wrote ``thinking`` (``None`` when it was never recorded, as in a chat stored
+    before item 3463): the thinking goes back to that model alone, as ``raw`` does under ``raw_origin``."""
 
     role: Role
     content: str
@@ -119,6 +121,7 @@ class Message(FrozenModel):
     tool_call_id: str | None
     tool_name: str | None
     thinking: str | None
+    thinking_origin: str | None = None
     raw: tuple[JsonObject, ...]
     raw_origin: str | None
 
@@ -270,6 +273,7 @@ def assistant_from_reply(reply: ModelReply, origin: str) -> Message:
         tool_call_id=None,
         tool_name=None,
         thinking=reply.thinking or None,
+        thinking_origin=origin if reply.thinking else None,
         raw=reply.raw,
         raw_origin=origin if reply.raw else None,
     )

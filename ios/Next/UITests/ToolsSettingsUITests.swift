@@ -37,8 +37,12 @@ final class ToolsSettingsUITests: XCTestCase {
 
     func testASkillOfAnotherAgentIsAddedAndAServerIsLeftToTheMac() {
         let app: XCUIApplication = launch("settings-skills-elsewhere")
-        let skill: XCUIElement = app.switches.matching(NSPredicate(format: "identifier == 'elsewhere.skill' AND label BEGINSWITH %@", "pdf-forms")).firstMatch
-        XCTAssertTrue(skill.waitForExistence(timeout: 15))
+        // Each skill stands folded shut (item 3271): its switch is inside the fold.
+        let fold: XCUIElement = app.buttons.matching(identifier: "elsewhere.skill.fold").firstMatch
+        XCTAssertTrue(fold.waitForExistence(timeout: 15))
+        fold.tap()
+        let skill: XCUIElement = app.switches.matching(identifier: "elsewhere.skill").firstMatch
+        XCTAssertTrue(skill.waitForExistence(timeout: 5))
         XCTAssertEqual(skill.value as? String, "0")
         skill.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: skill)], timeout: 5), .completed)
@@ -46,18 +50,17 @@ final class ToolsSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["linear"].exists)
     }
 
-    func testFromOtherAppsOpensDirectlyAndBackReturnsToSettings() {
+    func testSkillsOpensDirectlyAndBackReturnsToSettings() {
         let app: XCUIApplication = launch("settings-home")
-        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "From other AI apps")).firstMatch
+        let row: XCUIElement = app.buttons["settings.skills"]
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         row.tap()
-        XCTAssertTrue(app.navigationBars["From other AI apps"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.switches.matching(identifier: "elsewhere.skill").firstMatch.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.navigationBars["Skills"].exists)
-        app.navigationBars["From other AI apps"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Skills"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "elsewhere.skill.fold").firstMatch.waitForExistence(timeout: 15))
+        app.navigationBars["Skills"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.navigationBars["From other AI apps"].exists)
+        XCTAssertFalse(app.navigationBars["Skills"].exists)
     }
 
     func testSnapshotsSpeedAndLicencesOpen() {

@@ -8,6 +8,9 @@ import SwiftUI
 /// and the sheets the home opens.
 struct HomeShell: View {
     let opensFirstChat: Bool
+    /// A cold launch with no scene named: the chat last open comes back once (item 3444). A named scene shows what
+    /// it names and restores nothing; a chat it opens is still noted as the last one.
+    let restoresLastChat: Bool
     /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
     /// sheet over the home is the e2e test's (`BotsLiveUITests`).
     let settings: SettingsStart?
@@ -23,6 +26,9 @@ struct HomeShell: View {
     @State private var toast: ToastMessage?
     /// Dot's welcome streamed once for an empty Dot (item 2185): forgotten once a chat exists, so an empty Dot again streams it again.
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
+    /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
+    /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
+    @State private var lastChatSettled: Bool = false
 
     var body: some View {
         if let settings {
@@ -102,13 +108,30 @@ struct HomeShell: View {
             case .failure(let box):
                 guard !Task.isCancelled, model.requestedRun == run else { return }
                 PhonePush.log.warning("Could not open the notified run run=\(run, privacy: .public) failure=\(String(describing: box.failure), privacy: .private)")
+                // A link whose chat is gone lands on Home (item 3450); a push's failure leaves the screen as it is.
+                if model.linkedRun == run { selection = nil }
                 // The Mac out of reach says so, with a Retry that opens the run again; other refusals say why.
                 openFailed = run
                 toast = ToastMessage(
                     id: UUID(), text: failureWords(box.failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle",
                     actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil)
             }
-            if !Task.isCancelled, model.requestedRun == run { model.requestedRun = nil }
+            if !Task.isCancelled, model.requestedRun == run {
+                model.requestedRun = nil
+            }
+            if model.linkedRun == run { model.linkedRun = nil }
+        }
+        // A chat link for another Mac (item 3450): Home, and words that name the other Mac, not this phone's pairing.
+        .onChange(of: model.anotherMacLink, initial: true) { _, link in
+            guard link != nil else { return }
+            model.anotherMacLink = nil
+            selection = nil
+            toast = ToastMessage(
+                id: UUID(),
+                text: String(
+                    localized: "This link is for another Mac, not the one this phone is paired with.",
+                    comment: "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with"),
+                systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
         .toastHost($toast, seconds: 8) { _ in
             if let run = openFailed { model.requestedRun = run }
@@ -128,6 +151,45 @@ struct HomeShell: View {
         .onChange(of: model.list.rows.count, initial: true) { _, count in
             if opensFirstChat, selection == nil, count > 0 { selection = BotRoute(bot: dotAgentId, thread: model.list.ordered.first?.summary.id, find: nil) }
         }
+        // The chat last open, once the list as first read (the cache, or the Mac's answer) can say whether it is
+        // still there (item 3444). A push or a link that opened the app is already asking by then, and wins.
+        .onChange(of: model.list.revision, initial: true) { _, _ in restoreLastChat() }
+        .onChange(of: model.requestedRun) { _, run in
+            if run != nil { lastChatSettled = true }
+        }
+        .onChange(of: selection) { _, route in
+            if route != nil {
+                lastChatSettled = true
+            } else if restoresLastChat, lastChatSettled {
+                // Back on Home: the owner left the chat, so the next launch lands here too.
+                LastChatStore.clear()
+            }
+        }
+    }
+
+    /// Opens the chat last open on a cold launch (item 3444), or settles for Home: a push or a link wins, a chat
+    /// deleted or hidden since falls back with no toast, and its memory is forgotten either way it cannot open.
+    private func restoreLastChat() {
+        guard restoresLastChat, !lastChatSettled, selection == nil else { return }
+        if model.requestedRun != nil || model.pairingStartWaiting != nil {
+            lastChatSettled = true
+            return
+        }
+        // Nothing read yet (no cache, the Mac not answered): the list cannot say, so the decision waits for it.
+        guard model.list.revision != nil else { return }
+        lastChatSettled = true
+        let saved: LastChat? = LastChatStore.load()
+        let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
+        let seen: LastChatSeen = lastChatSeen(
+            inList: row != nil, hidden: row?.summary.hiddenAt != nil,
+            deleted: saved.map { model.goneChats.contains($0.thread) } ?? false, mayHaveMore: model.mayHaveMoreChats)
+        guard let saved, lastChatOpens(saved: saved, mac: model.host?.name, launch: .ordinary, seen: seen) else {
+            if saved != nil { LastChatStore.clear() }
+            return
+        }
+        // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
+        let owner: String = model.bot(of: saved.thread)?.id ?? model.group(of: saved.thread)?.id ?? saved.bot
+        selection = BotRoute(bot: owner, thread: saved.thread, find: nil)
     }
 }
 
@@ -248,7 +310,7 @@ struct HomeList: View {
                     let found: HomeFinds = homeFinds(query, bots: bots, groups: model.groups, hits: hits.value ?? [], files: files.value ?? [])
                     HomeResults(
                         finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope, hits: hits, files: files,
-                        bots: bots, groups: model.groups, open: open, pick: { scope = $0 })
+                        bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
                     list
                 }
@@ -438,7 +500,7 @@ struct HomeList: View {
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
                 Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
-                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots)).padding(.horizontal, Space.gutter)
+                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
                 .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
@@ -744,7 +806,11 @@ struct HiddenBotsSheet: View {
                     .listRowBackground(Tone.ground).listRowSeparator(.hidden)
                 ForEach(hidden) { bot in
                     HStack(spacing: Space.s) {
-                        Button { open(BotRoute(bot: bot.id, thread: nil, find: nil)) } label: {
+                        // The chat the row describes (item 2840), as a group chat's row here opens: not the main chat
+                        // when an unread chat is what the row's last line and mark say (item 3080).
+                        Button {
+                            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: model.mutedBots.contains(bot.id)).thread, find: nil))
+                        } label: {
                             BotRowView(bot: bot, muted: model.mutedBots.contains(bot.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
@@ -930,6 +996,8 @@ struct HomeResults: View {
     let bots: [Bot]
     /// The owner's group chats: a find in one of their chats opens under its team's header.
     let groups: [GroupChat]
+    /// The muted bots and group chats: a row's mark and the chat it opens count unread as the home's do (item 3080).
+    let muted: Set<String>
     let open: (BotRoute) -> Void
     let pick: (SearchScope) -> Void
 
@@ -939,7 +1007,10 @@ struct HomeResults: View {
             if !finds.groups.isEmpty {
                 section(String(localized: "Group chats", comment: "Home: the header of the owner's teams"), more: finds.bots.isEmpty ? .bots : nil) {
                     ForEach(finds.groups) { group in
-                        Button { open(BotRoute(bot: group.id, thread: nil, find: nil)) } label: { TeamRowView(group: group, muted: false, pinned: false, now: .now) }
+                        // The chat the row describes (item 2840), as on the home (item 3080).
+                        Button {
+                            open(BotRoute(bot: group.id, thread: group.rowChat(muted: muted.contains(group.id)).thread, find: nil))
+                        } label: { TeamRowView(group: group, muted: muted.contains(group.id), pinned: false, now: .now) }
                             .buttonStyle(RowPressStyle())
                     }
                 }
@@ -947,7 +1018,9 @@ struct HomeResults: View {
             if !finds.bots.isEmpty {
                 section(String(localized: "Bots", comment: "Title of the home: the list of bots"), more: .bots) {
                     ForEach(finds.bots) { bot in
-                        Button { open(BotRoute(bot: bot.id, thread: nil, find: nil)) } label: { BotRowView(bot: bot, muted: false, pinned: false, now: .now) }
+                        Button {
+                            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: muted.contains(bot.id)).thread, find: nil))
+                        } label: { BotRowView(bot: bot, muted: muted.contains(bot.id), pinned: false, now: .now) }
                             .buttonStyle(RowPressStyle())
                     }
                 }

@@ -117,10 +117,46 @@ public enum PhoneRunLink {
         return URL(string: "dotnext://run/\(run)")
     }
 
+    /// The link a chat's menu copies (item 3450): the web's own, `origin + pathname + #/runs/<latest run id>`
+    /// (`sidebar.js` `copyLink`), so it opens the same run in a browser signed in to this Mac and on this phone.
+    /// `nil` for a run id no link may carry.
+    public static func webLink(origin: URL, run: String) -> String? {
+        guard validated(run) != nil else { return nil }
+        let base: String = origin.absoluteString
+        return (base.hasSuffix("/") ? base : base + "/") + "#/runs/" + run
+    }
+
+    /// Where a link the phone was given leads (item 3450, pure): this app's own run link and the web's chat link
+    /// (`https://<Mac>/#/runs/<id>`, a query after the id kept from older links) open the run on the paired Mac;
+    /// the web's link for another Mac is `anotherMac`, so the phone says so on Home instead of asking its own Mac
+    /// for a run that is not there. Anything else is not a chat link.
+    public static func route(url: URL, pairedHost: String?) -> ChatLinkRoute {
+        if let run: String = run(inURL: url) { return .open(run: run) }
+        guard url.scheme == "https", let host: String = url.host(), url.port == nil,
+            url.user() == nil, url.password() == nil, url.query() == nil,
+            url.path().isEmpty || url.path() == "/",
+            let fragment: String = url.fragment()
+        else { return .notALink }
+        let route: String = String(fragment.split(separator: "?", maxSplits: 1).first ?? "")
+        guard route.hasPrefix("/runs/"), let run: String = validated(String(route.dropFirst("/runs/".count)))
+        else { return .notALink }
+        return host.lowercased() == pairedHost?.lowercased() ? .open(run: run) : .anotherMac
+    }
+
     private static func validated(_ run: String) -> String? {
         guard run.hasPrefix("run_"), run.count > 4, run.count <= 64,
             run.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45 })
         else { return nil }
         return run
     }
+}
+
+/// Where a chat link leads on this phone (`PhoneRunLink.route`, item 3450).
+public enum ChatLinkRoute: Equatable, Sendable {
+    /// Open this run's chat on the paired Mac.
+    case open(run: String)
+    /// A chat link, but for a Mac this phone is not paired with.
+    case anotherMac
+    /// Not a chat link at all.
+    case notALink
 }

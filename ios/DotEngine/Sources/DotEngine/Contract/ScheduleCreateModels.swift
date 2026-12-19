@@ -33,6 +33,61 @@ public enum ScheduleRhythm: Sendable, Hashable {
     }
 }
 
+/// A schedule's stored timing, and how the shared picker represents it.
+public struct ScheduleEditTiming: Sendable {
+    private let cron: String?
+    private let runAt: Double?
+    public let original: ScheduleRhythm?
+
+    public init(cron: String?, runAt: Double?) {
+        self.cron = cron
+        self.runAt = runAt
+        if let cron { original = Self.preset(cron) }
+        else { original = runAt.map { .once(Date(timeIntervalSince1970: $0)) } }
+    }
+
+    /// Full PATCH takes both keys with one null. A new one-off uses the picker's wall clock; an untouched one keeps
+    /// its exact instant, including the seconds, fraction and which side of a clock change it was on.
+    public func values(for selection: ScheduleRhythm?, in zone: TimeZone) -> (cron: String?, at: String?) {
+        guard let selection, selection != original else { return (cron, cron == nil ? runAt.map(Self.utc) : nil) }
+        return (selection.cron, Self.wallTime(selection, in: zone))
+    }
+
+    /// Keep a one-off's saved clock fields for a deliberate zone change. An explicitly offset-bearing saved input
+    /// keeps its instant. An edited date still uses the clock picked for it, without an offset.
+    public func valuesAfterZoneChange(
+        for selection: ScheduleRhythm?, in shownZone: TimeZone, keepingClock savedAt: String?
+    ) -> (cron: String?, at: String?) {
+        guard cron == nil, selection == nil || selection == original else { return values(for: selection, in: shownZone) }
+        return (nil, savedAt ?? original.flatMap { Self.wallTime($0, in: shownZone) })
+    }
+
+    private static func wallTime(_ selection: ScheduleRhythm, in zone: TimeZone) -> String? {
+        selection.at(in: zone).map { String($0.prefix(16)) }
+    }
+
+    private static func utc(_ timestamp: Double) -> String {
+        let seconds = floor(timestamp)
+        // The daemon's datetime stores microseconds; the shared ISO formatter only emits whole seconds.
+        let micros = Int64(((timestamp - seconds) * 1_000_000).rounded())
+        let iso = PhoneTimes.wire(Date(timeIntervalSince1970: seconds + Double(micros / 1_000_000)), zone: .gmt)
+        let remainder = micros % 1_000_000
+        return remainder == 0 ? iso : "\(iso.dropLast())\(String(format: ".%06lldZ", remainder))"
+    }
+
+    private static func preset(_ cron: String) -> ScheduleRhythm {
+        let fields = cron.split(whereSeparator: \.isWhitespace)
+        if fields == ["0", "*", "*", "*", "*"] { return .hourly }
+        guard fields.count == 5, fields[2] == "*", fields[3] == "*",
+              let minute = Int(fields[0]), (0...59).contains(minute), let hour = Int(fields[1]), (0...23).contains(hour)
+        else { return .custom(cron) }
+        if fields[4] == "*" { return .daily(hour: hour, minute: minute) }
+        if fields[4] == "1-5" { return .weekdays(hour: hour, minute: minute) }
+        if let weekday = Int(fields[4]), (0...6).contains(weekday) { return .weekly(weekday: weekday, hour: hour, minute: minute) }
+        return .custom(cron)
+    }
+}
+
 /// The body of `POST /api/schedules` (`ScheduleCreateRequest`): a key left `nil` is left out, and the daemon takes the
 /// configured choice (or the agent's) when the schedule fires.
 public struct ScheduleCreate: Codable, Sendable, Hashable {
@@ -47,8 +102,17 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
     public let approvals: String?
     public let goalMode: Bool?
     public let agentId: String?
+    /// The four run choices (item 3436); each left `nil` is left out, and the daemon applies the configured choice.
+    /// `false` and `0` are choices of their own and are sent.
+    public let historyRuns: Int?
+    public let sameChat: Bool?
+    public let stopAfterFailures: Int?
+    public let notify: String?
 
-    public init(name: String, goal: String, rhythm: ScheduleRhythm, zone: TimeZone, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, agentId: String?) {
+    public init(
+        name: String, goal: String, rhythm: ScheduleRhythm, zone: TimeZone, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, agentId: String?,
+        runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    ) {
         self.name = name
         self.goal = goal
         self.cron = rhythm.cron
@@ -59,12 +123,20 @@ public struct ScheduleCreate: Codable, Sendable, Hashable {
         self.approvals = approvals
         self.goalMode = goalMode
         self.agentId = agentId
+        self.historyRuns = runChoices.historyRuns
+        self.sameChat = runChoices.sameChat
+        self.stopAfterFailures = runChoices.stopAfterFailures
+        self.notify = runChoices.notify
     }
 
     enum CodingKeys: String, CodingKey {
         case name, goal, cron, at, mode, model, effort, approvals
         case goalMode = "goal_mode"
         case agentId = "agent_id"
+        case historyRuns = "history_runs"
+        case sameChat = "same_chat"
+        case stopAfterFailures = "stop_after_failures"
+        case notify
     }
 }
 

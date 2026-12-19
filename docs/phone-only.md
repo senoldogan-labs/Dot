@@ -7,6 +7,9 @@ Checked source at `387a5d8080398b8709e7fdcd6ffe19be5d97450d`; issues #1961 (web)
 comparisons. Paths below refer to that revision, with `W = src/dotagent/server/static/js/` and `N = ios/Next/`.
 “Exists” means a reachable equivalent purpose; “partial” includes deliberately restricted controls. “Missing” means no reachable counterpart found. This is static evidence, not a native build or device run.
 
+A failed run can be read on the phone: the chat's end line and its Activity row show the same short reason from the Mac,
+when it sends one.
+
 Each gap below is its own entry: the status word sits on the entry's heading line and the evidence on the
 line under it, with a blank line between entries, so a phone item edits only its own lines and parallel
 items do not conflict in this file. The configuration census and the cross-check sweep stay tables: they
@@ -51,8 +54,8 @@ The frequency labels below are estimates, not measured usage. A one-time setup s
 - **/agents and /agents/:id, main.js:96–106** — Partial profile administration
   Next: /agents redirects before rendering to /settings/agents (main.js:55–56,669–675). Native list Agents/AgentsHome.swift:12 and profile :210 / App/BotProfile.swift:9; chat App/BotChat.swift:106. App/BotProfile.swift:257–318 writes name and look, carries old role, instructions, effort, approvals, tools into update request rather than editing those here.
 
-- **/team (all Handoffs), main.js:107** — Missing dedicated aggregate
-  Next: native Home + SettingsDestination Settings/SettingsRoot.swift:206–244, Agents/AgentsHome.swift and App/Teams.swift do not route an all-handoffs list. Existing GroupReview and per-bot work are not this cross-team screen.
+- **/team (all Handoffs), main.js:107** — Exists
+  Next: Settings › Agents › Today's handoffs lists the paired Mac's handoffs for today, newest first. Each row gives the sender, recipient, state and time, and opens the chat that started the work.
 
 - **/teams/:id and /teams/:id/edit, main.js:109** — Exists, platform adapted
   Next: App/GroupChat.swift:30 group chat and :175 profile load; App/Teams.swift:28 group profile, :115 members, :148 editing.
@@ -84,7 +87,7 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
   Next: Settings/AccessPage.swift:18–70; memory, rules, passwords, browser and devices, plus Apps/phone controls/status.
 
 - **General — settingstabs.js:14, views/system.js:1821** — Partial / split
-  Next: Settings/PreferencePages.swift:8 Profile, :86 General, :549 Chat and :579–595 reactions; Settings/VoicePage.swift / ConnectionPages.swift:291 Notifications. The old audit's monolithic card bundle is not parity evidence.
+  Next: Settings/PreferencePages.swift:8 Profile, :86 General, :550 Chat with the follow-up switch and each of the six reaction choices at :581–596; Settings/VoicePage.swift / ConnectionPages.swift:291 Notifications. The old audit's monolithic card bundle is not parity evidence.
 
 - **Appearance — settingstabs.js:15, views/settings.js:32** — Exists core theme/appearance
   Next: knobs differ, Settings/PreferencePages.swift:175. Compare actual switches; no guarantee of advanced theme editor parity.
@@ -132,10 +135,10 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
   Next: Settings/StandingOrdersPage.swift:14,27 recognizes hook vocabulary, :73–79 explicitly says hooks are not listed for phone key. No route in Settings/SettingsRoot.swift:206–245. Web nav developer-only, URL still works.
 
 - **System — settingstabs.js:35, views/system.js:1882–1933** — Partial / split
-  Next: Settings/SystemPages.swift:23 and MaintenancePage.swift:79–120 (restart/diagnostics/programs); web-specific macOS permissions UI views/system.js:637–740 not represented by phone access permissions at AccessPage.swift:114–154.
+  Next: Settings/SystemPages.swift:23 and MaintenancePage.swift:79–120 (restart/diagnostics/programs); Mac grants are read-only in Settings/MacGrantsSection.swift; permission changes (views/system.js:637–740) stay on the Mac. AccessPage.swift:114–154 is for iPhone permissions.
 
-- **Problems / repair — settingstabs.js:36,91, views/repair.js:94** — Missing standalone Problems/Repair
-  Next: SettingsRoot.swift:206–245 no destination; MaintenancePage.swift:109–120 diagnostics/speed/snapshots/licences, DiagnosticsPage.swift:7 not a Problems page. Web developer nav only (URL stays).
+- **Problems / repair — R/routes_repair, I/ProblemsPage** — Native
+  Next: Settings › System › Problems in Developer mode. The book shows open problems first, with counts, dates, notes and evidence. Look now checks the record; nothing is repaired.
 
 - **Diagnostics — settingstabs.js:37,91, views/settings.js:58** — Exists
   Next: Settings/DiagnosticsPage.swift:7 under developer MaintenancePage.swift:110–112.
@@ -165,23 +168,23 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 - **`name`, `goal`** — none
   Web form: create + edit · Phone: create + edit
 
-- **`cron` / `at`** — edit cannot change when it runs
-  Web form: presets, custom cron, once · Phone: create: presets, custom cron, once; edit: rhythm shown, resent unchanged
+- **`cron` / `at`** — command schedule timing stays on the Mac
+  Web form: presets, custom cron, once · Phone: create + edit for task and research: presets, custom cron, once; the original instant is kept at full precision when neither date nor zone changes (item 3446)
 
-- **`mode` (`task`/`research`)** — edit cannot change mode
-  Web form: create + edit · Phone: create; edit resends it, a `chat` schedule is not editable
+- **`mode` (`task`/`research`)** — a legacy `chat` schedule is read-only
+  Web form: create + edit · Phone: create + edit for model runs
 
-- **`model`, `effort`** — edit cannot change model or effort
-  Web form: create + edit · Phone: create; edit resends both
+- **`model`, `effort`** — none for model runs
+  Web form: create + edit · Phone: create + edit for model runs, using one model and reasoning picker
 
 - **`approvals`, `goal_mode`** — none (create sends `goal_mode` only as true or left out)
   Web form: create + edit · Phone: create + edit
 
-- **`timezone`** — no zone choice on create or edit
-  Web form: create + edit, free text with suggestions · Phone: create: none sent (repeats read in the Mac's zone, a once in the phone's); edit resends it
+- **`timezone`** — no override on create; edit offers a short list
+  Web form: create + edit, free text with suggestions · Phone: edit: Mac default, phone zone, UTC, or the schedule’s existing zone; a zone-only edit keeps the raw cron or saved one-time input
 
-- **`agent_id`** — edit cannot change the agent
-  Web form: create + edit · Phone: create; edit leaves it out and the engine keeps the agent
+- **`agent_id`** — none for model runs
+  Web form: create + edit · Phone: create + edit for model runs; edit leaves an untouched agent ID out even if its catalog entry is missing; explicitly choosing Dot clears it
 
 - **`watch`** — create cannot set watched sources
   Web form: create + edit, repeating only · Phone: edit only (repeating, non-command, sent when changed); create sends none
@@ -189,8 +192,8 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 - **`enabled`** — none for switching; no create-switched-off
   Web form: edit switch, sent only when touched · Phone: list toggle (`enable`/`disable`); create always on
 
-- **`history_runs`, `same_chat`, `stop_after_failures`, `notify`** — create cannot set them (the engine's configured choices apply)
-  Web form: create + edit, `null` is the configured choice · Phone: edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create sends none
+- **`history_runs`, `same_chat`, `stop_after_failures`, `notify`** — none
+  Web form: create + edit, `null` is the configured choice · Phone: edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create: the same four rows starting at Default, a picked choice sent and Default left out, for a once too as on the web (item 3436)
 
 - **`speed`** — none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web
   Web form: no control; the form resends the schedule's own · Phone: not decoded, not sent
@@ -242,14 +245,14 @@ Web and Next columns are relative to W and N unless otherwise indicated.
 - **Bot/group pin or unpin, hide by swipe/menu, undo, unhide, delete bot/remove group** — E
   Web: sidebar.js:935–953,988–1044 · Next: App/Home.swift:503–510,524–531,559–621,700–723,751–781 · Remaining: Dot itself is protected. Pins are local, unlike chat pins.
 
-- **Mark bot/group read, including task-only unread** — P
-  Web: sidebar.js:990,1014,1047–1060 · Next: App/Home.swift:575,608; App/BotsModel.swift:275–279; E/Contract/Models.swift:79; E/Sync/Bots.swift:321–322 · Remaining: unread counts include task IDs, but the phone loops only over unread parent rows. Test a read parent with one unread task and a mixed pair.
+- **Mark bot/group read, including task-only unread** — E
+  Web: sidebar.js:990,1014,1047–1060 · Next: App/Home.swift:575,608; App/BotsModel.swift (`markRead`); E/Sync/Bots.swift (`threadsToMarkRead`) · Remaining: marks each counted unread task by its own ID, even when its parent is read. An unread parent is marked separately.
 
 - **Auto-seen while open (chat and task)** — E
   Web: sidebar.js:1146–1179 · Next: E/Sync/ListProjection.swift:203; E/Sync/ChatTasks.swift:49 · Remaining: separate open-row and open-task paths.
 
-- **Single chat mark read/unread; copy link** — M
-  Web: sidebar.js:1645–1647,1666–1686,1784–1786 · Next: App/Live.swift:495–506; E/Wire/DaemonAPI.swift:634–635 · Remaining: no menu items; seen writes true only. Opening a link is not creating one. Keep old links readable and define a native way to share the same run before removing this action.
+- **Single chat mark read/unread; copy link** — E
+  Web: sidebar.js:1645–1647,1666–1686,1784–1786 · Next: App/Live.swift (ChatListView); E/Store/Supervisor.swift (applyChatReadMark); E/Wire/DaemonAPI+Push.swift (PhoneRunLink.route) · Remaining: the chat menu marks an ended chat unread, or reads its unread chat and task ends (Home and Chats use the refreshed list), and copies the web's own link (`https://<Mac>/#/runs/<latest run id>`). The phone opens a link the system gives it — that link when it reaches `open(url:)`, and the older run links (`dotnext://run/<id>`, a query after the id) — into the chat on the paired Mac; another Mac's link lands on Home saying it is for another Mac, a chat that is gone lands on Home with the resolver's failure words, and a web link read before the paired Mac is known waits for it. iOS cannot hand an https tailnet link to the app, so tapping one elsewhere opens the web app, not Dot Next.
 
 - **Open context menu, rename, chat pin/unpin, hide/swipe, undo, unhide, delete** — E
   Web: sidebar.js:1594–1659,1715–1729,1834 · Next: App/Live.swift:195–212,224–227,288–294,480–506,555–567 · Remaining: scoped Chats. Single delete follows confirmation preference.
@@ -270,8 +273,8 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
 - **Indexed outbox: pending messages, approvals, answers, stop, queue edits** — P
   Web: datacache.js:28–32; outbox.js:1–13,337 · Next: E/Outbox/Outbox.swift:19–22,88; App/Home.swift:459–463 · Treatment: distinct stores. Reconcile each pending item by identity and outcome before disabling the old client. No blind replay; an unknown outcome is not “unsent.”
 
-- **draft.*: words, quote, ready files, picks, new chat or run** — P
-  Web: composer.js:49,548–567; views/runs.js:133; views/run.js:712,2024 · Next: App/AppModel.swift:1219–1225; App/Live.swift:730–733,824–825; App/ChatScreen.swift:1512 · Treatment: phone persists text by thread, not this bundle. Recover unsent items without overwriting existing drafts.
+- **draft.*: words, quote, ready files, picks, new chat or run** — E
+  Web: composer.js:49,548–567; views/runs.js:133; views/run.js:712,2024 · Next: App/PhoneDraft.swift; App/ChatScreen.swift; App/Live.swift · Treatment: For phone words, quoted words and ready picks by chat, including a new chat’s ready files. The phone recovers them locally without sending and omits unavailable files, including those evicted from its cache. This is not an import of a browser draft or a copy of an unfinished video export.
 
 - **rewinds: edit/retry recovery** — P
   Web: rewind.js:14–29,56–60; views/run.js:1421,1489 · Next: E/Wire/DaemonAPI+Actions.swift:23–24; Components/MessageSheet.swift:150–157; App/ChatScreen.swift:1069–1072 · Treatment: phone posts and restores returned words; no matching recovery read here. Resolve interrupted edits and files first.
@@ -282,8 +285,8 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
 - **pinnedBots, models.favourites** — E
   Web: chatpins.js:5–20; modelpicker.js:17–40 · Next: App/AppModel.swift:384–385; App/ChatSettingsRules.swift:142–150 · Treatment: independent local lists. Offer an owner-controlled way to preserve ordered IDs; chat pins already live on daemon (sidebar.js:1725; E/Wire/DaemonAPI.swift:625).
 
-- **lastChat** — M
-  Web: prefs.js:7; main.js:158,681 · Next: App/Home.swift:16,128–129; App/DotNextApp.swift:171 · Treatment: launch has no durable last-thread selection. Preserve working place or accept reset.
+- **lastChat** — E
+  Web: prefs.js:7; main.js:158,681 · Next: App/LastChat.swift; App/Home.swift:139–171 · Treatment: the chat last open is kept per paired Mac as metadata and reopened on a cold launch (item 3444); a push or link wins, Home, deletion and unpairing forget it.
 
 - **name, owner, owner.mac, names.moved, developerMode; away.read** — E
   Web: assistant.js:32–37,45–69; away.js:73–82 · Next: Settings/PreferencePages.swift:55–72,148–158; App/AppModel.swift:364–366; Activity/ActivityHome.swift:180 · Treatment: daemon truth and local mirrors; verify old names and read time transferred, not just migration marker.
@@ -378,13 +381,13 @@ An unprefixed filename in a cell is relative to the preceding file’s directory
   Mac: SW/Views/Composer.swift:72–129,165–201; SW/Store/Files.swift:21–35, Workspace.swift:143–169 · Next: N/Components/Composer.swift:182–196,415–424; ComposerMedia.swift:277–317; N/App/ChatScreen.swift:956–994,1018–1028. Picker, share, camera, scan and paste replace Finder drag/drop.
 
 - **Resume/remove or steer an already queued message into current task**
-  Mac: SW/Views/ChatView.swift:151–170 · Next: Partial: N/App/ChatSheets.swift:32–52,75–118,140–144. **Send now stops the current task**, unlike Mac steer. N/App/AppModel.swift:801–811 steers fresh input; no `steerQueued` in the native phone feature sources.
+  Mac: SW/Views/ChatView.swift:151–170 · Next: N/App/ChatSheets.swift. While the chat is live and a task is working there, **Send into the current task** sends to the task at work when the Mac handles the request. The phone never saves this action for later or retries it. If the Mac refuses it because no task is at work, the message stays queued. **Stop task and send now** stops any task at work and starts the queued message next; resume and remove are still available.
 
 - **Working line, steps, previous messages, latest jump**
   Mac: SW/Views/ChatView.swift:14–47,53–91,135–146 · Next: N/App/ChatScreen.swift:138,233–239,453–465,514–527,646–681; N/Components/WorkLineView.swift:123–178. Exists.
 
 - **Task details, Stop all, own-run history**
-  Mac: SW/Views/ChatView.swift:65–72,173–225 · Next: N/App/RunInspector.swift:53–63,117–164,219–250; ChatTasks.swift:65–125; ChatScreen.swift:1018–1028. Partial: inspector has newest own run, not the Mac's same-chat history picker.
+  Mac: SW/Views/ChatView.swift:65–72,173–225 · Next: Stop all stays in ChatScreen. In **This chat**, **Task history** shows the chat’s own loaded runs, newest first; older pages use the existing history read. Earlier selections show their own task, cost and recap, and any recorded helpers in the phone’s view. Changes compare against the Mac’s current files. Undo, writing a recap and stopping background work stay on the newest selection.
 
 - **Approvals, questions, handoff; protected actions via full view**
   Mac: SW/Views/AskPanel.swift:4–7,28–63,69–96; SW/Views/ChatView.swift:31–47 · Next: N/Components/AskDock.swift:180,287–356,415–425,568–585; N/App/ChatScreen.swift:300–315. Exists; protected Mac actions are web handoffs.
@@ -428,23 +431,23 @@ Paths: `P = src/dotagent/`, `R = src/dotagent/server/`, `I = ios/Next/Settings/`
 - **Service status** — Partial
   Operation: `dotx service status` includes job, watchdog, pending restart and launch issues; `GET /api/system/service` (item 3377) now answers the phone the same reading, narrowly: installed or not, the job's state and last exit, whether the daemon is the service's process, the watchdog's state, whether a restart waits, and `unknown` with the reason when launchd cannot be asked; names and states only, no path. · Evidence: the engine half is done; I/SystemPages:23–66, FW/Settings:27–35 still provide runtime status only, and I/ConnectionPages:18–34,213–238, FW/Settings:118–165 test reachability/identity, not launchd state. · Recommendation: P0: the iPhone shows the service status, separating last contact, reachable daemon, running as service, and unknown.
 
-- **Restart now vs when idle** — Immediate exists; deferred engine exists (item 3367), button missing
-  Operation: P/cli_daemon:517–557; R/routes_system:824–834,866–884 verifies launchd ownership before immediate restart. · Evidence: I/SystemChecks:57–156, FW/System:29–34 confirm then verify via uptime or show unconfirmed. Placement I/SettingsRoot:124–128,284–296. Resume after interruption is not deferred restart. · Recommendation: P1 done engine-side (item 3367): typed `POST`/`GET /api/system/restart/when-idle`, pending-state readback, paired-phone access as restart now, and the held-phone write refusal; no generic command runner. The iPhone button remains.
+- **Restart now vs when idle** — Native
+  Operation: the CLI and the paired phone can ask for either. · Evidence: I/SystemChecks and I/SystemDeferredRestart in Health and version (Developer mode). Restart Dot confirms and checks uptime. Restart when idle confirms, calls the existing item 3367 route, and shows a pending request without asking again. · Recommendation: Waiting is not proof of a restart. No generic command runner, and no restart from a disconnected phone. Resume after interruption is separate.
 
-- **Mac grants** — Partial
-  Operation: P/cli:306–307, P/cli_desktop:54–85 desktop check/setup applies to foreground program; P/cli_daemon:605–643 service permissions applies to service. P/desktop/perms:48–56,101–134 checks Accessibility, posting inputs and Screen Recording, with two settings panes. R/routes_system:835–864 GET/POST /desktop/permissions and POST /desktop/permissions/open; R/phone_routes:138,310–311. · Evidence: I/SystemChecks:74–82,122–124 uses FW/System:10–16,29–30 for service/service_problem only. I/AccessPage:58–76,114–155 is iPhone-local. I/ConnectAppsSheet:456, FW/Connect:79–80, R/routes_connections:125–166 handle per-app connection steps, not this grant checklist. · Recommendation: P0: decode existing status, identify the responsible Mac program, show missing grants, observation time and explicit recheck. Item 3285 gives the phone read-only status (3124 stays unused); owner interaction with grants stays in the Mac flow.
+- **Mac grants** — Read-only on the phone
+  Operation: P/cli:306–307, P/cli_desktop:54–85 desktop check/setup applies to foreground program; P/cli_daemon:605–643 service permissions applies to service. P/desktop/perms:48–56,101–134 checks Accessibility, posting inputs and Screen Recording, with two settings panes. R/routes_system:835–864 GET/POST /desktop/permissions and POST /desktop/permissions/open; R/phone_routes:138,310–311. · Evidence: Health and version › Health checks shares the existing paired GET with the restart row. It shows Accessibility, posting input events and Screen Recording, the responsible program’s name and when this iPhone read them. Recheck reads again. Fields the Mac did not report are unknown, not missing. · Recommendation: Switch on missing grants in System Settings on the Mac. The phone neither prompts for access nor opens a settings pane.
 
-- **Program/pin freshness** — Engine read and fresh check exist (item 3406), phone screen pending
-  Operation: P/cli_doctor dotx updates checks, does not install. P/updates/service check_all; P/defaults.toml [updates] auto, time, skip. Separately, docs/daemon.md covers app-managed update, idle restart, ownership limits and conditional rollback. · Evidence: `GET /api/updates` (paired-phone read) answers, from the stored updater state, each program's and pinned package's installed/pinned and newest known version, when they were last checked, whether a change is pending, the doctor's rows, and the updater's policy (auto, its time, skipped ones) read only, with the program pins, the updater schedule and the app's own version as separate fields and the Mac handoff naming what the owner does on the Mac; no check yet or an unreadable state is answered typed. `POST /api/updates/check` (paired) runs the same fresh check `dotx updates` runs, through shared code, installs nothing and writes nothing, and answers the same view. I/MaintenancePage and R/routes_about diagnostics/programs still show program compatibility only, and there is no equivalent screen yet. · Recommendation: P1: show the item 3406 read and its fresh check on the phone (the lead's iPhone part): version, check age, pending change, supported update path and Mac handoff. Do not equate program pins, updater schedule or app version. Keep install, rollback and updater policy edits Mac-local: none from the phone in this item.
+- **Program/pin freshness** — Read-only freshness on the phone (item 3394); engine read and fresh check exist (item 3406), their phone screen pending
+  Operation: P/cli_doctor dotx updates checks, does not install. P/updates/service check_all; P/defaults.toml [updates] auto, time, skip. Separately, docs/daemon.md covers app-managed update, idle restart, ownership limits and conditional rollback. · Evidence: I/MaintenancePage, D/Contract/MaintenanceModels.swift and R/routes_about (`GET /api/diagnostics/programs` `updates`, including `restart_pending`) label Dot version (with pending restart) and Dot Next version with developer mode on (off, the restart note moves to the updater row), Program updater (schedule, last check age and waiting newer programs) and Pinned packages separately, and state that updates are installed on the Mac only. `GET /api/updates` (paired-phone read) answers, from the stored updater state, each program's and pinned package's installed/pinned and newest known version, when they were last checked, whether a change is pending, the doctor's rows, and the updater's policy (auto, its time, skipped ones) read only, with the program pins, the updater schedule and the app's own version as separate fields and the Mac handoff naming what the owner does on the Mac; no check yet or an unreadable state is answered typed. `POST /api/updates/check` (paired) runs the same fresh check `dotx updates` runs, through shared code, installs nothing and writes nothing, and answers the same view. The phone does not call these two routes yet. No package installer, rollback or updater policy editor on the phone. · Recommendation: P1: show the item 3406 read and its fresh check on the phone (the lead's iPhone part): version, check age, pending change, supported update path and Mac handoff. Do not equate program pins, updater schedule or app version. Keep install, rollback and updater policy edits Mac-local: none from the phone in this item.
 
-- **Doctor** — Quick exists; full engine exists (item 3402), phone screen pending
-  Operation: P/cli_doctor:46–61, P/doctor:1034–1056,1060–1147. R/routes_system:814–822 GET /doctor runs quick checks plus omitted tool rows. · Evidence: `POST /api/doctor/full` (paired phone) runs the full check `dotx doctor` runs on the Mac, browser launch included, one at a time (a second ask is a 409), and `GET /api/doctor/full` reads the last result back without running it again; the last result is in memory only, so a daemon restart forgets it. I/SystemChecks:8–42, FW/System:25–26 still show the quick check only. Developer-mode placement I/SettingsRoot:124–128,284–296. · Recommendation: P0: surface the useful quick failures near setup. Explain limitations. P1: offer the item 3402 full check on the phone (the lead's iPhone part).
+- **Doctor** — Quick failures on Devices (item 3393); quick and full on the phone (items 3402, 3431)
+  Operation: P/cli_doctor:46–61, P/doctor:1034–1056,1060–1147. R/routes_system:814–822 GET /doctor runs quick checks plus omitted tool rows. · Evidence: Devices (I/ConnectionPages) shows only quick failures and warnings, with their check time, Recheck and all-pass or unreachable states. Health checks reads quick rows and the last full result separately. A confirmed full check opens a browser on the Mac; a lost reply reads back without starting it again. The Mac forgets the result after a daemon restart. Older engines keep the quick checklist. · Recommendation: Done for the quick failures near setup (item 3393) and the full check (items 3402, 3431).
 
-- **Health and repair** — Partial
-  Operation: P/cli_health:20–26 rolling 24-hour report vs a liveness probe; docs/daemon.md:1566–1594 nightly reporting/canary. R/routes_repair:44–60 exposes repair and a manual look; docs/phone.md:117–121 keeps the problem book on web. · Evidence: I/MaintenancePage:90–118, I/DiagnosticsPage:54,79,114,143,183, FW/Diagnostics:73–90, FW/ToolsSettings:50–56, R/routes_about:115–160 cover metrics, stalls, disk and log views; no equivalent native manual repair flow found. Emergency stop release is separate: I/SettingsRoot:146–155, FW/Settings:113, R/routes_system:885–899. · Recommendation: P1: show recent health, time checked and concrete next step. Respect deliberate web-only scope. No automatic repair.
+- **Health and repair** — Exists for read-only summary (item 3395)
+  Operation: P/cli_health:20–26 rolling 24-hour report vs a liveness probe; docs/daemon.md nightly reporting and canary. · Evidence: `GET /api/diagnostics/health` (paired-phone read, reusing the 24-hour `dotx health` computation) and I/DiagnosticsPage lead with the rolling 24-hour health summary, when it was read and one concrete next step for the worst finding, above Processes, Disk, Pauses and Logs. I/ProblemsPage shows the problem book and runs a manual check through R/routes_repair; it explains refusals and keeps the displayed book on failure. Emergency stop release is separate. · Recommendation: Done for the read-only 24-hour summary and next step (item 3395). No automatic repair.
 
-- **Backup and recovery** — Engine read exists (item 3389), phone screen pending
-  Operation: P/cli_backup:37,54, P/cli_prune:180–185, docs/configuration.md:152–158. Backup now/list, prune preview/apply and manual restoration; no dotx restore observed. · Evidence: `GET /api/system/backups` (paired-phone read) answers when the last successful backup was made, how many are kept, each shown copy's name, time and size newest first and capped, and the recovery directions saying restoring is done on the Mac; no backup yet or an unreadable folder is answered typed, and no path is given. P/doctor:1028–1030 via FW/System:25–26, I/SystemChecks:8–42 still shows freshness only, and I/SettingsRoot:212–244 has no equivalent screen yet. · Recommendation: P1: show the item 3389 read on the phone (the lead's iPhone part). Keep destructive maintenance or offline restoration Mac-local: no restore, prune or delete from the phone.
+- **Backup and recovery** — Settings › Backups (item 3414)
+  Operation: P/cli_backup:37,54, P/cli_prune:180–185, docs/configuration.md:152–158. Backup now/list, prune preview/apply and manual restoration; no dotx restore observed. · Evidence: Settings › Backups reads `GET /api/system/backups` (item 3389). The paired phone shows the last confirmed backup time, total kept, up to ten copies newest first (name, time and size) and the Mac's recovery directions. No copies yet and an unreadable folder are separate answers. · Recommendation: Read-only on the phone. Making a copy, pruning and restoring stay on the Mac.
 
 
 ### Config coverage
@@ -485,8 +488,9 @@ Source census: 397 explicit default assignments in P/defaults.toml, cross-checke
 | web.search_order, phone.take | R/routes_websearch:188, I/WebSearchPage:142. R/routes_phone_lease:145–166, I/PhoneHandover:131; respect existing proof checks. |
 | policy.free, recon.runs_add_scopes, shell.sandbox, judge.provider | R/routes_system:535–585,604–610,513–525,629–640; I/FreeModeSheet:83 and I/RulesPages:157,166,176,187. Some changes are directional; sandbox or judge off is not equivalent to turning it on from the phone. |
 | channels | R/routes_channels:49–60, I/ChannelsPage:73,78: progress; R/phone_routes:42–45 restricts setup/switch of imessage to Mac. |
-| reactions | I/PreferencePages:602, FW/Settings:107–110, R/routes_reactions:62–73: follow_ups switch, not six individual action edits. |
-| voice.live, builtin_mcp.web_research, memory.embed_enabled | R/routes_talk:91–96, R/phone_routes:66 Mac-only; I/VoicePage:9–32 preference is different. R/routes_mcp:780–815 vs FW/Connect:85–113 no matching built-in toggle found. P/cli_setup:178–190 can disable embeddings at setup; I/MemoryPages:26,484 notes are not that switch. |
+| reactions | I/PreferencePages:581–596, FW/Settings:107–115, R/phone_routes:197,361: the phone can change the follow-up switch and all six after-task choices. The choices are disabled while follow-ups are off. Limits and active task behavior are unchanged. |
+| memory.embed_enabled | R/routes_data (`GET\|PUT /api/memories/embeddings`), FW/SettingsDetail, I/MemoryPages: switch with words-only fallback and restart notice (item 3398); P/cli_setup:178–190 also disables at setup when local Ollama lacks the model. |
+| voice.live, builtin_mcp.web_research | R/routes_talk:91–96, R/phone_routes:66 Mac-only; I/VoicePage:9–32 preference is different. Item 3397 adds the built-in `web-research` toggle in I/ConnectAppsSheet and FW/Connect (`PUT /api/mcp/servers/{name}/switch`, R/routes_mcp:905–943). |
 
 #### File-configured default keys without a matching typed single-setting editor
 
@@ -569,7 +573,7 @@ The independent phone sweep searched 309 non-test Swift files, then read 86 pinn
 | Send, attachments and journal | N/App/ChatScreen.swift:820–862,926–981,1026 and N/Components/ChatGallery.swift:241–320 cover keyboard/voice-assisted chat and file actions. N/App/RunInspector.swift:269–301 enables undo only when the journal entry is ready. Library in a profile points at the latest chat (N/App/Profile.swift:105–117), not a whole-Mac file manager. |
 | Browser, Mac watch and sign-in | N/App/Profile.swift:178–202 and N/Watch/RunLive.swift:488–534: watch the Mac, or take control of an active live browser, not general remote desktop input. N/Settings/BrowserSettingsPage.swift:64–114 still finishes browser sign-in on Mac. |
 | Accounts and safety | N/Settings/ConnectAppsSheet.swift:452–469,517–525,542–569 supports catalogue authorization, disconnect and tighter read-only limits; no native custom server address in catalogue flow. N/Settings/RulesPages.swift:96–124 does not loosen sandbox/checker; N/Settings/VaultPages.swift:70–74,162–185 edits without revealing existing secrets. |
-| Schedules and watchers | N/Settings/SchedulesPages.swift:236–261,384–403 supports schedules; :446,524–533 leaves some command/chat editing Mac-bound. N/Settings/StandingOrdersPage.swift:73–101 does not enumerate hooks; N/Activity/InitiativePage.swift:198–244 can toggle watchers, not fully configure them. |
+| Schedules and watchers | N/Settings/SchedulesPages.swift:236–261,384–403 supports schedules; :446,524–533 leaves some command/chat editing Mac-bound. N/Settings/StandingOrdersPage.swift:73–101 does not enumerate hooks; N/Activity/InitiativePage.swift:176–341 and N/Activity/WatcherForm.swift:7–196 add, edit and delete (after a confirmation) a watcher with every field (item 3443). |
 | No general web fallback | N/Settings/WebSettingsPage.swift:14,46 has no reachable caller in the Swift scan. Shown actions resolve native SettingsSheet (N/Components/ShownActionCard.swift:106–117). Replace stale “on your Mac” guidance where the destination will go away (N/Settings/SettingsKit.swift:134–139; N/Activity/ActivityHome.swift:70). |
 
 Existing starting points for fixture checks, not run: `ios/DotEngine/Tests/DotEngineTests/{HomeRow,RunOpening,UnreadLanes}Tests.swift`

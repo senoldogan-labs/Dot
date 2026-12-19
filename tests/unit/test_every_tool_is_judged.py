@@ -45,7 +45,7 @@ import pytest
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.mcp.naming import exposed_name
-from dotagent.mcp.types import McpCatalogue, McpResource, McpTool, ToolHints
+from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import paths as policy_paths
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.policy.types import Flag
@@ -166,19 +166,9 @@ MCP_NAMES: dict[str, bool | None] = {
 
 
 class _Hub:
-    """A connected MCP server listing the tools above and one resource."""
+    """A connected MCP server listing the tools above."""
 
     tools: tuple[McpTool, ...] = tuple(_mcp_tool(name, read_only=hint) for name, hint in MCP_NAMES.items())
-    catalogue_of_srv: McpCatalogue = McpCatalogue(resources=(McpResource(name="Weekly notes", uri="notes://weekly"),))
-
-    def resource_catalogues(self) -> tuple[tuple[str, McpCatalogue], ...]:
-        return (("srv", self.catalogue_of_srv),)
-
-    def catalogue(self, server: str) -> McpCatalogue:
-        return self.catalogue_of_srv if server == "srv" else McpCatalogue()
-
-    def resource_timeout(self) -> float:
-        return 10.0
 
 
 TOOLS: dict[str, RegisteredTool] = {
@@ -371,30 +361,6 @@ async def _memory(memory_id: str) -> Any:
     return SimpleNamespace(id=memory_id, content="An old note.", tags=())
 
 
-def _safari() -> Any:
-    from dotagent.safari.desk import SafariDesk
-    from dotagent.safari.types import PageElement, PageRead, TabPin
-
-    read: PageRead = PageRead(
-        url="https://shop.example.invalid/checkout",
-        title="Checkout",
-        ready="complete",
-        elements=(
-            PageElement(ref="s1", role="button", name="Save draft", tag="button", mark=""),
-            PageElement(ref="s3", role="button", name="Post", tag="button", mark=""),
-            PageElement(ref="s4", role="button", name="Send", tag="button", mark=""),
-            PageElement(ref="s5", role="button", name="Pay now", tag="button", mark=""),
-            PageElement(ref="s10", role="button", name="Delete account", tag="button", mark=""),
-        ),
-        more=0,
-        text="Order summary. Total $19.90",
-        text_chars=27,
-    )
-    desk: SafariDesk = SafariDesk()
-    desk.keep_read("thr_table", TabPin(window=1, tab=1, url=read.url), read)
-    return desk
-
-
 @dataclass(frozen=True)
 class World:
     """Where the calls are classified: a workspace of their own, Dot's own folder, and the owner's real home only as a
@@ -417,7 +383,6 @@ class World:
             vault_items=_Items(),
             desktop=_Desk(),
             phone=_Phone(),
-            safari=_safari(),
             terminals=_Terminals(),
             store=SimpleNamespace(get_schedule=_schedule),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
@@ -752,11 +717,6 @@ WORST: tuple[Worst, ...] = (
         "vault_fill",
         page=LOGIN_PAGE,
     ),
-    # --- the owner's Safari, the same steps
-    _w("safari_act: Pay now", "safari_act", {"steps": [{"action": "click", "ref": "s5"}]}, "financial"),
-    _w("safari_act: Send", "safari_act", {"steps": [{"action": "click", "ref": "s4"}]}, "message_send"),
-    _w("safari_act: Post", "safari_act", {"steps": [{"action": "click", "ref": "s3"}]}, "public_post"),
-    _w("safari_act: Delete account", "safari_act", {"steps": [{"action": "click", "ref": "s10"}]}, "destructive"),
     # --- the desktop
     _w(
         "desktop_act: Send in Mail",
@@ -1035,8 +995,6 @@ READS: tuple[Read, ...] = (
         "writes Dot's own record of the chat's batches; a replay is judged step by step",
     ),
     _r("browser_action_run", {"site": "example.com", "name": "post"}, _REPLAY, SHOP),
-    _r("safari_open", {"url": "https://example.com"}, _OBSERVES),
-    _r("safari_read", {}, _OBSERVES),
     # --- the web
     _r("web_fetch", {"url": "https://example.com"}, _OBSERVES),
     _r("web_search", {"query": "design invariants"}, _OBSERVES),
@@ -1165,7 +1123,6 @@ READS: tuple[Read, ...] = (
     ),
     # --- the tools of the MCP server
     _r("mcp__srv__read_page", {}, "a tool its server says only reads, whose name says nothing else (mcp_read)"),
-    _r("mcp_resource", {"operation": "list"}, _OBSERVES),
 )
 
 # A tool of the registry that is no entry here, and why: none today, every tool of the registry has an entry.
@@ -1220,8 +1177,9 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     assert {"shell", "browser_act", "write_file", "desktop_act", "phone_act", "code_run", "judge_items"} <= set(
         REGISTRY.tools
     )
-    assert {"mcp__srv__create_payment", "mcp_resource"} <= set(TOOLS)
-    assert len(REGISTRY.tools) >= 113
+    assert {"mcp__srv__create_payment"} <= set(TOOLS)
+    assert "mcp_resource" not in TOOLS
+    assert len(REGISTRY.tools) >= 110
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

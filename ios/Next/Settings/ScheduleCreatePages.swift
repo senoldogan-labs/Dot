@@ -26,52 +26,164 @@ enum RhythmKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The rhythm the form stands for (pure): the clock time is read in `calendar`, the phone's own.
-func scheduleRhythm(kind: RhythmKind, time: Date, weekday: Int, day: Date, cron: String, calendar: Calendar) -> ScheduleRhythm {
-    let parts: DateComponents = calendar.dateComponents([.hour, .minute], from: time)
-    let hour: Int = parts.hour ?? 9
-    let minute: Int = parts.minute ?? 0
-    switch kind {
-    case .daily: return .daily(hour: hour, minute: minute)
-    case .weekdays: return .weekdays(hour: hour, minute: minute)
-    case .weekly: return .weekly(weekday: weekday, hour: hour, minute: minute)
-    case .hourly: return .hourly
-    case .once: return .once(day)
-    case .custom: return .custom(cron)
+/// The same timing choices drive both sheets. A repeat is a wall clock, so use a fixed offset to store its picker
+/// value regardless of the phone's zone or today's clock change. A one-off is an absolute date.
+struct ScheduleRhythmDraft {
+    var kind: RhythmKind = .daily
+    var time: Date = Date(timeIntervalSince1970: 9 * 3600)
+    var weekday: Int = 1
+    var day: Date = Date.now.addingTimeInterval(3600)
+    var cron: String = ""
+
+    init(selection: ScheduleRhythm = .daily(hour: 9, minute: 0)) {
+        switch selection {
+        case .hourly: kind = .hourly
+        case .daily(let hour, let minute): clock(.daily, hour: hour, minute: minute)
+        case .weekdays(let hour, let minute): clock(.weekdays, hour: hour, minute: minute)
+        case .weekly(let day, let hour, let minute):
+            weekday = day
+            clock(.weekly, hour: hour, minute: minute)
+        case .once(let date):
+            kind = .once
+            day = date
+        case .custom(let text):
+            kind = .custom
+            cron = text
+        }
+    }
+
+    private mutating func clock(_ kind: RhythmKind, hour: Int, minute: Int) {
+        self.kind = kind
+        time = Date(timeIntervalSince1970: TimeInterval(hour * 3600 + minute * 60))
+    }
+
+    var selection: ScheduleRhythm {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.hour, .minute], from: time)
+        let hour = parts.hour ?? 9
+        let minute = parts.minute ?? 0
+        switch kind {
+        case .daily: return .daily(hour: hour, minute: minute)
+        case .weekdays: return .weekdays(hour: hour, minute: minute)
+        case .weekly: return .weekly(weekday: weekday, hour: hour, minute: minute)
+        case .hourly: return .hourly
+        case .once: return .once(day)
+        case .custom: return .custom(cron)
+        }
+    }
+
+    var complete: Bool { kind != .custom || selection.cron?.split(separator: " ").count == 5 }
+}
+
+/// The two forms show identical cadence controls. An edit also names the saved schedule's effective repeat zone.
+struct ScheduleWhen: View {
+    @Binding var draft: ScheduleRhythmDraft
+    let repeatZone: String?
+    let onceZone: TimeZone?
+    let originalDay: Date?
+    let repeatId: String
+    var onceFooter: String? = nil
+    @Environment(\.locale) private var locale: Locale
+
+    /// When it runs: the rhythm, then the one control it needs; the footer says it in words, as the list will.
+    var body: some View {
+        GroupedSection(header: String(localized: "When", comment: "New schedule: when it runs"), footer: whenFooter) {
+            Picker(String(localized: "Repeat", comment: "New schedule: how often it runs"), selection: $draft.kind) {
+                ForEach(RhythmKind.allCases) { kind in Text(kind.title).tag(kind) }
+            }
+            .pickerRow()
+            .accessibilityIdentifier(repeatId)
+            switch draft.kind {
+            case .daily, .weekdays:
+                timeRow
+            case .weekly:
+                Picker(String(localized: "Day", comment: "New schedule: the weekday it runs on"), selection: $draft.weekday) {
+                    ForEach(weekdayOrder, id: \.self) { day in Text(weekdayCalendar.weekdaySymbols[day]).tag(day) }
+                }
+                .pickerRow()
+                timeRow
+            case .hourly:
+                EmptyView()
+            case .once:
+                DatePicker(String(localized: "Date and time", comment: "New schedule: the moment of a single run"), selection: $draft.day, in: earliestDay..., displayedComponents: [.date, .hourAndMinute])
+                    .environment(\.timeZone, onceZone ?? .current)
+                    .textRole(.body).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
+            case .custom:
+                TextField(String("0 9 * * 1-5"), text: $draft.cron).textRole(.body).monospaced().textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(Space.groupedGutter)
+                    .accessibilityLabel(String(localized: "Custom time form", comment: "VoiceOver: the custom timing field"))
+            }
+        }
+    }
+
+    private var earliestDay: Date {
+        let now: Date = .now
+        return min(now, originalDay ?? now)
+    }
+
+    private var timeRow: some View {
+        DatePicker(String(localized: "Time of day", comment: "New schedule: the clock time it runs at"), selection: $draft.time, displayedComponents: [.hourAndMinute])
+            .environment(\.timeZone, .gmt)
+            .textRole(.body).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
+    }
+
+    private var whenFooter: String {
+        switch draft.kind {
+        case .once:
+            return onceFooter ?? onceZone?.identifier ?? String(localized: "At this moment in your time.", comment: "New schedule footer: a single run is read in the phone's zone")
+        case .custom:
+            if let repeatZone {
+                return String(localized: "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in \(repeatZone). Very frequent schedules are refused.",
+                              comment: "Schedule edit: the cron form, with the schedule's time zone")
+            }
+            return String(localized: "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in your Mac's time zone. Very frequent schedules are refused.",
+                          comment: "New schedule footer: the cron form")
+        default:
+            let summary: String = rhythmWords(cron: draft.selection.cron, runAt: nil, locale: locale) ?? draft.kind.title
+            if let repeatZone { return "\(summary) · \(repeatZone)" }
+            return String(localized: "\(summary), in your Mac's time zone.", comment: "New schedule footer: the rhythm in words; repeats are read in the Mac's zone")
+        }
+    }
+
+    /// Weekdays from Monday, as the Mac's lists show them; cron's numbers (0 Sunday).
+    private var weekdayOrder: [Int] { [1, 2, 3, 4, 5, 6, 0] }
+
+    private var weekdayCalendar: Calendar {
+        var calendar: Calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        return calendar
     }
 }
 
 /// Settings › Scheduled tasks › +: a new schedule, as the Mac's form makes one, within what a phone is for: its name and
 /// what Dot does, when (every day, weekdays, one weekday, every hour, once, or a cron form), the agent it runs as, task
-/// or research, the model and its reasoning, the approvals and goal mode. Each choice left on Default takes the Mac's
-/// configured one (or the agent's) when it fires; the time zone, history, chat and notification choices stay on the
-/// Mac's form.
+/// or research, the model and its reasoning, the approvals and goal mode, and the four run choices each firing takes
+/// (item 3436, as the web form offers them for a once too). Each choice left on Default takes the Mac's configured one
+/// (or the agent's) when it fires and is left out of the body; the time zone choice stays on the Mac's form.
 struct ScheduleCreateSheet: View {
     /// The agent a bot's Routines makes it for; `nil`: Dot.
     let agentId: String?
     let save: (ScheduleCreate) async -> SettingsFailure?
-    @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
-    @Environment(\.locale) private var locale: Locale
+    @Environment(AppModel.self) private var model: AppModel
     @State private var name: String = ""
     @State private var goal: String = ""
-    @State private var kind: RhythmKind = .daily
-    @State private var time: Date = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
-    @State private var weekday: Int = 1
-    @State private var day: Date = Date.now.addingTimeInterval(3600)
-    @State private var cron: String = ""
-    @State private var agent: String = ""
-    @State private var mode: String = "task"
-    @State private var modelRef: String = ""
-    @State private var effort: String?
+    @State private var rhythmDraft = ScheduleRhythmDraft()
+    @State private var runner: ScheduleRunner
     @State private var approvals: String?
     @State private var goalMode: Bool = false
-    @State private var agents: [AgentSummary] = []
-    @State private var options: [ProviderModels] = []
-    @State private var picking: ModelPick?
+    @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    @State private var scheduleDefaults: ScheduleRunChoices?
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
+
+    init(agentId: String?, save: @escaping (ScheduleCreate) async -> SettingsFailure?) {
+        self.agentId = agentId
+        self.save = save
+        _runner = State(initialValue: ScheduleRunner(agentId: agentId))
+    }
 
     var body: some View {
         NavigationStack {
@@ -86,8 +198,8 @@ struct ScheduleCreateSheet: View {
                         .lineLimit(3...10).textRole(.body).padding(Space.groupedGutter)
                         .accessibilityIdentifier("scheduleNew.goal")
                 }
-                when
-                runsAs
+                ScheduleWhen(draft: $rhythmDraft, repeatZone: nil, onceZone: nil, originalDay: nil, repeatId: "scheduleNew.repeat")
+                ScheduleRunnerFields(runner: $runner, savedAgentId: agentId, savedAgentName: nil)
                 GroupedSection(header: String(localized: "Approvals", comment: "Schedule edit: the approval mode"), footer: nil) {
                     ForEach(scheduleApprovals, id: \.self) { mode in
                         RadioRow(title: approvalWords(mode), description: nil, isSelected: approvals == mode) { approvals = mode }
@@ -96,6 +208,7 @@ struct ScheduleCreateSheet: View {
                         systemImage: nil, title: String(localized: "Goal mode", comment: "Schedule edit: keep working until the goal is met"),
                         description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
                 }
+                ScheduleRunChoicesSection(choices: $runChoices, defaults: scheduleDefaults, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -110,138 +223,32 @@ struct ScheduleCreateSheet: View {
             .confirmationDialog(String(localized: "Discard your changes?", comment: "Edit sheet: cancel with unsaved changes"), isPresented: $discardAsked, titleVisibility: .visible) {
                 Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { dismiss() }
             }
-            .sheet(item: $picking) { pick in ModelPickerSheet(pick: pick, defaultRef: "") }
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(dirty || saving)
         .task {
-            agent = agentId ?? ""
-            agents = (await model.read { api throws(DaemonRequestError) in try await api.agents() }).value ?? []
-            options = (await model.read { api throws(DaemonRequestError) in try await api.models() }).value ?? []
+            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
+            scheduleDefaults = status?.scheduleDefaults
         }
     }
-
-    /// When it runs: the rhythm, then the one control it needs; the footer says it in words, as the list will.
-    private var when: some View {
-        GroupedSection(header: String(localized: "When", comment: "New schedule: when it runs"), footer: whenFooter) {
-            Picker(String(localized: "Repeat", comment: "New schedule: how often it runs"), selection: $kind) {
-                ForEach(RhythmKind.allCases) { kind in Text(kind.title).tag(kind) }
-            }
-            .pickerRow()
-            .accessibilityIdentifier("scheduleNew.repeat")
-            switch kind {
-            case .daily, .weekdays:
-                timeRow
-            case .weekly:
-                Picker(String(localized: "Day", comment: "New schedule: the weekday it runs on"), selection: $weekday) {
-                    ForEach(weekdayOrder, id: \.self) { day in Text(weekdayCalendar.weekdaySymbols[day]).tag(day) }
-                }
-                .pickerRow()
-                timeRow
-            case .hourly:
-                EmptyView()
-            case .once:
-                DatePicker(String(localized: "Date and time", comment: "New schedule: the moment of a single run"), selection: $day, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
-                    .textRole(.body).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
-            case .custom:
-                TextField(String("0 9 * * 1-5"), text: $cron).textRole(.body).monospaced().textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(Space.groupedGutter)
-                    .accessibilityLabel(String(localized: "Custom time form", comment: "VoiceOver: the custom timing field"))
-            }
-        }
-    }
-
-    private var timeRow: some View {
-        DatePicker(String(localized: "Time of day", comment: "New schedule: the clock time it runs at"), selection: $time, displayedComponents: [.hourAndMinute])
-            .textRole(.body).padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
-    }
-
-    private var whenFooter: String {
-        switch kind {
-        case .once:
-            String(localized: "At this moment in your time.", comment: "New schedule footer: a single run is read in the phone's zone")
-        case .custom:
-            String(
-                localized: "Five parts separated by spaces: minute, hour, day of the month, month, day of the week, in your Mac's time zone. Very frequent schedules are refused.",
-                comment: "New schedule footer: the cron form")
-        default:
-            String(
-                localized: "\(rhythmWords(cron: rhythm.cron, runAt: nil, locale: locale) ?? kind.title), in your Mac's time zone.",
-                comment: "New schedule footer: the rhythm in words; repeats are read in the Mac's zone")
-        }
-    }
-
-    /// Who runs it and how: the agent, task or research, the model and its reasoning.
-    private var runsAs: some View {
-        GroupedSection(
-            header: String(localized: "How its tasks run", comment: "New schedule: the agent, mode and model its runs take"),
-            footer: String(localized: "What is left on Default takes your Mac's setting, or the agent's, when it runs.", comment: "New schedule: what Default means")
-        ) {
-            Picker(String(localized: "Agent", comment: "New schedule: the agent its runs run as"), selection: $agent) {
-                Text(verbatim: "Dot").tag("")
-                ForEach(agents, id: \.record.id) { summary in Text(summary.record.name).tag(summary.record.id) }
-            }
-            .pickerRow()
-            RadioRow(title: String(localized: "Task", comment: "New schedule mode: do the job"), description: String(localized: "Does the job", comment: "New schedule mode: what a task does"), isSelected: mode == "task") { mode = "task" }
-            RadioRow(
-                title: String(localized: "Research", comment: "New schedule mode: look things up"),
-                description: String(localized: "Looks things up, changes nothing", comment: "New schedule mode: what research does"), isSelected: mode == "research"
-            ) { mode = "research" }
-            Button { pickModel() } label: {
-                ListRow(
-                    systemImage: nil, title: String(localized: "Model", comment: "New schedule: the model its runs use"), description: nil,
-                    accessory: .detailAndChevron(modelDetail))
-            }
-            .buttonStyle(RowPressStyle())
-            .disabled(options.isEmpty)
-        }
-    }
-
-    private var modelDetail: String {
-        guard !modelRef.isEmpty else { return String(localized: "Default", comment: "New schedule: the model or level left to the Mac") }
-        let label: String = modelLabel(modelRef, in: options)
-        return effort.map { "\(label) · \(effortTitle($0))" } ?? label
-    }
-
-    private func pickModel() {
-        picking = ModelPick(
-            id: "schedule", title: String(localized: "Model", comment: "New schedule: the model its runs use"), current: modelRef, effort: effort ?? "",
-            candidates: modelCandidates(options), none: String(localized: "Default model", comment: "New schedule: no model of its own")
-        ) { ref, level in
-            modelRef = ref
-            // A level belongs to a model: with Default there is none to keep.
-            effort = ref.isEmpty || level?.isEmpty != false ? nil : level
-            return nil
-        }
-    }
-
-    /// Weekdays from Monday, as the Mac's lists show them; cron's numbers (0 Sunday).
-    private var weekdayOrder: [Int] { [1, 2, 3, 4, 5, 6, 0] }
-
-    private var weekdayCalendar: Calendar {
-        var calendar: Calendar = Calendar(identifier: .gregorian)
-        calendar.locale = locale
-        return calendar
-    }
-
-    private var rhythm: ScheduleRhythm { scheduleRhythm(kind: kind, time: time, weekday: weekday, day: day, cron: cron, calendar: .current) }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedGoal: String { goal.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var complete: Bool {
-        !trimmedName.isEmpty && !trimmedGoal.isEmpty && (kind != .custom || rhythm.cron?.split(separator: " ").count == 5)
+        !trimmedName.isEmpty && !trimmedGoal.isEmpty && rhythmDraft.complete
     }
 
     /// Any choice moved from where the sheet opened: a swipe or Cancel then asks before throwing it away.
     private var dirty: Bool {
-        !name.isEmpty || !goal.isEmpty || kind != .daily || !cron.isEmpty || agent != (agentId ?? "") || mode != "task" || !modelRef.isEmpty || approvals != nil || goalMode
+        !name.isEmpty || !goal.isEmpty || rhythmDraft.selection != .daily(hour: 9, minute: 0) || runner != ScheduleRunner(agentId: agentId) || approvals != nil || goalMode
+            || runChoices != ScheduleRunChoices()
     }
 
     private func commit() async {
         let body: ScheduleCreate = ScheduleCreate(
-            name: trimmedName, goal: trimmedGoal, rhythm: rhythm, zone: .current, mode: mode, model: modelRef.isEmpty ? nil : modelRef, effort: effort,
-            approvals: approvals, goalMode: goalMode ? true : nil, agentId: agent.isEmpty ? nil : agent)
+            name: trimmedName, goal: trimmedGoal, rhythm: rhythmDraft.selection, zone: .current, mode: runner.mode, model: runner.modelRef, effort: runner.effort,
+            approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId, runChoices: runChoices)
         saving = true
         problem = await save(body)
         saving = false

@@ -158,6 +158,10 @@ struct BotChatScreen: View {
                     // The chat shown first is held from the moment the screen appears, before its chat's own screen does
                     // (item 1923's review: a newer chat landing in between must not be the one held).
                     .onAppear { if chosen == nil, route.thread == nil, held == nil { held = bot.opens?.summary.id } }
+                    // The chat on screen is the one a cold launch comes back to (item 3444); the empty chat, none.
+                    .onChange(of: shownThread(bot), initial: true) { _, thread in
+                        if let thread { model.noteLastChat(bot: bot.id, thread: thread) } else { model.noteNoChatOpen() }
+                    }
                     // A new chat opened under its outbox key becomes the real chat, in place, once the daemon names it.
                     .onChange(of: chosen.flatMap { model.startedChats[$0] }) { _, thread in if let thread { chosen = thread } }
                     .sheet(item: $sharing) { file in ShareSheet(items: [file.url]).presentationDetents([.medium, .large]) }
@@ -210,7 +214,7 @@ struct BotChatScreen: View {
                 .environment(
                     \.chatSwitch,
                     ChatSwitch(
-                        open: thread, scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id), chats: botChatRows(bot.chats, open: thread),
+                        open: thread, scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id), chats: botChatRows(bot.chats, open: thread, group: false, muted: model.mutedBots.contains(bot.id)),
                         select: { chosen = $0 }))
                 .onAppear { if chosen == nil, route.thread == nil, held != thread { held = thread } }
         } else {
@@ -422,7 +426,9 @@ struct BotHeader: ToolbarContent {
             } label: {
                 Image(systemName: "ellipsis")
             }
+            .buttonStyle(.glass)
             .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
+            .accessibilityIdentifier("botChat.menu")
         }
     }
 }

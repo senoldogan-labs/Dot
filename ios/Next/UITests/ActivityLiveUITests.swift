@@ -180,7 +180,8 @@ final class ActivityLiveUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Renew the passport"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // Watchers: Landlord off.
+        // Watchers: Landlord off; a check watcher added, edited and deleted (item 3443). A check watcher needs no
+        // account or GitHub connection, which this daemon has neither of.
         let watchers: XCUIElement = row(app, "Watchers")
         reveal(app, watchers)
         watchers.tap()
@@ -188,6 +189,38 @@ final class ActivityLiveUITests: XCTestCase {
         XCTAssertTrue(landlord.waitForExistence(timeout: 10))
         landlord.tap()
         sleep(2)
+        app.buttons["watchers.new"].tap()
+        let watcherName: XCUIElement = app.textFields["watcherForm.name"]
+        XCTAssertTrue(watcherName.waitForExistence(timeout: 10))
+        watcherName.tap()
+        watcherName.typeText("Bank")
+        let kind: XCUIElement = app.descendants(matching: .any).matching(identifier: "watcherForm.kind").firstMatch
+        reveal(app, kind)
+        kind.tap()
+        let checkKind: XCUIElement = app.buttons["Your check"]
+        XCTAssertTrue(checkKind.waitForExistence(timeout: 10))
+        checkKind.tap()
+        let check: XCUIElement = app.textFields["watcherForm.check"]
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        reveal(app, check)
+        check.tap()
+        check.typeText("checks/bank.py")
+        app.buttons["watcherForm.save"].tap()
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10), "the watcher was added")
+        row(app, "Bank").tap()
+        let editedName: XCUIElement = app.textFields["watcherForm.name"]
+        XCTAssertTrue(editedName.waitForExistence(timeout: 10))
+        editedName.tap()
+        editedName.typeText(" balance")
+        app.buttons["watcherForm.save"].tap()
+        XCTAssertTrue(app.staticTexts["Bank balance"].waitForExistence(timeout: 10), "the watcher was edited")
+        let menus: XCUIElementQuery = app.buttons.matching(identifier: "watchers.actions")
+        menus.element(boundBy: menus.count - 1).tap()
+        let deleteWatcher: XCUIElement = app.buttons["watchers.delete"]
+        XCTAssertTrue(deleteWatcher.waitForExistence(timeout: 10))
+        deleteWatcher.tap()
+        app.sheets["Delete this watcher?"].buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Bank balance"].waitForNonExistence(timeout: 10), "the watcher was deleted")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // While you were away: marked read for every device.

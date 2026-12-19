@@ -12,6 +12,7 @@ final class ChatUITests: XCTestCase {
     private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + defaults + asShipped(defaults)
+        app.launchArguments.append("-DotFastUITests")
         app.launch()
         return app
     }
@@ -864,6 +865,19 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 3), .completed, "a second tap folds them back")
     }
 
+    /// Item 3139: use the same chat and run for both sides of the check. Opening the steps replaces the live
+    /// status with a fold button, so the bubble must then be visible to the test, not just hidden from accessibility.
+    @MainActor
+    func testTheLiveLineReplacesTheTypingBubble() {
+        let app = launch("n2-thinking", defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-toolCallMode", "hideAll"])
+        let line = app.buttons["work.line"]
+        let typing = app.descendants(matching: .any)["chat.typing"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertFalse(typing.exists)
+        line.tap()
+        XCTAssertTrue(typing.waitForExistence(timeout: 5))
+    }
+
     /// Item 2240: with the steps opened from the live line while the model thinks, the stream's "Thinking" row stands
     /// alone; the line under it only folds the steps back (the owner's shot of two "Thinking" rows, 2026-11-30).
     func testWithTheStepsOpenTheThinkingIsSaidOnce() {
@@ -965,7 +979,7 @@ final class ChatUITests: XCTestCase {
         chats.tap()
         // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
         // its rows are the list's own, which name the chat and how it stands, not the team.
-        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "chats.row")
+        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the Chats sheet")
         XCTAssertEqual(rows.count, 2, "the team's two chats")
         XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Working"), rows.element(boundBy: 0).label)
@@ -978,6 +992,17 @@ final class ChatUITests: XCTestCase {
         add(shot)
         rows.element(boundBy: 0).tap()
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
+    }
+
+    func testAFailedRunShowsTheDaemonReason() {
+        for ending in ["failed", "unverified"] {
+            let app = launch("n2-failed", defaults: ["-DotNextFixtureFailureReason", ending])
+            let reason = app.staticTexts["end.failureReason.run_b"]
+            for _ in 0..<4 where !reason.exists { app.swipeUp() }
+            XCTAssertTrue(reason.waitForExistence(timeout: 10), ending)
+            XCTAssertTrue(app.staticTexts["end.line"].exists, "\(ending): the status stands apart from the reason")
+            app.terminate()
+        }
     }
 
     /// Item 1904: a failed run ends in one plain row, "The task failed · <reason>" (with Continue and Retry as text

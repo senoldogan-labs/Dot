@@ -31,6 +31,8 @@ public struct ActivityRow: Codable, Sendable, Hashable, Identifiable {
     /// The chat the row's run works in, or the chat a due schedule fires into (item 2289); `nil` for a row of no chat
     /// and from a daemon older than it.
     public let threadId: String?
+    /// The stable line the Mac sends for a failed run; absent on older Macs.
+    public var failureReason: String? = nil
 
     public init(
         id: String, section: String, kind: String, title: String, detail: String, since: Double, href: String, runId: String?, status: String,
@@ -61,6 +63,7 @@ public struct ActivityRow: Codable, Sendable, Hashable, Identifiable {
         case rootThreadId = "root_thread_id"
         case actorId = "actor_id"
         case threadId = "thread_id"
+        case failureReason = "failure_reason"
     }
 }
 
@@ -230,7 +233,8 @@ public struct AwayRead: Codable, Sendable, Hashable {
 }
 
 /// `GET/PUT /api/brief`: the morning brief as its card shows it. `custom` says its schedule fires at a time the card
-/// cannot show (saving replaces it); `accounts` is how many mail and calendar accounts are signed in.
+/// cannot show (switching it off or on keeps it; only a change of time or days replaces it, item 3411); `accounts` is
+/// how many mail and calendar accounts are signed in.
 public struct BriefView: Codable, Sendable, Hashable {
     public let enabled: Bool
     /// `HH:MM` in `zone`.
