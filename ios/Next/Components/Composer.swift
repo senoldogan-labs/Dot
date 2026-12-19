@@ -645,7 +645,7 @@ private struct McpStarterSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Text(String(localized: "Review the starter in your draft before sending.", comment: "MCP starter form instruction"))
+                Text(String(localized: "Review your draft before sending.", comment: "MCP starter form instruction"))
                 ForEach(starter.prompt.arguments, id: \.name) { argument in
                     VStack(alignment: .leading) {
                         TextField(argument.name, text: Binding(

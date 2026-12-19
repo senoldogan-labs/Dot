@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The conversation's choice card (item 2457, the owner's screenshots of another assistant, 2026-12-02): a question Dot
 /// asked while its run works, with options of which one is picked, stands where it was asked rather than in the dock.
-/// Its question and an ✕, its options lettered A, B, C, and under it "Or answer in the chat below". A tap answers at
+/// Its question and an ✕, its options lettered A, B, C, and an invitation to reply in chat below. A tap answers at
 /// once, while the run goes on; the ✕ dismisses it, and the run is told to pick itself. Answered, it folds to its
 /// question and the option chosen, its letter filled; dismissed, to its question and "Skipped". Its other ends (item
 /// 2689, the web's `choicecard.js` and `cardstate.js`) fold it too: answered by a message written in the chat instead,
@@ -62,7 +62,7 @@ struct ChoiceCard: View {
             .padding(.bottom, Space.xs)
             .background(Tone.chatCard, in: rounded(Radius.bubble))
             if ask != nil {
-                Text(String(localized: "Or answer in the chat below", comment: "Choice card: under Dot's question, the owner may write an answer of their own instead"))
+                Text(String(localized: "Or reply in chat.", comment: "Choice card: under Dot's question, the owner may write an answer of their own instead"))
                     .textRole(.caption).foregroundStyle(Tone.tertiary).padding(.horizontal, Space.m)
             }
         }

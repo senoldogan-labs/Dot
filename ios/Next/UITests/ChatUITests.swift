@@ -954,7 +954,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
         let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "tasks.row")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        for (title, worker) in [("Improve my x.com account", "Social Desk"), ("Fill in the Gistsmith form", "Dot"), ("Book the garage", "A bot that is gone")] {
+        for (title, worker) in [("Improve my x.com account", "Social Desk"), ("Fill in the Gistsmith form", "Dot"), ("Book the garage", "Unavailable bot")] {
             let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 3), title)
             XCTAssertTrue(row.label.contains(worker), "\(title): \(row.label)")

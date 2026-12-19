@@ -143,7 +143,7 @@ final class AppModel {
         guard case .anotherMac(let id) = runNavigation else { return nil }
         return id
     }
-    /// Which chats the home lists (item 2731): all, or the unread ones that the count beside a chat's back button opens.
+    /// Which chats the home lists (items 2731 and 3127): all, or one narrower list; no filter sticks across a return to the front.
     var homeFilter: HomeFilter = .all
     @ObservationIgnored private(set) var visiblePushThread: String?
 

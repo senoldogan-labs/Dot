@@ -131,7 +131,7 @@ final class ChatActionsLiveUITests: XCTestCase {
             body.tap()
             body.typeText(" Edited.")
             app.buttons["Save"].tap()
-            XCTAssertTrue(app.staticTexts["Edited on this phone: Send sends these words."].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Edited here. Send uses this version."].waitForExistence(timeout: 5))
             discard.tap()
             let confirm: XCUIElement = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard", "draft.discard")).firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 5))

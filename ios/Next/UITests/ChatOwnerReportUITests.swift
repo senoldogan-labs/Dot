@@ -10,8 +10,6 @@ extension ChatUITests {
         return app
     }
 
-    /// A queued message the Mac says may run on its own offers Start as a separate task under its words; one that may not offers
-    /// none (item 2131).
     @MainActor
     func testAQueuedMessageThatMayRunOnItsOwnOffersRunSeparately() {
         let app: XCUIApplication = launchScene("n2-queue")
@@ -23,7 +21,7 @@ extension ChatUITests {
         // (96 %, as InspectorSheetUITests measures): the target is judged against 44 pt at that scale.
         let scale: CGFloat = app.navigationBars["Queued"].frame.width / app.windows.firstMatch.frame.width
         XCTAssertGreaterThanOrEqual(apart.frame.height, 44 * scale - 0.5, "a tap target of 44 pt (scale \(scale))")
-        XCTAssertEqual(apart.label, "Start as a separate task")
+        XCTAssertEqual(apart.label, "Run separately")
     }
 
     @MainActor
