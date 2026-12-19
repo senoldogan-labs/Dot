@@ -3,7 +3,7 @@ import DotLook
 import SwiftUI
 
 // The agents of Dot, native (item 1774; the web's `#/agents`), within what a phone is for (PLAN §26): the list, an
-// agent's page to read and a chat with it. Making agents, their instructions and teams are the Mac's; an agent has no model
+// agent's page to read and a chat with it. A bot's role and instructions are edited on its profile's edit page (item 3515); teams are the Mac's; an agent has no model
 // of its own (item 2734): its runs take the model chosen in the chat's composer, else Dot's main one.
 // Settings › Agents pushes `AgentsHome`; the Agents tab is to show the same screens.
 
@@ -247,7 +247,10 @@ struct AgentProfilePage: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(opening)
-                GroupedSection(header: String(localized: "Advanced", comment: "Bot profile: technical settings"), footer: String(localized: "Changed on your Mac.", comment: "Agents: edit the agent on the Mac")) {
+                GroupedSection(
+                    header: String(localized: "Advanced", comment: "Bot profile: technical settings"),
+                    footer: String(localized: "Approvals and actions are changed on your Mac.", comment: "Agents: approvals and actions are edited on the Mac")
+                ) {
                     ListRow(systemImage: nil, title: String(localized: "Approvals", comment: "Schedule edit: the approval mode"), description: nil, accessory: .detail(approvalWords(record.approvals)))
                     ListRow(
                         systemImage: nil, title: String(localized: "Actions", comment: "Agents: the tools an agent may use"), description: nil,

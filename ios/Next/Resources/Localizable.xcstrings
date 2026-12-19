@@ -3360,6 +3360,17 @@
         }
       }
     },
+    "Approvals and actions are changed on your Mac.": {
+      "comment": "Agents: approvals and actions are edited on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onaylar ve eylemler Mac'inde değiştirilir."
+          }
+        }
+      }
+    },
     "Approvals and questions that wait on you": {
       "comment": "Push kind description",
       "localizations": {
@@ -4572,17 +4583,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Değişti"
-          }
-        }
-      }
-    },
-    "Changed on your Mac.": {
-      "comment": "Agents: edit the agent on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde değiştirilir."
           }
         }
       }
@@ -18597,6 +18597,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Doğru"
+          }
+        }
+      }
+    },
+    "Role": {
+      "comment": "Bot edit page: the field of the bot's role",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rol"
           }
         }
       }
