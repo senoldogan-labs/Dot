@@ -85,6 +85,10 @@ struct GroupedSection<Content: View>: View {
     /// Whether the section offers a feature `docs/maturity.md` lists as experimental (item 2492): its header then wears
     /// the Experimental badge, as the web's section title does.
     var experimental: Bool = false
+    #if DEBUG
+        /// An opt-in measurement at the actual header, not at an enclosing eager section or an accessibility snapshot.
+        var debugHeaderProbe: AnyView? = nil
+    #endif
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -93,6 +97,9 @@ struct GroupedSection<Content: View>: View {
                 HStack(spacing: Space.xs) {
                     Text(header).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
                         .accessibilityAddTraits(.isHeader)
+                        #if DEBUG
+                            .background { debugHeaderProbe }
+                        #endif
                     if experimental { ExperimentalBadge() }
                 }
                 .padding(.horizontal, Space.xs)
