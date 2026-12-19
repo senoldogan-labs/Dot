@@ -36,6 +36,8 @@ final class SignInControl: CanvasControl {
                     guard let self, !closed else { return }
                     for frame in parser.feed(chunk).compactMap(signInFrame(of:)) { show(frame) }
                 }
+                // The cast ends when the window closes (idle close, Chrome quit): say so at once, not at the next tap.
+                if !Task.isCancelled { self?.closed = true }
             } catch let error as DaemonRequestError {
                 self?.refused(error)
             } catch {
