@@ -255,23 +255,34 @@ struct ChatScreen: View {
             && ownRuns.last.map { $0.agentId == nil && $0.parentRunId == nil } ?? true
     }
 
-    /// What the header's mascot says while a run works or the owner's message is on its way to start one, `nil` when
-    /// neither: what the live line says the run does, and thinking before it says anything (item 3009).
-    private var mascotAtWork: MascotAtWork? {
-        guard startingSince == nil, let run = activeRun else { return startingSince == nil ? nil : mascotAtWork(.typing) }
-        return mascotAtWork(chat.flatMap { lineNow(of: $0, run: run.id) } ?? .typing)
+    /// One snapshot for the header, typing bubble and row, all for the same run (item 3139).
+    private struct ActiveWork {
+        let run: RunRecord
+        let now: WorkNow
+        let line: ChatWorkLine
     }
 
-    private func mascotAtWork(_ now: WorkNow) -> MascotAtWork {
-        MascotAtWork(state: mascotState(working: now), words: mascotStatusWords(now))
+    private func activeWork(transcriptShown: Bool) -> ActiveWork? {
+        guard let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id) else { return nil }
+        let line: ChatWorkLine = transcriptShown
+            ? chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown && showsSteps)
+            : .none
+        return ActiveWork(run: run, now: now, line: line)
+    }
+
+    /// Keep the initial Thinking word before there is a live line, including while the owner's message is on its way.
+    private func mascotAtWork(_ work: ActiveWork?) -> MascotAtWork? {
+        if let work { return MascotAtWork(work.now, line: work.line) }
+        guard startingSince != nil || activeRun != nil else { return nil }
+        return MascotAtWork(.typing, line: .none)
     }
 
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened
     /// from elsewhere (Activity, an agent's page) keeps the plain header, which names the chat itself.
-    private var mascotHead: MascotHead? {
+    private func mascotHead(_ work: ActiveWork?) -> MascotHead? {
         guard showsMascot, withDot, let botChat else { return nil }
         return MascotHead(
-            name: botChat.record.name, atWork: mascotAtWork,
+            name: botChat.record.name, atWork: mascotAtWork(work),
             ended: ownRuns.last?.status, composing: { [composer] in !composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
     }
 
@@ -323,8 +334,10 @@ struct ChatScreen: View {
         let drawings: Int = renders.counted()
         let drawn: ChatDrawn = built
         let items: [TranscriptItem] = drawn.items
+        let placeholder = emptyChat(items)
+        let work = activeWork(transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
-        return content(drawn)
+        return content(drawn, placeholder: placeholder, work: work)
             .textArea(.chat)
             .background(Tone.chatGround)
             .navigationTitle(view?.thread.title ?? model.list.rows.first { $0.summary.id == thread }?.summary.title ?? model.firstWords(of: thread) ?? model.startingChats[thread] ?? "")
@@ -340,7 +353,7 @@ struct ChatScreen: View {
                 }
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
-            .toolbar { chrome }
+            .toolbar { chrome(work) }
             // The call screen covers the chat while Talk is on (item 2744); the chat stays open under it, so a task the
             // voice starts streams in as for a typed message and is there when the call ends.
             .overlay {
@@ -413,20 +426,22 @@ struct ChatScreen: View {
 
     // MARK: The transcript
 
-    @ViewBuilder private func content(_ drawn: ChatDrawn) -> some View {
-        let items: [TranscriptItem] = drawn.items
-        if chat?.freshness == .deleted, items.isEmpty {
-            EmptyState(
+    /// A cached run can be active without any rows. If a notice replaces the transcript, there is no live line
+    /// to take the place of the header's status.
+    private func emptyChat(_ items: [TranscriptItem]) -> EmptyState? {
+        guard items.isEmpty else { return nil }
+        if chat?.freshness == .deleted {
+            return EmptyState(
                 title: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"), systemImage: "trash",
                 detail: String(localized: "It was deleted on your Mac or another device.", comment: "Empty state of a deleted chat"), actionTitle: nil, action: {})
-        } else if items.isEmpty, model.transport == .notYourDot {
-            EmptyState(
+        } else if model.transport == .notYourDot {
+            return EmptyState(
                 title: String(localized: "This address did not prove this phone's key", comment: "The saved address did not prove it holds this phone's key, so the key was not sent: moved, or this phone was removed on the Mac"),
                 systemImage: "wifi.slash",
                 detail: String(localized: "This address did not prove it holds this phone's key. Pair again if this phone was removed.", comment: "The saved address did not prove it holds this phone's key: it moved, or the Mac removed this phone"),
                 actionTitle: String(localized: "Pair again", comment: "Settings: forgets the refused key and opens pairing"), action: { model.pairAgain() })
-        } else if items.isEmpty, model.transport == .offline || model.transport == .keyRefused {
-            EmptyState(
+        } else if model.transport == .offline || model.transport == .keyRefused {
+            return EmptyState(
                 title: model.transport == .keyRefused
                     ? String(localized: "This phone's key was refused", comment: "Chat subtitle: the Mac no longer takes this phone's key")
                     : String(localized: "Can't reach your Mac", comment: "Empty chat when offline with nothing saved"),
@@ -435,12 +450,15 @@ struct ChatScreen: View {
                     ? String(localized: "Pair this phone again in Settings.", comment: "Empty chat when the key was refused")
                     : String(localized: "Nothing of this chat is saved on this phone yet. It loads once the phone reaches your Mac.", comment: "Empty chat when offline with nothing saved"),
                 actionTitle: nil, action: {})
-        } else {
-            transcriptView(drawn)
         }
+        return nil
     }
 
-    private func transcriptView(_ drawn: ChatDrawn) -> some View {
+    @ViewBuilder private func content(_ drawn: ChatDrawn, placeholder: EmptyState?, work: ActiveWork?) -> some View {
+        if let placeholder { placeholder } else { transcriptView(drawn, work: work) }
+    }
+
+    private func transcriptView(_ drawn: ChatDrawn, work: ActiveWork?) -> some View {
         let items: [TranscriptItem] = drawn.items
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
@@ -492,31 +510,25 @@ struct ChatScreen: View {
                     } action: { _ in }
                     .id(block.id)
                 }
-                if withDot, let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id),
-                   typingShown(now, showsMascot: showsMascot) {
-                    // The mascot's typing dots; turning it off leaves the ordinary work line under the chat.
-                    TypingBubble()
-                }
                 if startingSince != nil {
                     // The message went out and no run has started yet: motion at once, replaced in place by the run's
                     // own line (item 1919). Nothing more is claimed than that it starts.
                     StartingLine()
                 }
-                if let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id) {
-                    // An ask that waits on the owner is the dock's, never this line's.
-                    if !stopping, now != .waitingForYou, case .tool(let step)? = activity(of: chat, run: run.id), let waiting = waitingWords(step) {
-                        // While the run waits on something, one quiet line says on what in every mode (item 1909); Stop
-                        // is the composer's (items 2105 and 2982), so the line offers only Details. An ask of the owner's
-                        // comes first: the run waits on them, not on its command, and the line says so (item 1932).
-                        WaitingLine(words: waiting, endsWaitOf: step.tool == "wait_until" ? run.id : nil, details: { panel = .inspector })
-                    } else if stepsShown, showsSteps, linesTheWork, streamDrawsTheWork(now) {
-                        // The steps opened from the line draw the work themselves: the line only folds them back (item 2240).
+                if let work, let chat {
+                    let run = work.run
+                    if withDot, typingShown(work.now, showsMascot: showsMascot, line: work.line) {
+                        TypingBubble()
+                    }
+                    switch work.line {
+                    case .none: EmptyView()
+                    case .waiting(let waiting, let canEnd):
+                        WaitingLine(words: waiting, endsWaitOf: canEnd ? run.id : nil, details: { panel = .inspector })
+                    case .fold:
                         HideStepsLine { stepsShown = false }
-                    } else if linesTheWork || now == .queued || now == .typing {
-                        // With the steps shown too, while the run has no row to show yet (it waits to start, or its model
-                        // has not answered), the line moves so the chat never stands still (item 1919).
+                    case .live:
                         WorkLineView(
-                            now: now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown && showsSteps,
+                            now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown && showsSteps,
                             face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look),
                             speaker: showsSteps ? nil : WorkLineSpeaker(since: Date(timeIntervalSince1970: run.createdAt))
                         ) {
@@ -1174,7 +1186,7 @@ struct ChatScreen: View {
     // MARK: Header
 
     /// A bot's header in a bot's chat, the plain chat's otherwise.
-    @ToolbarContentBuilder private var chrome: some ToolbarContent {
+    @ToolbarContentBuilder private func chrome(_ work: ActiveWork?) -> some ToolbarContent {
         if let botChat {
             BotHeader(
                 chat: botChat,
@@ -1182,7 +1194,7 @@ struct ChatScreen: View {
                 find: {
                     findIndex = 0
                     finding = ""
-                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead)
+                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work))
         } else {
             header
         }

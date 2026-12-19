@@ -207,11 +207,13 @@ With the system's reduced motion (and on the web with Settings › Appearance �
 at once and never moves; a screen reader hears the bot's name and the word, never the picture. On a narrow
 phone the mascot stays in the middle of the bar while it fits there, and moves only as far as it must to stay clear of
 the bar's buttons (item 3025). While a task works and
-neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. Settings ›
-General › Chat › **Show Dot in chats** on the web (kept in this browser as `dot.mascot`) and Settings › Chat ›
-**Show Dot in chats** in Dot Next turn off both the mascot and its extra typing bubble; the ordinary live work line
-and its steps stay. An agent's, a team's and a helper's chat keep their own header, as does a chat Dot Next opens from
-elsewhere (Activity, an agent's page), whose header names the chat. The setting is on until turned off.
+neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. In Dot Next
+the live work line replaces the dots and the visible “Thinking” caption while it says what the task does (item 3139);
+the fold button alone does not. Settings › General › Chat › **Show Dot in chats** on the web (kept in this browser as
+`dot.mascot`) and Settings › Chat › **Show Dot in chats** in Dot Next turn off both the mascot and its extra typing
+bubble; the ordinary live work line and its steps stay. An agent's, a team's and a helper's chat keep their own header,
+as does a chat Dot Next opens from elsewhere (Activity, an agent's page), whose header names the chat. The setting is
+on until turned off.
 
 `finish` takes the `answer` and a `success` flag. The `answer` is the complete message the user reads (the findings, the
 figures or the text that was asked for, with the links to the sources), and it is the result of the run: the web UI
