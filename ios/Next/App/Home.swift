@@ -22,7 +22,7 @@ struct HomeShell: View {
     @State private var showsApps: Bool = false
     @State private var showsNewTeam: Bool = false
     /// The run a push or a link named that the Mac could not be asked for, and the toast that offers to try again.
-    @State private var openFailed: String?
+    @State private var openFailed: RunRequest?
     @State private var toast: ToastMessage?
     /// Dot's welcome streamed once for an empty Dot (item 2185): forgotten once a chat exists, so an empty Dot again streams it again.
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
@@ -82,38 +82,36 @@ struct HomeShell: View {
         }
         .task { await model.loadAgents() }
         .task { await model.loadTeams() }
-        .task(id: model.requestedRun) {
-            guard let run = model.requestedRun, model.settingsAPI != nil else { return }
+        .task(id: model.requestedRun) { [request = model.requestedRun] in
+            guard let request, !Task.isCancelled, model.requestedRun == request, model.settingsAPI != nil else { return }
+            let run: String = request.run
             // A push, a link and Activity open a run through one resolver (item 2845): the chat at the top of its
             // delegations; an older payload with only the run's id is enough.
             switch await model.resolveRun(run, rootThread: nil) {
             case .success(let target):
-                guard !Task.isCancelled, model.requestedRun == run else { return }
+                guard !Task.isCancelled, model.requestedRun == request else { return }
                 showsSettings = false
                 showsNewBot = false
                 showsApps = false
                 // A run of a group chat opens under its team's header (the screen finds the team by the chat).
                 selection = BotRoute(bot: target.agent ?? dotAgentId, thread: target.thread, find: nil)
             case .failure(let box):
-                guard !Task.isCancelled, model.requestedRun == run else { return }
+                guard !Task.isCancelled, model.requestedRun == request else { return }
                 PhonePush.log.warning("Could not open the notified run run=\(run, privacy: .public) failure=\(String(describing: box.failure), privacy: .private)")
                 // A link whose chat is gone lands on Home (item 3450); a push's failure leaves the screen as it is.
-                if model.linkedRun == run { selection = nil }
+                selection = request.selectionOnFailure(selection)
                 // The Mac out of reach says so, with a Retry that opens the run again; other refusals say why.
-                openFailed = run
+                openFailed = request
                 toast = ToastMessage(
                     id: UUID(), text: failureWords(box.failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle",
                     actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil)
             }
-            if !Task.isCancelled, model.requestedRun == run {
-                model.requestedRun = nil
-            }
-            if model.linkedRun == run { model.linkedRun = nil }
+            model.finishRunRequest(request)
         }
         // A chat link for another Mac (item 3450): Home, and words that name the other Mac, not this phone's pairing.
         .onChange(of: model.anotherMacLink, initial: true) { _, link in
-            guard link != nil else { return }
-            model.anotherMacLink = nil
+            guard let link, model.anotherMacLink == link else { return }
+            model.finishAnotherMacLink(link)
             selection = nil
             toast = ToastMessage(
                 id: UUID(),
@@ -123,7 +121,7 @@ struct HomeShell: View {
                 systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
         .toastHost($toast, seconds: 8) { _ in
-            if let run = openFailed { model.requestedRun = run }
+            if let request = openFailed { model.requestRun(request.run, source: request.source) }
         }
         // Back on the home: the agents' home chats (outside the list's window) are read again, so a chat read stops
         // counting as unread.

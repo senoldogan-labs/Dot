@@ -26,7 +26,7 @@ func feedLine(_ state: FeedState, connecting: String, fps: Double, quality: Watc
         return parts.joined(separator: " · ")
     case .reconnecting: return String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again")
     case .stopped(let reason): return reason
-    case .ended: return String(localized: "The task has ended", comment: "Live picture status: the run is over, its browser has no page to show (web computer.js)")
+    case .ended: return String(localized: "Task ended.", comment: "Live picture: the run is over, so there is no page to show")
     }
 }
 
@@ -124,6 +124,8 @@ struct LiveViewer<Foot: View>: View {
     let control: (any CanvasControl)?
     let fitToken: Int
     let menu: [LiveMenuItem]
+    /// What the menu is for, announced by VoiceOver: the picture's quality on the Mac, the run to follow in a chat.
+    let menuLabel: String
     let close: () -> Void
     @ViewBuilder let foot: () -> Foot
     @State private var chromeShown: Bool = true
@@ -174,10 +176,14 @@ struct LiveViewer<Foot: View>: View {
             ChromeButton(systemImage: "xmark", label: String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), action: close)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
-                HStack(spacing: 5) {
-                    LiveDot(live: live)
-                    Text(status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(1).tabularNumbers()
-                        .contentTransition(.numericText())
+                // The status is said once: here while a frame is live (or paused), else in the centre placeholder,
+                // which carries the full reason and Retry.
+                if live || state == .idle {
+                    HStack(spacing: 5) {
+                        LiveDot(live: live)
+                        Text(status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(1).tabularNumbers()
+                            .contentTransition(.numericText())
+                    }
                 }
             }
             .padding(.horizontal, Space.m)
@@ -211,7 +217,7 @@ struct LiveViewer<Foot: View>: View {
                         .interactiveGlass(in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"))
+                .accessibilityLabel(menuLabel)
             }
         }
         .floatingControlGroup(spacing: Space.s)
@@ -278,10 +284,8 @@ struct FeedPlaceholder: View {
         case .ended:
             VStack(spacing: Space.m) {
                 Image(systemName: "clock").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
-                Text(String(localized: "The task has ended", comment: "Live picture status: the run is over, its browser has no page to show (web computer.js)"))
+                Text(String(localized: "Task ended.", comment: "Live picture: the run is over, so there is no page to show"))
                     .textRole(.headline).foregroundStyle(.white)
-                Text(String(localized: "Its browser's page is shown here only while a task is going on.", comment: "Live picture: why an ended run shows no page (web computer.js)"))
-                    .textRole(.footnote).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
             }
             .padding(Space.xxl)
             .accessibilityElement(children: .combine)
@@ -325,7 +329,7 @@ struct WatchMacScreen: View {
             title: model.macName ?? String(localized: "Your Mac", comment: "Watch: title when the Mac's name is not known"),
             state: feed.state, status: feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality),
             connecting: connecting, retry: start, picture: feed.picture, pictureSize: feed.pictureSize, control: nil, fitToken: 0,
-            menu: qualityMenu, close: close
+            menu: qualityMenu, menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), close: close
         ) {
             EmptyView()
         }
@@ -356,8 +360,8 @@ struct WatchMacScreen: View {
 
 func qualityTitle(_ choice: WatchQualityChoice) -> String {
     switch choice {
-    case .auto: String(localized: "Automatic quality", comment: "Live viewer menu: the link decides HD or light")
+    case .auto: String(localized: "Automatic", comment: "Live viewer menu: the link decides HD or light")
     case .hd: String(localized: "HD", comment: "Live picture status: the full HD quality")
-    case .light: String(localized: "Low data (weak connection)", comment: "Live viewer menu: the phone-sized quality")
+    case .light: String(localized: "Low data", comment: "Live picture status: the phone-sized quality for a weak link")
     }
 }

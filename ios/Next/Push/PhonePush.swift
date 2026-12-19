@@ -49,9 +49,9 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         withCompletionHandler completion: @escaping @Sendable () -> Void
     ) {
         let route: String? = response.notification.request.content.userInfo["route"] as? String
-        let run: String? = route.flatMap(PhoneRunLink.run(inRoute:))
         Task { @MainActor in
-            if let run { push.open(run: run) }
+            // The delegate already owns the same model the URL handler uses, even before bind or pairing completes.
+            model.openNotification(route: route)
             completion()
         }
     }
@@ -96,19 +96,10 @@ final class PhonePush {
     private var activityWatch: Task<Void, Never>?
     private var activityID: String?
     private var offeredRuns: Set<String> = []
-    private var pendingRun: String?
     private weak var model: AppModel?
 
     func bind(to model: AppModel) {
         self.model = model
-        if let pendingRun {
-            self.pendingRun = nil
-            model.requestedRun = pendingRun
-        }
-    }
-
-    func open(run: String) {
-        if let model { model.requestedRun = run } else { pendingRun = run }
     }
 
     func shouldPresent(run: String) -> Bool {

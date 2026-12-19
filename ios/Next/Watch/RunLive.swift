@@ -441,7 +441,8 @@ struct RunLiveScreen: View {
     var body: some View {
         LiveViewer(
             title: title, state: state, status: status, connecting: connecting, retry: retry, picture: follow.picture,
-            pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu, close: close
+            pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu,
+            menuLabel: String(localized: "Choose run", comment: "Live viewer: the menu of the runs of the chat to follow"), close: close
         ) {
             foot
         }
