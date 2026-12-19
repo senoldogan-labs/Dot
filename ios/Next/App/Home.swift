@@ -242,6 +242,18 @@ func homeFilteredChats(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], m
     }
 }
 
+/// How many chats a home filter word counts (pure, item 3519): the chats its own list holds, so the Unread word
+/// and the "N unread" pill always agree. `nil` for All, which lists bots and group chats, not chats.
+func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], muted: Set<String>) -> Int? {
+    homeFilteredChats(filter, bots: bots, groups: groups, muted: muted)?.count
+}
+
+/// A home filter word with its count beside it (pure, item 3519): the count stands only when there is one.
+func homeFilterLabel(title: String, count: Int?) -> String {
+    guard let count, count > 0 else { return title }
+    return "\(title) \(count)"
+}
+
 /// The mark at the end of a row with something unread (item 2731): "Done" in the accent when the work of its newest chat
 /// ended and the owner has not read it, else the dot; either is large enough to see.
 struct UnreadMark: View {
@@ -453,24 +465,40 @@ struct HomeList: View {
         }
     }
 
+    /// The home's filters as plain words (item 3519, the owner's chip Option A): no capsules, the chosen word in
+    /// bold ink with a short underline, the others grey, each narrower word's count beside it. The underline's
+    /// place is kept under every word, so choosing one moves nothing up or down; each word keeps a 44 pt tap target.
     private var filterChips: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: Space.s) {
+            HStack(spacing: Space.l) {
                 ForEach(HomeFilter.choices, id: \.self) { filter in
+                    let chosen: Bool = model.homeFilter == filter
+                    let count: Int? = homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
                     Button { model.homeFilter = filter } label: {
-                        Text(filter.title)
-                            .textRole(.footnote)
-                            .foregroundStyle(model.homeFilter == filter ? Tone.action : Tone.secondary)
-                            .padding(.horizontal, Space.s)
-                            .frame(minHeight: Metric.hit)
-                            .background(Tone.nested, in: Capsule())
+                        VStack(alignment: .leading, spacing: Space.xxs) {
+                            HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
+                                Text(filter.title)
+                                    .textRole(.footnote).fontWeight(chosen ? .bold : .regular)
+                                    .foregroundStyle(chosen ? Tone.text : Tone.secondary)
+                                if let count, count > 0 {
+                                    Text(verbatim: "\(count)")
+                                        .textRole(.footnote).fontWeight(.medium).tabularNumbers()
+                                        .foregroundStyle(Tone.tertiary)
+                                }
+                            }
+                            Capsule().fill(chosen ? Tone.text : Color.clear).frame(width: 18, height: 2.5)
+                        }
+                        .padding(.horizontal, Space.xxs)
+                        .frame(minWidth: Metric.hit, minHeight: Metric.hit, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.homeFilter == filter ? [.isSelected] : [])
+                    .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
+                    .accessibilityAddTraits(chosen ? [.isSelected] : [])
                     .accessibilityIdentifier("home.filter.\(filter.rawValue)")
                 }
             }
-            .padding(.horizontal, Space.gutter)
+            .padding(.horizontal, Space.gutter - Space.xxs)
         }
         .scrollIndicators(.hidden)
     }

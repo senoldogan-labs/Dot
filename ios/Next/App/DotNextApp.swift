@@ -147,6 +147,10 @@ struct RootView: View {
                             OpenMeterRoot(rounds: OpenMeter.rounds) {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
+                        } else if fixture == .homeFilters {
+                            // The home itself, unwrapped as every home scene stands, so its filter words and their
+                            // counts show as the owner sees them (item 3519).
+                            HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil)
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
                             PushedFixtureChat(pushed: UserDefaults.standard.bool(forKey: "DotNextPushed")) {
