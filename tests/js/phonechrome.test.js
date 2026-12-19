@@ -50,3 +50,18 @@ test("the chat header mascot stands on the chat, and the top bar draws no backgr
   assert.equal(header.match(/\.sharedBackgroundVisibility\(\.hidden\)/g).length, 2);
   assert.match(header, /frame\(width: Metric\.hit, height: Metric\.hit\)\s*\n\s*\.interactiveGlass\(in: Circle\(\)\)/);
 });
+
+test("the composer's @ rows wear each agent's own coloured face (item 3508)", () => {
+  const words = source("App/Words");
+  assert.match(words, /owner: \.bot\(id: bot\.record\.id\)/, "an agent row names its bot");
+  assert.match(words, /owner: \.group\(id: team\.record\.id\)/, "a group row names its group");
+  const composer = source("Components/Composer");
+  const mark = composer.split("func pickerMark")[1].split("\n}")[0];
+  assert.match(mark, /case \.bot\(let id\) where id == dotAgentId:\s*\n\s*DotFace\(size: Metric\.iconSlot\)/);
+  assert.match(mark, /BotFace\(id: id, look: app\.agents\.first \{ \$0\.record\.id == id \}\?\.record\.look, size: Metric\.iconSlot\)/);
+  assert.match(mark, /TeamFaces\(members: app\.teams\.first \{ \$0\.record\.id == id \}\?\.members \?\? \[\]/);
+  assert.match(composer, /pickerMark\(item\)\.frame\(width: Metric\.iconSlot\)/, "the face keeps the row's mark slot");
+  const list = composer.split("var suggestionList")[1].split("extension ComposerView")[0];
+  assert.match(list, /\.frame\(minHeight: Metric\.hit\)/, "the row height is unchanged");
+  assert.match(composer, /\.accessibilityIdentifier\("picker\.row"\)/, "the row identifier is unchanged");
+});

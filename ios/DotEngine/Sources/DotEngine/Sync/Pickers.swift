@@ -15,13 +15,15 @@ public enum PickerKind: String, Sendable, Equatable {
     case file
 }
 
-/// Whose a chat's row is (item 2755): a bot's (Dot's own among them, `dot`) or a group's, whose face the row wears.
+/// Whose a row is (items 2755 and 3508): a bot's (Dot's own among them, `dot`) or a group's, whose face the row wears —
+/// a chat's owner, and the bot or group an `@` row itself names.
 public enum PickerOwner: Sendable, Equatable {
     case bot(id: String)
     case group(id: String)
 }
 
-/// One row of the panel: the token it puts in the text, its name and a quiet description; a chat's, whose it is.
+/// One row of the panel: the token it puts in the text, its name and a quiet description; whose face it wears, where it
+/// has one.
 public struct PickerItem: Sendable, Equatable, Identifiable {
     public let kind: PickerKind
     public let token: String
