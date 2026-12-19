@@ -5,9 +5,7 @@ other open one back to run its checks again. What that costs is two pull request
 `main` together. Most such breaks are in a file both changed; this script merges at once when `main` has moved since
 the pull request's checks began under none of its files, and otherwise brings the branch up to `main`
 (`gh pr update-branch`) and stops, so that the checks run again on what the merge would make. A pull request's checks
-are its Linux jobs (item 1886) and, since items 3039 and 3040, the parts of the long UI suites its files can affect: the
-browser test files they reach, run on the owner's Mac right before the merge (below), and on GitHub the iPhone compile
-and UI test parts (ios.yml, items 3013 and 3039) and the smoke test files the gate chose, on macOS (smoke-macos.yml).
+are the gate, the selected iPhone compile and the selected macOS smoke tests (item 3485).
 What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
 `main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
 and of ios.yml (`engine` and `build`), and in the night's whole runs of the three workflows (item 2723). The issue "main
@@ -75,11 +73,11 @@ No browser test runs before a merge (item 3190, the owner's decision of 2026-12-
 item 3040). The phone is Dot's only surface now, and the web interface and the Mac app take no new work; the run of the
 browser tests a change could reach took 27 minutes on the Mac for a pull request that changed one Mac file, at a load
 average of 32, and refused it on tests that were red on `main`. The whole browser suite still runs every night on
-GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone UI
-tests and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
+GitHub (browser.yml), and a red night opens its fix item, as the iPhone's and the smoke tests' nights do. The iPhone
+build and the smoke tests on macOS keep holding the merge (ios.yml, smoke-macos.yml, above).
 
 A successful workflow is not evidence that a selected job ran (item 3089). The selected desktop and engine
-jobs in the gate and the selected iPhone build and test parts must have their own successful conclusions. A smoke
+jobs in the gate and the selected iPhone build must have their own successful conclusions. A smoke
 run can legitimately select zero files on its hosted impact map; if the smoke job did not run, only that result
 from its own succeeded selector suffices for a change that can reach the suite.
 

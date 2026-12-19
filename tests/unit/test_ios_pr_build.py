@@ -1,4 +1,4 @@
-"""A native PR compiles early, and runs the UI parts its files reach (item 3039), without touching its release verdict,
+"""A native PR compiles without running UI parts, changing the release verdict,
 holding a secret or a privileged token."""
 
 import importlib.util

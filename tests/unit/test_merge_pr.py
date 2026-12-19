@@ -413,9 +413,6 @@ def test_the_docstring_says_the_rule() -> None:
             [
                 merge_pr.NativeJob("select", "completed", "success", 151030448480),
                 merge_pr.NativeJob("build", "completed", "success", 151030448481),
-                merge_pr.NativeJob("tests (chat1)", "completed", "success", 151030448482),
-                merge_pr.NativeJob("tests (chat2)", "completed", "skipped", 151030448483),
-                merge_pr.NativeJob("tests (chat-detail)", "completed", "success", 151030448484),
             ],
             "",
             # Item 3485: pull requests are compile-only on ios.yml (UI parts run at night and on demand).

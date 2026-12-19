@@ -143,9 +143,7 @@ def test_the_repository_s_own_shards_cover_every_chat_test() -> None:
     assert shards.check(_ROOT) == []
 
 
-def test_ios_workflow_runs_the_parts_a_pull_request_reaches_and_the_whole_at_night() -> None:
-    """A review-ready pull request compiles and runs the parts `select` names; main's push and the whole run keep their
-    earlier jobs, and `e2e` stays at night."""
+def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     triggers = loaded[True]
     assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch"}

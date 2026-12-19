@@ -10,14 +10,8 @@
 # the screenshots in it for 7 days.
 #
 # The account runs five macOS runners at once and the gate's own jobs need them, so a run holds two at most: `engine`
-# beside `build`, then the `tests` parts two at a time (`max-parallel`), then `e2e` alone. A review-ready pull request from
-# this repository with native files runs `build` (item 3013) and the `tests` parts its files can affect (item 3039, the
-# owner's decision of 2026-12-09): the Linux `select` job asks scripts/ui_ci.py, main's copy, which parts a change to
-# those files reaches (a UI test class's file the parts that hold it, a settings page the settings parts that reach it, the chat
-# screens the chat parts, what the whole app shares two canary parts), with a read-only token and no secret. Brought
-# up to main after a run that passed with a build, the pull request selects only from the files changed since that
-# head that it changes too (scripts/ios_delta.py, item 3456), so a merge of main's Markdown runs no part. The
-# build is kept as an artifact for one day only when a part runs. A pull request that touches no native file runs the
+# beside `build`, then the `tests` parts two at a time (`max-parallel`), then `e2e` alone. A native pull request compiles DotNextCI without uploading products or running UI tests.
+# A pull request that touches no native file runs the
 # `select` job alone, a draft or a fork's runs no Mac job, and scripts/merge_pr.py waits for the run and refuses a
 # merge while it is red or going. `e2e` stays at night. The push to main that changes what the app is made or tested
 # from runs `engine` and `build` only, so a build that breaks on the merged tip is seen at once (item 2714). The whole
