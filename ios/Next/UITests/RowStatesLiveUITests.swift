@@ -43,7 +43,7 @@ final class RowStatesLiveUITests: XCTestCase {
             while !element.label.contains(words), Date() < deadline { _ = element.waitForExistence(timeout: 1) }
             XCTAssertTrue(element.label.contains(words), "\(name) says \(words): \(element.label)")
         }
-        XCTAssertTrue(app.descendants(matching: .any)["row.live"].firstMatch.exists, "a row at work shows the live mark for its time")
+        XCTAssertFalse(app.descendants(matching: .any)["row.live"].firstMatch.exists, "no live mark: a row at work shows its time (item 3519)")
         let reader: XCUIElement = row(app, "Reader")
         XCTAssertTrue(reader.label.contains("Unread"), "an answer not yet seen: \(reader.label)")
         XCTAssertFalse(reader.label.contains("Needs you") || reader.label.contains("Working"), reader.label)

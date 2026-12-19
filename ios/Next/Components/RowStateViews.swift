@@ -35,49 +35,13 @@ struct RowStateLine: View {
     }
 }
 
-/// A row's top right (item 1920): a small live mark while a run of it works, its time otherwise.
+/// A row's top right (items 1920 and 3519): its time, always shown; where the chat stands is its second line's word.
 struct RowTrailing: View {
-    let state: RowState
     let time: String
 
     var body: some View {
-        if state.isLive {
-            LiveMark().accessibilityHidden(true)
-        } else {
-            Text(time).textRole(.label).foregroundStyle(Tone.tertiary).tabularNumbers()
-        }
+        Text(time).textRole(.label).foregroundStyle(Tone.tertiary).tabularNumbers()
     }
-}
-
-/// Three small dots that brighten in turn, in the ink of the time they stand for; still under Reduce Motion.
-struct LiveMark: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-    static let dot: CGFloat = 4
-    static let period: Double = 1.2
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { timeline in
-            let phase: Double = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
-            HStack(spacing: 3) {
-                ForEach(0..<3, id: \.self) { index in
-                    Circle()
-                        .fill(Tone.secondary)
-                        .frame(width: Self.dot, height: Self.dot)
-                        .opacity(liveDotOpacity(index: index, phase: phase, still: reduceMotion))
-                }
-            }
-        }
-        .frame(minWidth: 20, minHeight: 12)
-        .accessibilityIdentifier("row.live")
-    }
-}
-
-/// How bright the `index`th of the live mark's three dots is at `phase` (0 to 1 of a period): the lit one full, the
-/// others dim; all half under Reduce Motion (pure).
-func liveDotOpacity(index: Int, phase: Double, still: Bool) -> Double {
-    if still { return 0.6 }
-    let lit: Int = min(2, Int(phase * 3))
-    return index == lit ? 1 : 0.3
 }
 
 /// The ring around Dot's face on the home (item 1920): the accent while something waits on the owner, a slow quiet

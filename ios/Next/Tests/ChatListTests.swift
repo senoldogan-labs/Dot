@@ -187,6 +187,14 @@ final class ChatListTests: XCTestCase {
         XCTAssertTrue(dotsAsTheHomeCounts.holds(newer, bots: later), "item 1965: a chat made after the page opened is there")
     }
 
+    /// Item 3519: a row wears its face only in the whole list; in a bot's or a group chat's own list it says nothing.
+    func testOnlyTheWholeListsRowsWearAFace() {
+        XCTAssertTrue(ChatListScope.all.showsFace)
+        XCTAssertFalse(ChatListScope.bot(agent: nil).showsFace)
+        XCTAssertFalse(ChatListScope.botChats(bot: "agt_1", agent: "agt_1").showsFace)
+        XCTAssertFalse(ChatListScope.groupChats(team: "team_1").showsFace)
+    }
+
     /// Item 2983: a group chat's chats list holds the chats the group leads, read from the groups as they stand.
     func testAGroupChatsScopeHoldsTheChatsItLeadsOnly() throws {
         let led: ThreadRow = try row("a", status: "done", asks: 0, pinned: false, actor: "team_1")

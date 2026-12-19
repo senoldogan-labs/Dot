@@ -20,7 +20,7 @@ public enum RowState: Sendable, Hashable {
         }
     }
 
-    /// Whether a run of it is at work (the row's live mark).
+    /// Whether a run of it is at work (its face lives).
     public var isLive: Bool {
         switch self {
         case .waitingOnHelpers, .working: true

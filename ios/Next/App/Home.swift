@@ -856,7 +856,7 @@ struct HiddenBotsSheet: View {
 }
 
 /// One bot of the home: its face, its name, where it stands (item 1920: what waits on the owner, its work, what it
-/// waits on) or else the last line of its latest chat, the day or a live mark while it works, the unread dot.
+/// waits on) or else the last line of its latest chat, the day, always shown, and the unread dot.
 struct BotRowView: View {
     let bot: Bot
     let muted: Bool
@@ -879,7 +879,7 @@ struct BotRowView: View {
                     }
                     Spacer(minLength: Space.xs)
                     if let shown = chat.row {
-                        RowTrailing(state: state, time: rowTime(shown.summary.updatedAt, now: now))
+                        RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                     }
                 }
                 HStack(alignment: .center, spacing: Space.xs) {
@@ -1373,7 +1373,7 @@ struct NewBotSheet: View {
 
 /// A group chat's row on the home (items 2244 and 2277): its bots' faces overlapping, its name, where it stands (what
 /// waits on the owner, its work) or else the last line of its latest chat, or who is in it while it has no chat; the
-/// day or a live mark while it works, and the unread dot.
+/// day, always shown, and the unread dot.
 struct TeamRowView: View {
     let group: GroupChat
     /// Its profile's Notifications switched off (item 2289): no unread dot, and the bell crossed out, as a bot's row.
@@ -1398,7 +1398,7 @@ struct TeamRowView: View {
                     if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     Spacer(minLength: Space.xs)
                     if let shown = chat.row {
-                        RowTrailing(state: state, time: rowTime(shown.summary.updatedAt, now: now))
+                        RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                     }
                 }
                 HStack(alignment: .center, spacing: Space.xs) {

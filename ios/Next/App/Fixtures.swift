@@ -94,6 +94,11 @@
         /// (the owner's shot of 2026-12-07): no strip of the helpers' chats under the header, the composer's Chats button
         /// and its sheet (`UITests/ChatUITests.swift`).
         case group = "n2-group"
+        /// The chat list with a row of every section and state (item 3519): pinned, needs you, working, starting,
+        /// waiting on helpers, waiting in the background, each unseen outcome, at rest, and Dot's own work; the whole
+        /// list, faces and all, and (`n2-chat-rows-bot`) a bot's own list, whose rows wear no face.
+        case rows = "n2-chat-rows"
+        case rowsBot = "n2-chat-rows-bot"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -437,9 +442,50 @@
         }
 
         private func rowsJSON(now: Double) -> String {
-            """
+            if self == .rows || self == .rowsBot { return Self.chatRowsJSON(now: now) }
+            return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
+        }
+
+        /// The rows of `n2-chat-rows` (item 3519), newest first as the list orders them: one of every section and
+        /// state a row can stand in, a long title and line to truncate, an old chat (its day, not its clock), a bot's
+        /// and a team's chat among Dot's. Ages are seconds before `now`; a pinned row's age is its pin's.
+        private static func chatRowsJSON(now: Double) -> String {
+            // id, title, status, asks, unread, pinned, source, actor, last line, end reason, helpers, background, age
+            let rows: [(String, String, String, Int, Bool, Bool, String, String?, String, String?, Int, String?, Double)] = [
+                ("thr_pin_work", "Pinned and working", "running", 0, false, true, "phone", nil, "Rebuild the site and check every page", nil, 0, nil, 600),
+                ("thr_pin_rest", "Pinned and at rest", "done", 0, false, true, "phone", nil, "The tickets are booked for Friday", nil, 0, nil, 3600),
+                ("thr_ask", "Waiting for your answer", "blocked", 1, false, false, "phone", nil, "Which day suits you for the dentist?", nil, 0, nil, 300),
+                ("thr_work", "Working now", "running", 0, false, false, "phone", nil, "Fix the parser and run its tests", nil, 0, nil, 420),
+                ("thr_start", "Starting", "queued", 0, false, false, "phone", nil, "Summarise the week's mail", nil, 0, nil, 480),
+                ("thr_helpers", "Waiting for helpers", "running", 0, false, false, "phone", nil, "Compare the three quotes", nil, 2, nil, 540),
+                ("thr_background", "Waiting in the background", "done", 0, false, false, "phone", nil, "The export is running", nil, 0, "sleep 600", 660),
+                ("thr_done", "Done, not yet seen", "done", 0, true, false, "phone", nil, "The newsletter is ready to send", nil, 0, nil, 900),
+                ("thr_failed", "Failed, not yet seen", "failed", 0, true, false, "phone", nil, "The build broke on the last step", nil, 0, nil, 1200),
+                ("thr_partly", "Partly done, not yet seen", "failed", 0, true, false, "phone", nil, "Two of the three pages are written", "partial", 0, nil, 1500),
+                ("thr_unverified", "Not verified, not yet seen", "failed", 0, true, false, "phone", nil, "The form was filled and sent", "unverified", 0, nil, 1800),
+                ("thr_bot", "A bot's chat", "done", 0, false, false, "phone", "agt_scribe", "Drafted the announcement", nil, 0, nil, 2100),
+                ("thr_team", "A team's chat", "done", 0, true, false, "phone", "team_writers", "The week's posts are ready", nil, 0, nil, 2400),
+                ("thr_long", "A very long title that the row must cut to one line without pushing its time away", "done", 0, false, false, "phone", nil,
+                 "And a very long last line that the second line must cut the same way, however much of it there is", nil, 0, nil, 2700),
+                ("thr_quiet", "At rest, nothing said", "done", 0, false, false, "phone", nil, "", nil, 0, nil, 90000),
+                ("thr_schedule_ask", "A schedule asking", "blocked", 1, false, false, "schedule", nil, "May the morning report go out?", nil, 0, nil, 330),
+                ("thr_review", "A code review at work", "running", 0, false, false, "review", nil, "Review the parser change", nil, 0, nil, 720),
+                ("thr_schedule", "The morning report", "done", 0, true, false, "schedule", nil, "Three things need you today", nil, 0, nil, 3600),
+            ]
+            return "[" + rows.map { row in
+                let at: Double = now - row.12
+                let actor: String = row.7.map { "\"\($0)\"" } ?? "null"
+                let reason: String = row.9.map { ",\"latest_end_reason\":\"\($0)\"" } ?? ""
+                let background: String = row.11.map {
+                    ",\"background\":[{\"kind\":\"command\",\"id\":\"bg_1\",\"title\":\"\($0)\",\"started_at\":\(at)}]"
+                } ?? ""
+                return "{\"summary\":{\"id\":\"\(row.0)\",\"title\":\"\(row.1)\",\"source\":\"\(row.6)\",\"created_at\":\(at - 3600),"
+                    + "\"updated_at\":\(at),\"pinned_at\":\(row.5 ? "\(at)" : "null"),\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
+                    + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":\(row.4),\"actor_id\":\(actor),"
+                    + "\"last_message\":\"\(row.8)\",\"last_role\":\"assistant\"\(reason)},\"revision\":1,\"asks\":\(row.3),\"helpers\":\(row.10)\(background)}"
+            }.joined(separator: ",") + "]"
         }
 
         /// The group chat's other chat (`n2-group`): one the team ended and the owner has not read. Both chats of the scene

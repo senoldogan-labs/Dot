@@ -17791,17 +17791,6 @@
         }
       }
     },
-    "Recent": {
-      "comment": "Chat list section: the other chats, newest first",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Son"
-          }
-        }
-      }
-    },
     "Recent chats": {
       "comment": "Bot profile: the owner's newest chats with this bot\nShare sheet: the chats the message can go into",
       "localizations": {
@@ -27024,13 +27013,13 @@
         }
       }
     },
-    "Your first chat with Dot will show up here. Start one with the pencil above.": {
+    "Your first chat with Dot will show up here.": {
       "comment": "Chat list empty state detail",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'la ilk sohbetin burada görünecek. Yukarıdaki kalemle bir tane başlat."
+            "value": "Dot'la ilk sohbetin burada görünecek."
           }
         }
       }
