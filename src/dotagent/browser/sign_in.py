@@ -1,6 +1,8 @@
-"""The plain sign-in window, cast to the phone (item 3447): Dot speaks the DevTools protocol directly (no Playwright,
-no automation switches) to its own random loopback port. The cast and wire shapes; wiring is item 3478.
-"""
+"""The plain sign-in window, cast to the phone (item 3447): DevTools on a random loopback port of its own
+(``--remote-debugging-port=0``), never ``[browser] debug_port`` (Dot's own Chrome's, let go of first). Dot speaks
+DevTools directly (no Playwright, no automation switches) for a picture of the newest page, the owner's input and
+a graceful close that writes the cookies; the Mac window is the fallback. What is typed is kept nowhere (logs and
+errors hold kinds only, results the host only); once the phone uses it, ten idle minutes close it."""
 
 import asyncio
 import base64
@@ -10,24 +12,31 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 from urllib.parse import urlparse
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationError
+from pydantic import ConfigDict, Field, JsonValue, ValidationError, model_validator
 from websockets.asyncio.client import ClientConnection, connect
 
 from dotagent.browser.attach import endpoint_url, parse_port_file
-from dotagent.browser.remote_input import InputEvent
+from dotagent.browser.remote_input import InputEvent, KeyPress, PointerDown, PointerMove, PointerUp, TextInput, Wheel
+from dotagent.browser.safety import normalize_url
 from dotagent.core.errors import BrowserError
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 
 _log = get_logger("dotagent.browser.sign_in")
 
+IDLE_TIMEOUT_S: float = 600.0
 _PORT_WAIT_S: float = 5.0
 _CALL_TIMEOUT_S: float = 10.0
 _CAST_EDGE: int = 1280
 _CAST_QUALITY: int = 70
+# Named keys the screen sends, with the virtual key code Chrome expects beside each.
+_KEYS: dict[str, int] = {"Enter": 13, "Tab": 9, "Backspace": 8, "Escape": 27, "Delete": 46, "Space": 32,
+                         "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40,
+                         "Home": 36, "End": 35, "PageUp": 33, "PageDown": 34}  # fmt: skip
+_MODIFIERS: dict[str, int] = {"Alt": 1, "Control": 2, "ControlOrMeta": 4, "Meta": 4, "Shift": 8}
 
 
 class SignInFrame(FrozenModel):
@@ -38,12 +47,18 @@ class SignInFrame(FrozenModel):
 
 
 class SignInInput(FrozenModel):
-    """What the owner did: input events, or one move (``go`` back/reload, or ``url``)."""
+    """What the owner did: input events, or one move (``go`` back/reload, or ``url``); ``session_id`` names it."""
 
     session_id: str
     events: list[InputEvent] = Field(default_factory=list, max_length=64)
     go: Literal["back", "reload"] | None = None
     url: str | None = Field(default=None, max_length=2048)
+
+    @model_validator(mode="after")
+    def _move_or_events(self) -> Self:  # a move with events would silently drop the events
+        if self.events and (self.go is not None or self.url is not None):
+            raise ValueError("sign-in input is events or one move, not both")
+        return self
 
 
 class SignInDone(FrozenModel):
@@ -93,6 +108,29 @@ class _ScreencastFrame(_Wire):
     metadata: _ScreencastMetadata = Field(default_factory=_ScreencastMetadata)
 
 
+class _Viewport(_Wire):
+    clientWidth: float = 0
+    clientHeight: float = 0
+
+
+class _LayoutMetrics(_Wire):
+    cssVisualViewport: _Viewport | None = None
+    layoutViewport: _Viewport | None = None
+
+
+class _HistoryEntry(_Wire):
+    id: int
+
+
+class _NavigationHistory(_Wire):
+    entries: list[_HistoryEntry] = Field(default_factory=list)
+    currentIndex: int = 0
+
+
+class _NavigateResult(_Wire):
+    errorText: str | None = None
+
+
 class _Message(_Wire):
     id: int | None = None
     method: str | None = None
@@ -132,17 +170,36 @@ def _host(url: str) -> str:
     return urlparse(url).hostname or ""
 
 
-class SignInSession:
-    """One open sign-in window and its DevTools connection, made when first needed. ``endpoint`` names the
-    WebSocket directly (the tests' stand-in); else it is read from ``DevToolsActivePort``, never logged."""
+def _key_params(key: str) -> dict[str, Any]:
+    """A key or chord as DevTools dispatch parameters: modifiers as a bitmask, the key, and its text when it types."""
+    *chords, name = key.split("+")
+    modifiers: int = 0
+    for chord in chords:
+        modifiers |= _MODIFIERS.get(chord, 0)
+    params: dict[str, Any] = {"key": " " if name == "Space" else name, "modifiers": modifiers}
+    if name in _KEYS:
+        params["windowsVirtualKeyCode"] = _KEYS[name]
+        params["nativeVirtualKeyCode"] = _KEYS[name]
+    elif len(name) == 1 and not modifiers & 0b110:  # not with Control or Meta: those are shortcuts, not typing
+        params["text"] = name
+    return params
 
-    def __init__(self, window: _Window, profile: Path, *, endpoint: str | None = None) -> None:
+
+class SignInSession:
+    """One open sign-in window: its id (cast/input/done must name it), its DevTools connection (made when first
+    needed) and the idle close. ``endpoint`` names the WebSocket directly (tests); else ``DevToolsActivePort``."""
+
+    def __init__(
+        self, window: _Window, profile: Path, *, idle_s: float = IDLE_TIMEOUT_S, endpoint: str | None = None
+    ) -> None:
         self.id: str = uuid.uuid4().hex
         self._window: _Window = window
         self._profile: Path = profile
+        self._idle_s: float = idle_s
         self._endpoint: str | None = endpoint
         self._ws: ClientConnection | None = None
         self._reader: asyncio.Task[None] | None = None
+        self._idle: asyncio.Task[None] | None = None
         self._forgetting: asyncio.Task[None] | None = None
         self._next_call: int = 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
@@ -152,7 +209,9 @@ class SignInSession:
         self._target: str | None = None
         self._page: str | None = None  # the DevTools session of the page the cast and input use
         self._url: str = ""
-        self._size: tuple[int, int] = (_CAST_EDGE, 800)  # item 3478 maps phone taps with it
+        self._size: tuple[int, int] = (_CAST_EDGE, 800)
+        self._last_used: float = time.monotonic()
+        self._phone_used: bool = False  # the idle close starts only once the phone casts or types (item 3478)
         self._closed: bool = False
         self._lock: asyncio.Lock = asyncio.Lock()
 
@@ -161,8 +220,15 @@ class SignInSession:
         """The host of the page the session is on, as last seen; empty before the first look."""
         return _host(self._url)
 
+    def start(self) -> None:  # once the phone uses it, ten idle minutes (no input, frame or new page) close it
+        self._idle = asyncio.create_task(self._close_when_idle())
+
+    def _used(self) -> None:  # the phone cast or typed: the idle close now runs from here
+        self._phone_used, self._last_used = True, time.monotonic()
+
     async def prepare(self) -> None:
         """Reach the window and its newest page, so a cast that cannot start is refused before it streams."""
+        self._used()
         async with self._lock:
             await self._page_session()
 
@@ -207,6 +273,7 @@ class SignInSession:
             await self._call("Page.screencastFrameAck", {"sessionId": cast.sessionId}, casting[1])
         else:
             casting = None  # it died under this frame; the next look reconnects and recasts
+        self._used()
         return SignInFrame(host=self.host, data=jpeg), casting, True
 
     def _frame_image(self, cast: _ScreencastFrame) -> bytes:
@@ -217,13 +284,57 @@ class SignInSession:
         except ValueError:
             raise BrowserError("the sign-in window answered in a shape Dot cannot read", {}) from None
 
-    def forget_soon(self) -> None:
-        """Forget the window from a callback that cannot wait (item 3478: it quit on its own)."""
+    async def input(self, request: SignInInput) -> SignInResult:
+        """Do what the owner did on the page, in order, and say the host now; a failure names kinds only."""
+        self._used()
+        kinds: list[str] = [event.kind for event in request.events]
+        async with self._lock:
+            try:
+                page: str = await self._page_session()
+                width, height = await self._layout_size(page)
+                if request.url is not None or request.go is not None:
+                    await self._move(request, page)
+                    accepted = 1
+                else:
+                    for event in request.events:
+                        await self._dispatch(event, page, width, height)
+                    accepted = len(request.events)
+                await self._newest_page()
+            except Exception as error:  # noqa: BLE001 - raised again below without its words
+                _log.warning("sign_in_input_failed", events=kinds, error_type=type(error).__name__)
+                raise BrowserError(
+                    "the sign-in page did not take the input", {"events": kinds, "error_type": type(error).__name__}
+                ) from None
+        _log.info("sign_in_input", events=kinds, accepted=accepted)
+        return SignInResult(accepted=accepted, host=self.host, width=width, height=height)
+
+    async def done(self) -> None:
+        """Close the window gracefully (``Browser.close``, cookies written) and wait; no relaunch of Dot's Chrome."""
+        if self._closed:
+            return
+        try:
+            if self._window.returncode is None:
+                await self._connect()
+                await self._call("Browser.close")
+                await asyncio.wait_for(self._window.wait(), _CALL_TIMEOUT_S)
+        except Exception as error:  # noqa: BLE001 - said below without its words, which may hold the endpoint
+            await self._forget()  # drop the connection only: not closed, so a retry sends Browser.close again
+            raise BrowserError(
+                "the sign-in window could not be closed from here; quit it on your Mac, or try Done again",
+                {"error_type": type(error).__name__},
+            ) from None
+        self._closed = True  # only once the close is confirmed; a failed Done leaves it open and retryable
+        if self._idle is not None and self._idle is not asyncio.current_task():
+            self._idle.cancel()
+        await self._forget()
+
+    def forget_soon(self) -> None:  # from a callback that cannot wait: it quit on its own
         self._forgetting = asyncio.create_task(self.forget())
 
-    async def forget(self) -> None:
-        """Forget a window that quit on its own: drop the DevTools connection."""
+    async def forget(self) -> None:  # it quit on its own: stop the idle close, drop the connection
         self._closed = True
+        if self._idle is not None and self._idle is not asyncio.current_task():
+            self._idle.cancel()
         await self._forget()
 
     async def _forget(self) -> None:
@@ -234,6 +345,24 @@ class SignInSession:
             with contextlib.suppress(Exception):
                 await self._ws.close()
             self._ws = None
+
+    async def _close_when_idle(self) -> None:
+        while not self._closed and self._window.returncode is None:
+            await asyncio.sleep(min(30.0, max(0.01, self._idle_s / 4)))
+            if self._ws is not None:  # a page that moved on (signed in on the Mac) is use, though no input came here
+                before: str = self._url
+                with contextlib.suppress(Exception):
+                    await self._newest_page()
+                if self._url != before:
+                    self._last_used = time.monotonic()
+            if self._phone_used and time.monotonic() - self._last_used >= self._idle_s:
+                _log.info("sign_in_idle_close", idle_s=self._idle_s)
+                try:
+                    await self.done()
+                except BrowserError:  # it stays open; the next idle stretch tries again
+                    self._last_used = time.monotonic()
+                    continue
+                return
 
     async def _connect(self) -> ClientConnection:
         if self._ws is not None and self._reader is not None and not self._reader.done():
@@ -352,3 +481,52 @@ class SignInSession:
             _log.warning("sign_in_stop_cast_failed", error_type=type(error).__name__)
         while not self._frames.empty():  # an old page's frame must never wear the new page's host
             self._frames.get_nowait()
+
+    async def _layout_size(self, page: str) -> tuple[int, int]:  # CSS pixels; the last frame's, when it cannot say
+        with contextlib.suppress(Exception):
+            metrics: _LayoutMetrics = _validated(
+                _LayoutMetrics, await self._call("Page.getLayoutMetrics", session_id=page)
+            )
+            view: _Viewport | None = metrics.cssVisualViewport or metrics.layoutViewport
+            if view is not None and view.clientWidth > 0 and view.clientHeight > 0:
+                self._size = (int(view.clientWidth), int(view.clientHeight))
+        return self._size
+
+    async def _move(self, request: SignInInput, page: str) -> None:
+        if request.go == "reload":
+            await self._call("Page.reload", session_id=page)
+        elif request.go == "back":
+            history: _NavigationHistory = _validated(
+                _NavigationHistory, await self._call("Page.getNavigationHistory", session_id=page)
+            )
+            if 0 < history.currentIndex < len(history.entries):
+                entry_id: int = history.entries[history.currentIndex - 1].id
+                await self._call("Page.navigateToHistoryEntry", {"entryId": entry_id}, page)
+        else:
+            url: str = normalize_url(request.url or "")
+            if urlparse(url).scheme not in ("http", "https"):
+                raise BrowserError("only an http or https address can be opened in the sign-in window", {})
+            result: _NavigateResult = _validated(_NavigateResult, await self._call("Page.navigate", {"url": url}, page))
+            if result.errorText:
+                raise _Refused()
+
+    async def _dispatch(self, event: InputEvent, page: str, width: int, height: int) -> None:
+        match event:
+            case PointerMove(x=x, y=y) | PointerDown(x=x, y=y) | PointerUp(x=x, y=y):
+                kind: str = {"move": "mouseMoved", "down": "mousePressed", "up": "mouseReleased"}[event.kind]
+                params: dict[str, Any] = {"type": kind, "x": x * width, "y": y * height}
+                if isinstance(event, PointerDown | PointerUp):
+                    params["button"], params["clickCount"] = event.button, event.clicks
+                await self._call("Input.dispatchMouseEvent", params, page)
+            case Wheel(x=x, y=y, dx=dx, dy=dy):
+                await self._call(
+                    "Input.dispatchMouseEvent",
+                    {"type": "mouseWheel", "x": x * width, "y": y * height, "deltaX": dx, "deltaY": dy},
+                    page,
+                )
+            case KeyPress(key=key):
+                params: dict[str, Any] = _key_params(key)
+                await self._call("Input.dispatchKeyEvent", {"type": "keyDown", **params}, page)
+                await self._call("Input.dispatchKeyEvent", {"type": "keyUp", **params}, page)
+            case TextInput(text=text):
+                await self._call("Input.insertText", {"text": text}, page)
