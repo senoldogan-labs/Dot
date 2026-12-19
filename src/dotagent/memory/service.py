@@ -661,14 +661,19 @@ async def _starting_notes(
     handed only when they fit the goal, as Dot's other notes are, and each group is in the plan's order of kinds."""
     config: MemoryConfig = index.config
     now: float = time.time()
+    # The three reads do not depend on one another: asked together, none of them waits for the one before it to come
+    # back before it is sent to the store.
+    tagged, candidates, written = await asyncio.gather(
+        index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES),
+        recall_for(index, query, config.candidate_pool, agent_id),
+        index.store.user_memories(_FETCH_NOTES),
+    )
     standing: list[MemoryRecord] = [
         record
-        for record in await index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES)
+        for record in tagged
         if stands(record) and visible_to(record, agent_id) and not expired(record, now) and _stands_in(record, plan)
     ]
-    candidates: list[MemoryHit] = await recall_for(index, query, config.candidate_pool, agent_id)
     similarities: dict[str, float] = {hit.record.id: hit.similarity for hit in candidates if hit.similarity is not None}
-    written: list[MemoryRecord] = await index.store.user_memories(_FETCH_NOTES)
     known: set[str] = {record.id for record in standing}
     users: list[MemoryRecord] = _closest_first(
         [
