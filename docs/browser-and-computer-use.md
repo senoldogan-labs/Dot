@@ -868,6 +868,11 @@ why, on the web (`timeline.js`) and in Dot Next (`TranscriptItem.jobReplay`).
 
 ## Computer use
 
+The live Mac control routes validate signed hold requests but do not send phone input. The hold can reserve priority
+for the same signed request for two minutes without spending the proof on a busy reply; this is not yet connected
+to desktop actions. Shell and terminal-tool calls and daemon scripts for drafts, channels and notifications are
+outside this guard. A failsafe file written outside the Stop route does not revoke a lease; its expiry still applies.
+
 The desktop tools see and drive any application through the accessibility tree and, where an application has none,
 through screenshots and coordinates. macOS must grant the app that runs Dot three permissions: **Accessibility**,
 **Input events** and **Screen Recording**. `dotx desktop check` shows which it has and `dotx desktop setup` asks macOS

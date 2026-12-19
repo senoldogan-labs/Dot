@@ -6,13 +6,14 @@ import contextlib
 import os
 import re
 import signal
-from collections.abc import Mapping
-from typing import Literal
+from collections.abc import Callable, Coroutine, Mapping
+from typing import Any, Literal
 
 from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.desktop import views
+from dotagent.desktop.remote_hold import RemoteHold
 
 type ScriptLanguage = Literal["AppleScript", "JavaScript"]
 
@@ -105,6 +106,65 @@ async def _reaped(process: asyncio.subprocess.Process) -> None:
         await asyncio.wait_for(process.wait(), _REAP_TIMEOUT_S)
     except TimeoutError:
         _log.warning("osascript_not_reaped", pid=process.pid, waited_s=_REAP_TIMEOUT_S)
+
+
+_own_waiters: set[asyncio.Task[int]] = set()
+
+
+def _release_on_exit(process: asyncio.subprocess.Process, guard: contextlib.ExitStack) -> None:
+    loop = asyncio.get_running_loop()
+    timer: asyncio.TimerHandle
+
+    def confirmed() -> None:
+        nonlocal timer
+        if process.returncode is not None:
+            guard.close()
+            waiter.cancel()  # A descendant keeping the pipes open must not pin the exited leader's reservation.
+        else:
+            timer = loop.call_later(0.05, confirmed)
+
+    def exited(task: asyncio.Task[int]) -> None:
+        _own_waiters.discard(task)
+        failed = task.cancelled() or task.exception() is not None
+        try:
+            if failed and process.returncode is None:
+                _log.warning("owned_script_wait_interrupted", pid=process.pid)
+                _kill_group(process)
+        finally:
+            if process.returncode is not None:
+                timer.cancel()
+                guard.close()  # Never free an unconfirmed live process on waiter failure.
+
+    waiter = loop.create_task(process.wait())
+    _own_waiters.add(waiter)
+    timer = loop.call_later(0.05, confirmed)
+    waiter.add_done_callback(exited)
+
+
+async def _owned_spawn(
+    start: Callable[[], Coroutine[Any, Any, asyncio.subprocess.Process]], hold: RemoteHold
+) -> asyncio.subprocess.Process:
+    guard = contextlib.ExitStack()
+    guard.enter_context(hold.admit(hold.ticket()))
+    launching = asyncio.create_task(start())
+
+    def launched(task: asyncio.Task[asyncio.subprocess.Process]) -> None:
+        if task.cancelled() or task.exception() is not None:
+            guard.close()
+        else:
+            _release_on_exit(task.result(), guard)
+
+    launching.add_done_callback(launched)
+    try:
+        return await asyncio.shield(launching)
+    except asyncio.CancelledError:
+
+        def stop(task: asyncio.Task[asyncio.subprocess.Process]) -> None:
+            if not task.cancelled() and task.exception() is None:
+                _kill_group(task.result())
+
+        launching.add_done_callback(stop)
+        raise
 
 
 async def run_osascript(

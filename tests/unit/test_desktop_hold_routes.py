@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
 from dotagent import desktop
-from dotagent.core.errors import DesktopError
+from dotagent.core.errors import DesktopError, ToolSteer
 from dotagent.core.paths import failsafe_path
 from dotagent.desktop.remote_hold import TargetFacts
 from dotagent.server.app import create_app
@@ -207,9 +207,12 @@ async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: p
     env = await _app(tmp_path, monkeypatch)
     with _client(env) as client:
         hold_id = _live_hold(client, env)
+        with pytest.raises(ToolSteer):
+            env.ctx.remote_hold.ticket()
         removed = client.delete(f"/api/phone/phones/{env.owner_id}", headers={"Authorization": f"Bearer {TOKEN}"})
         assert removed.status_code == 204, removed.text
         assert env.ctx.remote_hold.lease is None
+        env.ctx.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
         assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 401
 
 
@@ -218,9 +221,12 @@ async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch:
     env = await _app(tmp_path, monkeypatch)
     with _client(env) as client:
         hold_id = _live_hold(client, env)
+        with pytest.raises(ToolSteer):
+            env.ctx.remote_hold.ticket()
         engaged = client.post("/api/failsafe", headers={"Authorization": f"Bearer {TOKEN}"})
         assert engaged.status_code == 200 and engaged.json()["engaged"] is True, engaged.text
         assert env.ctx.remote_hold.lease is None
+        env.ctx.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
         assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 409
 
 
@@ -232,9 +238,16 @@ async def test_the_failsafe_refuses_a_hold_start_and_an_input_batch(
     with _client(env) as client:
         _enable(client, env)
         hold_id, body = _start_body(client, env)
-        failsafe_path().touch()
+        ready = env.ctx.remote_hold.facts
+
+        def facts() -> TargetFacts:
+            failsafe_path().touch()
+            return ready()
+
+        env.ctx.remote_hold.facts = facts
         refused = client.post("/api/desktop/hold", headers=env.owner, json=body)
         assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
+        env.ctx.remote_hold.facts = ready
         failsafe_path().unlink()
         assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
         failsafe_path().touch()
