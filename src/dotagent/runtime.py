@@ -505,24 +505,28 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     """The sandbox the processes of a run start in outside yolo: a command kept out of Dot's guarded files and of the
     ``[policy] sealed_paths`` (the data of the browsers, Mail and Messages: item 531) and from changing ``dot_paths``, a
     search out of every ``protected`` location too, and both from changing anything in Dot's home or its logs but the
-    workspace (item 676). It is built whatever [shell] sandbox says, so that Settings can switch it on later, and
-    checked to start when it or [shell] sandbox_unattended (item 2016) is on."""
+    workspace (item 676); beside it the same sandbox with its file rules left out, for free mode (item 3479). Both are
+    built whatever [shell] sandbox says, so that Settings can switch it on later, and checked to start when it or
+    [shell] sandbox_unattended (item 2016) is on."""
     sealed: tuple[Path, ...] = await asyncio.to_thread(
         expand_protected, config.policy.sealed_paths, _guarded_files(config)
     )
     launch_agents: Path = Path(await asyncio.to_thread(os.path.realpath, Path.home() / "Library" / "LaunchAgents"))
     closed: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (dot_home(), log_dir()))
     workspace: tuple[Path, ...] = await asyncio.to_thread(expand_protected, [], (workspace_dir(),))
-    built: Sandbox = build_sandbox(
-        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=phone_ports(config.phone.wda_urls)
+    ports: tuple[int, ...] = phone_ports(config.phone.wda_urls)
+    built: Sandbox = build_sandbox(sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports)
+    paths_open: Sandbox = build_sandbox(
+        sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports, paths_open=True
     )
     # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name.
     for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
         log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     if config.shell.sandbox or config.shell.sandbox_unattended:
         await check_sandbox(built)
+        await check_sandbox(paths_open)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
-    return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended)
+    return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended, paths_open=paths_open)
 
 
 @dataclass(frozen=True)

@@ -186,7 +186,10 @@ or free run deny something it allowed is a regression too.
   before anything is weighed, so nothing asks; a read of Dot's own files and of `[policy] sealed_paths` is refused too,
   and a write of what Dot runs. The test's table names the rows it refuses (`SEALED_ROWS`: a write and an edit of Dot's
   own files; its world holds no file that is read-sealed) and fails on any other. This is the one thing such a run no
-  longer does. A run the owner started has no sandbox and no seal in yolo, as before.
+  longer does. A run the owner started has no sandbox and no seal in yolo, as before; in free mode its processes
+  start in the same profile with the file rules left out (item 3479, `paths_open` in `policy/sandbox.py`), so its
+  shell and search tools reach the protected paths its file tools reach unasked, while handing work to another
+  program, the clipboard, a launchd job and the iPhone stay refused as above.
 - **A hand-off past the hop limit refuses nothing in yolo and free mode** (item 1741). Every hand-off from one agent to
   another (a run another run delegated or messaged, a work order's attempt, the lead's run woken by its agent's answer,
   a thing on Dot's list a run put there) is one hop further than the run it came from (`runs.hops`, set by Dot and never

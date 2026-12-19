@@ -1427,8 +1427,13 @@ checks hold for such a run, and neither asks you:
   `[shell] sandbox = false`) is another path to the same file, and a command reads it. The daemon says in its log, when
   it starts, which of the files above have another name on the Mac (`sealed_file_has_other_names`, item 561). The search
   tools may not read your protected locations either; a command still may (ssh and git read their keys there), and for
-  those the guard reads its line. A search that meets a place it may not read shows what it found elsewhere and names
-  the places it did not read, as a search of any run does with a folder whose reading macOS broke off (it does now and
+  those the guard reads its line. In free mode a run you started reaches all of those paths through its shell and its
+  search tools as it does through its file tools, which free mode lets write them unasked (item 3479): its profile
+  is the one above with the file rules left out — Dot's own files, the sealed stores, what Dot loads and runs, Dot's
+  home and logs, `~/Library/LaunchAgents` and the folders above them — and every other rule below kept. A run
+  nobody started keeps the whole profile in free mode too (below). A search that meets a place it may not read
+  shows what it found elsewhere and names the places it did not read, as a search of any run does with a folder
+  whose reading macOS broke off (it does now and
   then under `~/Library/Containers` when the home folder is searched). macOS starts no program that runs as root inside
   the sandbox (`ps`, `top`, `sudo`, `crontab`): `pgrep -lf` and `lsof` work, a `yolo` run you started runs them, `[shell] sandbox =
   false` turns the sandbox off. Nor does a process of a run have another program act for it, outside the sandbox (item

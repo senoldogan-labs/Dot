@@ -20,7 +20,11 @@ process outside the sandbox (a yolo run, a run while ``[shell] sandbox = false``
 path to it, which the profile does not name; the daemon says so in its log when it starts (:func:`hard_linked`, item
 561). ``[shell] sandbox = false`` starts the processes of the owner's runs without it, and Settings › Rules switches it
 while the daemon runs (:class:`SwitchedSandbox`); ``[shell] sandbox_unattended = false`` has the runs nobody started
-follow that switch and yolo as the owner's do.
+follow that switch and yolo as the owner's do. While the owner's free mode is on, a run they started outside yolo
+starts in the same profile with its file rules left out (item 3479, ``paths_open``): the gate decides such a run's
+steps as yolo steps, so its file tools write the paths above without asking, and its shell and search tools reach
+them too. Every other rule of the profile stays, and a run nobody started keeps the whole profile in free mode
+too, as its file tools keep the seal (item 2026).
 
 A process that has another program act for it would act outside the sandbox, so the profile refuses that too:
 opening an application, a document or an address through Launch Services (``open``, a program's own call), starting the
@@ -141,6 +145,7 @@ def sandbox_profile(
     open_folders: tuple[Path, ...] = (),
     *,
     phone_ports: Collection[int],
+    paths_open: bool = False,
 ) -> str:
     """A profile that allows everything but reading or changing ``sealed``, changing ``unwritable``, changing anything
     in ``closed`` but in ``open_folders`` (Dot's home and its logs, but for the run's own workspace, item 676: the
@@ -156,7 +161,9 @@ def sandbox_profile(
     for the same reason, connecting to :data:`USBMUXD_SOCKET` and looking up :data:`COREDEVICE_SERVICES`, the two other
     ways to an iPhone's ports (item 2364). The paths must be resolved: the sandbox matches the path a file has, not the
     link a process names it by. Apple Events are not among them: macOS does not hold this profile to
-    ``appleevent-send``."""
+    ``appleevent-send``. With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
+    ``unwritable``, ``closed`` and ``open_folders``, ``launch_agents`` and the folders above them — and every other
+    rule is kept as it stands."""
     ancestors: list[Path] = sorted(
         {
             folder
@@ -166,18 +173,19 @@ def sandbox_profile(
         }
     )
     rules: list[str] = ["(version 1)", "(allow default)"]
-    # The open folders are allowed back right after what closes them, so every rule below holds inside them too.
-    if closed:
-        rules.append(f"(deny file-write* {_filters('subpath', sorted(set(closed)))})")
-    if open_folders:
-        rules.append(f"(allow file-write* {_filters('subpath', sorted(set(open_folders)))})")
-    if sealed:
-        rules.append(f"(deny file-read* file-write* {_filters('subpath', sorted(set(sealed)))})")
-    if unwritable:
-        rules.append(f"(deny file-write* {_filters('subpath', sorted(set(unwritable)))})")
-    rules.append(f"(deny file-write* {_filters('subpath', [launch_agents])})")
-    if ancestors or open_folders:
-        rules.append(f"(deny file-write* {_filters('literal', sorted(set(ancestors) | set(open_folders)))})")
+    if not paths_open:
+        # The open folders are allowed back right after what closes them, so every rule below holds inside them too.
+        if closed:
+            rules.append(f"(deny file-write* {_filters('subpath', sorted(set(closed)))})")
+        if open_folders:
+            rules.append(f"(allow file-write* {_filters('subpath', sorted(set(open_folders)))})")
+        if sealed:
+            rules.append(f"(deny file-read* file-write* {_filters('subpath', sorted(set(sealed)))})")
+        if unwritable:
+            rules.append(f"(deny file-write* {_filters('subpath', sorted(set(unwritable)))})")
+        rules.append(f"(deny file-write* {_filters('subpath', [launch_agents])})")
+        if ancestors or open_folders:
+            rules.append(f"(deny file-write* {_filters('literal', sorted(set(ancestors) | set(open_folders)))})")
     rules.append("(deny lsopen)")
     rules.append(f"(deny process-exec {_filters('literal', list(HANDING_PROGRAMS))})")
     rules.append(f"(deny mach-lookup {_filters('global-name', HANDING_SERVICES)})")
@@ -250,20 +258,32 @@ def build_sandbox(
     open_folders: tuple[Path, ...] = (),
     *,
     phone_ports: Collection[int],
+    paths_open: bool = False,
 ) -> Sandbox:
     """The sandbox of a run's processes: a command may neither read nor change ``sealed`` (Dot's own files) nor change
     ``unwritable`` (what Dot loads and runs) nor anything in ``closed`` but in ``open_folders`` (item 676); a search may
-    not read any ``protected`` location either. Neither has another program act for it (:func:`sandbox_profile`)."""
+    not read any ``protected`` location either. Neither has another program act for it (:func:`sandbox_profile`). With
+    ``paths_open`` (free mode, item 3479) the file rules of both profiles are left out and the rest kept."""
     return Sandbox(
         commands=(
             SANDBOX_EXEC,
             "-p",
-            sandbox_profile(sealed, unwritable, launch_agents, closed, open_folders, phone_ports=phone_ports),
+            sandbox_profile(
+                sealed, unwritable, launch_agents, closed, open_folders, phone_ports=phone_ports, paths_open=paths_open
+            ),
         ),
         search=(
             SANDBOX_EXEC,
             "-p",
-            sandbox_profile(protected, unwritable, launch_agents, closed, open_folders, phone_ports=phone_ports),
+            sandbox_profile(
+                protected,
+                unwritable,
+                launch_agents,
+                closed,
+                open_folders,
+                phone_ports=phone_ports,
+                paths_open=paths_open,
+            ),
         ),
     )
 
@@ -336,11 +356,16 @@ class SwitchedSandbox:
     sandbox`` says so at the daemon's start or as the owner switched it since in Settings › Rules (item 262). A run
     nobody started (a schedule's, a watcher's, a hook's, Dot's own initiative: item 2016): in the sandbox in every
     mode, yolo and free mode too, whatever that switch says, while ``[shell] sandbox_unattended`` holds
-    (``unattended``). The sandbox is built at start whatever the settings, and checked to start each time it is
-    switched on, so that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
+    (``unattended``). While free mode is on, a run the owner started outside yolo starts in ``paths_open`` instead
+    (item 3479): the same profile with its file rules left out, as its file tools reach those paths unasked. The
+    sandboxes are built at start whatever the settings, and checked to start each time the switch is turned on, so
+    that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
 
-    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool) -> None:
+    def __init__(
+        self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox | None = None
+    ) -> None:
         self._built: Sandbox = built
+        self._paths_open: Sandbox | None = paths_open
         self._seal: Seal = seal
         self._on: bool = on
         self._unattended: bool = unattended
@@ -365,14 +390,21 @@ class SwitchedSandbox:
         sandbox seals, in every mode while ``[shell] sandbox_unattended`` holds; any other run nothing (``None``)."""
         return self._seal if unattended and self._unattended else None
 
-    def for_run(self, approvals: ApprovalMode, unattended: bool) -> Sandbox:
+    def for_run(self, approvals: ApprovalMode, unattended: bool, *, free: bool = False) -> Sandbox:
         """The sandbox a process of a run in the approval mode ``approvals`` starts in: one nobody started
-        (``unattended``, decided by Dot as the run starts, never by a model) in the built one in every mode while
-        ``[shell] sandbox_unattended`` holds; else a yolo run's without it, whose lines the guard lets change Dot's own
-        files as well, and any other in :meth:`current`."""
+        (``unattended``, decided by Dot as the run starts, never by a model) in the built one in every mode, free
+        mode too, while ``[shell] sandbox_unattended`` holds, as its file tools keep the seal; else a yolo run's
+        without it, whose lines the guard lets change Dot's own files as well; else, while the owner's free mode is
+        on (``free``) and the sandbox is on, in the profile with its file rules left out (item 3479), as the gate
+        decides such a run's steps as yolo steps and its file tools write those paths unasked; and any other in
+        :meth:`current`."""
         if unattended and self._unattended:
             return self._built
-        return UNSANDBOXED if approvals == "yolo" else self.current()
+        if approvals == "yolo" or not self._on:
+            return UNSANDBOXED
+        if free and self._paths_open is not None:
+            return self._paths_open
+        return self._built
 
     async def switch(self, on: bool) -> None:
         """Start the processes of the owner's runs outside yolo in the sandbox, or without it, from the next one on; a
@@ -381,5 +413,7 @@ class SwitchedSandbox:
         (:func:`check_sandbox`): when they do not start, nothing changes and the error says why."""
         if on:
             await check_sandbox(self._built)
+            if self._paths_open is not None:
+                await check_sandbox(self._paths_open)
         self._on = on
         log.info("sandbox_switched", on=on)
