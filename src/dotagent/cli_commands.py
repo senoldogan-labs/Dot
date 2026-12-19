@@ -310,6 +310,13 @@ class EvalSpeedCommand(FrozenModel):
     effort: Effort | None
 
 
+class EvalDesktopSpeedCommand(FrozenModel):
+    """The model-free fixture/driver baseline (item 3477)."""
+
+    name: Literal["eval-desktop-speed"]
+    repeat: int = Field(ge=1)
+
+
 class EvalSuiteCommand(FrozenModel):
     """`dotx eval suite`: the suite of real runs from the runs of the last ``days``, at most ``size`` cases."""
 
@@ -654,6 +661,7 @@ type Command = Annotated[
     | EvalToolsCommand
     | EvalMemoryCommand
     | EvalSpeedCommand
+    | EvalDesktopSpeedCommand
     | EvalReportCommand
     | EvalSuiteCommand
     | EvalRealCommand

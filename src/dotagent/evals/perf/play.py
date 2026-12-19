@@ -299,7 +299,7 @@ def _ready_line(log: Path) -> JsonObject | None:
 
 
 @contextmanager
-def window_app(variant: str, log: Path) -> Iterator[Fixture]:
+def window_process(variant: str, log: Path) -> Iterator[tuple[subprocess.Popen[bytes], Fixture]]:
     """Start the fixture window in ``variant`` and give how a run's calls name it once it logged ready; stop it
     after."""
     if not _WINDOW_APP.exists():
@@ -310,16 +310,30 @@ def window_app(variant: str, log: Path) -> Iterator[Fixture]:
         while time.monotonic() < deadline:
             ready: JsonObject | None = _ready_line(log)
             if ready is not None:
+                if process.poll() is not None or ready.get("pid") != process.pid or ready.get("variant") != variant:
+                    raise EvalError("the fixture record does not match the live child", {"pid": process.pid})
                 names: list[str] = [str(ready.get(key, "")) for key in ("name", "process", "title", "bundle")]
-                yield Fixture.of(process.pid, *names)
+                yield process, Fixture.of(process.pid, *names)
                 return
             if process.poll() is not None:
                 raise EvalError("the fixture window exited at start", {"code": process.returncode})
             time.sleep(0.1)
         raise EvalError("the fixture window did not get ready", {"seconds": _WINDOW_READY_S})
     finally:
-        process.terminate()
-        process.wait(timeout=10)
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+@contextmanager
+def window_app(variant: str, log: Path) -> Iterator[Fixture]:
+    """The identity of a newly launched fixture, for the existing timing harness."""
+    with window_process(variant, log) as (_, fixture):
+        yield fixture
 
 
 async def _window_run(

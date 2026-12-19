@@ -117,6 +117,7 @@ _FAMILIES: dict[str, str] = {
     "eval-tools": "dotagent.cli_eval",
     "eval-memory": "dotagent.cli_eval",
     "eval-speed": "dotagent.cli_eval",
+    "eval-desktop-speed": "dotagent.evals.desktop_reference",
     "eval-suite": "dotagent.cli_eval_real",
     "eval-real": "dotagent.cli_eval_real",
     "eval-ablate": "dotagent.cli_eval_real",
@@ -692,6 +693,10 @@ def _add_eval_measure_commands(commands: argparse._SubParsersAction[argparse.Arg
         default=[],
         help="print the table of a saved report instead of playing; give two to compare a baseline with a later run",
     )
+    desktop_speed = commands.add_parser(
+        "desktop-speed", help="measure five workflows on the disposable Mac fixture (no model, account or network)"
+    )
+    desktop_speed.add_argument("--repeat", type=int, default=3, help="fresh windows per task (default 3)")
     eval_suite = commands.add_parser(
         "suite",
         help="build the suite of real runs: your runs of the last days (those that went wrong first), the catalog's "
