@@ -48,18 +48,7 @@ struct HomeShell: View {
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
             // bot on the iPad's detail column (item 1923's review).
             BotChatScreen(
-                route: route, drawsBack: sizeClass != .regular, back: { selection = nil },
-                // The number of unread chats beside the back button opens them, not only the list (item 2731): the one
-                // chat when only one is unread, else the list of them (item 2756).
-                showUnread: { unread in
-                    switch unreadTap(unread) {
-                    case .open(let chat):
-                        selection = BotRoute(bot: chat.owner, thread: chat.id, find: nil)
-                    case .list:
-                        model.homeFilter = .attention
-                        selection = nil
-                    }
-                })
+                route: route, back: { selection = nil })
                 .id(route)
         } placeholder: {
             EmptyState(

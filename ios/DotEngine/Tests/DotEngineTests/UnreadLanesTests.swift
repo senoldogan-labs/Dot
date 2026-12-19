@@ -118,17 +118,16 @@ final class UnreadLanesTests: XCTestCase {
         XCTAssertEqual(unreadChats(bots: [built], groups: [], muted: [], except: nil).map(\.id), ["thr_brief"])
     }
 
-    func testTheUnreadCountWithOneChatOpensIt() {
+    func testTheUnreadChatsLeaveOutTheOpenChatAndAMutedBot() {
         let one: ThreadRow = row("thr_one", source: "ui", updated: 10, unread: true, lanes: [], asks: 0)
         let two: ThreadRow = row("thr_two", source: "ui", updated: 20, unread: false, lanes: ["thr_lane"], asks: 0)
         let open: ThreadRow = row("thr_open", source: "ui", updated: 30, unread: true, lanes: [], asks: 0)
 
         let single: [UnreadChat] = unreadChats(bots: [dotBot([one, open])], groups: [], muted: [], except: "thr_open")
-        XCTAssertEqual(unreadTap(single), .open(UnreadChat(owner: "dot", row: one)), "the chat on screen is not counted; the one left opens")
+        XCTAssertEqual(single, [UnreadChat(owner: "dot", row: one)], "the chat on screen is not counted")
 
         let several: [UnreadChat] = unreadChats(bots: [dotBot([one, two, open])], groups: [], muted: [], except: "thr_open")
         XCTAssertEqual(several.map(\.id), ["thr_two", "thr_one"], "the one that moved last first")
-        XCTAssertEqual(unreadTap(several), .list)
 
         XCTAssertTrue(unreadChats(bots: [dotBot([one])], groups: [], muted: ["dot"], except: nil).isEmpty, "a muted bot's chats are not counted")
     }

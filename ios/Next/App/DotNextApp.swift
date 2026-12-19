@@ -244,7 +244,7 @@ struct RootView: View {
 
         private var header: BotChat {
             BotChat(
-                record: AppModel.fallbackDot, team: ChatFixture.groupTeam, unread: [], drawsBack: false, back: {}, showUnread: { _ in }, openProfile: {},
+                record: AppModel.fallbackDot, team: ChatFixture.groupTeam, back: {}, openProfile: {},
                 menu: { _ in }, freshOffer: nil)
         }
     }

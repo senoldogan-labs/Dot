@@ -279,8 +279,7 @@ public func unreadBots(_ bots: [Bot], except current: String?, muted: Set<String
 }
 
 /// A chat with something unread or waiting on the owner (item 2756), with the bot or group chat it stands under
-/// (`owner`: a bot's id, or a team's for a group chat): a row of the home's list of unread chats, and what the unread
-/// count beside a chat's back button counts.
+/// (`owner`: a bot's id, or a team's for a group chat): a row of the home's list of unread chats.
 public struct UnreadChat: Sendable, Hashable, Identifiable {
     public let owner: String
     public let row: ThreadRow
@@ -367,27 +366,15 @@ private func sortedChats(_ chats: [UnreadChat], except open: String?) -> [Unread
 }
 
 /// The chats with something unread or waiting on the owner (item 2756), but the chat `open` (the one on screen), the one
-/// that moved last first (pure): the unread count beside a chat's back button counts them, and the home narrowed to the
-/// unread chats lists them, a row each. A chat that needs the owner is in it whatever else it is (muted, hidden, a
-/// bot's own work); a chat only unread is not when it is hidden or its bot or group is muted (item 2843). They are the
+/// that moved last first (pure): the home narrowed to the unread chats lists them, a row each. A chat that needs the
+/// owner is in it whatever else it is (muted, hidden, a bot's own work); a chat only unread is not when it is hidden
+/// or its bot or group is muted (item 2843). They are the
 /// same chats the bots' and the group chats' marks count (`Bot.unread`, `Bot.asks`, `GroupChat.unread`, `GroupChat.asks`).
 public func unreadChats(bots: [Bot], groups: [GroupChat], muted: Set<String>, except open: String?) -> [UnreadChat] {
     var seen: Set<String> = []
     return (needsOwnerChats(bots: bots, groups: groups, except: open) + ordinaryUnreadChats(bots: bots, groups: groups, muted: muted, except: open))
         .filter { seen.insert($0.id).inserted }
         .sorted { ($0.row.summary.updatedAt, $0.id) > ($1.row.summary.updatedAt, $1.id) }
-}
-
-/// What a tap on the unread count does (item 2756, the owner's report of 2026-12-07: one chat unread opened a list of
-/// one face on an empty page): with exactly one unread chat, that chat opens; with several, the list of them.
-public enum UnreadTap: Sendable, Hashable {
-    case open(UnreadChat)
-    case list
-}
-
-/// The doing of a tap on the unread count over `chats` (`unreadChats`), pure.
-public func unreadTap(_ chats: [UnreadChat]) -> UnreadTap {
-    chats.count == 1 ? .open(chats[0]) : .list
 }
 
 /// What the home's search finds (PLAN §27: bots, chats, messages, files): the bots whose name or role holds every word

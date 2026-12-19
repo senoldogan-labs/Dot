@@ -3,8 +3,8 @@ import DotLook
 import SwiftUI
 import UIKit
 
-// A bot's chat (PLAN §27, item 1883): the chat screen under the bot's own header: "‹ N" back with the unread of the
-// other bots, a glass pill with the bot's face and name (a tap opens its profile) and the "⋯" menu. Opening a bot opens
+// A bot's chat (PLAN §27, item 1883): the chat screen under the bot's own header: the back button, a glass pill with
+// the bot's face and name (a tap opens its profile) and the "⋯" menu. Opening a bot opens
 // its main chat (item 2609), and Start fresh in the menu leaves it for an empty chat; its other chats are in its
 // chats list (the Chats button of the composer, and its profile's Chats). A group chat (a team's, item 2277) is the same
 // screen under the team's faces and name (`GroupChatScreen`).
@@ -17,17 +17,7 @@ struct BotChat: Sendable {
     /// The team whose group chat this is (item 2277): its bots' faces and its name stand in the pill, which opens its
     /// bots and chats; `nil` for a bot's chat.
     let team: TeamSummary?
-    /// The chats with something unread or waiting on the owner, the one on screen aside (`unreadChats`, item 2756): their
-    /// count is "‹ N".
-    let unread: [UnreadChat]
-    var unreadOthers: Int { unread.count }
-    /// Whether the chat is pushed on a phone (the iPad's detail column has no back): the unread count stands beside the
-    /// system's back button.
-    let drawsBack: Bool
     let back: @MainActor @Sendable () -> Void
-    /// What a tap on the unread count beside the back button does with `unread` (items 2731 and 2756): opens the one
-    /// unread chat, or goes back to the list of the unread chats (`unreadTap`).
-    let showUnread: @MainActor @Sendable ([UnreadChat]) -> Void
     let openProfile: @MainActor @Sendable () -> Void
     let menu: @MainActor @Sendable (BotMenuAction) -> Void
     /// What the menu offers in place of a second chat while a chat is open to leave (items 2609 and 2650): Start fresh,
@@ -39,7 +29,7 @@ struct BotChat: Sendable {
     /// The same header with another doing for its menu (a pushed new chat answers its own New chat).
     func with(menu: @escaping @MainActor @Sendable (BotMenuAction) -> Void) -> BotChat {
         BotChat(
-            record: record, team: team, unread: unread, drawsBack: drawsBack, back: back, showUnread: showUnread, openProfile: openProfile, menu: menu,
+            record: record, team: team, back: back, openProfile: openProfile, menu: menu,
             freshOffer: freshOffer)
     }
 }
@@ -106,9 +96,7 @@ func botChatThread(chosen: String?, route: String?, held: String?, opens: String
 /// A bot's chat with its header, its profile pushed from the pill, and the menu's sheets and confirmations.
 struct BotChatScreen: View {
     let route: BotRoute
-    let drawsBack: Bool
     let back: () -> Void
-    let showUnread: ([UnreadChat]) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsProfile: Bool = false
     /// A new chat with the bot, pushed above its chat (issue 1861: a Mac from before items 2608 and 2650 has no Start
@@ -137,7 +125,7 @@ struct BotChatScreen: View {
     var body: some View {
         Group {
             if let group {
-                GroupChatScreen(group: group, route: route, drawsBack: drawsBack, back: back, showUnread: showUnread)
+                GroupChatScreen(group: group, route: route, back: back)
             } else if let bot {
                 content(bot)
                     .environment(\.botChat, header(bot))
@@ -238,8 +226,7 @@ struct BotChatScreen: View {
     private func header(_ bot: Bot) -> BotChat {
         BotChat(
             record: bot.record, team: nil,
-            unread: unreadChats(bots: model.bots, groups: model.groups, muted: model.mutedBots, except: shownThread(bot)), drawsBack: drawsBack,
-            back: { back() }, showUnread: { showUnread($0) }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot))
+            back: { back() }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot))
     }
 
     /// What the ⋯ menu offers while a chat is open: Start fresh where the Mac has it, the phone's own New chat on a Mac
@@ -294,7 +281,7 @@ struct BotChatScreen: View {
     }
 }
 
-/// The header of a bot's chat: "‹ N", the pill, "⋯". The pill is always the bot's face and name: how the link stands
+/// The header of a bot's chat: the pill and "⋯" beside the system's back button. The pill is always the bot's face and name: how the link stands
 /// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). `find` and `library` are the chat's
 /// own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
 /// (item 2277).
@@ -341,25 +328,6 @@ struct BotHeader: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        // The system's own back button stays (with its swipe); beside it, how many other bots have something unread. A tap
-        // on the number opens the list of the unread chats, not just the list (item 2731).
-        if chat.drawsBack, chat.unreadOthers > 0 {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { chat.showUnread(chat.unread) } label: {
-                    Text(verbatim: "\(chat.unreadOthers)")
-                        .textRole(.label).fontWeight(.semibold).tabularNumbers()
-                        .foregroundStyle(Tone.onAction)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Tone.action, in: Capsule())
-                }
-                .accessibilityIdentifier("botChat.unread")
-                .accessibilityLabel(
-                    String(
-                        localized: "\(chat.unreadOthers) unread, show them",
-                        comment: "VoiceOver: the number beside a chat's back button, how many other chats have something unread; a tap lists them, or opens the one"))
-            }
-        }
         ToolbarItem(placement: .principal) {
             if let mascot {
                 Button(action: chat.openProfile) { mascot }

@@ -1603,17 +1603,6 @@
         }
       }
     },
-    "%lld unread, show them": {
-      "comment": "VoiceOver: the number beside a chat's back button, how many other chats have something unread; a tap lists them, or opens the one",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld okunmamış, göster"
-          }
-        }
-      }
-    },
     "%lld without asking": {
       "comment": "Away card: decisions the mode that asks only to pay let through",
       "localizations": {
