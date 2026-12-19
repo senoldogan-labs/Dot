@@ -2883,6 +2883,21 @@ TR.update({
 })
 
 
+# Item 3414: the read-only backup inventory.
+TR.update(
+    {
+        "Backups": "Yedekler",
+        "Last successful backup": "Son başarılı yedekleme",
+        "No confirmed time": "Doğrulanmış bir zaman yok",
+        "No backups yet": "Henüz yedek yok",
+        "The backup folder could not be read.": "Yedek klasörü okunamadı.",
+        "Copies kept": "Saklanan kopyalar",
+        "Newest copies": "En yeni kopyalar",
+        "Restore on your Mac": "Mac’inizde geri yükleme",
+        "backup copies restore recovery": "yedek kopyalar geri yükleme kurtarma",
+    }
+)
+
 # Item 2996: the Memory document.
 TR.update(
     {

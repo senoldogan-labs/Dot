@@ -271,6 +271,20 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 10), "Maintenance lists Diagnostics")
     }
 
+    func testBackupsShowsCopiesAndMacRecoveryDirectionsFromSettings() {
+        let app = launch("settings-home")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        let backups = app.buttons["settings.backups"]
+        for _ in 0..<8 where !backups.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(backups.isHittable)
+        backups.tap()
+        let rows = app.descendants(matching: .any)
+        XCTAssertTrue(rows["backups.last"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows["backups.kept"].firstMatch.label.contains("1"))
+        XCTAssertTrue(rows["backups.copy.dot-20261217-093320.sqlite3.gz"].firstMatch.exists)
+        XCTAssertTrue(rows["backups.recovery"].firstMatch.label.contains("Restore the database on the Mac."))
+    }
+
     func testInstalledPluginRevertAsksFirst() {
         let app: XCUIApplication = launch("settings-access")
         let plugins: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Plugins,")).firstMatch

@@ -427,6 +427,8 @@
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
             case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
+            case ("GET", "/api/system/backups"):
+                return (200, #"{"state":"ok","last_made_at":1797500000,"kept":1,"copies":[{"name":"dot-20261217-093320.sqlite3.gz","made_at":1797500000,"size":65536}],"recovery":"Restore the database on the Mac.","problem":null}"#)
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
