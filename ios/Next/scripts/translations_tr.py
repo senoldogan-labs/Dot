@@ -2969,3 +2969,55 @@ TR.update({
     "Never switch off": "Asla kapatma",
     "%lld failures in a row": "Üst üste %lld başarısızlık",
 })
+
+
+# Item 3462: new Turkish strings go in per-feature JSON fragments under translations_tr/, so phone pull
+# requests stop colliding in this file. The table above stays as it is; a fragment is one JSON object of
+# English source string to Turkish, named for its feature (chat.json, settings.json). Fragments merge
+# into TR in sorted file order. The same key with the same Turkish in two fragments is fine; the same
+# key with different Turkish fails the import, naming both files, so the clash is settled by a person
+# instead of by merge order. A fragment key that disagrees with the table above fails the same way.
+def load_translation_fragments(directory: object) -> dict[str, str]:
+    """The merged per-feature fragments in ``directory``, in sorted file order; empty when it is absent."""
+    import json
+    from pathlib import Path
+
+    folder = Path(str(directory))
+    if not folder.is_dir():
+        return {}
+    merged: dict[str, str] = {}
+    owner: dict[str, str] = {}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path.name}: not a JSON object of English to Turkish ({error})") from error
+        if not isinstance(entries, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in entries.items()
+        ):
+            raise ValueError(f"{path.name}: not a JSON object of English to Turkish")
+        for key, value in entries.items():
+            if key in merged and merged[key] != value:
+                raise ValueError(
+                    f"conflicting Turkish for {key!r}: {owner[key]} and {path.name} disagree; "
+                    "keep one translation in one fragment"
+                )
+            merged.setdefault(key, value)
+            owner.setdefault(key, path.name)
+    return merged
+
+
+def _merge_translation_fragments() -> None:
+    from pathlib import Path
+
+    fragments = load_translation_fragments(Path(__file__).resolve().parent / "translations_tr")
+    for key, value in fragments.items():
+        if key in TR and TR[key] != value:
+            raise ValueError(
+                f"conflicting Turkish for {key!r}: translations_tr.py and a translations_tr/ fragment disagree; "
+                "keep one translation in one place"
+            )
+    TR.update(fragments)
+
+
+_merge_translation_fragments()
