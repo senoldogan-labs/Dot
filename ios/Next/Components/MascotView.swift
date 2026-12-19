@@ -7,8 +7,9 @@ import SwiftUI
 // mascot state (item 3064). One live player at a time: the chat header's small one, or the large one an empty chat,
 // Dot's profile and the call screen show instead, never two. The status word under Dot's name and the typing bubble
 // are item 3009's; the live line takes the place of the typing bubble and the visible Thinking word when it says
-// the work (item 3139), and the header's player sits alone in a round glass circle (item 3273). Reduce Motion and Low Power show DotLook's still, and Settings › Chat › Show Dot in
-// chats hides the mascot; there is no other motion switch.
+// the work (item 3139), and the header's player stands on the chat itself, with no glass circle under it
+// (item 3504). Reduce Motion and Low Power show DotLook's still, and Settings › Chat › Show Dot in chats hides
+// the mascot; there is no other motion switch.
 
 /// What a surface feeds the mascot: everything the engine's signal needs but the reaction, which the session owns,
 /// and the run ends and memory calls reactions are observed from, as the chat already holds them (no new stream, no
@@ -256,7 +257,8 @@ struct MascotAtWork: Equatable, Sendable {
     }
 }
 
-/// Dot in the middle of a chat's header (item 3009): the mascot alone in a round glass circle (item 3273), the name
+/// Dot in the middle of a chat's header (item 3009): the mascot alone on a transparent ground, bigger and with no
+/// glass circle under it (item 3504), the name
 /// under it and the status word under the name while a run works (`atWork`, `nil` when none does). While the empty
 /// chat's hero shows the large mascot, the header keeps the name and the word alone (`showsPlayer` false): one live
 /// player, and no second character in a pill beside it. VoiceOver reads it as one element: the name, its value the
@@ -273,9 +275,8 @@ struct MascotHead: View {
     var body: some View {
         VStack(spacing: 0) {
             if showsPlayer {
+                // No circle, no material: the character stands on the chat itself (item 3504).
                 DotMascot(session: session, feed: feed, size: Self.side)
-                    .padding(Space.xs)
-                    .interactiveGlass(in: Circle())
             }
             Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
             if let atWork, atWork.showsWords {
@@ -283,6 +284,10 @@ struct MascotHead: View {
                     .transition(.opacity)
             }
         }
+        // The header button around this head keeps its 44 pt target even while the hero holds the player, and
+        // the whole head answers the tap, transparent ground and all.
+        .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+        .contentShape(Rectangle())
         .animation(.easeInOut(duration: 0.25), value: atWork)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)

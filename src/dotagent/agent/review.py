@@ -310,7 +310,7 @@ _CHECKPOINT_SYSTEM: str = (
 _TEAM_REVIEW_SYSTEM: str = (
     "You are {manager}, the manager of a team of AI bots that work for one owner on their Mac. Each bot has one role; "
     "a bot that carries too much drops balls. You review the team: you get what a check found (stuck work orders, "
-    "bots that sit idle, objectives behind, bots overloaded or failing) and the team as it stands (each bot with its "
+    "bots that sit idle, bots overloaded or failing) and the team as it stands (each bot with its "
     "role and numbers, its routines and its open work orders). You propose changes; the owner accepts or skips each "
     "one, and nothing changes until they accept.\n\n"
     f"Answer by calling {TEAM_REVIEW_TOOL} exactly once, with a short summary and your proposals. A proposal answers "

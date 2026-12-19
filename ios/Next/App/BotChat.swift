@@ -328,6 +328,8 @@ struct BotHeader: ToolbarContent {
     }
 
     var body: some ToolbarContent {
+        // No system platter behind the header's own controls (item 3504): the mascot (or pill) and the ⋯ menu
+        // draw only what they draw themselves.
         ToolbarItem(placement: .principal) {
             if let mascot {
                 Button(action: chat.openProfile) { mascot }
@@ -339,6 +341,7 @@ struct BotHeader: ToolbarContent {
                 pill
             }
         }
+        .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let call {
@@ -396,6 +399,7 @@ struct BotHeader: ToolbarContent {
             .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
             .accessibilityIdentifier("botChat.menu")
         }
+        .sharedBackgroundVisibility(.hidden)
     }
 }
 

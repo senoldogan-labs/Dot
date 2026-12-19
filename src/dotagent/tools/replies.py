@@ -83,7 +83,7 @@ def _pass_reply_tool() -> RegisteredTool:
             f"{fence_reply_note(args.what.strip(), nonce)}\n\nRead the reply where it is, and go on with this "
             "chat's work: answer it or do what it needs, as the earlier messages here say; what is the owner's alone "
             "to decide, leave as a question. "
-            "When this work keeps a record of its clients (an objective's record), read it first and keep the reply "
+            "When this work keeps a record of its clients, read it first and keep the reply "
             "there with its date and sender (item 1227)."
         )
         try:

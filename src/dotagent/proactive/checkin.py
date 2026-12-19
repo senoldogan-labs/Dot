@@ -5,7 +5,7 @@ whose first line goes to their phone.
 It is the brief's twin (:mod:`dotagent.proactive.brief`), after Codync's lead bot, which checks in at 09:00 and 18:00 to
 follow up on what is open and offer the next step: the same kind of schedule (``research``, it only reads; its notice
 is always), its own chat, its goal built each time it fires from Dot's record of itself in a fence (what waits, the
-objectives and work orders and what failed: :func:`~dotagent.proactive.brief.record_parts`), and one part
+the work orders waiting and what failed: :func:`~dotagent.proactive.brief.record_parts`), and one part
 of its own: the runs that ended done since the morning, by their goals and the first line of their answers. What those
 runs read may have been a page's or a mail's, so the check-in's run takes their taint, as the brief's does."""
 
@@ -227,7 +227,7 @@ def _instructions(today: datetime, zone: ZoneInfo) -> str:
         "3. Write it short, in the language the owner writes to Dot in. Its first line is what the owner's phone "
         "shows: one sentence of at most 140 characters with the one thing to know tonight or to do first tomorrow, "
         "with no heading, no greeting and no list mark before it. Then, each only when it has something: what got "
-        "done today, what still waits for the owner (a question, an approval, a draft), how their objectives and work "
+        "done today, what still waits for the owner (a question, an approval, a draft), how their work "
         "orders stand, what failed; and last, the next step Dot proposes for tomorrow, one to three concrete steps "
         "that follow from the record (what to finish, what to follow up, what to start), each saying why. Leave out a "
         "part with nothing in it and do not pad."

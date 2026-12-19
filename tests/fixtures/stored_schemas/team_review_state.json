@@ -67,7 +67,7 @@
     },
     "TeamFinding": {
       "additionalProperties": false,
-      "description": "One thing the review found. ``agent_id`` and ``agent_name`` are the bot it is about (the order's for a stuck\norder; \"\" for an objective), ``subject_id`` and ``subject`` the order or objective (its title, \"\" when withheld).\n``count`` and ``limit`` by kind: a stuck order's, an idle bot's and an objective's days; a failing bot's failed\nruns and its runs; 0 otherwise. ``reasons`` are an overloaded bot's.",
+      "description": "One thing the review found: ``agent_id``/``agent_name`` the bot it is about, ``subject_id``/``subject`` the\norder (its title, \"\" when withheld), ``count``/``limit`` by kind (days; a failing bot's failed runs and runs),\n``reasons`` an overloaded bot's.",
       "properties": {
         "agent_id": {
           "title": "Agent Id",
@@ -85,7 +85,6 @@
           "enum": [
             "stuck_order",
             "idle_bot",
-            "objective_behind",
             "overloaded",
             "failing"
           ],

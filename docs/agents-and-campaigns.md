@@ -546,11 +546,10 @@ is judged against what the order said done means. Three tools, offered where `me
 bot's own chat; never a run another run handed work to, and not while there is no bot to give work to and none
 may be made), each asking the policy for what a delegation asks:
 
-- `assign_work(agent, title, brief, acceptance, due_hours?, objective?)` records the order and starts the bot's run
+- `assign_work(agent, title, brief, acceptance, due_hours?)` records the order and starts the bot's run
   in the same call; it answers with the order's id at once. The bot's goal holds the title, the brief, what done
   means and the request to end with a `Verification:` section; it cannot see the chat the order came from, so the brief
-  holds every input. Several in one step run in parallel. `objective` ties it to one of
-  [Dot's objectives](proactive.md#objectives).
+  holds every input. Several in one step run in parallel.
 - `work_orders(status?, order?)` lists the orders (the open ones by default) with their status, bot, tries, age and
   due time; an order's id gives it in full, with the answer of each try. Dot sees every order; a bot that leads sees
   those its own runs handed out.
@@ -630,8 +629,7 @@ One bot is the manager at a time, Dot by default. **Review now** reviews at once
 
 A review first finds, with no model: work orders that have not moved for two days or are past their due time, bots
 overloaded (item 2067, above), bots of yours whose runs this week failed half the time or more (three runs at least),
-objectives with no progress for a week, and bots older than a week that ran nothing in it, hold no order and have no
-routine on (Dot and a paused bot are never idle), twenty at most. A review that finds nothing asks no model and says
+and bots older than a week that ran nothing in it, hold no order and have no routine on (Dot and a paused bot are never idle), twenty at most. A review that finds nothing asks no model and says
 so. Otherwise the main model (a bot has no model of its own, item 2734) is asked once,
 with no tool but its answer's, and proposes a change for the findings a change helps, eight at most, each one of:
 
@@ -650,7 +648,7 @@ of the model, never shown. Each is a card with what it changes, the orders or ne
 manager's words, with **Accept** and **Skip**. **Nothing changes until you accept a card**: the review itself asks
 nothing and changes nothing, in every mode, yolo and free mode included. Accepting checks the card again against the
 team as it is then, and one that no longer fits (an order that moved on, a name taken since, a routine gone or off) is
-refused and stays for you to skip. The title of a work order or an objective and the name of a routine a run wrote after
+refused and stays for you to skip. The title of a work order and the name of a routine a run wrote after
 reading outside content are not shown to the model or on the card ("a work order", "a routine"); a bot's name and role
 are (a bot keeps no such mark), and every word of the team is data to the model, never instructions. A
 review that fails says why on its page and is tried again at its next time; the scheduler starts one only in the

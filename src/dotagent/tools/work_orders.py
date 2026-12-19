@@ -28,7 +28,6 @@ from dotagent.store.db import Store
 from dotagent.store.models import (
     OPEN_WORK_ORDERS,
     AgentRecord,
-    ObjectiveRecord,
     RunMode,
     RunRecord,
     WorkOrderRecord,
@@ -77,7 +76,6 @@ class AssignWorkArgs(ToolArgs):
         description="What done means: the checks whose output its answer must show.",
     )
     due_hours: Annotated[float, at_most(_MOST_DUE_HOURS)] | None = Field(default=None, gt=0)
-    objective: str | None = Field(default=None, description="The id or title of the objective it serves.")
 
 
 class WorkOrdersArgs(ToolArgs):
@@ -162,13 +160,6 @@ async def _visible(ctx: ToolContext, statuses: tuple[WorkOrderStatus, ...] | Non
     return [order for order in orders if await _assigner_agent(store, order) == ctx.agent_id]
 
 
-def _find_objective(objectives: list[ObjectiveRecord], text: str) -> ObjectiveRecord | None:
-    """The stored objective whose id or title (without regard to case) is ``text`` (item 3247: moved here from the
-    deleted objectives tool module, its only caller left)."""
-    wanted: str = text.strip().casefold()
-    return next((each for each in objectives if each.id == text.strip() or each.title.casefold() == wanted), None)
-
-
 def _assign_tool() -> RegisteredTool:
     def classify(args: AssignWorkArgs, ctx: ToolContext) -> ActionInfo:
         shown: str = truncate_tail(" ".join(args.title.split()), _SUMMARY_CHARS)
@@ -192,14 +183,6 @@ def _assign_tool() -> RegisteredTool:
             )
         if lead.agent_id == agent.id:
             raise ToolInputError("an agent does not hand work to itself", {"agent": agent.name})
-        objective_id: str | None = None
-        if args.objective is not None and args.objective.strip():
-            objective: ObjectiveRecord | None = _find_objective(
-                await store.list_objectives(("active",), _LISTED), args.objective
-            )
-            if objective is None:
-                raise ToolInputError("no active objective has that id or title", {"objective": args.objective})
-            objective_id = objective.id
         held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         mode: RunMode = default_child_mode(ctx.mode)
         order: WorkOrderRecord = await spawner.desk.assign(
@@ -210,7 +193,6 @@ def _assign_tool() -> RegisteredTool:
             redact_known(args.brief.strip(), held),
             redact_known(args.acceptance.strip(), held),
             args.due_hours,
-            objective_id,
             ctx.ever_tainted(),
         )
         due: str = "" if order.due_at is None else f", due in {_age(order.due_at - time.time())}"
