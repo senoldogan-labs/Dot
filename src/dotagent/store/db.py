@@ -8102,8 +8102,7 @@ class Store:
         if not terms:
             return {}
         columns: str = ", ".join(
-            f"(SELECT count(*) FROM memories_fts WHERE memories_fts MATCH ?) AS t{index}"
-            for index in range(len(terms))
+            f"(SELECT count(*) FROM memories_fts WHERE memories_fts MATCH ?) AS t{index}" for index in range(len(terms))
         )
         row = await self._one(f"SELECT {columns}", tuple(fts_query([term]) for term in terms))
         return {term: 0 if row is None else int(row[f"t{index}"]) for index, term in enumerate(terms)}
