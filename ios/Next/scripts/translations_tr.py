@@ -535,7 +535,6 @@ TR: dict[str, str] = {
     "Hi! I'm %@. I work for you on your Mac, even while you're away. Let's get started — what would you like me to do?": "Merhaba! Ben %@. Mac'inde senin için çalışırım, sen yokken bile. Hadi başlayalım — ne yapmamı istersin?",
     "Welcome of an empty Dot": "Boş bir Dot'un karşılaması",
     "Nothing here yet": "Henüz burada bir şey yok",
-    "Your first chat with Dot will show up here. Start one with the pencil above.": "Dot'la ilk sohbetin burada görünecek. Yukarıdaki kalemle bir tane başlat.",
     # The home's "+": a bot from a template and a group chat (item 2061).
     "Add its schedule": "Zamanlamasını ekle",
     "Added switched off: read its goal, then switch it on.": "Kapalı eklenir: hedefini oku, sonra aç.",
@@ -1385,7 +1384,6 @@ TR: dict[str, str] = {
     "Update Dot on your Mac to see the AI programs' versions.": "Yapay zekâ programlarının sürümlerini görmek için Mac'indeki Dot'u güncelle.",
     "Updates": "Güncellemeler",
     "Opens the Mac's live screen; nothing plays until you open it.": "Mac'in canlı ekranını açar; sen açana kadar hiçbir şey oynamaz.",
-    "Recent": "Son",
     "Search chats": "Sohbetlerde ara",
     "updates resume restart continue desktop app login language": "güncellemeler sürdür yeniden başlat devam masaüstü uygulama oturum açma dil",
     "updates versions resume restart continue performance battery hangs crashes desktop app login language": "güncellemeler sürümler sürdür yeniden başlat devam performans pil donma çökme masaüstü uygulama oturum açma dil",

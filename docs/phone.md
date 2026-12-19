@@ -282,8 +282,7 @@ check from the simulator with no Google key. The same by hand:
    unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
    one stay keeps the filter.
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
-   bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time or the live
-   mark and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
+   bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time, always shown, and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
    name; Dot's row and Dot's chats no longer carry it. The pill opens the group chat's profile, the one a bot has (below; its chats open
    in place); the Chats button on its composer lists the team's chats (item 2722, below). A group chat opens on the team's main chat
    and has no New chat, as a bot (item 2650): **Start fresh** in its ⋯ menu and its profile's Chats
@@ -300,7 +299,7 @@ check from the simulator with no Google key. The same by hand:
    own header and menu, with a **Chats** button in the capsule over its composer (item 2722, which replaced the strip of
    chips under the header that item 2241 drew): it is there when the bot has another chat, shows the number of its other
    chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
-   same page): the chat list of the app (`ChatListView`: Pinned, Needs you, Working, Recent, Dot's own work and Hidden, a search, a
+   same page): the chat list of the app (`ChatListView`: the Pinned and Needs you heads, the other chats flowing with no head, Dot's own work and Hidden, a search, a
    swipe and a menu per chat) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
    sheet's ✕ stands alone on the leading one (item 3518), turns the rows into checks, with **Select all** beside the ✓, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
    for them, which the Mac refuses whole while one of them has a run under way), and **Show more chats** at its end reads the
@@ -354,12 +353,12 @@ check from the simulator with no Google key. The same by hand:
    the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
-   an approval, a question or a secret waits, Working… shimmering and a small live mark for its time while a run works,
+   an approval, a question or a secret waits, Working… shimmering while a run works, its time always shown (item 3519),
    Waiting for N helpers while the run waits on them, Waiting · what works in the background (a helper let go, a
    background command, its loop), else its last line, with the unread
    dot; Dot's face wears a ring while one of its chats works or waits on the owner, and a bot's face lives while a chat
-   of it works, in its row, its profile, its chat's header and the live line, and every chat row of a chat list wears its
-   face, Dot's, its bot's or a team's avatar, living while that chat works (item 2129) (a short bob, a glance to one side
+   of it works, in its row, its profile, its chat's header and the live line, and a chat row of the whole list wears its
+   face, Dot's, its bot's or a team's avatar, living while that chat works (items 2129 and 3519; a bot's or a group's own list wears none) (a short bob, a glance to one side
    and back every few seconds, a blink, a flip about every 16 s, each face at its own moment; still at rest, waiting on
    the owner or failed; a slow glow instead under Reduce Motion; drawn only on screen and while the app is in front, all
    faces on one clock, at most 30 frames a second, which stops when no face moves); the home's search opens with chips over it (All, Messages, Bots, Files: the bots, and under their own heading

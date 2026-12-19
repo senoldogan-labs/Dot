@@ -185,6 +185,10 @@ enum ChatListScope: Equatable, Sendable {
         }
     }
 
+    /// Whether a row wears its chat's face (item 3519): only in the whole list, where the face says whose chat it
+    /// is; in a bot's or a group chat's own list every row is that bot's or that team's, so the face says nothing.
+    var showsFace: Bool { self == .all }
+
     /// The agent whose chats the list holds (`nil`: Dot's, or every chat).
     var agent: String? {
         switch self {
@@ -195,13 +199,15 @@ enum ChatListScope: Equatable, Sendable {
     }
 }
 
-/// A list of chats, self-contained so it can stand in a tab or in a bot's profile (PLAN §23, §27): the Pinned section
-/// on top, then Needs you, Working, Recent; search; swipes and a context menu per row; Select mode with Pin and Delete
-/// for several chats at once. No New chat (item 2609): a bot has one chat, which Start fresh in its menu leaves.
-/// `selection` is the chat open beside it.
+/// A list of chats, self-contained so it can stand in a tab or in a bot's profile (PLAN §23, §27): the Pinned and
+/// Needs you heads on top, then the other chats flowing with no head, and Dot's own work last (item 3519); search;
+/// swipes and a context menu per row; Select mode with Pin and Delete for several chats at once. No New chat
+/// (item 2609): a bot has one chat, which Start fresh in its menu leaves. `selection` is the chat open beside it.
+/// In a sheet whose chrome already titles it "Chats" the list adds no title of its own (`showsTitle`, item 3519).
 struct ChatListView: View {
     let scope: ChatListScope
     @Binding var selection: String?
+    var showsTitle: Bool = true
     @Environment(AppModel.self) private var model: AppModel
     @State private var query: String = ""
     @State private var renaming: ThreadRow?
@@ -366,8 +372,8 @@ struct ChatListView: View {
             let grouped: ChatListSections = chatListSections(rows)
             section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
             section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, identifier: "chats.section.needsYou")
-            section(String(localized: "Working", comment: "Chat list section: chats with a run at work"), grouped.working, identifier: "chats.section.working")
-            section(String(localized: "Recent", comment: "Chat list section: the other chats, newest first"), grouped.recent, identifier: "chats.section.recent")
+            // What works and the rest flow together with no head (item 3519): a head stands only where it acts.
+            section(nil, grouped.working + grouped.recent, identifier: nil)
             section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, identifier: "chats.section.dotsWork")
             let hidden: Int = hiddenRows.count
             if hidden > 0, !selecting, query.isEmpty {
@@ -404,14 +410,13 @@ struct ChatListView: View {
             } else if rows.isEmpty, model.list.freshness == .live {
                 EmptyState(
                     title: String(localized: "Nothing here yet", comment: "Chat list empty state title"), systemImage: "bubble.left.and.bubble.right",
-                    detail: String(localized: "Your first chat with Dot will show up here. Start one with the pencil above.", comment: "Chat list empty state detail"), actionTitle: nil,
+                    detail: String(localized: "Your first chat with Dot will show up here.", comment: "Chat list empty state detail"), actionTitle: nil,
                     action: {})
             } else if rows.isEmpty, model.list.freshness == .empty, model.transport == .connecting {
                 LoadingState(message: String(localized: "Reaching your Mac…", comment: "Chat list while the first list read is under way"))
             }
         }
-        .navigationTitle(String(localized: "Chats", comment: "Title of the chat list"))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(ChatListTitle(shows: showsTitle))
         .searchable(text: $query, prompt: String(localized: "Search chats", comment: "Placeholder of the chat list's search field"))
         .toolbar { listToolbar }
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
@@ -523,7 +528,7 @@ struct ChatListView: View {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(.title3, weight: .regular))
                         .foregroundStyle(on ? Tone.text : Tone.tertiary)
                         .accessibilityHidden(true)
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots))
+                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace)
                 }
                 .contentShape(Rectangle())
             }
@@ -532,7 +537,7 @@ struct ChatListView: View {
             .accessibilityAddTraits(on ? [.isSelected] : [])
             .accessibilityIdentifier("chats.row." + row.summary.id)
         } else {
-            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots)).accessibilityIdentifier("chats.row." + row.summary.id)
+            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace).accessibilityIdentifier("chats.row." + row.summary.id)
         }
     }
 
@@ -541,7 +546,7 @@ struct ChatListView: View {
         listStatus(model)
     }
 
-    @ViewBuilder private func section(_ title: String, _ rows: [ThreadRow], identifier: String) -> some View {
+    @ViewBuilder private func section(_ title: String?, _ rows: [ThreadRow], identifier: String?) -> some View {
         if !rows.isEmpty {
             Section {
                 ForEach(rows, id: \.summary.id) { row in
@@ -585,7 +590,9 @@ struct ChatListView: View {
                         }
                 }
             } header: {
-                Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)
+                if let title, let identifier {
+                    Text(title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).accessibilityIdentifier(identifier)
+                }
             }
         }
     }
@@ -628,7 +635,7 @@ struct HiddenChatsList: View {
                 .listRowBackground(Tone.ground).listRowSeparator(.hidden)
             ForEach(rows, id: \.summary.id) { row in
                 HStack(spacing: Space.s) {
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots))
+                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace)
                     Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(row) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("hidden.unhide")
@@ -763,11 +770,26 @@ func ownerFace(owner: String, bots: [Bot], groups: [GroupChat]) -> RowFace {
     return .bot(id: bot.id, look: bot.record.look)
 }
 
-/// A chat in the list: the agent's face, the title (two lines at most), one status word by priority, the last line and
-/// a tabular time. VoiceOver reads one label. Every face lives while its chat works (item 2129, the owner's test of
-/// 2026-11-28: a bot's working chat stood still in the list), on the faces' one clock.
+/// The chat list's own title, where the page or sheet around it does not already say "Chats" (item 3519).
+private struct ChatListTitle: ViewModifier {
+    let shows: Bool
+
+    func body(content: Content) -> some View {
+        if shows {
+            content.navigationTitle(String(localized: "Chats", comment: "Title of the chat list")).navigationBarTitleDisplayMode(.inline)
+        } else {
+            content
+        }
+    }
+}
+
+/// A chat in the list (item 3519): two plain lines — the title, and under it where the chat stands or its last line,
+/// with an unseen outcome folded into that line ("Done · …") — and its tabular time, always shown. The face stands
+/// only where it says whose chat it is (`showsFace`, the whole list and the home). VoiceOver reads one label. Every
+/// face lives while its chat works (item 2129), on the faces' one clock. At accessibility sizes the lines may wrap.
 struct ChatRow: View {
     let chat: ChatRowModel
+    var showsFace: Bool = true
     /// On the home's filtered lists (Unread, Needs you, Working) the row is the home's own row (item 3272): the
     /// 44 pt face, `Space.m` to the words, one line each and the 72 pt pitch of a bot's or group chat's row, the
     /// page gutter inside it. In a chat list it keeps that list's smaller pitch.
@@ -778,7 +800,7 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(alignment: onHome ? .center : .top, spacing: onHome ? Space.m : Space.s) {
-            if onHome || !dynamicTypeSize.isAccessibilitySize {
+            if showsFace && (onHome || !dynamicTypeSize.isAccessibilitySize) {
                 switch chat.face {
                 case .dot:
                     LivingFace(alive: chat.state.isLive, seed: hueHash(dotAgentId), size: faceSize) { DotFaceDrawing(size: faceSize, pose: $0) }
@@ -793,17 +815,21 @@ struct ChatRow: View {
             }
             VStack(alignment: .leading, spacing: onHome ? 2 : Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(onHome ? 1 : 2)
+                    Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     Spacer(minLength: Space.xs)
-                    if !dynamicTypeSize.isAccessibilitySize { RowTrailing(state: chat.state, time: chat.time) }
+                    if !dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
                 }
-                if let outcome = chat.outcome { StatusWord(status: outcome) }
-                if chat.state != .rest || !chat.preview.isEmpty {
+                if let outcome = chat.outcome {
+                    (Text(outcome.word).fontWeight(.semibold).foregroundStyle(outcome.tone.color)
+                        + Text(chat.preview.isEmpty ? "" : " · " + chat.preview).foregroundStyle(Tone.secondary))
+                        .textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                } else if chat.state != .rest || !chat.preview.isEmpty {
                     RowStateLine(
                         state: chat.state, preview: chat.preview,
-                        lineLimit: onHome ? (dynamicTypeSize.isAccessibilitySize ? 3 : 1) : 2)
+                        lineLimit: dynamicTypeSize.isAccessibilitySize ? (onHome ? 3 : 2) : 1)
                 }
-                if dynamicTypeSize.isAccessibilitySize { RowTrailing(state: chat.state, time: chat.time) }
+                if dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
             }
         }
         .padding(.horizontal, onHome ? Space.gutter : 0)

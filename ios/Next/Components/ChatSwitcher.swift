@@ -206,16 +206,17 @@ private struct SwitcherChipView: View {
     }
 }
 
-/// The bot's chats in a bottom sheet (items 2722 and 2983): the one chats list, `ChatListView` (Pinned, Needs you, Working,
-/// Recent, Dot's own work and Hidden, search, Select with Select all, Pin and Delete), the same as the page of a bot's
-/// profile; a tap shows that chat in place on the bot's screen and closes the sheet.
+/// The bot's chats in a bottom sheet (items 2722 and 2983): the one chats list, `ChatListView` (the Pinned and Needs
+/// you heads, the flowing chats, Dot's own work and Hidden, search, Select with Select all, Pin and Delete), the same
+/// as the page of a bot's profile; a tap shows that chat in place on the bot's screen and closes the sheet. The sheet's
+/// chrome titles it "Chats", so the list adds no second title (item 3519).
 struct BotChatsSheet: View {
     let chatSwitch: ChatSwitch
     let close: () -> Void
     @State private var selection: String?
 
     var body: some View {
-        ChatListView(scope: chatSwitch.scope, selection: $selection)
+        ChatListView(scope: chatSwitch.scope, selection: $selection, showsTitle: false)
             .onChange(of: selection) { _, thread in
                 guard let thread else { return }
                 if thread != chatSwitch.open { chatSwitch.select(thread) }
