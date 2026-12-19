@@ -801,6 +801,7 @@ async def _failsafe_state() -> FailsafeView:
 
 async def _engage_failsafe(ctx: ServerContext) -> FailsafeView:
     await asyncio.to_thread(failsafe_path().touch)
+    ctx.remote_hold.revoke()
     return FailsafeView(engaged=True, cancelled_runs=await ctx.manager.emergency_stop())
 
 

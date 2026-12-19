@@ -363,6 +363,7 @@ _HELD_PHONE_PLUMBING: frozenset[tuple[str, str]] = frozenset(
     }
 )
 _PHONE_ASK_ANSWER: re.Pattern[str] = re.compile(r"/api/phone/asks/[A-Za-z0-9_-]+")
+_DESKTOP_HOLD_DROP: re.Pattern[str] = re.compile(r"/api/desktop/hold/[A-Za-z0-9_-]+")  # item 3501
 _HELD_PHONE: str = (
     "Dot is using this iPhone for a task, so nothing it sends counts as your answer until you take it back: lock the "
     "phone, switch apps, or press Take back"
@@ -387,6 +388,8 @@ def held_phone_refusal(method: str, path: str, held: bool) -> Refusal | None:
     if (method.upper(), path) in _HELD_PHONE_PLUMBING:
         return None
     if method.upper() == "POST" and _PHONE_ASK_ANSWER.fullmatch(path) is not None:
+        return None
+    if method.upper() == "DELETE" and _DESKTOP_HOLD_DROP.fullmatch(path) is not None:
         return None
     return Refusal(status=_HTTP_FORBIDDEN, message=_HELD_PHONE)
 
