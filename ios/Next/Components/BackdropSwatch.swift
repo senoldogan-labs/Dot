@@ -16,8 +16,7 @@ struct BackdropSwatch: View {
             .overlay(alignment: .bottom) { label }
             .clipShape(RoundedRectangle(cornerRadius: Radius.inner))
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.inner)
-                    .strokeBorder(chosen ? Tone.action : Tone.separator, lineWidth: chosen ? 2.5 : 1)
+                if chosen { RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(Tone.action, lineWidth: 2.5) }
             }
             .contentShape(Rectangle())
             .onScrollVisibilityChange(threshold: 0.05) { visible in shown = visible }

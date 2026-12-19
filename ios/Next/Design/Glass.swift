@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// Liquid Glass for floating chrome only (plan §3): the composer, the working capsule and its circle, toasts. Under
+/// Liquid Glass for floating controls only: navigation, search, ask, composer and call islands. Under
 /// Reduce Transparency the glass becomes the opaque `glassFallback` fill; pages and cards never use this.
 struct FloatingGlass<S: Shape>: ViewModifier {
     let shape: S
-    let glass: Glass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency: Bool
 
     func body(content: Content) -> some View {
         if reduceTransparency {
             content.background(Tone.glassFallback, in: shape)
         } else {
-            content.glassEffect(glass, in: shape)
+            content.glassEffect(.regular.interactive(), in: shape)
         }
     }
 }
@@ -21,14 +20,14 @@ struct FloatingGlass<S: Shape>: ViewModifier {
 let composerFill: Double = 0.88
 
 extension View {
-    /// Glass that only shows (a toast, a status).
-    func floatingGlass<S: Shape>(in shape: S) -> some View {
-        modifier(FloatingGlass(shape: shape, glass: .regular))
+    /// One system material sampling group for neighbouring floating controls.
+    func floatingControlGroup(spacing: CGFloat) -> some View {
+        GlassEffectContainer(spacing: spacing) { self }
     }
 
     /// Glass that answers a touch (the composer, a capsule segment, the scroll-to-bottom circle).
     func interactiveGlass<S: Shape>(in shape: S) -> some View {
-        modifier(FloatingGlass(shape: shape, glass: .regular.interactive()))
+        modifier(FloatingGlass(shape: shape))
     }
 
     /// The composer's glass (item 2756): the interactive glass over the floating chrome's fill at `composerFill`, so that

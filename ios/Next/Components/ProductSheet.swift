@@ -71,7 +71,7 @@ struct ProductSheet: View {
             ProductStore(item: item, side: 22)
                 .padding(.horizontal, Space.m)
                 .frame(minHeight: Metric.hit)
-                .floatingGlass(in: Capsule())
+                .background(Tone.glassFallback, in: Capsule())
                 .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             ShareLink(item: item.url, subject: Text(item.title)) {
@@ -81,6 +81,7 @@ struct ProductSheet: View {
             }
             .accessibilityLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"))
         }
+        .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.top, Space.l)
     }

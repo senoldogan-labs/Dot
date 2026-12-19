@@ -388,8 +388,11 @@ struct BotHeader: ToolbarContent {
                 }
             } label: {
                 Image(systemName: "ellipsis")
+                    .foregroundStyle(Tone.text)
+                    .frame(width: Metric.hit, height: Metric.hit)
+                    .interactiveGlass(in: Circle())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
             .accessibilityIdentifier("botChat.menu")
         }

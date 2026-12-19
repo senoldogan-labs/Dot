@@ -385,10 +385,10 @@ private struct LiveAskBanner: View {
                 }
                 Image(systemName: "chevron.up").imageScale(.small)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Tone.text)
             .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
-            .floatingGlass(in: RoundedRectangle(cornerRadius: Radius.bubble))
+            .interactiveGlass(in: RoundedRectangle(cornerRadius: Radius.bubble))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -461,7 +461,7 @@ struct RunLiveScreen: View {
         // The picture stays open behind the card (item 2936): the sheet is the chat's own ask card.
         .sheet(isPresented: $openedAsk) {
             if let asks {
-                AskDock(entries: asks.entries, actor: asks.actor, actions: asks.actions, folded: $askFolded)
+                AskDock(entries: asks.entries, actor: asks.actor, actions: asks.actions, folded: $askFolded, placement: .sheet)
                     .padding(Space.s)
                     .presentationDetents([.medium, .large])
             }
@@ -480,9 +480,9 @@ struct RunLiveScreen: View {
                 ActionCaption(call: facts?.action?.call ?? facts?.workCall, fallback: facts?.workWords, compact: false)
             }
             if let note = follow.control.note, follow.control.controlling {
-                Text(note).textRole(.caption).fontWeight(.medium).foregroundStyle(.white)
+                Text(note).textRole(.caption).fontWeight(.medium).foregroundStyle(Tone.text)
                     .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
-                    .floatingGlass(in: Capsule())
+                    .background(Tone.glassFallback, in: Capsule())
                     .accessibilityAddTraits(.updatesFrequently)
             }
             if follow.surface == .browser, facts?.active ?? false, follow.state != .ended {

@@ -1,5 +1,9 @@
 # Dot on the phone
 
+In the native iPhone app, floating controls such as search and the chat composer use system glass. Turn on
+**Settings › Accessibility › Display & Text Size › Reduce Transparency** on the phone to give those controls a solid
+background. Questions over the chat use the floating treatment; the same question opened in Watch stays on a solid card.
+
 Without Tailscale, Dot can also be reached from the phone's own Messages, in the conversation you have with yourself:
 see [Channels](channels.md). By voice, where the phone's browser offers it (Safari does; an app added to the home
 screen may not, and the page says when the browser refuses): the composer's microphone dictates a message, and Read
@@ -422,8 +426,8 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
-   Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark in its
-   own glass, on its card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
+   Settings › **Saved** opens the same collection as the web. A page Dot shows in a chat carries a bookmark on its
+   card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again.
 
    **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite and Neutral, a chat is drawn on

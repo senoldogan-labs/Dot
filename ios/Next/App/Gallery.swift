@@ -84,7 +84,6 @@ private struct Swatch: View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             // A hairline on the swatch only, so a surface shows on the card it would otherwise match (gallery only).
             rounded(Radius.inner).fill(fill).frame(height: 44)
-                .overlay(rounded(Radius.inner).strokeBorder(Tone.separator, lineWidth: 1))
             Text(name).textRole(.caption).foregroundStyle(Tone.secondary)
         }
         .accessibilityElement(children: .ignore)
