@@ -189,14 +189,14 @@ jobs:
         # Dot's own Mac has a pinned XcodeGen and no brew.
         run: (command -v xcodegen >/dev/null || brew install xcodegen) && (cd ios && xcodegen generate)
       # Signed ad hoc (`-`): the simulator then gives the app its app group and Keychain group, as on the owner's Mac.
-      # arm64 only, with no index store and no dSYM (item 3482): a generic simulator destination has no active
-      # architecture, so the build also compiled x86_64, which no runner of these tests uses (every one is Apple
-      # silicon); the index is the editor's and the dSYM a crash report's. One cold build on a Mac: 73 s before, 42 s.
+      # arm64 only, with no index store (item 3482): a generic simulator destination has no active architecture, so
+      # the build also compiled x86_64, which no runner of these tests uses (every one is Apple silicon); the index is
+      # only the editor's. One cold build on a Mac: 73 s before, 42 s.
       - name: Build DotNext and its tests
         run: |
           xcodebuild build-for-testing -project ios/Dot.xcodeproj -scheme DotNext \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf -showBuildTimingSummary \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary \
             CODE_SIGN_IDENTITY=- -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || {
             grep -E "error:|warning: .*(fatal|failed)" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E "\*\* .* \*\*" "$RUNNER_TEMP/build.log"
