@@ -812,7 +812,8 @@ TR: dict[str, str] = {
     "Name": "Ad",
     "No helpers": "Yardımcı yok",
     "Not sent: %@": "Gönderilmedi: %@",
-    "Not sent: it waited more than a day": "Gönderilmedi: bir günden uzun bekledi",
+    "Delivery is uncertain. Check your chat before sending again.": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et.",
+    "Open Dot Next to see your shared message.": "Paylaştığın mesajı görmek için Dot Next’i aç.",
     "Not sent: the Mac refused it": "Gönderilmedi: Mac reddetti",
     "Not sent: the Mac's answer could not be read": "Gönderilmedi: Mac'in yanıtı okunamadı",
     "Not sent: the task had ended": "Gönderilmedi: görev bitmişti",
@@ -1274,7 +1275,6 @@ TR: dict[str, str] = {
     "Pairing…": "Eşleştiriliyor…",
     "Scan the code on your Mac": "Mac'indeki kodu tara",
     "Settings › Devices on the Mac shows it; it ends in .ts.net.": "Mac'te Ayarlar › Cihazlar gösterir; .ts.net ile biter.",
-    "That code is wrong, used or out of date. Show a new one on your Mac: Settings › Devices.": "Bu kod yanlış, kullanılmış ya da süresi geçmiş. Mac'inde yenisini göster: Ayarlar › Cihazlar.",
     "The address must start with https://, or have no prefix at all.": "Adres https:// ile başlamalı ya da hiç önek olmamalı.",
     "This phone forgets its key for the Mac it is paired with; then one tap pairs it with the Mac of the link.": "Bu telefon eşleştiği Mac'in anahtarını unutur; sonra tek dokunuş onu bağlantıdaki Mac ile eşleştirir.",
     "Your Mac pairs no more phones. Remove one on the Mac in Settings › Devices, then try again.": "Mac'in daha fazla telefon eşleştirmiyor. Mac'te Ayarlar › Cihazlar'dan birini kaldır, sonra yeniden dene.",
@@ -2622,7 +2622,6 @@ TR.update(
         "Recent chats": "Son sohbetler",
         "Sharing": "Paylaşılan",
         "%lld pictures": "%lld resim",
-        "Your Mac did not answer. Dot Next sends this when it reaches your Mac.": "Mac'in yanıt vermedi. Dot Next bunu Mac'ine ulaştığında gönderecek.",
         "Send to Dot": "Dot'a gönder",
     }
 )
@@ -2934,7 +2933,6 @@ TR["Can use Dot when connected. Only the Mac manages paired phones."] = "Bağlı
 
 TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
-TR["Disconnect this iPhone? Pair again with a new code. To revoke its access, remove it on your Mac."] = "Bu iPhone’un bağlantısı kesilsin mi? Yeni bir kodla tekrar eşleştirin. Erişimini iptal etmek için Mac’inizde kaldırın."
 
 TR["Unknown"] = "Bilinmiyor"
 
@@ -2946,6 +2944,13 @@ TR["Memory embeddings"] = "Bellek gömmeleri"
 TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
 TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
 TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
+# Item 3123: pairing says what went wrong; forgetting this Mac.
+TR["That code is wrong; tries left: %lld. Check the code on your Mac: Settings › Devices."] = "Bu kod yanlış; kalan deneme: %lld. Mac’indeki kodu kontrol et: Ayarlar › Cihazlar."
+TR["That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices."] = "Bu kod artık çalışmıyor: kullanılmış, denemeleri bitmiş ya da süresi geçmiş. Mac’inde yenisini göster: Ayarlar › Cihazlar."
+TR["Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices."] = "Çok fazla deneme oldu. Biraz bekle, sonra Mac’inde yeni bir kod göster: Ayarlar › Cihazlar."
+TR["This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again."] = "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
+TR["Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac."] = "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
+TR["Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac."] = "Bu iPhone’un bağlantısı kesilsin mi? Bu telefon adresini ve anahtarını unutur ve eşleştirme ekranına döner. Mac’te Ayarlar › Cihazlar’dan kaldırmadıkça Mac bu telefonu listelemeye devam eder."
 # Item 3412: the options of a scheduled task's firing.
 TR.update({
     "For each run": "Her çalıştırma için",

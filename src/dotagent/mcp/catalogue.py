@@ -980,27 +980,6 @@ MCP_SERVICES: tuple[McpService, ...] = (
         moves_money=True,
     ),
     McpService(
-        id="railway",
-        name="Railway",
-        does="Deploy and look after your Railway projects, their services, variables and logs.",
-        url="https://mcp.railway.com/mcp",
-        signs_in=True,
-    ),
-    McpService(
-        id="otter",
-        name="Otter.ai",
-        does="Search and read your Otter.ai meeting transcripts and their summaries.",
-        url="https://mcp.otter.ai/mcp",
-        signs_in=True,
-    ),
-    McpService(
-        id="ahrefs",
-        name="Ahrefs",
-        does="Look up keywords, backlinks, rankings and site audits in Ahrefs.",
-        url="https://api.ahrefs.com/mcp/mcp",
-        signs_in=True,
-    ),
-    McpService(
         id="sourcegraph",
         name="Sourcegraph",
         does="Search and read code across repositories with Sourcegraph.",

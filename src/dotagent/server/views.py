@@ -2227,10 +2227,10 @@ type GalleryState = Literal["available", "installed", "outdated", "updated", "ta
 
 class GalleryPluginView(FrozenModel):
     """A plugin of the gallery as Settings › Plugins shows it (item 542): ``skills`` are the names of its skill
-    folders, ``logo`` a file of ``static/icons/plugins`` (else the page draws its plugin mark), ``repository`` and
-    ``commit`` the GitHub repository and the commit Install downloads, ``homepage`` that commit's page, and ``state``
-    whether Dot installed it, has another plugin of its name (``taken``), or can install it. A plugin Dot installed
-    from another commit than the one the gallery pins now (a Dot that came since moved the pin) is ``outdated``, and
+    folders, ``logo`` a server asset at ``/icons/plugins/<name>`` (else the page draws its plugin mark), ``repository``
+    and ``commit`` the GitHub repository and the commit Install downloads, ``homepage`` that commit's page, and
+    ``state`` whether Dot installed it, has a same-named plugin (``taken``), or can install it. A plugin installed
+    from a commit the gallery no longer pins (a Dot that came since moved the pin) is ``outdated``, and
     ``installed_commit`` is the commit its files are from (item 558)."""
 
     id: str
