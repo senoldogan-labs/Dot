@@ -65,9 +65,22 @@ final class HomeRowTests: XCTestCase {
     }
 
     func testAnUnreadTasksChatIsTheUnreadChat() {
-        // Item 2756: a task's unread marks its chat, and the row opens that chat (not the task).
+        // Item 2756: a task's unread marks its chat. Item 3126: when that one lane is the chat's only unseen thing,
+        // the row still describes the chat but the tap opens the lane directly, not the parent.
         let marked: Bot = bot([row("main", updated: 10), row("chat", updated: 5, lanes: ["thr_lane"])], main: .chat("main"))
         XCTAssertEqual(marked.rowChat(muted: false).row?.summary.id, "chat")
+        XCTAssertEqual(marked.rowChat(muted: false).thread, "thr_lane", "the single unseen lane opens directly")
+        // Several unseen lanes: the parent opens, and its Tasks sheet is where the owner picks among them.
+        let several: Bot = bot([row("main", updated: 10), row("chat", updated: 5, lanes: ["thr_one", "thr_two"])], main: .chat("main"))
+        XCTAssertEqual(several.rowChat(muted: false).thread, "chat")
+        // The chat itself unread as well: its own unseen end opens first, not the lane's.
+        let both: Bot = bot([row("main", updated: 10), row("chat", updated: 5, unread: true, lanes: ["thr_lane"])], main: .chat("main"))
+        XCTAssertEqual(both.rowChat(muted: false).thread, "chat")
+        // An ask in the chat beats the lane: which of them holds the ask is not in the summary, so the parent opens.
+        let asking: Bot = bot([row("main", updated: 10), row("chat", updated: 5, lanes: ["thr_lane"], asks: 1)], main: .chat("main"))
+        XCTAssertEqual(asking.rowChat(muted: false).thread, "chat")
+        XCTAssertEqual(singleUnseenLane(row("chat", updated: 5, lanes: ["thr_lane", "thr_lane"])), "thr_lane", "one lane named twice is one lane")
+        XCTAssertNil(singleUnseenLane(row("chat", updated: 5)))
     }
 
     func testABotsWorkChatUnreadIsNotAConversationButItsAskIs() {

@@ -303,7 +303,9 @@ check from the simulator with no Google key. The same by hand:
    with **Show all** to bring every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
    capsule's tasks segment counts that task with the unread dot and its Tasks sheet marks it, until the task is opened
-   (item 2756); each row of the Tasks sheet, and each helper of the Agents sheet and the strip, wears the face of the bot
+   (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
+   itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
+   open the parent; each row of the Tasks sheet, and each helper of the Agents sheet and the strip, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name and avatar, Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
