@@ -7,6 +7,7 @@ final class SettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments.append("-DotFastUITests")
         app.launch()
         return app
     }
@@ -134,10 +135,10 @@ final class SettingsUITests: XCTestCase {
             seen.formUnion(app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map { $0.label })
             app.scrollViews.firstMatch.swipeUp()
         }
-        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins", "Skills"] {
+        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins"] {
             XCTAssertFalse(seen.contains { $0 == gone || $0.hasPrefix(gone + ",") }, "\(gone) has a row of its own: \(seen.sorted())")
         }
-        XCTAssertTrue(seen.contains { $0.hasPrefix("From other AI apps") }, "the rows were read: \(seen.sorted())")
+        XCTAssertTrue(app.buttons["settings.skills"].exists, "the rows were read: \(seen.sorted())")
     }
 
     func testMacPermissionsRecheckReadsTheGrantAgain() {
@@ -172,6 +173,30 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         bar.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    func testFullCheckOnlyRunsAfterConfirmation() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"].firstMatch
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let run = app.buttons["system.fullCheck"].firstMatch, confirm = app.buttons["system.fullCheck.confirm"].firstMatch
+        let result = app.staticTexts["system.fullCheck.result"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !run.isHittable { app.swipeUp() }
+        XCTAssertTrue(run.isHittable)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        dismissConfirmation(app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(result.exists)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
     }
 
     func testSystemShowsHealthChecksAndConfirmsARestart() {
@@ -429,12 +454,31 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy instructions"].exists)
     }
 
+    /// Item 3397: Connect apps shows Dot's built-in web research toggle with what turning it off means, and switches it
+    /// off and back on against the typed daemon route.
+    func testBuiltInWebResearchSwitchTurnsOffAndOn() {
+        let app: XCUIApplication = launch("settings-connect-apps")
+        XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
+        let toggle: XCUIElement = app.switches["connect.webResearch"]
+        for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "1", "on by default")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Turning this off stops built-in web research now")).firstMatch.exists)
+        toggle.tap()
+        let off: XCTestExpectation = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed, "switched off")
+        toggle.tap()
+        let on: XCTestExpectation = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "switched back on")
+    }
+
     func testRoutineViewsOpenInsideScheduledTasks() {
         let app: XCUIApplication = launch("settings-home")
         let schedules: XCUIElement = app.buttons["Scheduled tasks"]
         XCTAssertTrue(schedules.waitForExistence(timeout: 10))
         for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
-        let views: [String] = ["Standing orders", "Next 7 days", "Unscheduled"]
+        let views: [String] = ["Unscheduled"]
         for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
         schedules.tap()
         for title in views {

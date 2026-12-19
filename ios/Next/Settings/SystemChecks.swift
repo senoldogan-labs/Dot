@@ -1,7 +1,7 @@
 import DotEngine
 import SwiftUI
 
-private var systemPlace: String {
+var systemPlace: String {
     String(localized: "Settings › System", comment: "Where on the Mac: the System page")
 }
 
@@ -14,23 +14,36 @@ struct SystemChecksPage: View {
         SettingsScroll(title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist")) {
             LoadedPage(state: checks, macPlace: systemPlace, retry: { Task { await load() } }) { checks in
                 GroupedSection(header: nil, footer: nil) {
-                    ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                        DisclosureGroup {
-                            Text(verbatim: check.detail)
-                                .textRole(.body).foregroundStyle(Tone.secondary)
-                                .textSelection(.enabled)
-                                .padding(Space.groupedGutter)
-                        } label: {
-                            ListRow(systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle",
-                                    title: check.name, description: nil, accessory: .detail(checkWords(check)))
-                        }
-                    }
+                    SystemCheckRows(checks: checks)
                 }
             }
+            FullDoctorSection()
             MacGrantsSection(reading: permissions)
         }
         .task { await load() }
         .refreshable { await load(); await permissions.refresh(model) }
+    }
+
+    private func load() async {
+        checks = await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
+    }
+}
+
+struct SystemCheckRows: View {
+    let checks: [SystemCheck]
+
+    var body: some View {
+        ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
+            DisclosureGroup {
+                Text(verbatim: check.detail)
+                    .textRole(.body).foregroundStyle(Tone.secondary)
+                    .textSelection(.enabled)
+                    .padding(Space.groupedGutter)
+            } label: {
+                ListRow(systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle",
+                        title: check.name, description: nil, accessory: .detail(checkWords(check)))
+            }
+        }
     }
 
     private func checkWords(_ check: SystemCheck) -> String {
@@ -38,10 +51,6 @@ struct SystemChecksPage: View {
         return check.required
             ? String(localized: "Failing", comment: "Health checks: a required check failed")
             : String(localized: "Optional", comment: "Health checks: an optional check failed")
-    }
-
-    private func load() async {
-        checks = await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
     }
 }
 

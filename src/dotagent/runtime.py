@@ -103,7 +103,15 @@ from dotagent.phone.wda import WdaClient
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
-from dotagent.policy.sandbox import Sandbox, Seal, SwitchedSandbox, build_sandbox, check_sandbox, hard_linked
+from dotagent.policy.sandbox import (
+    Sandbox,
+    Seal,
+    SwitchedSandbox,
+    build_sandbox,
+    check_sandbox,
+    hard_linked,
+    refuse_hard_linked,
+)
 from dotagent.safari.desk import SafariDesk
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.scopes import RunsAddScopes
@@ -505,7 +513,8 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     ``[policy] sealed_paths`` (the data of the browsers, Mail and Messages: item 531) and from changing ``dot_paths``, a
     search out of every ``protected`` location too, and both from changing anything in Dot's home or its logs but the
     workspace (item 676). It is built whatever [shell] sandbox says, so that Settings can switch it on later, and
-    checked to start when it or [shell] sandbox_unattended (item 2016) is on."""
+    checked to start when it or [shell] sandbox_unattended (item 2016) is on; while either is on, a sealed file with
+    a name outside the sealed places refuses the start (item 3466), and while both are off it is only logged."""
     sealed: tuple[Path, ...] = await asyncio.to_thread(
         expand_protected, config.policy.sealed_paths, _guarded_files(config)
     )
@@ -515,11 +524,14 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     built: Sandbox = build_sandbox(
         sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=phone_ports(config.phone.wda_urls)
     )
-    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name.
-    for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
-        log.warning("sealed_file_has_other_names", path=str(linked), names=names)
+    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
+    # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:
+        await asyncio.to_thread(refuse_hard_linked, sealed)
         await check_sandbox(built)
+    else:
+        for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
+            log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
     return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended)
 

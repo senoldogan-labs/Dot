@@ -66,6 +66,33 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertNil(PhoneRunLink.run(inRoute: "#/chat/thr_1"), "a route that names no run is not one")
     }
 
+    /// Item 3450: the link a chat's menu copies is the web's, and the phone opens it (and the older links) on the
+    /// paired Mac; another Mac's link is told apart, so Home can say so instead of asking this Mac for its run.
+    func testAChatLinkOpensOnThePairedMacAndAnotherMacsIsToldApart() throws {
+        let origin: URL = try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net"))
+        XCTAssertEqual(PhoneRunLink.webLink(origin: origin, run: "run_abc123"), "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")
+        XCTAssertNil(PhoneRunLink.webLink(origin: origin, run: "thr_1"), "no link for an id that is not a run's")
+        let paired: String = "mac.tail0a1b2.ts.net"
+        func route(_ link: String) throws -> ChatLinkRoute {
+            PhoneRunLink.route(url: try XCTUnwrap(URL(string: link)), pairedHost: paired)
+        }
+        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123"), .open(run: "run_abc123"), "the copied link")
+        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123?thread=thr_1"), .open(run: "run_abc123"), "an older link's query")
+        XCTAssertEqual(try route("dotnext://run/run_abc123"), .open(run: "run_abc123"), "this app's own link, as before")
+        XCTAssertEqual(try route("https://other.tail0a1b2.ts.net/#/runs/run_abc123"), .anotherMac)
+        XCTAssertEqual(
+            PhoneRunLink.route(url: try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")), pairedHost: nil),
+            .anotherMac, "no Mac paired: the link's Mac is not this phone's")
+        for link: String in [
+            "https://mac.tail0a1b2.ts.net/#/runs", "https://mac.tail0a1b2.ts.net/#/runs/thr_1",
+            "https://mac.tail0a1b2.ts.net/#/runs/run_abc123/more", "https://mac.tail0a1b2.ts.net/settings#/runs/run_abc123",
+            "http://mac.tail0a1b2.ts.net/#/runs/run_abc123", "https://mac.tail0a1b2.ts.net:8443/#/runs/run_abc123",
+            "dotnext://pair?host=https://mac.tail0a1b2.ts.net&code=7KQ2M9XD",
+        ] {
+            XCTAssertEqual(try route(link), .notALink, link)
+        }
+    }
+
     /// Item 3396: every `#/runs` route shape the daemon writes into push payloads and owner tells keeps opening the right
     /// run and chat when the web interface is gone.
     func testEveryEnginePushAndTellLinkShapeOpensTheRightRunAndChat() throws {

@@ -175,10 +175,6 @@ struct ScheduleLink: Identifiable {
 
     static var links: [ScheduleLink] {
         [
-            ScheduleLink(id: "standing-orders", page: .standingOrders, symbol: "list.bullet.clipboard",
-                         title: String(localized: "Standing orders", comment: "Settings row and page: everything Dot does later or when something happens"), keywords: "standing orders"),
-            ScheduleLink(id: "routine-agenda", page: .routineAgenda, symbol: "calendar",
-                         title: String(localized: "Next 7 days", comment: "Settings row and page: the coming week's runs of the schedules"), keywords: "next 7 days agenda"),
             ScheduleLink(id: "unscheduled", page: .unscheduled, symbol: "tray",
                          title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts"), keywords: "unscheduled"),
         ]
