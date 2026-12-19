@@ -901,6 +901,7 @@ struct BotNewChat: View {
         .navigationTitle(team?.record.name ?? (botChat == nil ? bot?.record.name ?? "" : ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, library: nil, call: nil, sendResult: nil, mascot: mascotHead) } }
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
