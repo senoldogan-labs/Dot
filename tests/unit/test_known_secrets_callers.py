@@ -98,12 +98,10 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/team.py:_create_agent_tool.run": (True,),
     # The cards a run shows, masked before they are stored.
     "tools/cards.py:emit_cards": (True,),
-    # The words of a work order and of an objective, masked before they are stored (items 907, 908).
+    # The words of a work order, masked before they are stored (item 907; objectives tools: items 3244, 3247).
     "tools/work_orders.py:_assign_tool.run": (True,),
     "tools/work_orders.py:_review_tool.run": (True,),
     "tools/coding_work.py:_track": (True,),
-    "tools/objectives.py:_add_tool.run": (True,),
-    "tools/objectives.py:_update_tool.run": (True,),
     # A skill the owner said in a chat (item 893), masked before it is written.
     "tools/skill_save.py:_skill_save_tool.run": (True,),
     # The answer of a task started by voice, masked before the voice, which Google speaks, is given it (item 2652).

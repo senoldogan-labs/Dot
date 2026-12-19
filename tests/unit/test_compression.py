@@ -21,6 +21,7 @@ from dotagent.config import load_config
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import STATIC_DIR, create_app
 from dotagent.server.context import ServerContext
+from dotagent.server.shared_assets import ASSET_DIR
 from dotagent.store.models import ThreadRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -181,13 +182,13 @@ async def test_an_answer_smaller_than_gzip_is_worth_goes_as_it_is(served: tuple[
 async def test_a_font_and_an_image_go_as_they_are(served: tuple[FastAPI, ServerContext]) -> None:
     """What is compressed already is not compressed again: gzip would spend the event loop's time on it for nothing."""
     for path, file in (
-        ("/fonts/InterVariable.woff2", "fonts/InterVariable.woff2"),
-        ("/icons/icon-512.png", "icons/icon-512.png"),
+        ("/fonts/InterVariable.woff2", ASSET_DIR / "fonts" / "InterVariable.woff2"),
+        ("/icons/icon-512.png", STATIC_DIR / "icons" / "icon-512.png"),
     ):
         status, headers, body = await _whole_answer(served[0], path)
         assert status == 200
         assert "content-encoding" not in headers, path
-        assert body == (STATIC_DIR / file).read_bytes()
+        assert body == file.read_bytes()
 
 
 async def test_the_lifecycle_stream_of_the_server_is_not_compressed(served: tuple[FastAPI, ServerContext]) -> None:
