@@ -37,6 +37,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: zizmor
         # The audits that ask GitHub (an impostor commit, a known vulnerable action) read with the job's own token.
         env:

@@ -62,7 +62,6 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI
     _, key = await phones.pair("Dot Next", 1000)
     runtime = MagicMock()
     runtime.config.server.reach = ()
-    runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
     ctx: ServerContext = ServerContext(

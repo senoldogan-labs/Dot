@@ -12,9 +12,7 @@ from dotagent.core.errors import ToolInputError
 from dotagent.phone.ports import DEFAULT_PHONE_PORTS
 from dotagent.tools.browser import checked_url
 
-SERVER: ServerConfig = ServerConfig(
-    host="127.0.0.1", port=8765, reach=["mac.tail1234.ts.net"], hook_hosts=[], keep_awake=False
-)
+SERVER: ServerConfig = ServerConfig(host="127.0.0.1", port=8765, reach=["mac.tail1234.ts.net"], keep_awake=False)
 
 
 @pytest.mark.parametrize(

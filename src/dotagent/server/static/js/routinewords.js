@@ -1,7 +1,7 @@
 // The words of a message a routine sent into a chat (owner 2026-11-27): which runs a routine started, and the title its
 // row says. Pure, so that a test reads them without a page.
 
-/** The sources of the runs a routine started, not the owner: a schedule's firing (a hook's too) and a watcher's. */
+/** The sources of the runs a routine started, not the owner: a schedule's firing and a watcher's. */
 export const ROUTINE_SOURCES = new Set(["schedule", "watcher"]);
 // A routine's title is cut where a phone's line ends; the row cuts it again to its width.
 const ROUTINE_TITLE_CHARS = 40;

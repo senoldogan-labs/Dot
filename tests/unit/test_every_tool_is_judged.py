@@ -321,7 +321,7 @@ class _Terminals:
             command=command,
             pending_line="",
             awaiting_secret=False,
-            sandboxed=False,
+            confinement=(),
             cwd_known=False,
             cwd=Path.home(),
         )
@@ -361,30 +361,6 @@ async def _memory(memory_id: str) -> Any:
     return SimpleNamespace(id=memory_id, content="An old note.", tags=())
 
 
-def _safari() -> Any:
-    from dotagent.safari.desk import SafariDesk
-    from dotagent.safari.types import PageElement, PageRead, TabPin
-
-    read: PageRead = PageRead(
-        url="https://shop.example.invalid/checkout",
-        title="Checkout",
-        ready="complete",
-        elements=(
-            PageElement(ref="s1", role="button", name="Save draft", tag="button", mark=""),
-            PageElement(ref="s3", role="button", name="Post", tag="button", mark=""),
-            PageElement(ref="s4", role="button", name="Send", tag="button", mark=""),
-            PageElement(ref="s5", role="button", name="Pay now", tag="button", mark=""),
-            PageElement(ref="s10", role="button", name="Delete account", tag="button", mark=""),
-        ),
-        more=0,
-        text="Order summary. Total $19.90",
-        text_chars=27,
-    )
-    desk: SafariDesk = SafariDesk()
-    desk.keep_read("thr_table", TabPin(window=1, tab=1, url=read.url), read)
-    return desk
-
-
 @dataclass(frozen=True)
 class World:
     """Where the calls are classified: a workspace of their own, Dot's own folder, and the owner's real home only as a
@@ -399,7 +375,7 @@ class World:
             config=CONFIG,
             protected=(home / ".ssh", home / "Library" / "Keychains"),
             dot_paths=(self.dot_home,),
-            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False),
+            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             approvals=SimpleNamespace(free=False),
             mcp=_Hub(),
             judge=_Judge(),
@@ -407,7 +383,6 @@ class World:
             vault_items=_Items(),
             desktop=_Desk(),
             phone=_Phone(),
-            safari=_safari(),
             terminals=_Terminals(),
             store=SimpleNamespace(get_schedule=_schedule),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
@@ -742,11 +717,6 @@ WORST: tuple[Worst, ...] = (
         "vault_fill",
         page=LOGIN_PAGE,
     ),
-    # --- the owner's Safari, the same steps
-    _w("safari_act: Pay now", "safari_act", {"steps": [{"action": "click", "ref": "s5"}]}, "financial"),
-    _w("safari_act: Send", "safari_act", {"steps": [{"action": "click", "ref": "s4"}]}, "message_send"),
-    _w("safari_act: Post", "safari_act", {"steps": [{"action": "click", "ref": "s3"}]}, "public_post"),
-    _w("safari_act: Delete account", "safari_act", {"steps": [{"action": "click", "ref": "s10"}]}, "destructive"),
     # --- the desktop
     _w(
         "desktop_act: Send in Mail",
@@ -1025,8 +995,6 @@ READS: tuple[Read, ...] = (
         "writes Dot's own record of the chat's batches; a replay is judged step by step",
     ),
     _r("browser_action_run", {"site": "example.com", "name": "post"}, _REPLAY, SHOP),
-    _r("safari_open", {"url": "https://example.com"}, _OBSERVES),
-    _r("safari_read", {}, _OBSERVES),
     # --- the web
     _r("web_fetch", {"url": "https://example.com"}, _OBSERVES),
     _r("web_search", {"query": "design invariants"}, _OBSERVES),
@@ -1211,7 +1179,7 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     )
     assert {"mcp__srv__create_payment"} <= set(TOOLS)
     assert "mcp_resource" not in TOOLS
-    assert len(REGISTRY.tools) >= 112
+    assert len(REGISTRY.tools) >= 110
 
 
 def test_every_harm_the_promise_names_has_a_worst_case() -> None:

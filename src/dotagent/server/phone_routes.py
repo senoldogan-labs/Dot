@@ -16,7 +16,6 @@ from starlette.types import Scope
 class PhoneAccess(Enum):
     PUBLIC = "public"  # Does not use the phone credential.
     PAIRED = "paired"
-    SIGNED_HOOK = "signed_hook"  # The hook signature, not a phone key, authenticates the call.
     MAC_AT_GUARD = "mac_at_guard"
     MAC_IN_HANDLER = "mac_in_handler"  # Keep the existing status and words after request validation.
     CONDITIONAL = "conditional"  # Its condition is in PHONE_CONDITIONS; the handler keeps its existing checks.
@@ -41,22 +40,13 @@ MOUNT / ui
 MOUNT /voice/static voice
 POST /api/phone/pair
 """,
-    PhoneAccess.SIGNED_HOOK: """
-POST /api/hooks/{hook_id}
-""",
     PhoneAccess.MAC_AT_GUARD: """
 DELETE /api/phone/phones/{phone_id}
-GET /api/hooks
 GET /api/phone/phones
 POST /api/channels/imessage/code
 POST /api/channels/imessage/confirm
 POST /api/channels/imessage/remove
 POST /api/channels/imessage/switch
-POST /api/hooks
-POST /api/hooks/preview
-POST /api/hooks/{hook_id}/delete
-POST /api/hooks/{hook_id}/rotate
-POST /api/hooks/{hook_id}/switch
 POST /api/phone/pairing
 """,
     PhoneAccess.MAC_IN_HANDLER: """
@@ -179,6 +169,7 @@ GET /api/mcp/servers
 GET /api/mcp/servers/{name}/offered
 GET /api/memories
 GET /api/memories/about-you
+GET /api/memories/embeddings
 GET /api/memories/owner
 GET /api/memories/proposals
 GET /api/memories/proposed
@@ -459,6 +450,7 @@ PUT /api/initiative
 PUT /api/judge # The owner may switch the extra checker on or off from the phone (item 3191).
 PUT /api/mcp/servers/{name}/allow
 PUT /api/mcp/servers/{name}/switch
+PUT /api/memories/embeddings
 PUT /api/memories/owner
 PUT /api/memories/{memory_id}/pin
 PUT /api/phone/access
@@ -532,9 +524,9 @@ def _phone_conditions() -> dict[str, str]:
 
 PHONE_CONDITIONS: dict[str, str] = _phone_conditions()
 
-# These two old ingress families also refused unsupported methods and unregistered paths under them. Preserve
-# those responses without giving that path-only rule any power to allow a newly registered route.
-_MAIN_PREFIXES: tuple[str, ...] = ("/api/phone/phones/", "/api/hooks/")
+# This old ingress family also refused unsupported methods and unregistered paths under it. Preserve those
+# responses without giving that path-only rule any power to allow a newly registered route.
+_MAIN_PREFIXES: tuple[str, ...] = ("/api/phone/phones/",)
 _MAIN_PATHS: frozenset[str] = frozenset(
     key.partition(" ")[2]
     for key, access in PHONE_ROUTES.items()

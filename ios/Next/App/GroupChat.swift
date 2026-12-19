@@ -64,6 +64,10 @@ struct GroupChatScreen: View {
                 .environment(\.botChat, header)
             }
             .onAppear { if chosen == nil, route.thread == nil, held == nil { held = group.opens?.summary.id } }
+            // The chat on screen is the one a cold launch comes back to (item 3444); the empty chat, none.
+            .onChange(of: shownThread, initial: true) { _, thread in
+                if let thread { model.noteLastChat(bot: group.id, thread: thread) } else { model.noteNoChatOpen() }
+            }
             // A new chat opened under its outbox key becomes the real chat, in place, once the daemon names it.
             .onChange(of: chosen.flatMap { model.startedChats[$0] }) { _, thread in if let thread { chosen = thread } }
             .safeAreaInset(edge: .top) {
@@ -159,6 +163,7 @@ struct TeamNewChat: View {
                     LoadedPage(state: state, macPlace: teamsOnTheMac, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
                 .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, library: nil, call: nil, sendResult: nil, mascot: nil) } }
+                .toolbarBackground(.hidden, for: .navigationBar)
             }
         }
         .task { await load() }

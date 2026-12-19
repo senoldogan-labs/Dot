@@ -1,34 +1,14 @@
 import DotEngine
-import UIKit
+import DotLook
 import XCTest
 
 @testable import DotNext
 
-/// Dot's mascot (item 3009): the state it shows follows what the live line says the run does, the run's end and the
-/// owner's words, as the web's `mascotState` does; the status word and the typing bubble follow the same work; only a busy
-/// state breathes; every state has its picture.
+/// Dot's mascot on the iPhone (item 3067): the status word and the typing bubble follow the live line as item 3009
+/// had them; the clip follows the engine's state by raw value; a session seeds old history instead of replaying it,
+/// shows a reaction once when a run ends or a memory is saved, and holds a state for the dwell before the next.
+@MainActor
 final class MascotTests: XCTestCase {
-    func testARunAtWorkThinksOnItsModelsTurnWaitsOnTheOwnerAndWorksAtTheRest() {
-        for now: WorkNow in [.queued, .typing, .thinking] {
-            XCTAssertEqual(mascotState(working: now), .thinking, "\(now)")
-        }
-        let step: HelperStep = HelperStep(tool: "shell", target: "ls", line: "", at: 0)
-        for now: WorkNow in [.tool(step), .handoff(agent: ""), .told("Checking"), .writing] {
-            XCTAssertEqual(mascotState(working: now), .working, "\(now)")
-        }
-        XCTAssertEqual(mascotState(working: .waitingForYou), .waiting)
-        XCTAssertEqual(mascotState(working: .waitingAway), .waiting)
-        XCTAssertEqual(mascotState(working: .stopping), .idle)
-    }
-
-    func testARunThatIsOverIsDoneWaitsOrRestsAndListensWhileTheOwnerWrites() {
-        XCTAssertEqual(mascotState(endedAs: "done", composing: false), .done)
-        XCTAssertEqual(mascotState(endedAs: "waiting", composing: false), .waiting)
-        XCTAssertEqual(mascotState(endedAs: "failed", composing: false), .idle)
-        XCTAssertEqual(mascotState(endedAs: nil, composing: false), .idle)
-        XCTAssertEqual(mascotState(endedAs: "done", composing: true), .listening)
-    }
-
     func testTheStatusWordSaysTheKindOfWorkAndATypingBubbleOnlyWhileDotIsAtItsOwnWork() {
         XCTAssertEqual(mascotStatusWords(.thinking), "💭 Thinking")
         XCTAssertEqual(mascotStatusWords(.tool(HelperStep(tool: "web_search", target: "", line: "", at: 0))), "🔎 Searching")
@@ -57,7 +37,6 @@ final class MascotTests: XCTestCase {
         for now: WorkNow in [.queued, .typing, .thinking] {
             let head = MascotAtWork(now, line: .live)
             XCTAssertFalse(head.showsWords)
-            XCTAssertEqual(head.state, .thinking)
             XCTAssertEqual(head.words, mascotStatusWords(now))
             XCTAssertTrue(MascotAtWork(now, line: .none).showsWords)
         }
@@ -85,13 +64,133 @@ final class MascotTests: XCTestCase {
         }
     }
 
-    func testOnlyABusyStateBreathes() {
-        XCTAssertEqual(DotNext.MascotState.allCases.filter(mascotBreathes), [.thinking, .working, .listening])
+    func testEveryMascotStateHasItsOwnVoiceOverWord() {
+        let words: [String] = DotEngine.MascotState.allCases.map(mascotStateWords)
+        XCTAssertEqual(Set(words).count, words.count, "no two states sound the same")
+        XCTAssertTrue(words.allSatisfy { !$0.isEmpty })
+        XCTAssertEqual(mascotStateWords(.idle), "Idle")
+        XCTAssertEqual(mascotStateWords(.sleeping), "Asleep")
+        XCTAssertEqual(mascotStateWords(.askRisky), "Waiting for your approval")
     }
 
-    func testEveryStateHasItsPicture() {
-        for state in DotNext.MascotState.allCases {
-            XCTAssertNotNil(UIImage(named: state.imageName), state.imageName)
+    func testEveryEngineStateHasItsClipByRawValue() {
+        for state in DotEngine.MascotState.allCases {
+            XCTAssertEqual(mascotClip(for: state).rawValue, state.rawValue, state.rawValue)
         }
+        XCTAssertEqual(DotEngine.MascotState.allCases.count, MascotClip.allCases.count)
+    }
+
+    func testTheFeedSaysWhatTheEngineHears() {
+        XCTAssertEqual(mascotState(for: MascotFeed(connected: false).signal(reaction: nil)), .sleeping)
+        XCTAssertEqual(mascotState(for: MascotFeed(voiceActive: true).signal(reaction: nil)), .voiceLive)
+        XCTAssertEqual(mascotState(for: MascotFeed(pendingApproval: true).signal(reaction: nil)), .askRisky)
+        XCTAssertEqual(mascotState(for: MascotFeed(work: .thinking).signal(reaction: nil)), .thinking)
+        XCTAssertEqual(
+            mascotState(for: MascotFeed(work: .tool(HelperStep(tool: "web_search", target: "", line: "", at: 0))).signal(reaction: nil)),
+            .searching)
+        XCTAssertEqual(mascotState(for: MascotFeed().signal(reaction: nil)), .idle, "the owner typing is idle")
+        XCTAssertEqual(
+            mascotState(for: MascotFeed(scheduledWork: .typing, hasScheduledRun: true).signal(reaction: nil)),
+            .scheduleRun)
+    }
+
+    func testASessionSeedsOldHistoryAndShowsAReactionOnce() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 1_000)
+        let ended: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-1", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: [ended]), now: start)
+        XCTAssertEqual(session.state, .idle, "opening a chat does not replay the last run's reaction")
+
+        let working: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-2", status: "running", endReason: nil)
+        session.apply(MascotFeed(work: .thinking, runEnds: [ended, working]), now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .thinking)
+
+        let done: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-2", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: [ended, done]), now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .completed)
+        XCTAssertEqual(session.playId, "run-2/completed")
+
+        session.clipEnded("run-2/completed", now: start.addingTimeInterval(6))
+        XCTAssertEqual(session.state, .idle)
+        session.apply(MascotFeed(runEnds: [ended, done]), now: start.addingTimeInterval(8))
+        XCTAssertEqual(session.state, .idle, "the same end is not shown twice")
+    }
+
+    func testASessionSeedsOnTheFirstLoadedFeedNotTheFirstFeed() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 1_500)
+        // A chat still loading feeds an empty, not-loaded feed first (its history has not arrived).
+        session.apply(MascotFeed(loaded: false), now: start)
+        XCTAssertEqual(session.state, .idle)
+        // The history then arrives: ended runs and a memory save, all old. None of it replays.
+        let history: MascotFeed = MascotFeed(
+            runEnds: [
+                MascotFeed.RunEnd(runId: "run-1", status: "done", endReason: nil),
+                MascotFeed.RunEnd(runId: "run-2", status: "blocked", endReason: nil),
+            ],
+            memoryCalls: [MascotFeed.MemoryCall(eventId: 7, runId: "run-2", action: "save")])
+        session.apply(history, now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .idle, "history that arrives after an empty feed is seeded, not replayed")
+        XCTAssertEqual(session.playId, DotEngine.MascotState.idle.rawValue)
+        session.apply(history, now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .idle, "no reaction was queued behind the seeding")
+    }
+
+    func testEarlierRunsAndLateEventsOfAnEndedRunAreNotReplayed() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 1_800)
+        let latest: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-9", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: [latest]), now: start)
+        // "Load earlier" puts older ended runs in front of the ones the chat opened with.
+        let older: [MascotFeed.RunEnd] = [
+            MascotFeed.RunEnd(runId: "run-7", status: "done", endReason: nil),
+            MascotFeed.RunEnd(runId: "run-8", status: "failed", endReason: nil),
+        ]
+        session.apply(MascotFeed(runEnds: older + [latest]), now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .idle, "an earlier page of runs is history, not new ends")
+        // The ended latest run's events load after the chat: its memory save is history too.
+        let save: MascotFeed.MemoryCall = MascotFeed.MemoryCall(eventId: 40, runId: "run-9", action: "save")
+        session.apply(MascotFeed(runEnds: older + [latest], memoryCalls: [save]), now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .idle, "a late memory save of an ended run does not replay")
+        // A run started after them that ends is still shown.
+        let fresh: MascotFeed.RunEnd = MascotFeed.RunEnd(runId: "run-10", status: "done", endReason: nil)
+        session.apply(MascotFeed(runEnds: older + [latest, fresh]), now: start.addingTimeInterval(6))
+        XCTAssertEqual(session.state, .completed)
+    }
+
+    func testAMemorySaveReactsAndAReadDoesNot() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 2_000)
+        session.apply(MascotFeed(work: .thinking), now: start)
+        XCTAssertEqual(session.state, .thinking)
+        let read: MascotFeed.MemoryCall = MascotFeed.MemoryCall(eventId: 1, runId: "run-1", action: "read")
+        session.apply(MascotFeed(work: .thinking, memoryCalls: [read]), now: start.addingTimeInterval(2))
+        XCTAssertEqual(session.state, .thinking)
+        let save: MascotFeed.MemoryCall = MascotFeed.MemoryCall(eventId: 2, runId: "run-1", action: "save")
+        session.apply(MascotFeed(work: .thinking, memoryCalls: [read, save]), now: start.addingTimeInterval(4))
+        XCTAssertEqual(session.state, .memorySaving)
+        session.clipEnded(session.playId, now: start.addingTimeInterval(6))
+        XCTAssertEqual(session.state, .thinking, "the reaction hands back to the work under it")
+    }
+
+    func testTheDwellHoldsAStateBeforeTheNext() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 3_000)
+        session.apply(MascotFeed(work: .thinking), now: start)
+        XCTAssertEqual(session.state, .thinking)
+        session.apply(MascotFeed(), now: start.addingTimeInterval(0.5))
+        XCTAssertEqual(session.state, .thinking, "a state shows for the dwell before the next")
+        XCTAssertNotNil(session.holdUntil)
+        session.wake(now: start.addingTimeInterval(0.5 + MascotDwell.minimum))
+        XCTAssertEqual(session.state, .idle)
+        XCTAssertNil(session.holdUntil)
+    }
+
+    func testAPendingApprovalPreemptsTheDwell() {
+        let session: MascotSession = MascotSession()
+        let start: Date = Date(timeIntervalSince1970: 4_000)
+        session.apply(MascotFeed(work: .thinking), now: start)
+        session.apply(MascotFeed(pendingApproval: true, work: .waitingForYou), now: start.addingTimeInterval(0.2))
+        XCTAssertEqual(session.state, .askRisky)
     }
 }

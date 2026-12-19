@@ -114,7 +114,6 @@ async def test_a_paired_phone_sends_a_report_through_the_route(tmp_path: Path, m
     _, key = await phones.pair("Dot Next", 1000)
     runtime = MagicMock()
     runtime.config.server.reach = ()
-    runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
     runtime.workspace = workspace

@@ -1143,9 +1143,9 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     ref: ModelRef = parse_model_ref(run.model)
     provider: OpenCodeProvider = await _server_of(runtime, ref)
     # The agent works in the sandbox of the run's commands, a server of its own (item 677): outside yolo, and in every
-    # mode for a run nobody started (item 2016).
+    # mode for a run nobody started (item 2016); in free mode with its file rules left out (item 3479).
     server: OpenCodeServer = provider.server.confined(
-        runtime.sandbox.for_run(run.approvals, agent.gate.unattended).commands
+        runtime.sandbox.for_run(run.approvals, agent.gate.unattended, free=runtime.approvals.free).commands
     )
     info: ModelInfo = await provider.model_info(ref.model)
     variant: str | None = run.effort if run.effort is not None and run.effort in info.efforts else None

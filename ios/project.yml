@@ -27,6 +27,21 @@ packages:
   DotLook:
     path: DotLook
 
+# CI-only scheme (item 3485): builds DotNext, DotNextTests and DotNextUITests without compiling DotEngineTests or
+# DotLookTests, which gate.yml's `engine` job already tests with `swift test`.
+schemes:
+  DotNextCI:
+    build:
+      targets:
+        DotNext: all
+        DotNextTests: [test]
+        DotNextUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - DotNextTests
+        - DotNextUITests
+
 targets:
   DotNext:
     type: application
@@ -263,6 +278,8 @@ targets:
       - path: Next/Tests
     dependencies:
       - target: DotNext
+      - package: DotEngine
+      - package: DotLook
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.dotagent.phone.next.tests

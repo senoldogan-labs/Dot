@@ -191,9 +191,8 @@ chat take half a second to make). While a chat is read, its page shows three dot
 the middle of the room (items 502 and 643), and only once the read has taken 300 ms, so a chat that opens at once
 flashes nothing; a screen reader is told the chat is opening, and with reduced motion the dots stand still.
 
-**Dot's mascot** (item 3009, the owner's asks of 2026-12-08 and 2026-12-09) stands in the middle of the header of a chat
-with Dot, on the web and in Dot Next alike: the plush character the owner chose, in six pictures of theirs
-(`static/mascot/<state>.webp`, the iPhone's `Mascot-<state>` images), in a round frame with the bot's name under it and,
+**Dot's mascot** on the web (item 3009) stands in the middle of the header of a chat with Dot. The web
+uses six pictures (`static/mascot/<state>.webp`) in a round frame with the bot's name under it and,
 while a task works, a word of what it does under the name, in your language ("🔎 Searching", "✍️ Writing", "🎨 Drawing",
 "🙋 Waiting for you"; nothing once no task works). The word comes from what the live line knows: the kind of the
 newest call (a search, a page read, a file written, a picture generated, the browser, the desktop, a schedule, the
@@ -206,7 +205,9 @@ transforms alone, *done* hops once and *waiting* nudges once as they come, and t
 With the system's reduced motion (and on the web with Settings › Appearance › *Faces that move* off) the picture changes
 at once and never moves; a screen reader hears the bot's name and the word, never the picture. On a narrow
 phone the mascot stays in the middle of the bar while it fits there, and moves only as far as it must to stay clear of
-the bar's buttons (item 3025). While a task works and
+the bar's buttons (item 3025). The [iPhone app](phone.md) uses clips for the mascot instead (item 3067).
+
+While a task works and
 neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. In Dot Next
 the live work line replaces the dots and the visible “Thinking” caption while it says what the task does (item 3139);
 the fold button alone does not. Settings › General › Chat › **Show Dot in chats** on the web (kept in this browser as
@@ -326,16 +327,16 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `scaffold = "measured"` a model is weak when at least `profile_min_calls` tool calls of its newest 30 finished runs
   were measured and at least `weak_refusal_share` of them were refused before they ran (an unknown tool, or arguments
   that were not valid JSON or did not fit the tool). `scaffold = "fixed"`, the default, keeps every model standard.
-  Every model, after three acting steps in a row whose `browser_act`, `safari_act` or `desktop_act` calls carried one step each on
+  Every model, after three acting steps in a row whose `browser_act` or `desktop_act` calls carried one step each on
   the same page or application, is told once to batch the steps it can predict into one call (each call costs a model
   round trip; `dotx stats` counts the single-step share), and the timeline shows the note; `steer_single_actions =
-  false` in `[agent]` turns it off. Every tool result records its channel (a command, an API, the web, the browser and
-  the Safari tools, the desktop, or the run's own tools), and `dotx stats` shows the calls per channel and the share of the acting calls that
+  false` in `[agent]` turns it off. Every tool result records its channel (a command, an API, the web, the browser, the
+  desktop, or the run's own tools), and `dotx stats` shows the calls per channel and the share of the acting calls that
   went through a GUI: the prompt sends the agent to a command or an API first, the browser second, the desktop last.
   The side panel shows under Set up why a model is weak, and each reminder (item 365).
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
-  the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `safari`, `schedule`,
+  the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `schedule`,
   `terminal`, `drafts`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
@@ -382,7 +383,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   the answer, or to finish again with the same answer if it names them on purpose. The check makes no model call. It
   is off by default until evals show that it helps. The side panel's Set up lists each send-back as a correction.
 - **Done needs the record (item 2096).** A run that ends by `finish` (task and research runs, top-level or a helper's,
-  the owner's, a schedule's, an initiative's, a hook's, on Dot's own loop and on your Claude plan) ends done only when
+  the owner's, a schedule's, an initiative's, on Dot's own loop and on your Claude plan) ends done only when
   the record of its calls, never its own words, shows that each act it made held. Three kinds of act are proved only by
   a later look, each by the kind the policy gave the call and only when it succeeded:
   - a file a tool wrote or edited whose result does not say it read the file back (`write_file` and `edit_file` do,
@@ -1115,7 +1116,7 @@ message that reaches the run too late to be read get none.
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |
-| Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write`, and the pages of the owner's own Safari: `safari_open`, `safari_read`, `safari_act` (item 1959, [Browser and computer use](browser-and-computer-use.md#the-owners-own-safari)) |
+| Desktop         | `desktop_apps`, `desktop_open_app`, `desktop_snapshot`, `desktop_read`, `desktop_act`, `desktop_screenshot`, `desktop_clipboard_read`, `desktop_clipboard_write` |
 | Phone           | off (item 3331): `[phone]` is ignored, so a run is offered none of the WebDriverAgent tools (`phone_status`, `phone_snapshot`, `phone_screenshot`, `phone_act`) ([Dot and your iPhone](phone-control.md)) |
 | iPhone app      | while Dot Next is open on a paired phone as the run starts (items 2051 and 2127, tool group `phone_app`): `phone_calendar_events`, `phone_location`, `phone_contacts_search` (item 2621), done by Dot Next on the iPhone while it is open there ([Dot's asks to the phone](phone.md#dots-asks-to-the-phone-item-2051)) |
 | macOS           | `apple_script`; `code_fetch` (tool group `codes`, offered once `[policy] code_sources` names an application): the newest one-time code of Mail or Messages |

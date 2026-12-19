@@ -11,8 +11,6 @@ export function experimentalBadge() {
 }
 
 const EXPERIMENTAL_CONNECTORS = new Set([
-  "google-ads", "google-analytics", "google-search-console",
-  "canva", "higgsfield", "datadog", "plaid",
 ]);
 
 /** Whether this service is listed as unproven in docs/maturity.md. @param {string} service */
@@ -30,5 +28,5 @@ const EXPERIMENTAL_TOOLS = new Set([
 
 /** Whether the tool belongs to a feature still unproven in docs/maturity.md. @param {string} tool */
 export function isExperimentalTool(tool) {
-  return EXPERIMENTAL_TOOLS.has(tool) || /^(safari|theme)_/.test(tool);
+  return EXPERIMENTAL_TOOLS.has(tool) || /^theme_/.test(tool);
 }

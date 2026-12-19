@@ -38,7 +38,6 @@ from dotagent.evals.real_runs import Suite
 from dotagent.evals.results import EvalReport
 from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import SkillCopy
-from dotagent.hooks.model import HookFile
 from dotagent.llm.pricing import PriceBook
 from dotagent.mcp.connected import ConnectedServers
 from dotagent.mcp.signin import StoredSignIn
@@ -108,7 +107,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "GalleryMarker": GalleryMarker,
     "Given": Given,
     "GroupRecord": GroupRecord,
-    "HookFile": HookFile,
     "IdleState": IdleState,
     "ImessageState": ImessageState,
     "InitiativeState": InitiativeState,

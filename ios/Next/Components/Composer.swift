@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -412,18 +413,18 @@ extension ComposerView {
 
     private var plusMenu: some View {
         Menu {
-            Button(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle", action: choosePhotos)
+            Button(action: choosePhotos) { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") { picking = .camera }
+                Button { picking = .camera } label: { AppMenuLabel(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") }
             }
-            Button(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") { picking = .files }
+            Button { picking = .files } label: { AppMenuLabel(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") }
             if VNDocumentCameraViewController.isSupported {
-                Button(String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"), systemImage: "doc.viewfinder") { picking = .scan }
+                Button { picking = .scan } label: { AppMenuLabel(String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"), systemImage: "doc.viewfinder") }
             }
             if UIPasteboard.general.hasImages {
-                Button(String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"), systemImage: "doc.on.clipboard") {
+                Button {
                     if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
-                }
+                } label: { AppMenuLabel(String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"), systemImage: "doc.on.clipboard") }
             }
         } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.secondary).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
@@ -478,7 +479,7 @@ extension ComposerView {
         case .asset(let name):
             Image(name).resizable().renderingMode(.template).scaledToFit().frame(width: 20, height: 20).foregroundStyle(Tone.text)
         case .symbol(let name):
-            Image(systemName: name).frame(width: 20, height: 20).foregroundStyle(Tone.text).accessibilityHidden(true)
+            AppGlyph(name: name, size: 20).frame(width: 20, height: 20).foregroundStyle(Tone.text).accessibilityHidden(true)
         }
     }
 
@@ -574,7 +575,7 @@ extension ComposerView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         ForEach(sections) { section in
-                            Text(pickerHeader(section.kind)).textRole(.label).fontWeight(.semibold).textCase(.uppercase).tracking(1.2)
+                            Text(pickerHeader(section.kind)).dotRole(.sectionHeader)
                                 .foregroundStyle(Tone.tertiary).padding(.horizontal, Space.m).padding(.top, Space.xs)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(section.items) { item in

@@ -40,19 +40,6 @@ EXPERIMENTAL: dict[str, Place] = {
     ),
     "The iPhone's contacts (`phone_contacts_search`, item 2621)": Place("docs/phone.md", _PHONE_SCREEN),
     "DotNext APNs and lock-screen Live Activity": Place("docs/phone.md", _PHONE_SCREEN),
-    "Canva connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Datadog connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Higgsfield connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Plaid Dashboard connector (item 2461)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
-    ),
-    "Google Ads connector (item 2147)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Google Analytics 4 connector (item 2147)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
-    ),
-    "Google Search Console connector (item 2147)": Place(
-        "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
-    ),
     "Charts and product cards (`show_cards`, items 1967 and 2123)": Place(
         "docs/phone.md", "src/dotagent/server/static/js/chatcardchart.js"
     ),
@@ -75,12 +62,6 @@ EXPERIMENTAL: dict[str, Place] = {
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
     "Proof checks (`--proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
-    "Safari read and act (item 1959)": Place(
-        "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
-    ),
-    "Webhook routines (`POST /api/hooks/<id>`, item 1970)": Place(
-        "docs/hooks.md", "src/dotagent/server/static/js/views/hooks.js"
-    ),
     "One-time codes from Mail and Messages (`code_fetch`)": Place("docs/safety.md", _TOOLS_SCREEN),
     "Recon (`recon`)": Place("docs/recon.md", _TOOLS_SCREEN),
     "Security scan (`security_scan`)": Place("docs/security.md", _TOOLS_SCREEN),

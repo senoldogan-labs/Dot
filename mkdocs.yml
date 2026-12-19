@@ -50,7 +50,6 @@ nav:
   - Extending:
       - Apps, MCP servers, skills and plugins: extending.md
       - Configuration: configuration.md
-      - Hooks: hooks.md
       - Code mode: code-mode.md
       - Recon: recon.md
       - Security tools: security.md

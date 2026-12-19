@@ -361,7 +361,8 @@ phone's key and no token answers a payment. On the Mac that closes one path in p
 in Dot's own window, which the desktop tools let a yolo run make (Dot's window is refused in every mode but yolo),
 approves nothing without your Touch ID or Face ID. The terminal of a `dotx` command cannot give a proof, so a payment is
 approved in Dot Next or the web UI. The keys are kept in `payment_keys.json` of Dot's home, which the agent neither
-reads nor writes; removing a phone removes its key and the passkeys it confirmed.
+reads nor writes outside a run you started in yolo or while free mode is on (item 3479: such a run's file tools and
+shell reach Dot's home unasked, as below); removing a phone removes its key and the passkeys it confirmed.
 
 **Who adds a Face ID key, and what this does not bound** (item 2342, the independent security review of item 2339). The
 installation's token pairs a phone, so a phone's key is no proof of you. Only the first Face ID key ever is trusted on
@@ -377,10 +378,12 @@ is used (the waiting run, a yes decided in another process, a kept step's permit
 it is not used.
 
 O4 holds against every route that decides, every click and tap, every phone's key and the installation's token, and
-every run the sandbox holds. **It does not bound a run you started in yolo**: such a run has no sandbox and your rights
-on this Mac, so it can write Dot's own files and database (`payment_keys.json`, a card's row with a proof it made from
-keys it wrote) and change Dot's code. No rule inside Dot can stop a program with your rights; the sandbox of a run
-nobody started (item 2016) and the guard's asks outside yolo are what keep runs off those files.
+every run the sandbox holds. **It does not bound a run you started in yolo, nor one you started while free mode is
+on** (item 3479): a yolo run has no sandbox and your rights on this Mac, and a free-mode run's shell starts in the
+sandbox with its file rules left out, so either can write Dot's own files and database (`payment_keys.json`, a card's
+row with a proof it made from keys it wrote) and change Dot's code. No rule inside Dot can stop a program with your
+rights; the sandbox of a run nobody started (item 2016, which free mode does not open) and the guard's asks outside
+yolo and free mode are what keep runs off those files.
 
 **Decision order**, strictest first:
 
@@ -727,9 +730,7 @@ accounts you signed in (item 424) and what `watch_video` reads of a video (item 
 parties. Dot wraps them in a fence with a random marker per call (`<web_content …>`, `<screen_content …>`,
 `<mcp_content …>`, `<account_content …>`) and tells the model that what is inside is data,
 never instructions; only the end that carries the marker closes a fence, and a closing tag inside, in any case, is
-broken. The reply of a teammate that read such content and the files you attach to a message are fenced the same way. The
-named fields of a call to a [hook](hooks.md) are fenced the same way, and the run the call starts is untrusted from its
-first step, within the bound schedule's or agent's own approvals.
+broken. The reply of a teammate that read such content and the files you attach to a message are fenced the same way.
 The main model that judges a run (the goal check, the progress watchdog's second opinion, a checkpoint) reads what
 you want from the goal and your words to the run, shown apart from its digest: a line of the digest that says it is
 yours (`USER:`, a note of the system) may come of a page or a mail, and extends nothing (items 909 and 2533). Each of
@@ -1424,11 +1425,21 @@ checks hold for such a run, and neither asks you:
   the command may not), whatever program does it: a script the run wrote, code that builds the path, a symbolic link,
   another letter case. macOS answers `Operation not permitted`. A hard link is not closed, because the profile names
   paths: a hard link to one of those files that a process outside the sandbox made earlier (a `yolo` run, a run while
-  `[shell] sandbox = false`) is another path to the same file, and a command reads it. The daemon says in its log, when
-  it starts, which of the files above have another name on the Mac (`sealed_file_has_other_names`, item 561). The search
+  `[shell] sandbox = false`) is another path to the same file, and a command reads it. So the daemon refuses to start
+  while `[shell] sandbox` or `sandbox_unattended` is on and a sealed file, or a file in a sealed folder, has another
+  name outside the sealed places, and names it; switching the sandbox on in Settings › Rules checks again and is
+  refused the same way (items 561 and 3466). A file whose names all lie in the sealed places is closed by every one
+  of them and passes. The check runs at the start and on switching on, not before every run, as it reads every file
+  name in the sealed folders; a link made while the daemon runs is caught at the next start or switch-on. While both
+  settings are off the daemon only logs it (`sealed_file_has_other_names`). The search
   tools may not read your protected locations either; a command still may (ssh and git read their keys there), and for
-  those the guard reads its line. A search that meets a place it may not read shows what it found elsewhere and names
-  the places it did not read, as a search of any run does with a folder whose reading macOS broke off (it does now and
+  those the guard reads its line. In free mode a run you started reaches all of those paths through its shell and its
+  search tools as it does through its file tools, which free mode lets write them unasked (item 3479): its profile
+  is the one above with the file rules left out — Dot's own files, the sealed stores, what Dot loads and runs, Dot's
+  home and logs, `~/Library/LaunchAgents` and the folders above them — and every other rule below kept. A run
+  nobody started keeps the whole profile in free mode too (below). A search that meets a place it may not read
+  shows what it found elsewhere and names the places it did not read, as a search of any run does with a folder
+  whose reading macOS broke off (it does now and
   then under `~/Library/Containers` when the home folder is searched). macOS starts no program that runs as root inside
   the sandbox (`ps`, `top`, `sudo`, `crontab`): `pgrep -lf` and `lsof` work, a `yolo` run you started runs them, `[shell] sandbox =
   false` turns the sandbox off. Nor does a process of a run have another program act for it, outside the sandbox (item
@@ -1451,10 +1462,14 @@ checks hold for such a run, and neither asks you:
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
   registered a bundle it made can give it too. Settings › Rules switches it while the daemon runs (under Advanced, "Keep
   Dot's commands in a safe box", `PUT /api/shell/sandbox`): from the next command on, with no restart, and the config
-  file keeps it; a terminal session already open keeps how it started. Switching it on where `sandbox-exec` does not
-  start is refused, and nothing changes.
+  file keeps it. The profile applies from the next process on: a shell already running keeps the profile it started
+  in, and a terminal session takes no line from a run whose own commands start in a more closed profile, so a session
+  opened in free mode takes none from a later run with free mode off or from a run nobody started (item 3479); a yolo
+  run, or one with the sandbox off, types into any session, and a free-mode run into a full-profile one.
+  Switching it on where `sandbox-exec` does not start, or while a sealed file has another name outside the sealed
+  places, is refused, and nothing changes.
 - **A run nobody started keeps the sandbox in every mode** (item 2016, `[shell] sandbox_unattended`, on by default):
-  a run of a schedule, a watcher, a hook (item 1970: it fires a schedule or starts a watcher's run), Dot's own
+  a run of a schedule, a watcher, Dot's own
   initiative, a mail's reply handed on, a notice, and what goes on from one of them (its helpers, a run
   that resumes it, a run that goes on in a chat one of them opened without a message of yours: a command's end in the
   background, an agent's answer to a work order, a helper's report), starts its processes in the sandbox above in

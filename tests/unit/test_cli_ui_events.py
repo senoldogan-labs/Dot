@@ -13,7 +13,7 @@ from dotagent.core.types import JsonObject
 from dotagent.store.models import ApprovalRecord, EventRecord
 
 _NOW: float = 1_700_000_000.0
-_SERVER: ServerConfig = ServerConfig(host="127.0.0.1", port=8765, reach=[], hook_hosts=[], keep_awake=False)
+_SERVER: ServerConfig = ServerConfig(host="127.0.0.1", port=8765, reach=[], keep_awake=False)
 
 
 def _ev(name: str, run: str = "run_1", **data: JsonValue) -> tuple[str, str, JsonObject]:

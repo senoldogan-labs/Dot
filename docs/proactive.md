@@ -125,20 +125,17 @@ first line, at most 140 characters, goes to your phone and iMessage under *Your 
 ## Standing orders
 
 **Standing orders** (item 2846) is the top of Scheduled tasks: one read-only list of everything you told Dot to do later
-or when something happens. Each row is a schedule, a loop, the morning brief, the evening check-in, a watcher or a hook,
+or when something happens. Each row is a schedule, a loop, the morning brief, the evening check-in or a watcher,
 with:
 
 - what sets it off: a **time**; for a schedule with a guard, what the guard looks at (**mail**, **GitHub**, **a page
-  changes**, or your own **check**); a watcher's kind (**mail**, **calendar**, **GitHub**, **check**); or a **webhook**
-  call for a hook;
+  changes**, or your own **check**); or a watcher's kind (**mail**, **calendar**, **GitHub**, **check**);
 - what it does: it **tells you**, or it **starts a task** (and the bot that task runs as, when it is not Dot);
 - when it last fired and fires next, and whether it is **paused** or **failing**, with why when its record says.
 
-`GET /api/standing-orders` answers it, behind the same token as the rest. A hook is its name, its state and its calls only:
-never its secret, which the answers of Settings › Hooks carry once, when it is made or rotated. A phone's key gets no hooks
-in it, as hooks answer the installation's token alone. The switch on a row is the one its kind already has (a schedule's
-enable and disable, a watcher's change, a hook's switch); **Edit** goes where that kind is edited: a schedule's page, the
-brief's or check-in's card, the Watchers panel, Settings › Hooks. Nothing is made or deleted from the list.
+`GET /api/standing-orders` answers it, behind the same token as the rest. The switch on a row is the one its kind
+already has (a schedule's enable and disable, a watcher's change); **Edit** goes where that kind is edited: a
+schedule's page, the brief's or check-in's card, or the Watchers panel. Nothing is made or deleted from the list.
 
 ## Unscheduled
 
@@ -199,8 +196,7 @@ watcher has:
   voice and keep it as a draft").
 
 **It looks; a watcher is not called.** The daemon looks for each watcher at its own interval, in a loop of its own
-beside the scheduler (`[watchers] tick_s` is how often it sees which are due). A watcher is not called: a service that
-can call an address starts work through a [hook](hooks.md) instead, signed with the hook's secret. A watcher keeps
+beside the scheduler (`[watchers] tick_s` is how often it sees which are due). A watcher keeps
 its place in the store, so a restart neither repeats nor misses: mail asks from five minutes before the last look began
 (what came while the daemon was off, up to a day, is looked at by the first look after) and leaves out what it handled
 by its id, GitHub's request is conditional on `Last-Modified` and waits at least as long as `X-Poll-Interval` says, and

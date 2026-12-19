@@ -160,8 +160,6 @@
   "ul, ol, blockquote, .code-block, p": "a class name or a selector, for the program",
   "use ${approval.tool}: ${clip(action, 300)}": "the words a card hands the rules page to draft a rule from; the model reads them",
   "⌘Enter": "the name of a key or a browser's error, compared by the program",
-  "title, pull_request.title": "An example of dotted field paths in the Hooks form's placeholder: names of JSON fields, not words",
-  "{name}": "The literal `{name}` the Hooks form's help names as a place of the template, passed into the sentence as a value",
   "the upload could not be sent": "the cause kept in an ApiError's context for the log, not a line of the screen",
   "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda match case nonlocal not or pass raise return self try while with yield": "the keywords of a language the change view colours, never shown as words",
   "abstract any as boolean declare enum implements interface keyof never number private protected public readonly string type unknown": "the keywords of a language the change view colours, never shown as words",

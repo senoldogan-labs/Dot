@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // Activity's plugin proposals (PLAN §26: Dot's proposals reach the owner through Activity; the Installed plugins page of
@@ -82,7 +83,7 @@ private struct PluginProposalSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
                 if let problem { FailureBanner(failure: problem, macPlace: proposalsOnTheMac, retry: nil) }
-                Text(pluginTitle(shown)).textRole(.headline).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
+                Text(pluginTitle(shown)).dotRole(.sheetTitle).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
                 Text(String(localized: "By \(shown.publisher) · \(tierWords(shown.tier))", comment: "Plugin proposal: its publisher and how far it is trusted"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary)
                 if risky {
