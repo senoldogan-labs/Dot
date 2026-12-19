@@ -349,7 +349,8 @@ On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, *
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat.
 The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
-A bot’s profile shows its face, role and status, its connected apps and skills, and up to five recent chats.
+A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens
+to the names, item 3268), and up to five recent chats.
 Tap a chat to open it. Technical settings are under **Advanced** on the bot’s page in Agents.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
