@@ -17,6 +17,8 @@ struct MaintenancePicture: Sendable {
     let status: StatusView
     let health: HealthView?
     let programs: ProgramsView?
+    /// Where the programs Dot updates stand (item 3406); `nil` from a daemon before it.
+    let updates: UpdatesView?
     /// This phone's performance record as the Mac keeps it (item 1926); `nil` from a daemon before it.
     let performance: PhoneMetricsSummary?
 }
@@ -146,7 +148,7 @@ struct MaintenancePage: View {
                     header: String(localized: "Updates", comment: "Maintenance section: updates and restarts"),
                     footer: maintenanceUpdateInstallWords(locale)
                 ) {
-                    ForEach(maintenanceVisibleRows(maintenanceUpdateRows(dotVersion: picture.health?.version ?? picture.status.version, appVersion: appVersionWords(), freshness: maintenanceFreshness(picture.programs?.updates), now: Date(), locale: locale), developerMode: model.developerMode)) { row in
+                    ForEach(maintenanceVisibleRows(maintenanceUpdateRows(dotVersion: picture.health?.version ?? picture.status.version, appVersion: appVersionWords(), freshness: maintenanceFreshness(picture.updates, restartWaiting: picture.status.restartPending != nil), now: Date(), locale: locale), developerMode: model.developerMode)) { row in
                         ListRow(systemImage: row.symbol, title: row.title, description: row.description, accessory: .detail(row.detail))
                             .accessibilityIdentifier("updates.\(row.id)")
                     }
@@ -196,8 +198,9 @@ struct MaintenancePage: View {
         case .loaded(let status):
             async let health: HealthView? = model.read { api throws(DaemonRequestError) in try await api.health() }.value
             async let programs: ProgramsView? = model.read { api throws(DaemonRequestError) in try await api.programs() }.value
+            async let updates: UpdatesView? = model.read { api throws(DaemonRequestError) in try await api.updates() }.value
             async let performance: PhoneMetricsSummary? = model.read { api throws(DaemonRequestError) in try await api.metricsSummary() }.value
-            state = .loaded(MaintenancePicture(status: status, health: await health, programs: await programs, performance: await performance))
+            state = .loaded(MaintenancePicture(status: status, health: await health, programs: await programs, updates: await updates, performance: await performance))
         case .failed(let failure): state = .failed(failure)
         case .loading: state = .loading
         }
@@ -208,8 +211,8 @@ struct MaintenancePage: View {
         return MaintenancePicture(
             status: StatusView(
                 version: status.version, uptimeS: status.uptimeS, activeRuns: status.activeRuns, pendingApprovals: status.pendingApprovals,
-                schedulerRunning: status.schedulerRunning, failsafeEngaged: status.failsafeEngaged, approvals: status.approvals, goalMode: status.goalMode, models: status.models, resume: resume),
-            health: picture.health, programs: picture.programs, performance: picture.performance)
+                schedulerRunning: status.schedulerRunning, failsafeEngaged: status.failsafeEngaged, approvals: status.approvals, goalMode: status.goalMode, models: status.models, resume: resume, restartPending: status.restartPending),
+            health: picture.health, programs: picture.programs, updates: picture.updates, performance: picture.performance)
     }
 
     private func resumeBinding(_ picture: MaintenancePicture) -> Binding<Bool> {
