@@ -24,8 +24,8 @@ build reads a scene; a Release build opens normally.
 
 ## 2. Open a scene
 
-Use one simulator. In T3 Code, drive it with the device tools (`device_open`, then its `agent-device` command), not
-`simctl`, so the owner can watch:
+Use one simulator. When the host offers device tools, drive it with them (`device_open`, then its
+`agent-device` command), not `simctl`, so the owner can watch:
 
 ```sh
 agent-device install dev.dotagent.phone.next "$DD/Build/Products/Debug-iphonesimulator/DotNext.app"
