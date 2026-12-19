@@ -169,9 +169,9 @@ struct InitiativePage: View {
     }
 }
 
-/// The watchers (item 571, the web's `watcherspanel.js`), read: what Dot keeps an eye on for the owner (new mail, an
-/// event about to start, GitHub notifications), how each one's looks go, and its switch. Making and changing one is
-/// done on the Mac.
+/// The watchers (item 571, the web's `watcherspanel.js`): what Dot keeps an eye on for the owner (new mail, an event
+/// about to start, GitHub notifications), how each one's looks go, and its switch. One is added, changed (item 3443,
+/// `WatcherFormSheet`) here; its name opens the form, as a schedule's does. Deleting one is slice 3 of item 3443.
 struct WatchersPage: View {
     let actions: ActivityActions
     @Environment(AppModel.self) private var model: AppModel
@@ -179,6 +179,8 @@ struct WatchersPage: View {
     @State private var state: Loadable<[WatcherView]> = .loading
     @State private var problem: SettingsFailure?
     @State private var busy: Set<String> = []
+    @State private var creating: Bool = false
+    @State private var editing: WatcherView?
 
     var body: some View {
         SettingsScroll(title: String(localized: "Watchers", comment: "Activity: what Dot keeps an eye on for the owner")) {
@@ -187,19 +189,45 @@ struct WatchersPage: View {
                 if watchers.isEmpty {
                     EmptyState(
                         title: String(localized: "No watchers", comment: "Watchers: none"), systemImage: "eye",
-                        detail: String(
-                            localized: "On your Mac, Settings › Scheduled tasks › Watchers makes one: Dot then tells you when a mail, an event or a GitHub notification you care about comes.",
-                            comment: "Watchers: where one is made"),
-                        actionTitle: nil, action: {}).fillsScrollPage()
+                        detail: String(localized: "Dot tells you when a mail, an event or a GitHub notification you care about comes.", comment: "Watchers: what one does"),
+                        actionTitle: String(localized: "New watcher", comment: "Title of the new watcher sheet"), action: { creating = true }).fillsScrollPage()
                 } else {
                     GroupedSection(
                         header: nil,
-                        footer: String(
-                            localized: "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.",
-                            comment: "Watchers: where notifications appear, where to switch watchers, and where to edit their rules")
-                    ) {
+                        footer: String(localized: "Dot tells you when a mail, an event or a GitHub notification you care about comes.", comment: "Watchers: what one does")) {
                         ForEach(watchers) { watcher in row(watcher) }
                     }
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(String(localized: "New watcher", comment: "Title of the new watcher sheet"), systemImage: "plus") { creating = true }
+                    .accessibilityIdentifier("watchers.new")
+            }
+        }
+        .sheet(isPresented: $creating) {
+            WatcherFormSheet(watcher: nil) { request in
+                switch await model.write({ api throws(DaemonRequestError) in try await api.createWatcher(request) }) {
+                case .success(let made):
+                    // A list never read (still loading, or failed) is read again rather than shown as the new one alone.
+                    if let all = state.value { state = .loaded(all + [made]) } else { await load() }
+                    problem = nil
+                    actions.say(made.enabled ? String(localized: "\(made.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(made.name) is off.", comment: "Watchers: one was switched off"), "eye")
+                    return nil
+                case .failure(let box): return box.failure
+                }
+            }
+        }
+        .sheet(item: $editing) { watcher in
+            WatcherFormSheet(watcher: watcher) { request in
+                switch await model.write({ api throws(DaemonRequestError) in try await api.changeWatcher(watcher.id, request) }) {
+                case .success(let saved):
+                    replace(saved)
+                    problem = nil
+                    actions.say(saved.enabled ? String(localized: "\(saved.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(saved.name) is off.", comment: "Watchers: one was switched off"), "eye")
+                    return nil
+                case .failure(let box): return box.failure
                 }
             }
         }
@@ -209,11 +237,31 @@ struct WatchersPage: View {
 
     private func row(_ watcher: WatcherView) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            ToggleRow(
-                systemImage: watcherKindWords(watcher.kind).symbol, title: watcher.name, description: watcherLine(watcher, now: .now, locale: locale),
-                isOn: Binding(get: { watcher.enabled }, set: { on in Task { await setEnabled(watcher, on) } })
-            )
-            .disabled(busy.contains(watcher.id))
+            HStack(spacing: Space.s) {
+                Button { editing = watcher } label: {
+                    HStack(spacing: Space.s) {
+                        Symbol(name: watcherKindWords(watcher.kind).symbol, context: .row).foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot)
+                        VStack(alignment: .leading, spacing: Space.xxs) {
+                            Text(watcher.name).textRole(.body).foregroundStyle(watcher.enabled ? Tone.text : Tone.secondary).multilineTextAlignment(.leading)
+                            Text(watcherLine(watcher, now: .now, locale: locale)).textRole(.footnote)
+                                .foregroundStyle(Tone.secondary).multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(String(localized: "Opens the edit", comment: "VoiceOver: a schedule's name opens its edit sheet"))
+                .accessibilityIdentifier("watchers.row")
+                // The ink switch draws its label, so the label is empty and VoiceOver hears the name.
+                Toggle(isOn: Binding(get: { watcher.enabled }, set: { on in Task { await setEnabled(watcher, on) } })) { EmptyView() }
+                    .toggleStyle(InkSwitchStyle())
+                    .fixedSize()
+                    .accessibilityLabel(String(localized: "\(watcher.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
+                    .disabled(busy.contains(watcher.id))
+            }
+            .padding(.leading, Space.groupedGutter).padding(.trailing, Space.xs).padding(.top, Space.s)
+            .frame(minHeight: Metric.rowWithDescription)
             if !watcher.words.isEmpty {
                 Text(watcher.words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(3)
                     .padding(.leading, Space.groupedGutter + Metric.iconSlot + Space.s).padding(.trailing, Space.groupedGutter)
@@ -238,15 +286,19 @@ struct WatchersPage: View {
         problem = fresh.failure.flatMap { state.value == nil ? nil : $0 }
     }
 
+    private func replace(_ saved: WatcherView) {
+        if var all = state.value, let index = all.firstIndex(where: { $0.id == saved.id }) {
+            all[index] = saved
+            state = .loaded(all)
+        }
+    }
+
     private func setEnabled(_ watcher: WatcherView, _ on: Bool) async {
         busy.insert(watcher.id)
         defer { busy.remove(watcher.id) }
         switch await model.write({ api throws(DaemonRequestError) in try await api.changeWatcher(watcher.id, watcher.request(enabled: on)) }) {
         case .success(let saved):
-            if var all = state.value, let index = all.firstIndex(where: { $0.id == saved.id }) {
-                all[index] = saved
-                state = .loaded(all)
-            }
+            replace(saved)
             problem = nil
             actions.say(
                 on

@@ -2418,6 +2418,17 @@
         }
       }
     },
+    "Account": {
+      "comment": "Watcher form: the account it looks in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap"
+          }
+        }
+      }
+    },
     "Accounts": {
       "comment": "Composer picker header: the accounts signed in",
       "localizations": {
@@ -7518,13 +7529,13 @@
         }
       }
     },
-    "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": {
-      "comment": "Watchers: where notifications appear, where to switch watchers, and where to edit their rules",
+    "Dot tells you when a mail, an event or a GitHub notification you care about comes.": {
+      "comment": "Watchers: what one does",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac’inde Ayarlar › Zamanlanmış görevler › İzleyiciler’i aç."
+            "value": "Önem verdiğin bir posta, etkinlik ya da GitHub bildirimi geldiğinde Dot sana haber verir."
           }
         }
       }
@@ -9525,6 +9536,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub"
+          }
+        }
+      }
+    },
+    "GitHub is not connected on your Mac.": {
+      "comment": "Watcher form: a GitHub watcher needs the connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub Mac'inde bağlı değil."
           }
         }
       }
@@ -13126,6 +13148,17 @@
         }
       }
     },
+    "New watcher": {
+      "comment": "Title of the new watcher sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni izleyici"
+          }
+        }
+      }
+    },
     "New · %@": {
       "comment": "Inspector: a file the task made; the argument is its folder",
       "localizations": {
@@ -13250,6 +13283,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hayır"
+          }
+        }
+      }
+    },
+    "No account is signed in on your Mac.": {
+      "comment": "Watcher form: a mail or calendar watcher needs an account",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde oturum açılmış bir hesap yok."
           }
         }
       }
@@ -13843,13 +13887,13 @@
         }
       }
     },
-    "None yet: make one on your Mac": {
-      "comment": "Activity: no watcher; they are made on the Mac",
+    "None yet: add one in Watchers": {
+      "comment": "Activity: no watcher; one is added on the Watchers page",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Henüz yok: Mac'inde bir tane oluştur"
+            "value": "Henüz yok: İzleyiciler'den bir tane ekle"
           }
         }
       }
@@ -14835,17 +14879,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde"
-          }
-        }
-      }
-    },
-    "On your Mac, Settings › Scheduled tasks › Watchers makes one: Dot then tells you when a mail, an event or a GitHub notification you care about comes.": {
-      "comment": "Watchers: where one is made",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde Ayarlar › Zamanlanmış görevler › İzleyiciler bir tane oluşturur: sonra Dot, önemsediğin bir e-posta, etkinlik ya da GitHub bildirimi geldiğinde sana haber verir."
           }
         }
       }
@@ -22094,6 +22127,17 @@
         }
       }
     },
+    "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": {
+      "comment": "Activity: where the brief's and the check-in's times are set, and where a watcher is set up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
+          }
+        }
+      }
+    },
     "The camera closed because something else took it. Tap Show Dot to try again.": {
       "comment": "Call screen: the camera was interrupted (another app, a call) while Show Dot was open",
       "localizations": {
@@ -24333,17 +24377,6 @@
         }
       }
     },
-    "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": {
-      "comment": "Activity: the brief and check-in switches are here; their timing is edited on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç."
-          }
-        }
-      }
-    },
     "Use this draft": {
       "comment": "Post card menu: puts the draft's words in the composer",
       "localizations": {
@@ -25249,6 +25282,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevlerin kim olduğun hakkında kaydettikleri, en yenisi önce. Dot'un okuduğu bir sayfadan kaydedilen not, doğru olduğunu söyleyene kadar görevlere verilmez."
+          }
+        }
+      }
+    },
+    "What you want to hear of": {
+      "comment": "Watcher form: the owner's words for what it tells of",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelerden haber almak istersin"
           }
         }
       }

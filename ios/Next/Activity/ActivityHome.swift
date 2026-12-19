@@ -255,7 +255,7 @@ struct ActivityHome: View {
     private var comesToYouSection: some View {
         GroupedSection(
             header: String(localized: "Dot comes to you", comment: "Activity: the brief, the check-in, its own initiative and the watchers"),
-            footer: String(localized: "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.", comment: "Activity: the brief and check-in switches are here; their timing is edited on the Mac")
+            footer: String(localized: "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.", comment: "Activity: where the brief's and the check-in's times are set, and where a watcher is set up")
         ) {
             if let brief = picture.brief.value {
                 SwitchItem(
@@ -310,7 +310,7 @@ struct ActivityHome: View {
     }
 
     private func watchersLine(_ watchers: [WatcherView]) -> String {
-        if watchers.isEmpty { return String(localized: "None yet: make one on your Mac", comment: "Activity: no watcher; they are made on the Mac") }
+        if watchers.isEmpty { return String(localized: "None yet: add one in Watchers", comment: "Activity: no watcher; one is added on the Watchers page") }
         let on: Int = watchers.filter(\.enabled).count
         return String(localized: "\(on) of \(watchers.count) on", comment: "Activity: how many watchers are switched on, of all")
     }
