@@ -92,7 +92,7 @@ your Mac. Adding any other connected app, an official sign-in or a key is done o
 Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
 moves to the updater row. It always shows the daily **Program updater** schedule and last
 check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
-a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
+a note that updates are installed on the Mac only (items 3394, 3495: the updater and pin rows read `GET /api/updates`, the restart note `GET /api/status`), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before

@@ -78,6 +78,9 @@ public struct StatusView: Codable, Sendable, Hashable {
     public let goalMode: Bool
     public let models: ModelsConfig
     public let resume: ResumeConfig
+    /// The restart of the daemon that waits for Dot to be idle (item 1310); `nil` when none does, or from a daemon
+    /// before it. Maintenance's restart-waiting note reads it here (item 3495).
+    public let restartPending: RestartPending?
     private let scheduleHistoryRuns: Int?
     private let scheduleSameChat: Bool?
     private let scheduleStopAfterFailures: Int?
@@ -90,7 +93,7 @@ public struct StatusView: Codable, Sendable, Hashable {
 
     public init(
         version: String, uptimeS: Double, activeRuns: [String], pendingApprovals: Int, schedulerRunning: Bool, failsafeEngaged: Bool,
-        approvals: String, goalMode: Bool, models: ModelsConfig, resume: ResumeConfig,
+        approvals: String, goalMode: Bool, models: ModelsConfig, resume: ResumeConfig, restartPending: RestartPending? = nil,
         scheduleHistoryRuns: Int? = nil, scheduleSameChat: Bool? = nil, scheduleStopAfterFailures: Int? = nil, scheduleNotify: String? = nil
     ) {
         self.version = version
@@ -103,6 +106,7 @@ public struct StatusView: Codable, Sendable, Hashable {
         self.goalMode = goalMode
         self.models = models
         self.resume = resume
+        self.restartPending = restartPending
         self.scheduleHistoryRuns = scheduleHistoryRuns
         self.scheduleSameChat = scheduleSameChat
         self.scheduleStopAfterFailures = scheduleStopAfterFailures
@@ -121,6 +125,26 @@ public struct StatusView: Codable, Sendable, Hashable {
         case scheduleSameChat = "schedule_same_chat"
         case scheduleStopAfterFailures = "schedule_stop_after_failures"
         case scheduleNotify = "schedule_notify"
+        case restartPending = "restart_pending"
+    }
+}
+
+/// A restart of the daemon that waits for Dot to be idle (item 1310): since when, the run that asked for it (empty
+/// when a person did), the run it waits for now (empty when it waits for background work), and whether the two
+/// hours it waits for runs at work are over.
+public struct RestartPending: Codable, Sendable, Hashable {
+    public let since: Double
+    public let askedBy: String
+    public let waitingFor: String
+    public let gaveUp: Bool
+
+    public init(since: Double, askedBy: String, waitingFor: String, gaveUp: Bool) {
+        (self.since, self.askedBy, self.waitingFor, self.gaveUp) = (since, askedBy, waitingFor, gaveUp)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case since
+        case askedBy = "asked_by", waitingFor = "waiting_for", gaveUp = "gave_up"
     }
 }
 
