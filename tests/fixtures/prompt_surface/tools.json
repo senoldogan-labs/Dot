@@ -3286,7 +3286,7 @@
     }
   },
   {
-    "description": "Put on your own list work you can do later for the owner, alone, while the Mac is idle: what they asked for later, a follow-up, a chore you noticed. Not this run's work, nor what needs their decision.",
+    "description": "Put work for the owner on your list, to do alone while the Mac is idle: a follow-up, a chore. Not this run's work or their decision. While Dot's own initiative is off, offer a scheduled task instead.",
     "name": "todo_add",
     "parameters": {
       "additionalProperties": false,

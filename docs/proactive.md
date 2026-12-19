@@ -275,7 +275,9 @@ follow-up its work calls for, something you asked to be done later, a chore it n
 one it put on it itself by mistake, or lets go of the one it works on that you said not to do (item 878), with why (item 821: the look of 2026-10-29 listed an empty "placeholder" it could
 not take off, and the run that was then given it changed Dot's database to close it). A run's `todo_add` refuses a title
 of one word (words counted by their spaces, so a task in a script written without them is refused too), or the same as
-its reason: it says no work; your own box takes what you write. A run given a thing ends as it is done; Dot marks it
+its reason: it says no work; your own box takes what you write. While the switch is off a run's `todo_add` adds
+nothing and says so in one sentence — nothing would run the thing — so the run can offer you a scheduled task instead
+(item 3523); what is already on the list stays, and your own box still takes what you write. A run given a thing ends as it is done; Dot marks it
 done, or to try again when the run failed, and the run is told never to change the list or Dot's database itself. You
 put one on it with the box at the card's foot; **Remove** takes a thing to do off it, **Again** puts back one that was
 let go. The card's title folds the rest of it away, its switch and its count (**On · 2 to do**) still in sight, and
