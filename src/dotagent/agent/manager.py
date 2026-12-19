@@ -4060,12 +4060,15 @@ class RunManager:
 
     async def _hold_if_full(self, chat_id: str, task_thread: str) -> None:
         """Hold the queue of the task ``task_thread`` for a free task (``tasks``) when nothing works there and the chat
-        ``chat_id`` has ``[agent] chat_tasks`` at work, so that what it is given waits for one of them to end."""
+        ``chat_id`` has ``[agent] chat_tasks`` at work, so that what it is given waits for one of them to end. A run
+        whose end is recorded but whose handle is not let go yet (:meth:`_close`) works there no longer: the store
+        does not count it at work, another task may have taken its place, and what the task is given would start
+        past the cap once the close finishes (item 3458)."""
         store: Store = self._runtime.store
-        if (
-            self._active_on(task_thread) is None
-            and await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks
-        ):
+        holder: RunHandle | None = self._active_on(task_thread)
+        if holder is not None and (await store.get_run(holder.run_id)).status in WORKING_STATUSES:
+            return
+        if await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks:
             await store.hold_queue(task_thread, "tasks")
 
     async def _free_tasks(self, thread_id: str) -> None:
@@ -4083,6 +4086,11 @@ class RunManager:
                 continue
             if await store.chat_tasks_at_work(chat_id) >= cap:
                 return
+            # The reads above await: an end of this thread may have been recorded meanwhile and wait to be
+            # followed, though none did when this freeing began. Its check is stale then, and letting go would
+            # start what that end is about to hold for the owner (item 3458).
+            if task_thread in self._ends_to_follow.values():
+                continue
             await store.release_hold(task_thread, "tasks")
             await self._queue_changed(task_thread, None, None, None)
             newest: list[RunRecord] = await store.list_runs(1, task_thread)
