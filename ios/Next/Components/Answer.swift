@@ -32,7 +32,8 @@ struct AnswerView: View {
         // the last frame's (`MarkdownReader`).
         let total: Int = reader.count(of: markdown)
         let blocks: [DrawnBlock] = shown >= total ? DrawnAnswers.blocks(of: markdown) : reader.blocks(of: String(markdown.prefix(shown)))
-        // As wide as its words (item 2122: Dot's bubble hugs a short answer); each caller sets the width it fills.
+        // As wide as its words (items 2122 and 3506: Dot's bubble hugs a short answer; `answerHugsWords` lets its
+        // words keep their own width); each caller sets the width it fills.
         VStack(alignment: .leading, spacing: Space.s) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 MarkdownBlockView(block: block, fading: index == blocks.count - 1 ? tail : 0)
@@ -102,7 +103,7 @@ struct MarkdownBlockView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .rule:
-            Rectangle().fill(Tone.separator).frame(height: 1).padding(.vertical, Space.xs).accessibilityHidden(true)
+            Rectangle().fill(Tone.separator).frame(maxWidth: .infinity).frame(height: 1).padding(.vertical, Space.xs).accessibilityHidden(true)
         }
     }
 }
@@ -225,17 +226,31 @@ func fadedTail(_ text: AttributedString, characters: Int) -> AttributedString {
     return faded
 }
 
+extension EnvironmentValues {
+    /// Whether an answer's words keep their own width inside Dot's bubble (item 3506) instead of filling the column.
+    @Entry var answerHugsWords: Bool = false
+}
+
 /// An answer's words with their references inline (`ReferenceText`): full width plain text in the body role,
-/// selectable; links in the ink.
+/// selectable; links in the ink. In Dot's bubble (`answerHugsWords`) they take their own width up to the proposal,
+/// so a short answer's bubble hugs it and a long one wraps at the bubble's widest (item 3506).
 struct AnswerWords: View {
     let text: AttributedString
+    @Environment(\.answerHugsWords) private var hugsWords: Bool
 
     var body: some View {
+        if hugsWords {
+            words
+        } else {
+            words.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var words: some View {
         ReferenceText(text: text, role: .body)
             .foregroundStyle(Tone.text)
             .tint(Tone.text)
             .modifier(SelectableWords())
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -278,6 +293,7 @@ struct TableBlock: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tone.nested, in: rounded(Radius.inner))
         .modifier(SelectableWords())
         .accessibilityIdentifier("answer.table")

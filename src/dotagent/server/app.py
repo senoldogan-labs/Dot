@@ -80,6 +80,7 @@ from dotagent.server.routes_channels import channels_router
 from dotagent.server.routes_connections import connections_router
 from dotagent.server.routes_data import memories_router, rules_router, schedules_router
 from dotagent.server.routes_desktop_app import desktop_app_router
+from dotagent.server.routes_desktop_hold import desktop_hold_router
 from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
 from dotagent.server.routes_files import files_router, looks_router
@@ -318,6 +319,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(phone_asks_router(ctx))
     app.include_router(access_router(ctx, phones, AccessReports.load(phone_access_path())))
     app.include_router(phone_lease_router(ctx))
+    app.include_router(desktop_hold_router(ctx))
     app.include_router(payments_router(ctx))
     app.include_router(threads_router(ctx))
     app.include_router(rules_router(ctx))

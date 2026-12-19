@@ -8,6 +8,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
 from dotagent.channels.service import Channels
 from dotagent.core.errors import ConfigError
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.loop_watch import LoopWatch
 from dotagent.notify.health import NotifyHealth
 from dotagent.notify.private_preview import PreviewKeys
@@ -54,3 +55,4 @@ class ServerContext:
     # What makes a Talk session's conversations (item 2652): ``None`` for Cadence's Gemini Live; a test gives its own.
     talk: FactoryMaker | None = None
     preview_keys: PreviewKeys = field(default_factory=PreviewKeys)
+    remote_hold: RemoteHold = field(default_factory=lambda: RemoteHold(lambda *_: False))  # item 3501, inert

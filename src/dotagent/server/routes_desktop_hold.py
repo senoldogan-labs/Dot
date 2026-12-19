@@ -1,0 +1,173 @@
+"""Live Mac control from the phone, slice 2 (item 3501): five inert routes over remote_hold. A paired phone signs
+its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input.
+Known gap: secure event input and permission prompts read ``False``; screen and frontmost app are real."""
+
+import asyncio
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated, cast
+
+from fastapi import APIRouter, Request, Response
+from pydantic import Field
+
+from dotagent.core.errors import DesktopError, DotError, InvalidValueError, NotFoundError, PhoneRefused, RunConflict
+from dotagent.core.logs import get_logger
+from dotagent.core.paths import failsafe_path, payment_keys_path
+from dotagent.core.types import FrozenModel
+from dotagent.desktop.remote_hold import Challenge, HoldRefused, InputClass, Lease, RemoteHold, Scope, TargetFacts
+from dotagent.payments.keys import KeysFile, PaymentKeys, phone_signed
+from dotagent.server.context import ServerContext
+from dotagent.server.routes_phone import asking_phone
+
+log = get_logger(__name__)
+
+
+class RemoteInputBody(FrozenModel):
+    enabled: bool
+    nonce: str = Field(default="", max_length=256)
+    expires_at: int = 0
+    signature: str = Field(default="", max_length=4096)
+
+
+class ScopeBody(FrozenModel):
+    display: str
+    input_classes: list[str]
+    max_duration_s: int
+
+
+class HoldBody(ScopeBody):
+    hold_id: str
+    signature: str = Field(max_length=4096)
+
+
+class InputBody(FrozenModel):
+    kind: str
+    count: int = Field(ge=1, le=1000)
+    frame_generation: int | None = None
+    pressed: list[Annotated[str, Field(max_length=32)]] = Field(default_factory=list, max_length=64)
+
+
+class HoldView(FrozenModel):  # one answer shape for the five routes; unanswered fields stay ``None``
+    enabled: bool | None = None
+    hold_id: str | None = None
+    nonce: str | None = None
+    expires_at: int | None = None
+    scope_hash: str | None = None
+    accepted: int | None = None
+
+
+@asynccontextmanager
+async def _mapped() -> AsyncIterator[None]:
+    try:
+        yield
+    except HoldRefused as error:
+        kind: type[DotError] = {403: PhoneRefused, 404: NotFoundError, 409: RunConflict}.get(error.status, PhoneRefused)
+        raise kind(error.reason, {}) from error
+
+
+def _scope(body: ScopeBody) -> Scope:
+    if not set(body.input_classes) <= {"pointer", "keyboard"}:
+        raise InvalidValueError("an input class is pointer or keyboard", {})
+    try:
+        return Scope(body.display, cast(frozenset[InputClass], frozenset(body.input_classes)), body.max_duration_s)
+    except ValueError as error:
+        raise InvalidValueError(str(error), {}) from error
+
+
+def _real_facts() -> TargetFacts:
+    try:
+        from dotagent.desktop import apps, screen
+
+        front = next((app for app in apps.list_apps() if app.frontmost), None)
+        name: str = front.name if front is not None else ""
+        bundle: str | None = front.bundle_id if front is not None else None
+        return TargetFacts(screen.screen_state(screen.windows_on_screen()), name, bundle, False, False)
+    except (DesktopError, ImportError, OSError) as error:  # a broken probe refuses the hold, never allows it
+        log.warning("desktop_hold_facts_unavailable", error_type=type(error).__name__, error=str(error))
+        return TargetFacts("unavailable", "", None, False, False)
+
+
+class _HoldDeps:  # the hold, its lock and the registered keys as last read; a pending key never verifies
+    def __init__(self, hold: RemoteHold) -> None:
+        self.hold: RemoteHold = hold
+        self.lock: asyncio.Lock = asyncio.Lock()
+        self.keys: KeysFile = KeysFile(phones={}, passkeys=[])
+        hold.set_verify(self.verify)
+
+    def verify(self, phone_id: str, message: bytes, signature: str) -> bool:
+        return phone_signed(self.keys, phone_id, message, signature)
+
+    async def refresh(self) -> None:
+        self.keys = await asyncio.to_thread(PaymentKeys(payment_keys_path()).read)
+        self.hold.set_verify(self.verify)
+
+    async def facts(self) -> TargetFacts:
+        return self.hold.facts() if self.hold.facts is not None else await asyncio.to_thread(_real_facts)
+
+    async def refuse_failsafe(self) -> None:
+        if await asyncio.to_thread(failsafe_path().exists):
+            raise RunConflict("the failsafe is engaged, so no hold starts or takes input", {})
+
+
+def _enable_routes(router: APIRouter, deps: _HoldDeps) -> None:
+    @router.post("/desktop/remote-input")
+    async def remote_input(body: RemoteInputBody, http: Request) -> HoldView:
+        phone: str = asking_phone(http)
+        async with deps.lock, _mapped():
+            if not body.enabled:
+                deps.hold.disable(phone)
+                return HoldView(enabled=False, nonce=None, expires_at=None)
+            if not body.signature:
+                nonce, expires_at, _message = deps.hold.enable_challenge(phone, time.time())
+                return HoldView(enabled=False, nonce=nonce, expires_at=expires_at)
+            await deps.refresh()
+            deps.hold.enable(phone, body.nonce, body.expires_at, body.signature, time.time())
+            return HoldView(enabled=True, nonce=None, expires_at=None)
+
+
+def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
+    @router.post("/desktop/hold/challenge")
+    async def challenge(body: ScopeBody, http: Request) -> HoldView:
+        phone: str = asking_phone(http)
+        async with deps.lock, _mapped():
+            issued: Challenge = deps.hold.challenge(phone, _scope(body), time.time())
+            return HoldView(hold_id=issued.hold_id, nonce=issued.nonce, expires_at=issued.expires_at,
+                            scope_hash=issued.scope_hash)  # fmt: skip
+
+    @router.post("/desktop/hold")
+    async def start(body: HoldBody, http: Request) -> HoldView:
+        phone: str = asking_phone(http)
+        async with deps.lock, _mapped():
+            scope: Scope = _scope(body)
+            await deps.refuse_failsafe()
+            await deps.refresh()
+            lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, await deps.facts(), time.time())
+            return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at))
+
+    @router.post("/desktop/hold/{hold_id}/input")
+    async def record(hold_id: str, body: InputBody, http: Request) -> HoldView:
+        phone: str = asking_phone(http)
+        if body.kind not in ("pointer", "keyboard"):
+            raise InvalidValueError("an input kind is pointer or keyboard", {})
+        async with deps.lock, _mapped():
+            await deps.refuse_failsafe()
+            kind: InputClass = cast(InputClass, body.kind)
+            deps.hold.record_input(phone, hold_id, kind, body.count, body.frame_generation, tuple(body.pressed),
+                                   await deps.facts(), time.time())  # fmt: skip
+            return HoldView(accepted=body.count, expires_at=int(cast(Lease, deps.hold.lease).expires_at))
+
+    @router.delete("/desktop/hold/{hold_id}")
+    async def drop(hold_id: str, http: Request) -> Response:
+        phone: str = asking_phone(http)
+        async with deps.lock, _mapped():
+            deps.hold.end(phone, hold_id, time.time(), "drop")
+            return Response(status_code=204)
+
+
+def desktop_hold_router(ctx: ServerContext) -> APIRouter:
+    router: APIRouter = APIRouter(prefix="/api")
+    deps: _HoldDeps = _HoldDeps(ctx.remote_hold)
+    _enable_routes(router, deps)
+    _hold_routes(router, deps)
+    return router
