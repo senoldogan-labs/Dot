@@ -245,7 +245,7 @@
                 self == .tasks
                 ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"running","state":"working","own":true,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"running","state":"working","own":false,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"waits","own":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane3","title":"Book the garage","run_id":"run_l3","status":"cancelled","state":"ended","own":false,"agent_id":"agent_gone","agent_name":null}]}"#
                 : #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[]}"#
-            return """
+            let json = """
                 {"revision":7,
                  "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
                  "summary":null,
@@ -266,6 +266,17 @@
                  "schedules":\(schedules),
                  "tasks":\(tasks)}
                 """
+            guard self == .failed else { return json }
+            let failed = #""status":"failed""#
+            switch UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") {
+            case "failed":
+                return json.replacingOccurrences(of: failed, with: failed + #","failure_reason":"The service could not finish this task.""#)
+            case "unverified":
+                return json.replacingOccurrences(
+                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Dot could not confirm the reservation.""#)
+            default:
+                return json
+            }
         }
 
         private func eventsJSON(now: Double) -> String {

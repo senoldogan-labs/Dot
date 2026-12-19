@@ -980,6 +980,17 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
     }
 
+    func testAFailedRunShowsTheDaemonReason() {
+        for ending in ["failed", "unverified"] {
+            let app = launch("n2-failed", defaults: ["-DotNextFixtureFailureReason", ending])
+            let reason = app.staticTexts["end.failureReason.run_b"]
+            for _ in 0..<4 where !reason.exists { app.swipeUp() }
+            XCTAssertTrue(reason.waitForExistence(timeout: 10), ending)
+            XCTAssertTrue(app.staticTexts["end.line"].exists, "\(ending): the status stands apart from the reason")
+            app.terminate()
+        }
+    }
+
     /// Item 1904: a failed run ends in one plain row, "The task failed · <reason>" (with Continue and Retry as text
     /// buttons on it when offered). With the steps hidden (Hide all, as the app ships) there is no "Worked for" line
     /// (item 2572); in Show all the finished run's fold says how long it worked, no counts.

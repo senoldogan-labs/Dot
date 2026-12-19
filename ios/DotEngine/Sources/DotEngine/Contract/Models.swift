@@ -205,6 +205,8 @@ public struct RunRecord: Codable, Sendable, Hashable {
     public var agentId: String? = nil
     /// Why the run ended (`model_refused` when its model declined the task, item 1889), `nil` while it works.
     public var endReason: String? = nil
+    /// The stable line the Mac sends for a failed run; absent on older Macs.
+    public var failureReason: String? = nil
 
     public init(
         id: String, threadId: String, goal: String, mode: String, model: String, status: String, createdAt: Double, finishedAt: Double?,
@@ -241,6 +243,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
         case rewindable
         case agentId = "agent_id"
         case endReason = "end_reason"
+        case failureReason = "failure_reason"
     }
 
     /// Whether the run still goes (it can be stopped, a steer reaches it).

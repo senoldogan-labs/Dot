@@ -31,6 +31,8 @@ public struct ActivityRow: Codable, Sendable, Hashable, Identifiable {
     /// The chat the row's run works in, or the chat a due schedule fires into (item 2289); `nil` for a row of no chat
     /// and from a daemon older than it.
     public let threadId: String?
+    /// The stable line the Mac sends for a failed run; absent on older Macs.
+    public var failureReason: String? = nil
 
     public init(
         id: String, section: String, kind: String, title: String, detail: String, since: Double, href: String, runId: String?, status: String,
@@ -61,6 +63,7 @@ public struct ActivityRow: Codable, Sendable, Hashable, Identifiable {
         case rootThreadId = "root_thread_id"
         case actorId = "actor_id"
         case threadId = "thread_id"
+        case failureReason = "failure_reason"
     }
 }
 
