@@ -127,9 +127,14 @@ def fills_on(url: str, websites: tuple[str, ...]) -> bool:
     except ValueError:
         return False
     port: int = own if named is None else named
-    # A host under a website's counts only under one that names a site of its own ("github.com", not "com").
+    # A host under a website's counts only under one that names a site of its own: not "com", and not a public
+    # suffix either ("github.io", "co.uk", item 3465), under which every host is somebody else's site.
     return any(
-        (host == site or ("." in site and host.endswith(f".{site}")) or (signs_in(host) and same_domain(host, site)))
+        (
+            host == site
+            or (registrable_domain(site) is not None and host.endswith(f".{site}"))
+            or (signs_in(host) and same_domain(host, site))
+        )
         and port == (own if wanted is None else wanted)
         for site, wanted in _sites(websites)
     )
