@@ -176,6 +176,8 @@
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
+        private static let reactionsLock = NSLock()
+        nonisolated(unsafe) private static var reactions: ReactionsConfig?
         /// `[memory] embed_enabled` as the fixture's Mac keeps it (item 3398).
         nonisolated(unsafe) static var memoryEmbeddings: Bool = true
 
@@ -227,7 +229,9 @@
                 trickle = timer
                 return
             }
-            let (code, body): (Int, String) = answer(method: method, path: path, behaviour: behaviour)
+            let reactions: (Int, String)? = path == "/api/reactions/settings" && behaviour != .keyRefused && ["GET", "POST"].contains(method)
+                ? reactionSettings(write: method == "POST", defaults: answer(method: "GET", path: path, behaviour: behaviour).1) : nil
+            let (code, body): (Int, String) = reactions ?? answer(method: method, path: path, behaviour: behaviour)
             let response: HTTPURLResponse = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -250,6 +254,25 @@
                 data.append(buffer, count: count)
             }
             return data
+        }
+
+        private func reactionSettings(write: Bool, defaults: String) -> (Int, String)? {
+            let fields: [String: JSONValue] = (try? JSONDecoder().decode([String: JSONValue].self, from: sentBody() ?? Data())) ?? [:]
+            return Self.reactionsLock.withLock {
+                if write {
+                    guard let current = Self.reactions ?? (try? JSONDecoder().decode(ReactionsConfig.self, from: Data(defaults.utf8))) else { return (500, "{}") }
+                    if fields["key"]?.string == "follow_ups", let enabled: Bool = fields["value"]?.bool {
+                        Self.reactions = current.with(followUps: enabled)
+                    } else if let key = fields["key"]?.string.flatMap(ReactionSettingsKey.init(rawValue:)),
+                        let choice = fields["value"]?.string.flatMap(ReactionAfterRun.init(rawValue:))
+                    {
+                        Self.reactions = current.with(key, after: choice)
+                    } else { return (422, #"{"message":"Invalid reaction setting"}"#) }
+                }
+                guard let saved = Self.reactions else { return nil }
+                guard let bytes = try? JSONEncoder().encode(saved) else { return (500, "{}") }
+                return (200, String(decoding: bytes, as: UTF8.self))
+            }
         }
 
         private static let fullDoctorFinished = OSAllocatedUnfairLock(initialState: false)

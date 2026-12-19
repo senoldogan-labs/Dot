@@ -6696,6 +6696,17 @@
         }
       }
     },
+    "Do it again": {
+      "comment": "Reaction setting row: ask to do it again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrarla"
+          }
+        }
+      }
+    },
     "Do the job from start to finish on this Mac": {
       "comment": "Chat mode Task, its hint",
       "localizations": {
@@ -8675,6 +8686,17 @@
         }
       }
     },
+    "Explain": {
+      "comment": "Reaction setting row: ask why",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıkla"
+          }
+        }
+      }
+    },
     "Explain: Dot says why": {
       "comment": "Reaction menu: what ❓ does",
       "localizations": {
@@ -9683,6 +9705,17 @@
         }
       }
     },
+    "Good": {
+      "comment": "Reaction setting row: thumbs up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İyi"
+          }
+        }
+      }
+    },
     "Good: Dot keeps doing it this way": {
       "comment": "Reaction menu: what 👍 does",
       "localizations": {
@@ -10247,6 +10280,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geçmiş"
+          }
+        }
+      }
+    },
+    "Hold": {
+      "comment": "Reaction setting row: raised hand",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beklet"
           }
         }
       }
@@ -11012,6 +11056,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un komutlarını güvenli bir kutuda tut"
+          }
+        }
+      }
+    },
+    "Keep as feedback": {
+      "comment": "Reaction setting: record the reaction without starting a task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri bildirim"
           }
         }
       }
@@ -11850,6 +11905,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Döngü"
+          }
+        }
+      }
+    },
+    "Love": {
+      "comment": "Reaction setting row: heart",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sevdim"
           }
         }
       }
@@ -14769,17 +14835,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhone Ayarlarında kapalı"
-          }
-        }
-      }
-    },
-    "Off: a reaction is only kept as feedback": {
-      "comment": "Chat settings: what the switch off means",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kapalı: tepki yalnızca geri bildirim olarak saklanır"
           }
         }
       }
@@ -20640,6 +20695,17 @@
         }
       }
     },
+    "Start a follow-up": {
+      "comment": "Reaction setting: start a new task after reacting to an ended task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takip başlat"
+          }
+        }
+      }
+    },
     "Start again on the Mac": {
       "comment": "Connect apps detail: takes the Mac's step once more",
       "localizations": {
@@ -23047,6 +23113,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Burada dinlenecek mikrofon yok. Mesajı yazarak gönder."
+          }
+        }
+      }
+    },
+    "These choices apply after a task ends. Turn on follow-ups to change them; when off, reactions are kept as feedback. ✋ can still hold an active task, and 📌 keeps a note.": {
+      "comment": "Chat settings: when reaction choices apply and why they can be disabled",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu seçimler görev bittikten sonra geçerlidir. Değiştirmek için takip görevlerini aç; kapalıyken tepkiler geri bildirim olarak saklanır. ✋ çalışan görevi yine bekletebilir; 📌 not tutar."
           }
         }
       }
@@ -26001,6 +26078,17 @@
         }
       }
     },
+    "Wrong": {
+      "comment": "Reaction setting row: thumbs down",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanlış"
+          }
+        }
+      }
+    },
     "Wrong: reaches the running task at its next step": {
       "comment": "Reaction menu: what 👎 does",
       "localizations": {
@@ -27903,17 +27991,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "🎨 Çiziyor"
-          }
-        }
-      }
-    },
-    "👎 on a working task reaches it, ✋ holds it until you write, 📌 keeps a note. Which reaction does what is set on the Mac.": {
-      "comment": "Chat settings: footer about reactions' meaning",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çalışan bir göreve 👎 ona ulaşır, ✋ sen yazana kadar bekletir, 📌 bir not tutar. Hangi tepkinin ne yaptığı Mac'te ayarlanır."
           }
         }
       }

@@ -66,7 +66,7 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
 | Page / web anchor (tab and dispatch) | Dot Next / assessment |
 |---|---|
 | Access — settingstabs.js:13, views/access.js:135 | Exists / hub topology differs: Settings/AccessPage.swift:18–70; memory, rules, passwords, browser and devices, plus Apps/phone controls/status. |
-| General — settingstabs.js:14, views/system.js:1821 | Partial / split: Settings/PreferencePages.swift:8 Profile, :86 General, :549 Chat and :579–595 reactions; Settings/VoicePage.swift / ConnectionPages.swift:291 Notifications. The old audit's monolithic card bundle is not parity evidence. |
+| General — settingstabs.js:14, views/system.js:1821 | Partial / split: Settings/PreferencePages.swift:8 Profile, :86 General, :550 Chat with the follow-up switch and each of the six reaction choices at :581–596; Settings/VoicePage.swift / ConnectionPages.swift:291 Notifications. The old audit's monolithic card bundle is not parity evidence. |
 | Appearance — settingstabs.js:15, views/settings.js:32 | Exists core theme/appearance; knobs differ, Settings/PreferencePages.swift:175. Compare actual switches; no guarantee of advanced theme editor parity. |
 | Rules — settingstabs.js:16, views/settings.js:42 | Exists: Settings/RulesPages.swift:36–89 rules, free mode, saved rules. |
 | Memory — settingstabs.js:17, views/settings.js:43 | Exists: Settings/MemoryPages.swift:26–112, :345/437 edit/new, :484 trash. |
@@ -272,7 +272,7 @@ Source census: 397 explicit default assignments in P/defaults.toml, cross-checke
 | web.search_order, phone.take | R/routes_websearch:188, I/WebSearchPage:142. R/routes_phone_lease:145–166, I/PhoneHandover:131; respect existing proof checks. |
 | policy.free, recon.runs_add_scopes, shell.sandbox, judge.provider | R/routes_system:535–585,604–610,513–525,629–640; I/FreeModeSheet:83 and I/RulesPages:157,166,176,187. Some changes are directional; sandbox or judge off is not equivalent to turning it on from the phone. |
 | channels | R/routes_channels:49–60, I/ChannelsPage:73,78: progress; R/phone_routes:42–45 restricts setup/switch of imessage to Mac. |
-| reactions | I/PreferencePages:602, FW/Settings:107–110, R/routes_reactions:62–73: follow_ups switch, not six individual action edits. |
+| reactions | I/PreferencePages:581–596, FW/Settings:107–115, R/phone_routes:197,361: the phone can change the follow-up switch and all six after-task choices. The choices are disabled while follow-ups are off. Limits and active task behavior are unchanged. |
 | memory.embed_enabled | R/routes_data (`GET\|PUT /api/memories/embeddings`), FW/SettingsDetail, I/MemoryPages: switch with words-only fallback and restart notice (item 3398); P/cli_setup:178–190 also disables at setup when local Ollama lacks the model. |
 | voice.live, builtin_mcp.web_research | R/routes_talk:91–96, R/phone_routes:66 Mac-only; I/VoicePage:9–32 preference is different. Item 3397 adds the built-in `web-research` toggle in I/ConnectAppsSheet and FW/Connect (`PUT /api/mcp/servers/{name}/switch`, R/routes_mcp:905–943). |
 

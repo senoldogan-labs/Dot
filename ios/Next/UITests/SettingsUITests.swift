@@ -12,6 +12,35 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
+    func testAnEditedReactionChoiceLastsAfterThePageReloads() {
+        let app: XCUIApplication = launch("settings-chat")
+        let choice: XCUIElement = app.segmentedControls["reactions.after.good"]
+        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        let followUp: XCUIElement = choice.buttons.element(boundBy: 0)
+        let feedback: XCUIElement = choice.buttons.element(boundBy: 1)
+        XCTAssertTrue(feedback.isSelected)
+        followUp.tap()
+        let chosen: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true AND isEnabled == true"), object: followUp)
+        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 5), .completed, "the Mac took the choice")
+
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        let chat: XCUIElement = app.buttons["settings.chat"]
+        for _ in 0..<6 where !chat.isHittable { app.swipeUp() }
+        XCTAssertTrue(chat.isHittable)
+        chat.tap()
+        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        XCTAssertTrue(followUp.isSelected, "the choice from a fresh read, not the optimistic tap")
+        let followUps: XCUIElement = app.switches["reactions.followUps"]
+        XCTAssertEqual(followUps.value as? String, "1", "follow-ups on at first")
+        followUps.tap()
+        let turned: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: followUps)
+        XCTAssertEqual(XCTWaiter.wait(for: [turned], timeout: 5), .completed, "the switch turned off")
+        let off: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: choice)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed, "with follow-ups off the choices are disabled")
+    }
+
     /// Takes a confirmation away without choosing. iOS 26 shows one as a popover on its row with no Cancel button, and a
     /// tap outside dismisses it.
     private func dismissConfirmation(_ app: XCUIApplication) {

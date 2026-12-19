@@ -470,6 +470,8 @@ final class AppModel {
     @ObservationIgnored let perf: PerfReporter = PerfReporter()
     /// Debug builds only: the time each probe message was sent, by its client key (`LatencyProbe`).
     @ObservationIgnored var probeSent: [String: Date] = [:]
+    /// One reaction settings transaction across page loads and navigation.
+    let reactionPreferences = ReactionPreferences()
     @ObservationIgnored let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "app")
 
     init() {}

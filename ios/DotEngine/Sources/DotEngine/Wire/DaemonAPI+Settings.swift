@@ -105,6 +105,10 @@ extension DaemonAPI {
         try await send("POST", "/api/reactions/settings", body: Self.json(ReactionSettingBody(key: "follow_ups", value: .bool(on))))
     }
 
+    public func setReactionSetting(_ key: ReactionSettingsKey, value: ReactionAfterRun) async throws(DaemonRequestError) -> ReactionsConfig {
+        try await send("POST", "/api/reactions/settings", body: Self.json(ReactionSettingBody(key: key.rawValue, value: .string(value.rawValue))))
+    }
+
     public func releaseFailsafe() async throws(DaemonRequestError) -> FailsafeState { try await send("DELETE", "/api/failsafe", body: nil) }
 
     // MARK: The connection's probes (no key sent before the proof)
