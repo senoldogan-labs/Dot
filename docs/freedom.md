@@ -189,7 +189,8 @@ or free run deny something it allowed is a regression too.
   longer does. A run the owner started has no sandbox and no seal in yolo, as before; in free mode its processes
   start in the same profile with the file rules left out (item 3479, `paths_open` in `policy/sandbox.py`), so its
   shell and search tools reach the protected paths its file tools reach unasked, while handing work to another
-  program, the clipboard, a launchd job and the iPhone stay refused as above. The profile applies from the next
+  program, the clipboard, a launchd job, the iPhone and the daemon's own port (`[server] port`, item 3514: a
+  free-mode shell no longer reaches Dot's API, on purpose) stay refused as above. The profile applies from the next
   process on: a shell already running keeps its profile, and a terminal session takes no line from a run whose own
   profile is more closed, so a free-mode session is not typed into with the seal off once free mode is off, nor by
   a run nobody started; a yolo run types into any session, and a free-mode run into a full-profile one.

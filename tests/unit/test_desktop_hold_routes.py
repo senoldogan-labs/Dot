@@ -1,4 +1,5 @@
-"""Desktop hold routes (item 3501): paired phones only, signed enable/hold, inert input; pending keys prove nothing."""
+"""Desktop hold routes (items 3501, 3514): paired phones only, signed enable/hold, inert input; a lease ends on
+unpair and on the failsafe, which also refuses a start and a batch; pending keys prove nothing."""
 
 import asyncio
 import base64
@@ -15,6 +16,7 @@ from structlog.testing import capture_logs
 
 from dotagent import desktop
 from dotagent.core.errors import DesktopError
+from dotagent.core.paths import failsafe_path
 from dotagent.desktop.remote_hold import TargetFacts
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -51,7 +53,11 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     runtime = MagicMock()
     runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
     runtime.accounts.come_back = AsyncMock(return_value=None)
-    ctx = ServerContext(runtime=runtime, manager=MagicMock(), scheduler=None, token=TOKEN, host="127.0.0.1",
+    for name in ("kv_delete", "delete_apns_device", "delete_phone_push_subscriptions"):
+        setattr(runtime.store, name, AsyncMock())
+    manager = MagicMock()
+    manager.emergency_stop = AsyncMock(return_value=[])
+    ctx = ServerContext(runtime=runtime, manager=manager, scheduler=None, token=TOKEN, host="127.0.0.1",
                         port=PORT, started_at=0, stopping=asyncio.Event(), phones=phones)  # fmt: skip
     ctx.remote_hold.facts = lambda: TargetFacts("ready", "Safari", "com.apple.Safari", False, False)
     return SimpleNamespace(app=create_app(ctx), owner={"Authorization": f"Bearer {owner_key}"}, owner_id=owner.id,
@@ -61,6 +67,29 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
 
 def _client(env: SimpleNamespace) -> TestClient:
     return TestClient(env.app, base_url=f"http://127.0.0.1:{PORT}")
+
+
+def _enable(client: TestClient, env: SimpleNamespace) -> None:
+    body = client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": True}).json()
+    message = f"dot-desktop-enable:v1:{env.owner_id}:{body['nonce']}:{body['expires_at']}"
+    signed = {"enabled": True, "nonce": body["nonce"], "expires_at": body["expires_at"],
+              "signature": _sign(env.owner_face, message)}  # fmt: skip
+    assert client.post("/api/desktop/remote-input", headers=env.owner, json=signed).status_code == 200
+
+
+def _start_body(client: TestClient, env: SimpleNamespace) -> tuple[str, dict[str, object]]:
+    hold = client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE).json()
+    message = (f"dot-desktop-hold:v1:{env.owner_id}:{hold['hold_id']}:{hold['nonce']}"
+               f":{hold['expires_at']}:{hold['scope_hash']}")  # fmt: skip
+    return hold["hold_id"], {"hold_id": hold["hold_id"], "signature": _sign(env.owner_face, message), **SCOPE}
+
+
+def _live_hold(client: TestClient, env: SimpleNamespace) -> str:
+    _enable(client, env)
+    hold_id, body = _start_body(client, env)
+    assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
+    assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 200
+    return hold_id
 
 
 async def test_the_installation_token_is_refused_on_every_hold_route(
@@ -171,3 +200,45 @@ def test_a_held_phone_may_only_end_its_hold() -> None:
         refusal = held_phone_refusal("POST", path, True)
         assert refusal is not None and refusal.status == 403, path
     assert held_phone_refusal("DELETE", f"/api/desktop/hold/{HOLD_ID}/input", True) is not None
+
+
+async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3514: removing the phone (routes_phone) ends its live hold, not just its key."""
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        hold_id = _live_hold(client, env)
+        removed = client.delete(f"/api/phone/phones/{env.owner_id}", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert removed.status_code == 204, removed.text
+        assert env.ctx.remote_hold.lease is None
+        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 401
+
+
+async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3514: engaging the failsafe (routes_system) revokes the live hold."""
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        hold_id = _live_hold(client, env)
+        engaged = client.post("/api/failsafe", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert engaged.status_code == 200 and engaged.json()["engaged"] is True, engaged.text
+        assert env.ctx.remote_hold.lease is None
+        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 409
+
+
+async def test_the_failsafe_refuses_a_hold_start_and_an_input_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3514: while the failsafe file stands, refuse_failsafe refuses both routes; released, both work."""
+    env = await _app(tmp_path, monkeypatch)
+    with _client(env) as client:
+        _enable(client, env)
+        hold_id, body = _start_body(client, env)
+        failsafe_path().touch()
+        refused = client.post("/api/desktop/hold", headers=env.owner, json=body)
+        assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
+        failsafe_path().unlink()
+        assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
+        failsafe_path().touch()
+        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
+        assert batch.status_code == 409, batch.text
+        failsafe_path().unlink()
+        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 200
