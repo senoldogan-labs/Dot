@@ -537,7 +537,9 @@ yolo and free mode are what keep runs off those files.
    card of the approval showing it whole under Script (item 985), and for an MCP call whose summary shows the start of
    its arguments, a line break and the whole of them, secrets masked (item 1251), so a rule may fit text deep in them;
    one that takes longer than 0.25 s to match is stopped and the action refused, as for a rule that cannot be read, so
-   that a pattern that backtracks for long cannot hold the daemon (item 387). A rule
+   that a pattern that backtracks for long cannot hold the daemon (item 387); the step is judged off the daemon's
+   event loop, so several slow rules that do not fit hold neither its pages nor its streams while they are read
+   (item 3498). A rule
    reads as a sentence in Settings › Rules, "When Dot wants to run a command that mentions “git push”, it asks you
    first", and is managed there or through `/api/rules`. The page (item 622) is one line that adds a rule, "When Dot
    wants to … It should … Add rule", over the rules in the order they are checked. The choice of the line is *Allow on
