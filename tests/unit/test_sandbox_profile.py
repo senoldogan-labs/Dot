@@ -231,7 +231,7 @@ async def test_the_switch_starts_processes_without_the_sandbox_while_off_and_wit
         tmp_path / "LaunchAgents",
         phone_ports=DEFAULT_PHONE_PORTS,
     )
-    switched: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, False, True)
+    switched: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, False, True, paths_open=built)
     assert (switched.on, switched.current()) == (False, UNSANDBOXED)
     await switched.switch(True)
     assert (switched.on, switched.current()) == (True, built)
@@ -251,24 +251,139 @@ def test_a_run_nobody_started_keeps_the_sandbox_in_every_mode_while_its_setting_
         phone_ports=DEFAULT_PHONE_PORTS,
     )
     for on in (True, False):
-        kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True)
+        kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True, paths_open=built)
         for approvals in get_args(ApprovalMode):
-            assert kept.for_run(approvals, True) == built, (on, approvals)
-            assert kept.for_run(approvals, False) == (UNSANDBOXED if approvals == "yolo" or not on else built), (
+            assert kept.for_run(approvals, True, free=False) == built, (on, approvals)
+            assert kept.for_run(approvals, False, free=False) == (
+                UNSANDBOXED if approvals == "yolo" or not on else built
+            ), (
                 on,
                 approvals,
             )
         assert kept.unattended() == built
-        followed: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, False)
+        followed: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, False, paths_open=built)
         for approvals in get_args(ApprovalMode):
-            assert followed.for_run(approvals, True) == followed.for_run(approvals, False), (on, approvals)
+            assert followed.for_run(approvals, True, free=False) == followed.for_run(approvals, False, free=False), (
+                on,
+                approvals,
+            )
         assert followed.unattended() == followed.current()
+
+
+def test_free_mode_drops_exactly_the_file_rules_of_the_profile(tmp_path: Path) -> None:
+    """Item 3479: in free mode a run the owner started reaches the protected paths its file tools reach, so its
+    profile is the full one with the file rules left out and every other rule — handing work to another program,
+    the clipboard, a launchd job, the iPhone — kept word for word, in the search profile as in the commands one."""
+    home: Path = tmp_path / "home"
+    sealed: tuple[Path, ...] = (home / "prompt",)
+    protected: tuple[Path, ...] = (home / "prompt", tmp_path / "keys")
+    unwritable: tuple[Path, ...] = (home / "skills",)
+    agents: Path = home / "Library" / "LaunchAgents"
+    closed: tuple[Path, ...] = (home,)
+    workspace: tuple[Path, ...] = (home / "workspace",)
+    full: Sandbox = build_sandbox(
+        sealed, protected, unwritable, agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS
+    )
+    opened: Sandbox = build_sandbox(
+        sealed, protected, unwritable, agents, closed, workspace, phone_ports=DEFAULT_PHONE_PORTS, paths_open=True
+    )
+    for full_words, open_words in ((full.commands, opened.commands), (full.search, opened.search)):
+        full_rules: list[str] = full_words[2].splitlines()
+        open_rules: list[str] = open_words[2].splitlines()
+        assert open_rules == [rule for rule in full_rules if "file-" not in rule]
+        assert any("file-" in rule for rule in full_rules)
+        assert not any("file-" in rule for rule in open_rules)
+    # The sets the two profiles seal differ, and with the file rules gone nothing is left to tell them apart.
+    assert opened.commands == opened.search
+    assert full.commands != full.search
+
+
+def test_free_mode_opens_the_paths_of_a_run_the_owner_started_and_no_other(tmp_path: Path) -> None:
+    """Item 3479: free mode opens the paths only where the file tools are free too — a run the owner started,
+    outside yolo, while the sandbox is on. A run nobody started keeps the full profile while its setting holds,
+    as its file tools keep the seal; with the sandbox off, or in yolo, a run starts without it as before."""
+    sets: tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...], Path] = (
+        (tmp_path / "token",),
+        (tmp_path / "token",),
+        (tmp_path / "skills",),
+        tmp_path / "LaunchAgents",
+    )
+    built: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS)
+    opened: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, paths_open=True)
+    for on in (True, False):
+        kept: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, True, paths_open=opened)
+        for approvals in get_args(ApprovalMode):
+            # A run nobody started: the full profile in free mode too, whatever the switch says.
+            assert kept.for_run(approvals, True, free=True) == built, (on, approvals)
+            assert kept.for_run(approvals, True, free=False) == built, (on, approvals)
+            # A run the owner started: free mode opens the paths, and only while the sandbox is on.
+            if approvals == "yolo" or not on:
+                assert kept.for_run(approvals, False, free=True) == UNSANDBOXED, (on, approvals)
+            else:
+                assert kept.for_run(approvals, False, free=True) == opened, (on, approvals)
+            assert kept.for_run(approvals, False, free=False) == (
+                UNSANDBOXED if approvals == "yolo" or not on else built
+            ), (
+                on,
+                approvals,
+            )
+        # With the unattended setting off, such a run follows the owner's runs, free mode included.
+        followed: SwitchedSandbox = SwitchedSandbox(built, NO_SEAL, on, False, paths_open=opened)
+        for approvals in get_args(ApprovalMode):
+            assert followed.for_run(approvals, True, free=True) == followed.for_run(approvals, False, free=True), (
+                on,
+                approvals,
+            )
+
+
+@pytest.mark.macos
+def test_macos_lets_a_free_modes_shell_write_a_protected_path_and_still_holds_the_rest(tmp_path: Path) -> None:
+    """Item 3479: a shell write of a protected path — Dot's prompt folder, sealed and in Dot's closed home —
+    succeeds in free mode as a file tool's write does, is refused in ask mode, and handing work to launchd is
+    refused in free mode still."""
+    home: Path = Path(os.path.realpath(tmp_path)) / "home"
+    prompt: Path = home / "prompt"
+    workspace: Path = home / "workspace"
+    for folder in (prompt, workspace):
+        folder.mkdir(parents=True)
+    section: Path = prompt / "section.md"
+    section.write_text("before\n", encoding="utf-8")
+    agents: Path = home / "Library" / "LaunchAgents"
+    sets: tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...], Path, tuple[Path, ...], tuple[Path, ...]] = (
+        (prompt,),
+        (prompt,),
+        (home / "skills",),
+        agents,
+        (home,),
+        (workspace,),
+    )
+    full: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS)
+    opened: Sandbox = build_sandbox(*sets, phone_ports=DEFAULT_PHONE_PORTS, paths_open=True)
+    switched: SwitchedSandbox = SwitchedSandbox(full, NO_SEAL, True, True, paths_open=opened)
+
+    def run(words: tuple[str, ...], line: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([*words, "/bin/zsh", "-c", line], capture_output=True, text=True, check=False)
+
+    asked: subprocess.CompletedProcess[str] = run(
+        switched.for_run("ask", False, free=False).commands, f"echo planted > {section}"
+    )
+    assert asked.returncode != 0 and "not permitted" in asked.stderr, asked
+    assert section.read_text(encoding="utf-8") == "before\n"
+    free: subprocess.CompletedProcess[str] = run(
+        switched.for_run("ask", False, free=True).commands, f"echo written > {section} && cat {section}"
+    )
+    assert (free.returncode, free.stdout) == (0, "written\n"), free
+    # What is not a path stays held in free mode: launchd is handed nothing.
+    handed: subprocess.CompletedProcess[str] = run(
+        switched.for_run("ask", False, free=True).commands, "launchctl version"
+    )
+    assert handed.returncode != 0 and "not permitted" in handed.stderr, handed
 
 
 async def test_a_sandbox_whose_program_does_not_start_is_never_switched_on(tmp_path: Path) -> None:
     missing: str = str(tmp_path / "no-sandbox-exec")
     broken: Sandbox = Sandbox(commands=(missing, "-p", "(version 1)"), search=(missing, "-p", "(version 1)"))
-    switched: SwitchedSandbox = SwitchedSandbox(broken, NO_SEAL, False, False)
+    switched: SwitchedSandbox = SwitchedSandbox(broken, NO_SEAL, False, False, paths_open=broken)
     with pytest.raises(ConfigError, match="cannot start") as refused:
         await switched.switch(True)
     assert refused.value.context["program"] == missing
@@ -663,7 +778,7 @@ def test_switching_the_sandbox_on_refuses_a_hard_linked_sealed_file(tmp_path: Pa
     os.link(token, tmp_path / "link")
     seal: Seal = Seal(sealed=(token,), unwritable=(), closed=(), open_folders=())
     built: Sandbox = Sandbox(commands=(), search=())
-    switched: SwitchedSandbox = SwitchedSandbox(built, seal, False, False)
+    switched: SwitchedSandbox = SwitchedSandbox(built, seal, False, False, paths_open=built)
     with pytest.raises(ConfigError, match="another name outside"):
         asyncio.run(switched.switch(True))
     assert switched.on is False
@@ -744,9 +859,9 @@ def test_a_run_nobody_started_is_refused_by_dots_own_tools_what_its_sandbox_seal
         phone_ports=DEFAULT_PHONE_PORTS,
     )
     for on in (True, False):
-        assert SwitchedSandbox(built, seal, on, True).seal_for(True) == seal
-        assert SwitchedSandbox(built, seal, on, True).seal_for(False) is None
-        assert SwitchedSandbox(built, seal, on, False).seal_for(True) is None
+        assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(True) == seal
+        assert SwitchedSandbox(built, seal, on, True, paths_open=built).seal_for(False) is None
+        assert SwitchedSandbox(built, seal, on, False, paths_open=built).seal_for(True) is None
 
 
 _CONNECT: str = (

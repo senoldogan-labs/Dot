@@ -1,9 +1,21 @@
 """What a terminal session makes of a program's output, and of what is typed into it."""
 
+import asyncio
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dotagent.core.errors import ToolInputError
 from dotagent.llm.types import ToolSpec
+from dotagent.policy.sandbox import NO_SEAL, Sandbox, SwitchedSandbox
 from dotagent.policy.shell import typed_lines
 from dotagent.store.models import RunRecord
 from dotagent.terminal.session import asks_for_secret, plain_text
+from dotagent.tools.base import RegisteredTool
+from dotagent.tools.context import ToolContext
 from dotagent.tools.shell import BACKGROUND_HINT, build_shell_tool
 from dotagent.tools.terminal import build_terminal_tools, chatless_specs, terminal_specs_for_run
 
@@ -101,3 +113,79 @@ def test_a_helper_is_offered_background_for_a_pr_watch_alone() -> None:
     assert "background" in str(helper["terminal_open"].parameters)
     assert "gh pr checks" in helper["terminal_open"].description
     assert "gh pr checks" not in opened["terminal_open"].description
+
+
+_FULL: Sandbox = Sandbox(commands=("sandbox-exec", "-p", "full"), search=("sandbox-exec", "-p", "full-search"))
+_PATHS_OPEN: Sandbox = Sandbox(
+    commands=("sandbox-exec", "-p", "paths-open"), search=("sandbox-exec", "-p", "paths-open")
+)
+
+
+class _ProfileSession:
+    """A terminal session opened in one sandbox profile, as ``terminal_open`` leaves it."""
+
+    id: str = "t1"
+    command: str = "zsh"
+    awaiting_secret: bool = False
+    cwd_known: bool = True
+    pending_line: str = ""
+
+    def __init__(self, confinement: tuple[str, ...], cwd: Path) -> None:
+        self.confinement: tuple[str, ...] = confinement
+        self.cwd: Path = cwd
+
+
+def _send_context(tmp_path: Path, session: _ProfileSession, *, free: bool, unattended: bool) -> ToolContext:
+    runtime: Any = SimpleNamespace(
+        protected=(),
+        dot_paths=(),
+        approvals=SimpleNamespace(free=free),
+        sandbox=SwitchedSandbox(_FULL, NO_SEAL, True, True, paths_open=_PATHS_OPEN),
+        terminals=SimpleNamespace(get=lambda thread_id, session_id: session),
+    )
+    ctx: ToolContext = ToolContext(
+        runtime=cast(Any, runtime),
+        browser=cast(Any, None),
+        run_id="run_profile",
+        agent_id=None,
+        thread_id="thr_profile",
+        mode="task",
+        approvals="ask",
+        questions="leave",
+        workspace=tmp_path,
+        gate=cast(Any, None),
+        cancel=asyncio.Event(),
+        output_chars=20_000,
+        facts=cast(Any, lambda: None),
+    )
+    return replace(ctx, unattended=unattended)
+
+
+async def test_a_session_takes_no_line_from_a_run_in_a_more_closed_sandbox_profile(tmp_path: Path) -> None:
+    """Item 3479, the security review of its pull request: a session opened in free mode keeps the profile with
+    its file rules left out, so a later run with free mode off, and a run nobody started, must not type into it
+    with the seal off. The same profile still takes a line; and as the owner's freedom is a contract, a free-mode
+    run types into a full-profile session and a yolo run into any session, their own commands reaching as far."""
+    send: RegisteredTool = {tool.spec.name: tool for tool in build_terminal_tools()}["terminal_send"]
+    free_session: _ProfileSession = _ProfileSession(_PATHS_OPEN.commands, tmp_path)
+    for free, unattended in ((False, False), (True, True), (False, True)):
+        with pytest.raises(ToolInputError, match="more open than"):
+            await send.prepare(
+                {"session": "t1", "text": "echo hi"},
+                _send_context(tmp_path, free_session, free=free, unattended=unattended),
+            )
+    prepared = await send.prepare(
+        {"session": "t1", "text": "echo hi"},
+        _send_context(tmp_path, free_session, free=True, unattended=False),
+    )
+    assert prepared.action.tool == "terminal_send"
+    full_session: _ProfileSession = _ProfileSession(_FULL.commands, tmp_path)
+    taken = await send.prepare(
+        {"session": "t1", "text": "echo hi"},
+        _send_context(tmp_path, full_session, free=True, unattended=False),
+    )
+    assert taken.action.tool == "terminal_send"
+    for session in (free_session, full_session, _ProfileSession((), tmp_path)):
+        yolo: ToolContext = replace(_send_context(tmp_path, session, free=False, unattended=False), approvals="yolo")
+        typed = await send.prepare({"session": "t1", "text": "echo hi"}, yolo)
+        assert typed.action.tool == "terminal_send"
