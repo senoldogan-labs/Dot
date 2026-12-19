@@ -11,7 +11,7 @@ the value. The secret-field ask exists only in a yolo run and in free mode, and 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -27,6 +27,7 @@ from dotagent.agent.review import ReviewRequest, ReviewVerdict
 from dotagent.browser.types import SecretField
 from dotagent.config import PaceConfig
 from dotagent.events import EventBus
+from dotagent.policy.engine import decide_off_loop
 from dotagent.policy.types import ActionInfo, ApprovalMode, Decision
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ThreadRecord
@@ -201,13 +202,13 @@ async def test_the_secret_field_ask_reaches_the_policy_with_the_real_address_and
     store: Store, monkeypatch: pytest.MonkeyPatch, approvals: ApprovalMode, free: bool
 ) -> None:
     seen: list[tuple[ActionInfo, ActionInfo | None]] = []
-    real: Callable[..., Decision] = gate_module.decide
+    real: Callable[..., Awaitable[Decision]] = decide_off_loop
 
-    def spy(info: ActionInfo, *rest: Any) -> Decision:
+    async def spy(info: ActionInfo, *rest: Any) -> Decision:
         seen.append((info, rest[-1]))
-        return real(info, *rest)
+        return await real(info, *rest)
 
-    monkeypatch.setattr(gate_module, "decide", spy)
+    monkeypatch.setattr(gate_module, "decide_off_loop", spy)
     gate, run_id = await _gate(store, approvals, free=free)
     await _secret_field_check(_context(gate, approvals=approvals, free=free))(FIELD, "typed")
     [(info, weighed)] = seen
