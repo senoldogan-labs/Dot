@@ -1938,7 +1938,7 @@ TR.update(
         "Subject": "Konu",
         "Take %@ off the list": "%@ öğesini listeden çıkar",
         "Taken off the list.": "Listeden çıkarıldı.",
-        "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir.",
+        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac. A watcher is added and changed in Watchers.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir.",
         "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç.",
         "This draft was answered elsewhere.": "Bu taslak başka bir yerde yanıtlandı.",
         "To %@": "Alıcı: %@",

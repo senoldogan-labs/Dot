@@ -22424,17 +22424,6 @@
         }
       }
     },
-    "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": {
-      "comment": "Activity: where the brief's and the check-in's times are set, and where a watcher is set up",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
-          }
-        }
-      }
-    },
     "The camera closed because something else took it. Tap Show Dot to try again.": {
       "comment": "Call screen: the camera was interrupted (another app, a call) while Show Dot was open",
       "localizations": {
@@ -24703,6 +24692,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevi devraldığımda sayfayı ekrandan kullan"
+          }
+        }
+      }
+    },
+    "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac. A watcher is added and changed in Watchers.": {
+      "comment": "Activity: the brief and check-in switches are here, their timing is edited on the Mac, and a watcher is set up in Watchers",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
           }
         }
       }
