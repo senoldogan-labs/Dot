@@ -15,7 +15,7 @@ from PIL import Image
 from pytest import MonkeyPatch
 
 from dotagent.agent.attachments import attachment_summary, store_attachment
-from dotagent.core.errors import NotFoundError
+from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.images import EncodedImage
 from dotagent.llm.types import ImageData
 from dotagent.previews import delivery
@@ -304,3 +304,75 @@ async def test_thumbnails_draw_on_their_own_bounded_pool(tmp_path: Path, monkeyp
     answers = await asyncio.gather(*pending)
     assert all(answer.media_type == "image/jpeg" for answer in answers)
     assert most == delivery.THUMBNAIL_WORKERS
+
+
+async def test_a_file_named_by_its_bare_name_opens_from_the_chat_that_wrote_it(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Item 3307: a run wrote outside the workspace and the answer named the bare name; the preview with the
+    chat's id finds that file, without the id it is the old 404, another chat's file stays unseen, and a
+    named file in a hidden folder is still refused."""
+    home: Path = tmp_path / "home"
+    workspace: Path = home / "workspace"
+    await asyncio.to_thread(workspace.mkdir, parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    try:
+        ours, other = await _run(store, "Here"), await _run(store, "There")
+        made: dict[str, Path] = {}
+        for name, folder in (("x.txt", "Desktop"), ("y.txt", "Documents"), ("z.txt", ".secret")):
+            made[name] = home / folder / name
+            made[name].parent.mkdir(parents=True, exist_ok=True)
+            made[name].write_text(f"the {name} this chat made")
+        picture = io.BytesIO()
+        Image.new("RGB", (4, 4), "blue").save(picture, "PNG")
+        made["pic.png"] = home / "Desktop" / "pic.png"
+        made["pic.png"].write_bytes(picture.getvalue())
+        theirs: Path = home / "Desktop" / "other.txt"
+        await asyncio.to_thread(theirs.write_bytes, b"another chat's file")
+        for name in ("x.txt", "z.txt", "pic.png"):
+            await store.add_event(
+                ours.id,
+                "tool_result",
+                {"tool": "write_file", "kind": "write", "target": str(made[name]), "ok": True, "ran": True},
+            )
+        await store.add_event(
+            ours.id, "tool_result", {"tool": "shell", "target": f"printf hi > {made['y.txt']}", "ok": True, "ran": True}
+        )
+        await store.add_event(
+            other.id,
+            "tool_result",
+            {"tool": "write_file", "kind": "write", "target": str(theirs), "ok": True, "ran": True},
+        )
+        ctx = cast(ServerContext, SimpleNamespace(runtime=SimpleNamespace(store=store, workspace=workspace)))
+        app = FastAPI()
+        app.include_router(files_router(ctx, open_quick_look(tmp_path / "looks")))
+
+        @app.exception_handler(NotFoundError)
+        async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
+            return JSONResponse({"message": error.message}, status_code=404)
+
+        @app.exception_handler(InvalidValueError)
+        async def refused(_: Request, error: InvalidValueError) -> JSONResponse:
+            return JSONResponse({"message": error.message}, status_code=422)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:18766"
+        ) as client:
+            thread = {"thread": ours.thread_id}
+            shown = await client.get("/api/files/preview", params={"path": "x.txt", **thread})
+            assert shown.status_code == 200
+            assert shown.json()["path"] == str(made["x.txt"].resolve())
+            assert shown.json()["preview"]["text"] == "the x.txt this chat made"
+            shell_made = await client.get("/api/files/preview", params={"path": "y.txt", **thread})
+            assert shell_made.status_code == 200
+            image = await client.get("/api/files/image", params={"path": "pic.png", **thread})
+            assert image.status_code == 200 and image.content == picture.getvalue()
+            assert (await client.get("/api/files/preview", params={"path": "x.txt"})).status_code == 404
+            elsewhere = await client.get("/api/files/preview", params={"path": "x.txt", "thread": other.thread_id})
+            assert elsewhere.status_code == 404
+            assert (await client.get("/api/files/preview", params={"path": "other.txt", **thread})).status_code == 404
+            hidden = await client.get("/api/files/preview", params={"path": "z.txt", **thread})
+            assert hidden.status_code == 422
+    finally:
+        await store.close()

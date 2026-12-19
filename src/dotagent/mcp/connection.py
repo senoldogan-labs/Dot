@@ -34,7 +34,6 @@ from mcp.types import (
     ListResourcesResult,
     ListToolsResult,
     Prompt,
-    ReadResourceResult,
     Resource,
     Tool,
     ToolAnnotations,
@@ -638,12 +637,6 @@ class McpConnection:
                 for prompt in prompts
             ),
         )
-
-    async def read_resource(self, uri: str) -> ReadResourceResult:
-        live: _Live = await self._ensure_live()
-        if live.client.server_capabilities.resources is None:
-            raise McpError("the MCP server no longer offers resources", {"server": self.name})
-        return await self._request(live, "resources/read", self._config.call_timeout_s, live.client.read_resource(uri))
 
     async def get_prompt(self, name: str, arguments: dict[str, str]) -> GetPromptResult:
         live: _Live = await self._ensure_live()

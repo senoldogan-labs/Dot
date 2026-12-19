@@ -61,6 +61,26 @@ class HealthReport(FrozenModel):
         return "\n".join(self.lines)
 
 
+class HealthSummary(FrozenModel):
+    """Typed rolling 24-hour health summary (item 3395): counts and regression count only, no goals or paths."""
+
+    read_at: float
+    started: int
+    done: int
+    failed: int
+    tool_calls: int
+    tool_errors: int
+    schedule_failures: int
+    skipping_schedules: int
+    stalls: int
+    stuck: int
+    unclean_starts: int
+    watchdog_restarts: int
+    log_errors: int
+    outliers: int
+    worse_count: int
+
+
 def rose(now: int, before: int, floor: int) -> bool:
     """Whether a count rose by at least ``floor`` and by half of what it was. Pure."""
     return now - before >= floor and now >= before * _RISE
@@ -93,8 +113,8 @@ def worse_than(now: Health, before: Health) -> tuple[str, ...]:
         ("başarısız görev", now.store.failed, before.store.failed, 2),
         (
             "başarısız zamanlama çalışması",
-            sum(item.count for item in now.store.schedule_failures),
-            sum(item.count for item in before.store.schedule_failures),
+            now.store.schedule_failure_count,
+            before.store.schedule_failure_count,
             1,
         ),
         ("ilerleme bekçisi uyarısı", now.store.stalls, before.store.stalls, 2),
@@ -102,7 +122,7 @@ def worse_than(now: Health, before: Health) -> tuple[str, ...]:
         ("temiz kapanmamış başlangıç", now.store.unclean_starts, before.store.unclean_starts, 1),
         ("bekçinin yeniden başlatması", now.log.watchdog_restarts, before.log.watchdog_restarts, 1),
         ("logdaki hata", now.log.errors, before.log.errors, 5),
-        ("aşırı token harcayan görev", len(now.store.outliers), len(before.store.outliers), 1),
+        ("aşırı token harcayan görev", now.store.outlier_count, before.store.outlier_count, 1),
     )
     for name, count, earlier, floor in counts:
         if rose(count, earlier, floor):
@@ -188,3 +208,26 @@ def compose(
         )
     )
     return HealthReport(lines=tuple(lines), worse=worse, headline=headline[:_HEADLINE_CHARS])
+
+
+def summarize_health(now: Health, before: Health, skipping: int, read_at: float) -> HealthSummary:
+    """Typed summary of the rolling 24-hour window ``now`` against ``before`` and ``skipping`` at ``read_at``. Pure."""
+    store: WindowFacts = now.store
+    log: LogFacts = now.log
+    return HealthSummary(
+        read_at=read_at,
+        started=store.started,
+        done=store.done,
+        failed=store.failed,
+        tool_calls=store.tool_calls,
+        tool_errors=store.tool_errors,
+        schedule_failures=store.schedule_failure_count,
+        skipping_schedules=skipping,
+        stalls=store.stalls,
+        stuck=log.stuck,
+        unclean_starts=store.unclean_starts,
+        watchdog_restarts=log.watchdog_restarts,
+        log_errors=log.errors,
+        outliers=store.outlier_count,
+        worse_count=len(worse_than(now, before)),
+    )
