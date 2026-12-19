@@ -410,7 +410,9 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
    and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
    Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
-   it also finds other chats. Bots and groups show what they do when a role or purpose is available.
+   it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
+   bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
+   purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
    the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
@@ -1697,6 +1699,8 @@ on and input needs the phone's own signed hold; turning off and the stop need on
 refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
 cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
 a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+A sandboxed run cannot reach the daemon's own port (`[server] port`), in free mode too, so a command holding a phone
+key cannot call these routes (item 3514).
 
 ### GET /api/threads/search
 

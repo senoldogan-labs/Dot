@@ -149,6 +149,7 @@ def sandbox_profile(
     open_folders: tuple[Path, ...] = (),
     *,
     phone_ports: Collection[int],
+    daemon_port: int,
     paths_open: bool = False,
 ) -> str:
     """A profile that allows everything but reading or changing ``sealed``, changing ``unwritable``, changing anything
@@ -161,10 +162,12 @@ def sandbox_profile(
     ``launch_agents``, where launchd finds the jobs it starts at a login, and looking up the clipboard's service
     (:data:`CLIPBOARD_SERVICES`); and reaching any address at ``phone_ports``, those of WebDriverAgent on the owner's
     iPhone (items 2337, 2345, :func:`dotagent.phone.ports.phone_ports`): WebDriverAgent asks for no password, so a
-    process of a run that reached it would drive the phone around the phone tools, their handover and their rules; and,
-    for the same reason, connecting to :data:`USBMUXD_SOCKET` and looking up :data:`COREDEVICE_SERVICES`, the two other
-    ways to an iPhone's ports (item 2364). The paths must be resolved: the sandbox matches the path a file has, not the
-    link a process names it by. Apple Events are not among them: macOS does not hold this profile to
+    process of a run that reached it would drive the phone around the phone tools, their handover and their rules; and
+    reaching ``daemon_port``, the daemon's own port on this Mac (item 3514): a process that reached it with a phone key
+    it had come by would call the phone and hold routes as that phone, around the run it is part of; and,
+    for the phone's ports, connecting to :data:`USBMUXD_SOCKET` and looking up :data:`COREDEVICE_SERVICES`, the two
+    other ways to an iPhone's ports (item 2364). The paths must be resolved: the sandbox matches the path a file has,
+    not the link a process names it by. Apple Events are not among them: macOS does not hold this profile to
     ``appleevent-send``. With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
     ``unwritable``, ``closed`` and ``open_folders``, ``launch_agents`` and the folders above them — and every other
     rule is kept as it stands."""
@@ -195,9 +198,11 @@ def sandbox_profile(
     rules.append(f"(deny mach-lookup {_filters('global-name', HANDING_SERVICES)})")
     rules.append(f"(deny mach-lookup {_filters('global-name', CLIPBOARD_SERVICES)})")
     rules.append("(deny job-creation)")
+    # Every address, not loopback alone, as in confined_server: an IPv4 address written in IPv6 reaches the same
+    # listener past a rule of loopback's names. The daemon's port is denied whether or not any phone port is.
+    denied: str = " ".join(f'(remote tcp "*:{port}")' for port in sorted(set(phone_ports) | {daemon_port}))
+    rules.append(f"(deny network-outbound {denied})")
     if phone_ports:
-        denied: str = " ".join(f'(remote tcp "*:{port}")' for port in sorted(set(phone_ports)))
-        rules.append(f"(deny network-outbound {denied})")
         # usbmuxd forwards a port of an iPhone on a cable or Wi-Fi sync to any process that asks it (the socket is open
         # to every user), WebDriverAgent's among them, past the ports above (item 2364, the deep review of 2026-12-01).
         # The rule names the socket's resolved path: the sandbox matches it, not ``/var/run``, which is a link.
@@ -262,6 +267,7 @@ def build_sandbox(
     open_folders: tuple[Path, ...] = (),
     *,
     phone_ports: Collection[int],
+    daemon_port: int,
     paths_open: bool = False,
 ) -> Sandbox:
     """The sandbox of a run's processes: a command may neither read nor change ``sealed`` (Dot's own files) nor change
@@ -273,7 +279,14 @@ def build_sandbox(
             SANDBOX_EXEC,
             "-p",
             sandbox_profile(
-                sealed, unwritable, launch_agents, closed, open_folders, phone_ports=phone_ports, paths_open=paths_open
+                sealed,
+                unwritable,
+                launch_agents,
+                closed,
+                open_folders,
+                phone_ports=phone_ports,
+                daemon_port=daemon_port,
+                paths_open=paths_open,
             ),
         ),
         search=(
@@ -286,6 +299,7 @@ def build_sandbox(
                 closed,
                 open_folders,
                 phone_ports=phone_ports,
+                daemon_port=daemon_port,
                 paths_open=paths_open,
             ),
         ),
