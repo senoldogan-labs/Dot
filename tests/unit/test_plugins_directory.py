@@ -24,7 +24,9 @@ from dotagent.connections.directory import (
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
 _STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
-_LOGOS: Path = _STATIC / "icons" / "plugins"
+_LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
+# The logos' licence stays in the web tree for now (item 3400).
+_LOGO_LICENCE: Path = _STATIC / "icons" / "plugins" / "LICENSE"
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",
@@ -111,7 +113,7 @@ def test_each_mark_is_a_logo_file_an_icon_of_the_interface_or_the_plug() -> None
 
 
 def test_the_logo_files_are_svg_pictures_that_run_nothing_and_reach_nothing_each_named_in_the_licence() -> None:
-    licence: str = (_LOGOS / "LICENSE").read_text(encoding="utf-8")
+    licence: str = _LOGO_LICENCE.read_text(encoding="utf-8")
     assert "CC0 1.0" in licence and "trademarks of their owners" in licence
     full: set[str] = _logo_names(_licence_paragraph(licence, "gilbarbara/logos"))
     simple: set[str] = _logo_names(_licence_paragraph(licence, "Simple Icons"))

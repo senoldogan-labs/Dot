@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from dotagent.repair.claude import worker_env
+from dotagent.claude_code.session import worker_env
 
 # The variables of the program's environment that start so are taken out: Dot's own (the program needs none of them)
 # and git's (``worker_env`` sets some to keep a session from GitHub; here the model has no command of its own).

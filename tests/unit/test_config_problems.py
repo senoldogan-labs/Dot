@@ -236,3 +236,12 @@ def test_the_browser_settings_of_a_file_that_is_not_utf8_text_are_refused_by_nam
     path.write_bytes(b'[browser]\nzoom = "\xff"\n')
     with pytest.raises(ConfigError, match="not UTF-8 text"):
         browser_values(path, ("zoom",))
+
+
+def test_the_configuration_page_names_every_removed_table_and_key_a_file_may_still_hold() -> None:
+    from dotagent.config import _IGNORED_TABLES, _REMOVED_KEYS, _REMOVED_TABLES
+
+    page: str = (Path(__file__).resolve().parents[2] / "docs" / "configuration.md").read_text(encoding="utf-8")
+    for table in (*_IGNORED_TABLES, *_REMOVED_TABLES, *(table for table, _ in _REMOVED_KEYS)):
+        assert f"[{table}]" in page, table
+    assert "Seven keys left from campaigns" not in page

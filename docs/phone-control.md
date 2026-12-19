@@ -136,7 +136,7 @@ phone: a program on your Mac (the sandbox of a run's processes denies ports 8100
 and 2345, and usbmuxd's socket, which forwards the phone's ports over
 a cable or Wi-Fi sync, and CoreDevice's services, through which `devicectl` launches an app on the phone,
 item 2364, and Dot's browser and web tools refuse them, item 2343,
-its browser loading no extension while the phone is on, item 2363; a redirect hop a frame of another site starts is
+no run loading an extension into its browser, items 2363, 3242 and 3256; a redirect hop a frame of another site starts is
 sent before Dot can judge it, [Browser](browser-and-computer-use.md); an
 address in `wda_urls` at 80 or 443, WebDriverAgent behind a proxy, with the port written out or not, is guarded by none
 of this (item 2365: refusing those would refuse the whole web), and a

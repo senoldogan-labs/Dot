@@ -2,7 +2,6 @@
 // shell hands that window to the default browser (`on_new_window` in the shell) and never shows the page in its own
 // web view.
 
-import { parseBlocks } from "./markdown.js";
 import { profileOf } from "./services.js";
 
 // github.com/<owner>/<repo>/pull/<n> or /issues/<n>, whatever follows the number.
@@ -69,45 +68,4 @@ export function pillFromPart(part) {
     rel: "noopener noreferrer nofollow",
     external: true,
   };
-}
-
-function collect(block, out) {
-  const inlines = [];
-  if (Array.isArray(block.inline)) {
-    inlines.push(block.inline);
-  }
-  if (Array.isArray(block.header)) {
-    inlines.push(block.header);
-  }
-  if (Array.isArray(block.rows)) {
-    for (const row of block.rows) {
-      inlines.push(row);
-    }
-  }
-  for (const parts of inlines) {
-    for (const part of parts) {
-      if (part.type === "link") {
-        out.push(pillFromPart(part));
-      }
-    }
-  }
-  if (Array.isArray(block.items)) {
-    for (const item of block.items) {
-      collect({ inline: item.inline, blocks: item.blocks }, out);
-    }
-  }
-  if (Array.isArray(block.blocks)) {
-    for (const child of block.blocks) {
-      collect(child, out);
-    }
-  }
-}
-
-/** The links of `markdown`, in the order a message draws them. A link inside code is not one. */
-export function pillsInMessage(markdown) {
-  const out = [];
-  for (const block of parseBlocks(markdown)) {
-    collect(block, out);
-  }
-  return out;
 }
