@@ -1125,7 +1125,14 @@ also needs an App ID and profile for the widget extension. A topic-restricted AP
 `dev.dotagent.phone.next`. The build's `APS_ENVIRONMENT` must match its signing profile. Use `development`
 for a development profile (including a cable install built in Release) and `production` for a distribution profile.
 
-Dot Next is installed from the Mac, not through TestFlight: `ios/Next/scripts/install_phone.sh` builds Release with
+Away from the Mac, Dot Next comes through TestFlight (item 3532): `ios/Next/scripts/testflight.sh` archives a Release
+build with `APS_ENVIRONMENT=production`, signs it for App Store distribution and uploads it to the app "Dot Next
+Agent", whose internal group "Owner" takes every build automatically. The app tells the daemon its environment, so
+pushes to a TestFlight install go to Apple's production host with the same key. A tester's invitation goes to the
+email of that tester's App Store Connect account, so a phone signed in to another Apple ID never sees it: add the
+phone's Apple ID as a tester, or join an external group's public link, which needs no email.
+
+At the Mac, `ios/Next/scripts/install_phone.sh` builds Release with
 `APS_ENVIRONMENT=development`, signs it for development and installs it with `devicectl` on the paired iPhone, by
 cable or over the same Wi-Fi. The phone is picked from `devicectl`'s JSON listing as the one paired physical
 iPhone in reach (item 3078); with more than one, the script names them and installs nothing until one is passed
