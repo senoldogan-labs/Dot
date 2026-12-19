@@ -1,14 +1,24 @@
 """An owner's rule whose regular expression backtracks for long (item 387): its match is stopped after
 ``RULE_MATCH_TIMEOUT_S`` and the action is refused as for a rule that cannot be read, so the daemon's event loop is
-not held; a usual rule matches as before."""
+not held; a usual rule matches as before. Judging a step against several slow rules runs off the event loop
+(item 3498), so the loop keeps serving while the rules are read."""
 
+import asyncio
+import contextlib
 import time
 
 import pytest
 
 from dotagent.core.errors import ConfigError
-from dotagent.policy.engine import RULE_MATCH_TIMEOUT_S, haystack_of, match_rule, rule_fits, ruling_rule
-from dotagent.policy.types import ActionInfo
+from dotagent.policy.engine import (
+    RULE_MATCH_TIMEOUT_S,
+    decide_off_loop,
+    haystack_of,
+    match_rule,
+    rule_fits,
+    ruling_rule,
+)
+from dotagent.policy.types import ActionInfo, Decision
 from dotagent.store.models import RuleRecord
 
 
@@ -74,3 +84,34 @@ def test_a_later_hand_off_is_read_after_the_first_fit_and_a_slow_one_refuses_the
     with pytest.raises(ConfigError, match="too long"):
         match_rule(_action("git " + "a" * 60 + "b"), [first, slow])
     assert time.process_time() - started < RULE_MATCH_TIMEOUT_S + 1.0
+
+
+async def test_judging_slow_rules_off_the_loop_lets_the_loop_run() -> None:
+    """Item 3498: five rules that each backtrack for a good part of the cap without fitting held the daemon's
+    event loop for their whole walk when the gate judged a step on it. Judged off the loop, a task ticking every
+    10 ms keeps ticking with no long gap, and the decision is the one the preset makes when no rule fits."""
+    rules: list[RuleRecord] = [
+        _rule(r"(a|aa)+$").model_copy(update={"id": f"slow-{at}", "position": at, "behavior": "ask"}) for at in range(5)
+    ]
+    gaps: list[float] = []
+
+    async def ticker() -> None:
+        last: float = time.monotonic()
+        while True:
+            await asyncio.sleep(0.01)
+            now: float = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    ticking: asyncio.Task[None] = asyncio.create_task(ticker())
+    await asyncio.sleep(0.02)
+    gaps.clear()
+    try:
+        decision: Decision = await decide_off_loop(_action("a" * 23 + "b"), "task", False, "balanced", rules, None)
+    finally:
+        ticking.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await ticking
+    assert (decision.verdict, decision.source) == ("allow", "preset")
+    assert len(gaps) >= 8, gaps
+    assert max(gaps) < 0.05, gaps

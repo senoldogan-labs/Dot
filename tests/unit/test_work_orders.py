@@ -38,8 +38,6 @@ from dotagent.store.models import (
     DOT_AGENT,
     OPEN_WORK_ORDERS,
     AgentRecord,
-    ObjectiveNote,
-    ObjectiveWorkflow,
     RunRecord,
     RunStatus,
     WorkOrderRecord,
@@ -612,7 +610,7 @@ async def test_the_follow_up_sends_to_review_what_lost_its_run_or_ran_past_its_t
     agent: AgentRecord = await _agent(desk.store)
     # An order whose task no longer follows its run (the daemon restarted) and whose run failed meanwhile.
     lost: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "Lost", "Brief.", "Done.", None, None, desk.lead.id, desk.dot_thread, False
+        agent.id, "Lost", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
     )
     thread = await desk.store.create_thread("old attempt", "team")
     old: RunRecord = await desk.store.create_run(
@@ -720,7 +718,7 @@ async def test_the_follow_up_never_takes_an_escalated_order_back_to_review(desk:
 async def test_an_order_whose_run_never_started_is_sent_to_review_after_a_while(desk: _Desk) -> None:
     agent: AgentRecord = await _agent(desk.store)
     stuck: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "Stuck", "Brief.", "Done.", None, None, desk.lead.id, desk.dot_thread, False
+        agent.id, "Stuck", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
     )
     await desk.desk.follow_up(stuck.updated_at + 10, 0.0)
     assert (await desk.store.get_work_order(stuck.id)).status == "assigned"
@@ -734,13 +732,13 @@ async def test_a_returned_order_whose_new_attempt_never_started_goes_back_to_rev
     the order stayed ``returned`` for good."""
     agent: AgentRecord = await _agent(desk.store)
     sent_back: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "Sent back", "Brief.", "Done.", None, None, desk.lead.id, desk.dot_thread, False
+        agent.id, "Sent back", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
     )
     await desk.store.move_work_order(sent_back.id, "in_review", ("assigned",))
     returned = await desk.store.move_work_order(sent_back.id, "returned", ("in_review",), note="sent back")
     assert returned is not None and returned.status == "returned"
     later: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "After it", "Brief.", "Done.", None, None, desk.lead.id, desk.dot_thread, False
+        agent.id, "After it", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
     )
     await desk.desk.follow_up(max(returned.updated_at, later.updated_at) + 600, 0.0)
     assert (await desk.store.get_work_order(sent_back.id)).status == "in_review"
@@ -771,7 +769,7 @@ async def test_a_reassignment_that_cannot_start_leaves_the_order_in_review_not_a
 async def test_a_verdict_on_an_order_still_assigned_says_so_instead_of_a_store_error(desk: _Desk) -> None:
     agent: AgentRecord = await _agent(desk.store)
     order: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "Not started", "Brief.", "Done.", None, None, desk.lead.id, desk.dot_thread, False
+        agent.id, "Not started", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
     )
     for verdict in ("return", "reassign"):
         with pytest.raises(ToolInputError, match="being started"):
@@ -786,7 +784,7 @@ async def test_the_owners_stop_of_the_leads_chat_stops_its_attempts_and_cancels_
     order: WorkOrderRecord = await _assign(desk, agent)
     other_thread = await desk.store.create_thread("Another chat", "ui")
     elsewhere: WorkOrderRecord = await desk.store.add_work_order(
-        agent.id, "Elsewhere", "Brief.", "Done.", None, None, None, other_thread.id, False
+        agent.id, "Elsewhere", "Brief.", "Done.", None, None, other_thread.id, False
     )
     await desk.store.move_work_order(elsewhere.id, "working", ("assigned",), new_run="run_else")
     desk.runs.live.add(order.run_ids[0])
@@ -820,7 +818,7 @@ async def test_the_store_moves_an_order_only_the_ways_it_allows(tmp_path: Path) 
     store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
     try:
         agent: AgentRecord = await _agent(store)
-        order: WorkOrderRecord = await store.add_work_order(agent.id, "T", "B", "A", None, 1.0, None, None, False)
+        order: WorkOrderRecord = await store.add_work_order(agent.id, "T", "B", "A", 1.0, None, None, False)
         assert (order.status, order.attempts, order.run_ids, order.due_at) == ("assigned", 0, (), 1.0)
         # Not where the caller thought: nothing changes.
         assert await store.move_work_order(order.id, "accepted", ("in_review",)) is None
@@ -850,53 +848,22 @@ async def test_the_store_moves_an_order_only_the_ways_it_allows(tmp_path: Path) 
         await store.close()
 
 
-async def test_orders_and_objectives_are_kept_across_a_restart(tmp_path: Path) -> None:
+async def test_orders_are_kept_across_a_restart(tmp_path: Path) -> None:
     path: Path = tmp_path / "dot.sqlite3"
     store: Store = await Store.open(path, tmp_path / "screenshots")
     try:
         agent: AgentRecord = await _agent(store)
-        objective = await store.add_objective(
-            "Grow the newsletter", "More readers", "Subscribers per week", ObjectiveWorkflow(), False
-        )
-        order = await store.add_work_order(agent.id, "T", "B", "A", objective.id, None, "run_x", "thread_x", False)
+        order = await store.add_work_order(agent.id, "T", "B", "A", None, "run_x", "thread_x", False)
         await store.move_work_order(order.id, "working", ("assigned",), new_run="run_a", lead_run_id="run_y")
-        await store.update_objective(
-            objective.id, None, ObjectiveNote(at=5.0, text="Sent the first issue.", tainted=False), None
-        )
     finally:
         await store.close()
     store = await Store.open(path, tmp_path / "screenshots")
     try:
         kept: WorkOrderRecord = await store.get_work_order(order.id)
-        assert (kept.status, kept.objective_id, kept.lead_run_id, kept.run_ids) == (
-            "working",
-            objective.id,
-            "run_y",
-            ("run_a",),
-        )
+        assert (kept.status, kept.lead_run_id, kept.run_ids) == ("working", "run_y", ("run_a",))
         assert [each.id for each in await store.list_work_orders(("working",), 10)] == [order.id]
         assert await store.list_work_orders(("accepted",), 10) == []
         assert len(await store.list_work_orders(None, 10)) == 1
-        noted = await store.get_objective(objective.id)
-        assert [(note.at, note.text, note.tainted) for note in noted.notes] == [(5.0, "Sent the first issue.", False)]
-    finally:
-        await store.close()
-
-
-async def test_an_objective_keeps_its_notes_in_order_and_changes_its_status(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        objective = await store.add_objective(
-            "Ship 1.0", "The owner wants it", "Released on PyPI", ObjectiveWorkflow(), True
-        )
-        assert (objective.status, objective.notes, objective.tainted) == ("active", (), True)
-        await store.update_objective(objective.id, None, ObjectiveNote(at=1.0, text="First.", tainted=False), None)
-        done = await store.update_objective(
-            objective.id, "done", ObjectiveNote(at=2.0, text="Second.", tainted=True), None
-        )
-        assert done.status == "done" and [note.text for note in done.notes] == ["First.", "Second."]
-        assert [each.id for each in await store.list_objectives(("active",), 10)] == []
-        assert [each.id for each in await store.list_objectives(("done", "dropped"), 10)] == [objective.id]
     finally:
         await store.close()
 
@@ -992,7 +959,6 @@ def _sample_order(status: WorkOrderStatus = "in_review", attempts: int = 1) -> W
         title="Check the export",
         brief="Find why it fails.",
         acceptance="A line number.",
-        objective_id=None,
         status=status,
         attempts=attempts,
         run_ids=("run_1",),

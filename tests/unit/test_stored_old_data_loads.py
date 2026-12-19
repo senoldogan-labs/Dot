@@ -71,7 +71,6 @@ from dotagent.store.models import (
     GalleryAsset,
     MemoryRecord,
     ModeAudit,
-    ObjectiveWorkflow,
     RunPicks,
     ScheduleCommand,
 )
@@ -116,7 +115,6 @@ MODELS: dict[str, type[BaseModel]] = {
     "KeysFile": KeysFile,
     "MemoryRecord": MemoryRecord,
     "ModeAudit": ModeAudit,
-    "ObjectiveWorkflow": ObjectiveWorkflow,
     "OwnerSection": OwnerSection,
     "PaymentProof": PaymentProof,
     "PlanModels": PlanModels,

@@ -404,7 +404,8 @@ database.
 
 Objectives are gone (item 3468, of item 3227): the tools went first (item 3244), then the routes and page (item
 3429), and now nothing reads what is stored — the brief, the look for work and the manager review no longer read
-objectives, and a work order no longer ties to one. The stored rows stay until item 3502's migration drops them.
+objectives, and a work order no longer ties to one. Item 3502's store migration (version 12) drops the
+`objectives` table and `work_orders.objective_id`; the copy taken before the upgrade keeps them.
 
 The ledger tools an earlier version had for that record (`pipeline_*`, item 1227) were removed (item 2771): no real run
 had used them, and a model carried five more schemas for them. A record file that still holds their block (between `<!--

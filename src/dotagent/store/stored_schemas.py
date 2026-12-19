@@ -88,8 +88,6 @@ from dotagent.store.models import (
     MemoryRecord,
     MergedSource,
     ModeAudit,
-    ObjectiveNote,
-    ObjectiveWorkflow,
     OwnerWord,
     RunMade,
     RunPicks,
@@ -141,10 +139,6 @@ STORED: tuple[Stored, ...] = (
     ),
     Stored("payment_proof", "PaymentProof", "the `payment_proof` column of `approvals`", PaymentProof),
     Stored("routed_message", "RoutedMessage", "the `target` of a queued message after `routed:`", RoutedMessage),
-    Stored(
-        "objective_note", "ObjectiveNote", "the `notes` column of `objectives`", TypeAdapter(tuple[ObjectiveNote, ...])
-    ),
-    Stored("objective_workflow", "ObjectiveWorkflow", "the `workflow` column of `objectives`", ObjectiveWorkflow),
     Stored("owner_word", "OwnerWord", "the `owner_words` column of `runs`", TypeAdapter(tuple[OwnerWord, ...])),
     Stored("run_made", "RunMade", "the `made_by_run` column of `schedules`", RunMade),
     Stored("run_picks", "RunPicks", "the `picks` column of `queued_messages`", RunPicks),

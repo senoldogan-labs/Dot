@@ -61,8 +61,8 @@ from dotagent.policy.egress import carries_secret
 from dotagent.policy.engine import (
     approval_severity,
     checked_when_tainted,
-    decide,
-    decide_past_review,
+    decide_off_loop,
+    decide_past_review_off_loop,
     initiative_guard,
     mode_gate,
     payment_guard,
@@ -651,11 +651,15 @@ class RunGate:
         allowance = allowance or self._typed_yes_question(info)
         # The taint the policy weighs, kept with the step's record (item 474).
         tainted: bool = self.tainted
-        decided: Decision = decide(info, self._mode, tainted, self._preset, rules, allowance, weighed)
+        # Judged off the loop (item 3498): reading the owner's rules can take a good part of a second of matching,
+        # and the loop serves every page and stream meanwhile.
+        decided: Decision = await decide_off_loop(info, self._mode, tainted, self._preset, rules, allowance, weighed)
         if self._mode_now() == "yolo" and decided.source == "auto_review":
             # What the always-on review refuses in every other mode, a yolo run does without asking: the layers
             # after the review still judge the step, and a refusal among them stands (item 443).
-            rest: Decision = decide_past_review(info, self._mode, tainted, self._preset, rules, allowance, weighed)
+            rest: Decision = await decide_past_review_off_loop(
+                info, self._mode, tainted, self._preset, rules, allowance, weighed
+            )
             review: Decision = waived_in_yolo(info)
             if rest.verdict == "allow":
                 decided = review

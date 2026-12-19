@@ -1,5 +1,6 @@
-"""Which bots carry too much (item 2067): the store's counts of each bot's orders, routines, objectives and runs (the
-stored ones and the ledger's, the code reviews aside), and the reasons read from them with no model."""
+"""Which bots carry too much (item 2067): the store's counts of each bot's orders, routines and runs
+(``objectives`` stays 0, item 3502; the stored ones and the ledger's, the code reviews aside), and the reasons
+read from them with no model."""
 
 import time
 from collections.abc import AsyncIterator
@@ -18,7 +19,7 @@ from dotagent.agent.team_load import (
     overload_reasons,
 )
 from dotagent.store.db import Store
-from dotagent.store.models import DOT_AGENT_ID, AgentRecord, BotLoadRow, ObjectiveWorkflow, ScheduleOptions
+from dotagent.store.models import DOT_AGENT_ID, AgentRecord, BotLoadRow, ScheduleOptions
 
 
 @pytest_asyncio.fixture
@@ -124,9 +125,8 @@ def _options(agent_id: str | None) -> ScheduleOptions:
 async def test_the_store_counts_what_each_bot_carries(store: Store) -> None:
     seller: AgentRecord = await _agent(store, "Seller")
     idle: AgentRecord = await _agent(store, "Idle")
-    objective = await store.add_objective("Clients", "why", "measure", ObjectiveWorkflow(), False)
     for index in range(3):
-        await store.add_work_order(seller.id, f"order {index}", "b", "a", objective.id, None, None, None, False)
+        await store.add_work_order(seller.id, f"order {index}", "b", "a", None, None, None, False)
     for on in (True, True, False):
         await store.add_schedule("r", "0 9 * * *", None, "g", "task", None, _options(seller.id), None, on)
     await store.add_schedule("d", "0 9 * * *", None, "g", "task", None, _options(None), None, True)
@@ -157,10 +157,10 @@ async def test_the_store_counts_what_each_bot_carries(store: Store) -> None:
 
     assert set(rows) == {DOT_AGENT_ID, seller.id, idle.id}
     sold: BotLoadRow = rows[seller.id]
-    assert (sold.open_orders, sold.active_routines, sold.routines, sold.objectives) == (3, 2, 3, 1)
+    assert (sold.open_orders, sold.active_routines, sold.routines, sold.objectives) == (3, 2, 3, 0)
     assert (sold.runs, sold.done, sold.failed, sold.steps) == (3, 2, 1, 60)
     assert (sold.prior_runs, sold.prior_done) == (1, 1)
     dot: BotLoadRow = rows[DOT_AGENT_ID]
-    # The code review is not Dot's work; every active objective is Dot's.
-    assert (dot.runs, dot.done, dot.active_routines, dot.objectives, dot.open_orders) == (1, 1, 1, 1, 0)
+    # The code review is not Dot's work; objectives stay 0 on the wire (item 3502).
+    assert (dot.runs, dot.done, dot.active_routines, dot.objectives, dot.open_orders) == (1, 1, 1, 0, 0)
     assert rows[idle.id].runs == 0 and rows[idle.id].last_run_at is None
