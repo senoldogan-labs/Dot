@@ -3,8 +3,8 @@ import SwiftUI
 
 // A bot's profile (PLAN §27, items 1884 and 2289): the one profile layout (`ProfileLayout`, as a group chat's) with the
 // bot's face, name and role; its notices; its library and computer; its routines, manager review and activity; its
-// notifications and its chats. Dot's profile also holds the Mac (This Mac) and Dot's model. A bot has no model of its own
-// (item 2734): its runs take the model chosen in the chat's composer, else Dot's main one.
+// notifications and its chats. Dot's profile also holds the Mac (This Mac). No recent chats, model, connected apps or
+// skills stand here (item 3505): a run takes the model chosen in the chat's composer, else Dot's main one.
 
 struct BotProfile: View {
     let botId: String
@@ -44,8 +44,6 @@ struct BotProfile: View {
                     // the chat's menu instead (issue 1861).
                     start: .startFresh(bot.canStartFresh && bot.opens != nil ? { startFresh(bot) } : nil),
                     botStatus: BotProfileStatus(connected: model.transport == .up, state: botState(bot)),
-                    botAbilities: BotProfileAbilities(bot: bot.id, tools: bot.record.tools),
-                    openRecentChat: open,
                     face: {
                         if bot.isDot && showsMascot {
                             DotMascot(
@@ -130,8 +128,6 @@ struct BotProfile: View {
             detail: review.map { reviewRowWords($0, botId: bot.id, names: Dictionary(model.bots.map { ($0.id, $0.record.name) }, uniquingKeysWith: { first, _ in first })) }
         ) { TeamReviewPage(botId: bot.id) }
         .accessibilityIdentifier("profile.review")
-        // Dot's own profile keeps Dot's model, the main one every chat starts on (item 2725); a bot has none (item 2734).
-        if bot.isDot { DotModelRow(description: nil) }
         NavigationRow(
             systemImage: "clock.arrow.circlepath", title: String(localized: "Activity", comment: "Tab bar: what Dot did while the owner was away"),
             description: bot.isDot ? nil : String(localized: "What \(bot.record.name) did", comment: "Bot profile: the Activity row of an agent; the argument is its name"),
@@ -185,44 +181,6 @@ struct BotProfile: View {
                 await model.loadAgents()
             case .failure(let box): problem = box.failure
             }
-        }
-    }
-}
-
-/// Dot's own model, the one every task and chat starts on when none was chosen for it (`POST /api/models/main`, the web's
-/// "Make default"): the row shows it, a tap picks another on the app's model picker, which writes it to the Mac.
-struct DotModelRow: View {
-    let description: String?
-    @Environment(AppModel.self) private var model: AppModel
-    @State private var picking: ModelPick?
-
-    var body: some View {
-        Button { Task { await pickModel() } } label: {
-            ListRow(
-                systemImage: "cpu", title: String(localized: "Model", comment: "Bot profile: the bot's model"), description: description,
-                accessory: model.chatDefaults.map { RowAccessory.detailAndChevron(modelLabel($0.model, in: model.models)) } ?? .chevron)
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityIdentifier("profile.model")
-        .sheet(item: $picking) { pick in ModelPickerSheet(pick: pick, defaultRef: model.chatDefaults?.model ?? "") }
-    }
-
-    private func pickModel() async {
-        await model.loadModels()
-        picking = ModelPick(
-            id: "dot.model", title: String(localized: "Model", comment: "Bot profile: the bot's model"), current: model.chatDefaults?.model ?? "", effort: nil,
-            candidates: modelCandidates(model.models), none: nil
-        ) { ref, _ in await change(to: ref) }
-    }
-
-    private func change(to ref: String) async -> SettingsFailure? {
-        switch await model.write({ api throws(DaemonRequestError) in try await api.setMainModel(ref) }) {
-        case .success(let config):
-            if let defaults = model.chatDefaults {
-                model.chatDefaults = ChatDefaults(model: config.main, approvals: defaults.approvals, goalMode: defaults.goalMode)
-            }
-            return nil
-        case .failure(let box): return box.failure
         }
     }
 }
