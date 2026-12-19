@@ -389,7 +389,7 @@ class WorkDesk:
                 raise ToolInputError(f"a run hands out at most {MOST_PER_RUN} open work orders", {"open": str(mine)})
             due_at: float | None = None if due_hours is None else time.time() + due_hours * 3600.0
             order: WorkOrderRecord = await store.add_work_order(
-                agent.id, title, brief, acceptance, None, due_at, lead.id, lead.thread_id, tainted
+                agent.id, title, brief, acceptance, due_at, lead.id, lead.thread_id, tainted
             )
         try:
             return await self._start(order, lead, mode, agent, None, "", None, ("assigned",))

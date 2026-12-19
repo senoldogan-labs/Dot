@@ -32,6 +32,7 @@ _PINNED: dict[int, str] = {
     9: "13716559261ba852525b07c39f604f8aa834331f03d1702aa80b1850504da0a9",
     10: "df4e81f9fc19810d6c979c7ee36a4e23dcae3fcabb7283ee828a20ab89021459",
     11: "6a489e3d1c0b719e5831e8df2fc3534e3a03231ba7cf7614935bc0a6221d5eaa",
+    12: "2567396267d170dfc328e2f926de4fcc161cc3d36764f5db688f685d18f6473c",
 }
 
 
@@ -162,8 +163,20 @@ async def test_a_version_10_database_takes_the_chat_read_indexes_and_keeps_its_r
     with sqlite3.connect(database) as legacy:
         for index in ("events_run_kind_id", "schedules_thread_enabled_cron", "runs_chat_latest", "approvals_open"):
             legacy.execute(f"DROP INDEX IF EXISTS {index}")
-        legacy.execute("PRAGMA user_version = 10")
-    assert _tables_digest(database) == _PINNED[10]
+        # The objectives table and column version 12 drops (item 3502) were still there at version 10.
+        legacy.executescript(
+            """
+            CREATE TABLE objectives (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, measure TEXT NOT NULL,
+                status TEXT NOT NULL, notes TEXT NOT NULL, tainted INTEGER NOT NULL, created_at REAL NOT NULL,
+                updated_at REAL NOT NULL, workflow TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX objectives_status ON objectives(status, created_at);
+            ALTER TABLE work_orders ADD COLUMN objective_id TEXT;
+            CREATE INDEX work_orders_objective ON work_orders(objective_id);
+            PRAGMA user_version = 10;
+            """
+        )
 
     opened: Store = await Store.open(database, tmp_path / "images")
     try:
@@ -180,14 +193,66 @@ async def test_a_version_10_database_takes_the_chat_read_indexes_and_keeps_its_r
     finally:
         await opened.close()
 
-    assert _version(database) == SCHEMA_VERSION == 11
-    assert _tables_digest(database) == _PINNED[11]
+    assert _version(database) == SCHEMA_VERSION == 12
+    assert _tables_digest(database) == _PINNED[12]
     (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v10").glob("dot-*.sqlite3.gz")
-    assert _tables_digest(_unpacked(backup, tmp_path / "before.sqlite3")) == _PINNED[10]
+    with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
+        assert before.execute("SELECT count(*) FROM objectives").fetchone() == (0,)
     again: Store = await Store.open(database, tmp_path / "images")
     await again.close()
-    assert _tables_digest(database) == _PINNED[11]
+    assert _tables_digest(database) == _PINNED[12]
     assert list((tmp_path / BEFORE_UPGRADE_DIR / "v10").glob("dot-*.sqlite3.gz")) == [backup]
+
+
+async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_orders(tmp_path: Path) -> None:
+    """Version 12 (item 3502) drops ``objectives`` and ``work_orders.objective_id`` with their indexes; the work
+    orders themselves, and the copy made before the upgrade, keep what they held."""
+    database: Path = tmp_path / "dot.sqlite3"
+    first: Store = await Store.open(database, tmp_path / "images")
+    try:
+        agent = await first.create_agent("Writer", "Writes", "", None, None, (), None, None, "")
+        order = await first.add_work_order(agent.id, "Kept", "Brief.", "Done.", None, None, None, False)
+    finally:
+        await first.close()
+    # Back to the version-11 shape: the objectives table and the column and index that named it, with rows.
+    with sqlite3.connect(database) as legacy:
+        legacy.executescript(
+            """
+            CREATE TABLE objectives (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, measure TEXT NOT NULL,
+                status TEXT NOT NULL, notes TEXT NOT NULL, tainted INTEGER NOT NULL, created_at REAL NOT NULL,
+                updated_at REAL NOT NULL, workflow TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX objectives_status ON objectives(status, created_at);
+            INSERT INTO objectives VALUES ('obj_old', 'Old goal', 'Why', 'Measure', 'active', '[]', 0, 1.0, 1.0, '{}');
+            ALTER TABLE work_orders ADD COLUMN objective_id TEXT;
+            CREATE INDEX work_orders_objective ON work_orders(objective_id);
+            PRAGMA user_version = 11;
+            """
+        )
+        legacy.execute("UPDATE work_orders SET objective_id = 'obj_old' WHERE id = ?", (order.id,))
+
+    opened: Store = await Store.open(database, tmp_path / "images")
+    try:
+        kept = await opened.get_work_order(order.id)
+        assert (kept.title, kept.agent_id, kept.status) == ("Kept", agent.id, "assigned")
+        rows = await opened.bot_load_rows(0.0, -1.0, ())
+        assert [row.objectives for row in rows] == [0] * len(rows)
+    finally:
+        await opened.close()
+
+    assert _version(database) == SCHEMA_VERSION == 12
+    assert _tables_digest(database) == _PINNED[12]
+    with sqlite3.connect(database) as migrated:
+        tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert "objectives" not in tables
+        assert "objective_id" not in {row[1] for row in migrated.execute("PRAGMA table_info(work_orders)")}
+        indexes = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        assert not {"objectives_status", "work_orders_objective"} & indexes
+    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v11").glob("dot-*.sqlite3.gz")
+    with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
+        assert before.execute("SELECT id FROM objectives").fetchall() == [("obj_old",)]
+        assert before.execute("SELECT objective_id FROM work_orders").fetchall() == [("obj_old",)]
 
 
 async def test_a_database_from_before_versions_is_copied_then_brought_to_the_version_and_keeps_its_rows(

@@ -22,7 +22,7 @@ from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
-from dotagent.store.models import AgentRecord, ObjectiveNote, ObjectiveWorkflow, RunRecord, WorkOrderRecord
+from dotagent.store.models import AgentRecord, RunRecord, WorkOrderRecord
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -126,26 +126,16 @@ async def test_the_part_lists_the_orders_read_only(
     runtime: Runtime, client: httpx.AsyncClient, width: int, phone: bool
 ) -> None:
     store = runtime.store
-    if not await store.list_objectives(("active",), 5):
+    if not await store.list_work_orders(None, 5):
         agent: AgentRecord = await store.create_agent(
             "Bug Finder", "Finds why a thing fails", "", None, None, (), None, None, ""
         )
-        objective = await store.add_objective(
-            "Grow the newsletter to a thousand readers",
-            "More readers help the owner's business and bring clients",
-            "Subscribers a week, read from the list",
-            ObjectiveWorkflow(),
-            False,
-        )
-        await store.update_objective(
-            objective.id, None, ObjectiveNote(at=time.time(), text="Sent issue one.", tainted=False), None
-        )
         working: WorkOrderRecord = await store.add_work_order(
-            agent.id, "Write the second issue", "Brief.", "Done.", objective.id, time.time() + 7200, None, None, False
+            agent.id, "Write the second issue", "Brief.", "Done.", time.time() + 7200, None, None, False
         )
         await store.move_work_order(working.id, "working", ("assigned",), new_run="run_x")
         waiting: WorkOrderRecord = await store.add_work_order(
-            agent.id, "Check the signup form on a phone", "Brief.", "Done.", None, time.time() - 1800, None, None, False
+            agent.id, "Check the signup form on a phone", "Brief.", "Done.", time.time() - 1800, None, None, False
         )
         await store.move_work_order(waiting.id, "working", ("assigned",), new_run="run_y")
         await store.move_work_order(waiting.id, "in_review", ("working",), note="attempt 1 ended as done", tainted=True)
@@ -154,8 +144,7 @@ async def test_the_part_lists_the_orders_read_only(
         page: Page = await _open(browser, client, width, phone)
         part = page.locator(".work-part")
         await expect(part.locator(".work-row")).to_have_count(2, timeout=_WAIT_S * 1000)
-        # The orders, each with its state; the objective the first order serves is not listed.
-        await expect(part.get_by_text("Grow the newsletter to a thousand readers")).to_have_count(0)
+        # The orders, each with its state.
         # Rows of one kind sit on one left edge and one width.
         boxes = [await row.bounding_box() for row in await part.locator(".work-row").all()]
         assert all(box is not None for box in boxes)

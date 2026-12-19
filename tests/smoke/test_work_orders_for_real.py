@@ -28,7 +28,7 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
-from dotagent.store.models import AgentRecord, EventRecord, ObjectiveNote, ObjectiveWorkflow, RunRecord, WorkOrderRecord
+from dotagent.store.models import AgentRecord, EventRecord, RunRecord, WorkOrderRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.office import READ_AGENT_CHAT_TOOL, goal_tainted
 from dotagent.tools.shell import read_login_env
@@ -541,7 +541,7 @@ async def test_a_clean_lead_that_returns_a_tainted_order_starts_a_tainted_attemp
             )
             await runtime.store.finish_run(attempt.id, "done", injected)
             order: WorkOrderRecord = await runtime.store.add_work_order(
-                agent.id, "Fix the export", BRIEF, ACCEPTANCE, None, None, earlier.id, thread.id, True
+                agent.id, "Fix the export", BRIEF, ACCEPTANCE, None, earlier.id, thread.id, True
             )
             await runtime.store.move_work_order(order.id, "working", ("assigned",), new_run=attempt.id)
             await runtime.store.move_work_order(order.id, "in_review", ("working",), note="attempt 1 ended as done")
@@ -646,23 +646,16 @@ async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_t
             await close_runtime(runtime)
 
 
-async def test_a_stored_objective_stays_listed_and_the_removed_tools_refuse(
+async def test_the_removed_objective_tools_refuse(
     login_env: dict[str, str],
 ) -> None:
-    """Items 3244 and 3429: the objective tools and routes are gone, so a run calling one is refused and writes
-    nothing; an objective already stored stays in the store, and no route lists it."""
+    """Items 3244, 3429 and 3502: the objective tools, routes and table are gone, so a run calling one is refused
+    and writes nothing, and no route lists objectives."""
     config: AppConfig = eval_config(load_default_config())
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
         manager: RunManager = RunManager(runtime)
         try:
-            kept = await runtime.store.add_objective(
-                "Grow the newsletter", "More readers help the owner", "Subscribers a week", ObjectiveWorkflow(), False
-            )
-            await runtime.store.update_objective(
-                kept.id, None, ObjectiveNote(at=time.time(), text="Sent the first issue.", tainted=False), None
-            )
-
             def lead(request: ChatRequest) -> ScriptedTurn:
                 if not _results(request, "objective_add"):
                     return _turn(
@@ -693,10 +686,7 @@ async def test_a_stored_objective_stays_listed_and_the_removed_tools_refuse(
                 async with asyncio.timeout(_TIME_LIMIT_S):
                     ended: RunRecord = await manager.wait(started.id)
                 assert (ended.status, ended.result) == ("done", "Refused.")
-                # The removed tool wrote nothing; the stored objective and its progress stand.
-                stored = await runtime.store.list_objectives(("active",), 10)
-                assert [(each.title, each.tainted) for each in stored] == [("Grow the newsletter", False)]
-                assert [note.text for note in stored[0].notes] == ["Sent the first issue."]
+                # The removed tool wrote nothing.
                 listed = await http.get("/api/objectives")
                 assert listed.status_code == 404
                 none_yet = await http.get("/api/work-orders")

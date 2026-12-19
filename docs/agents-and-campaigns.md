@@ -391,8 +391,7 @@ run has (finishing, asking) and `message_agent`, its way to its team. `usage` gi
 learned.
 
 **What it carries** (item 2067), `load` of `GET /api/agents` and `GET /api/agents/{id}`, is counted with no model
-each time the list is read: its open work orders (one escalated to you aside, which waits for you), its routines on, the
-active objectives its open orders serve (Dot's: every active one), its runs of the last seven days (a bot's order
+each time the list is read: its open work orders (one escalated to you aside, which waits for you), its routines on, `objectives` at 0 (kept on the wire since item 3502 dropped the table), its runs of the last seven days (a bot's order
 attempts and the parts its runs hand out are its own; the pre-push code reviews are not counted), the share of them
 that ended done and their average steps (`open_orders`, `active_routines`, `objectives`, `runs`, `done_share`,
 `steps`). A bot with more than 5 open orders or a done share 20 points or more below the
