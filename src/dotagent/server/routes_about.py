@@ -14,11 +14,14 @@ from fastapi import APIRouter, Query
 
 from dotagent.claude_code.versions import CLAUDE_VERSIONS, VersionVerdict, claude_version, parse_version, verdict_of
 from dotagent.config import UpdatesConfig
-from dotagent.core.errors import UpdateError
-from dotagent.core.paths import claude_code_command, log_dir, opencode_command
+from dotagent.core.errors import StoreError, UpdateError
+from dotagent.core.paths import claude_code_command, db_path, log_dir, opencode_command
 from dotagent.core.types import FrozenModel
+from dotagent.health.night import summary_of
+from dotagent.health.report import HealthSummary
 from dotagent.loop_watch import STALL_S, LoopStall
 from dotagent.opencode.server import find_program
+from dotagent.repair.look import LOG_NAME
 from dotagent.restart_flag import FLAG_KEY, parse_flag, pending_for
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import (
@@ -157,8 +160,17 @@ def read_updates_freshness(config: UpdatesConfig, path: Path, restart_pending: b
     )
 
 
+async def _read_health() -> HealthSummary:
+    try:
+        return await asyncio.to_thread(summary_of, db_path(), log_dir() / LOG_NAME, time.time())
+    except (StoreError, OSError) as exc:
+        source = "store" if isinstance(exc, StoreError) else "log"
+        raise StoreError("The health summary could not be read.", {"source": source}) from exc
+
+
 def about_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
+    router.add_api_route("/diagnostics/health", _read_health, methods=["GET"])
 
     @router.get("/diagnostics/processes")
     async def processes() -> ProcessesView:

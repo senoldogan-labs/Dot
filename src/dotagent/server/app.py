@@ -102,6 +102,7 @@ from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
+from dotagent.server.routes_reports import reports_router
 from dotagent.server.routes_restart import restart_router
 from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
@@ -347,6 +348,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(files_router(ctx, looks))
     app.include_router(looks_router(looks))
     app.include_router(phone_router(ctx, phones))
+    app.include_router(reports_router(ctx))
     app.include_router(phone_metrics_router(ctx, phones))
     app.include_router(channels_router(ctx))
     app.include_router(snapshots_router(ctx))
