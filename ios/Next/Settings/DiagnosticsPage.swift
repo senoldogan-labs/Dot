@@ -4,9 +4,23 @@ import UIKit
 
 private var diagnosticsPlace: String { String(localized: "Settings › Diagnostics", comment: "Where on the Mac: diagnostics") }
 
+private func diagnosticNextStepWords(_ finding: DiagnosticFinding) -> String {
+    switch finding {
+    case .healthy: String(localized: "No issues found — nothing to do right now.", comment: "Diagnostics: next step when the last 24 hours are healthy")
+    case .unexpectedRestarts: String(localized: "Restart warnings — open Logs below to inspect dotx.log, or check Health and version.", comment: "Diagnostics: worst finding and next step after unexpected restarts")
+    case .stalledTasks, .failedTasks: String(localized: "Open the affected chat on Home to check why work stopped.", comment: "Diagnostics: next step for stalled or failed work")
+    case .scheduleTrouble: String(localized: "Failed runs or skipped routines — open Settings › Scheduled tasks to check history.", comment: "Diagnostics: worst finding and next step after schedule failures or skips")
+    case .errorsOrHighUse: String(localized: "Errors, unusually high usage or worsening health — open Logs below or Settings › Usage.", comment: "Diagnostics: worst finding and next step after elevated errors or model usage")
+    }
+}
+
 struct DiagnosticsPage: View {
+    @Environment(AppModel.self) private var model: AppModel
+    @State private var summaryState: Loadable<DiagnosticHealth> = .loading
+
     var body: some View {
         SettingsScroll(title: String(localized: "Diagnostics", comment: "Maintenance: diagnose Dot on the Mac")) {
+            summaryCard
             GroupedSection(header: nil, footer: nil) {
                 NavigationRow(systemImage: "cpu", title: String(localized: "Processes", comment: "Diagnostics: processes on the Mac"),
                               description: nil, detail: nil) { DiagnosticProcessesPage() }
@@ -18,6 +32,34 @@ struct DiagnosticsPage: View {
                               description: nil, detail: nil) { DiagnosticLogsPage() }
             }
         }
+        .task { await loadSummary() }
+        .refreshable { await loadSummary() }
+    }
+
+    @ViewBuilder private var summaryCard: some View {
+        switch summaryState {
+        case .loading: ProgressView().tint(Tone.secondary).frame(maxWidth: .infinity).padding(Space.groupedGutter)
+        case .failed(let failure): FailureBanner(failure: failure, macPlace: diagnosticsPlace, retry: { Task { await loadSummary() } })
+        case .loaded(let health):
+            let worst = diagnosticWorstFinding(health)
+            let when = Date(timeIntervalSince1970: health.readAt).formatted(date: .abbreviated, time: .shortened)
+            let counts = String(
+                localized: "\(health.started) tasks (\(health.done) done, \(health.failed) failed) · \(health.toolErrors)/\(health.toolCalls) failed tool calls · \(health.logErrors) log errors",
+                comment: "Diagnostics: rolling 24-hour task, tool and log counts")
+            let header = String(localized: "Last 24 hours · read at \(when)", comment: "Diagnostics: rolling window and time the summary was read")
+            GroupedSection(header: header, footer: nil) {
+                ListRow(systemImage: worst == .healthy ? "checkmark.circle" : "exclamationmark.circle",
+                        title: counts, description: nil, accessory: .none)
+                    .accessibilityIdentifier("diagnostics.summary")
+                ListRow(systemImage: "arrow.forward.circle", title: diagnosticNextStepWords(worst),
+                        description: nil, accessory: .none)
+                    .accessibilityIdentifier("diagnostics.nextStep")
+            }
+        }
+    }
+
+    private func loadSummary() async {
+        summaryState = await model.read { api throws(DaemonRequestError) in try await api.diagnosticHealth() }
     }
 }
 

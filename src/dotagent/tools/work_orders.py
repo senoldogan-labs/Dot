@@ -46,7 +46,6 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.context import Spawner, ToolContext
 from dotagent.tools.delegate import default_child_mode
-from dotagent.tools.objectives import find_objective
 from dotagent.tools.team import find_agent
 
 ASSIGN_WORK_TOOL: str = "assign_work"
@@ -163,6 +162,13 @@ async def _visible(ctx: ToolContext, statuses: tuple[WorkOrderStatus, ...] | Non
     return [order for order in orders if await _assigner_agent(store, order) == ctx.agent_id]
 
 
+def _find_objective(objectives: list[ObjectiveRecord], text: str) -> ObjectiveRecord | None:
+    """The stored objective whose id or title (without regard to case) is ``text`` (item 3247: moved here from the
+    deleted objectives tool module, its only caller left)."""
+    wanted: str = text.strip().casefold()
+    return next((each for each in objectives if each.id == text.strip() or each.title.casefold() == wanted), None)
+
+
 def _assign_tool() -> RegisteredTool:
     def classify(args: AssignWorkArgs, ctx: ToolContext) -> ActionInfo:
         shown: str = truncate_tail(" ".join(args.title.split()), _SUMMARY_CHARS)
@@ -188,13 +194,11 @@ def _assign_tool() -> RegisteredTool:
             raise ToolInputError("an agent does not hand work to itself", {"agent": agent.name})
         objective_id: str | None = None
         if args.objective is not None and args.objective.strip():
-            objective: ObjectiveRecord | None = find_objective(
+            objective: ObjectiveRecord | None = _find_objective(
                 await store.list_objectives(("active",), _LISTED), args.objective
             )
             if objective is None:
-                raise ToolInputError(
-                    "no active objective has that id or title; see objectives", {"objective": args.objective}
-                )
+                raise ToolInputError("no active objective has that id or title", {"objective": args.objective})
             objective_id = objective.id
         held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         mode: RunMode = default_child_mode(ctx.mode)

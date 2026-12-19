@@ -87,11 +87,13 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
         for step in artifact_steps
     )
     # No job of a pull request holds a secret or more than the read-only token; the compile runs for the files that
-    # `select` says and for no draft or fork.
+    # `select` says and for no draft or fork. `select` reads the branch's earlier runs (item 3456), read-only.
     for name in ("select", "tests"):
         job = jobs[name]
-        assert not ({"permissions", "environment", "secrets"} & set(job)), name
+        assert not ({"environment", "secrets"} & set(job)), name
         assert "secrets." not in str(job), name
+    assert "permissions" not in jobs["tests"]
+    assert jobs["select"]["permissions"] == {"contents": "read", "actions": "read"}
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
     assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
@@ -107,10 +109,24 @@ def test_the_iphone_jobs_run_on_githubs_runner_and_still_could_on_dots_mac() -> 
     GitHub ran five macOS jobs again, so the iPhone build and test parts went back to GitHub's runner. The steps item
     3445 made fit for Dot's Mac stay: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
     jobs = _workflow()["jobs"]
-    for name in ("build", "tests", "e2e"):
+    for name in ("build", "e2e"):
         assert jobs[name]["runs-on"] == "macos-26", name
     for name in ("build", "tests"):
         xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
         assert xcode["if"] == "runner.environment == 'github-hosted'", name
     xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
     assert xcodegen["run"].startswith("(command -v xcodegen >/dev/null || brew install xcodegen)")
+
+
+def test_the_short_iphone_parts_of_a_pull_request_run_on_dots_own_mac() -> None:
+    """Item 3455: after item 3448 GitHub's runner held 146 queued macOS jobs, its oldest waiting 289 minutes, while
+    Dot's two Macs sat idle for an hour (2026-12-18 16:47). The three short parts (`controls`, `rows`, `chat-detail`)
+    of a pull request of this repository run on Dot's Mac again; the long parts, a fork's and every other event's stay
+    on GitHub's runner."""
+    runs_on = " ".join(str(_workflow()["jobs"]["tests"]["runs-on"]).split())
+    assert runs_on == (
+        "${{ github.event_name == 'pull_request' && "
+        "github.event.pull_request.head.repo.full_name == github.repository && "
+        """contains(fromJSON('["controls","rows","chat-detail"]'), matrix.part) && """
+        """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}"""
+    )

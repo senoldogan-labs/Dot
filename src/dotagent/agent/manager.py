@@ -946,6 +946,10 @@ class RunManager:
         self._elsewhere: frozenset[str] = frozenset()
         # The runs of other processes whose end the relay told, and whose chat's queue a store refused to move so far.
         self._unfollowed: set[str] = set()
+        # The runs of this process whose end is recorded but whose queue is not followed yet, by run id, with the
+        # thread whose queue that end decides (item 3454): while one is here, no other task's end frees that
+        # thread's queue from its wait for a free task, as the end still to be followed may hold it for the owner.
+        self._ends_to_follow: dict[str, str] = {}
         # Reads the stops and the answers asked of this process's runs through another process, while it has runs.
         self._asks: asyncio.Task[None] | None = None
         # Whether the daemon moves the queues of the chats whose runs this process ends (:meth:`leave_queues`).
@@ -4056,12 +4060,15 @@ class RunManager:
 
     async def _hold_if_full(self, chat_id: str, task_thread: str) -> None:
         """Hold the queue of the task ``task_thread`` for a free task (``tasks``) when nothing works there and the chat
-        ``chat_id`` has ``[agent] chat_tasks`` at work, so that what it is given waits for one of them to end."""
+        ``chat_id`` has ``[agent] chat_tasks`` at work, so that what it is given waits for one of them to end. A run
+        whose end is recorded but whose handle is not let go yet (:meth:`_close`) works there no longer: the store
+        does not count it at work, another task may have taken its place, and what the task is given would start
+        past the cap once the close finishes (item 3458)."""
         store: Store = self._runtime.store
-        if (
-            self._active_on(task_thread) is None
-            and await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks
-        ):
+        holder: RunHandle | None = self._active_on(task_thread)
+        if holder is not None and (await store.get_run(holder.run_id)).status in WORKING_STATUSES:
+            return
+        if await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks:
             await store.hold_queue(task_thread, "tasks")
 
     async def _free_tasks(self, thread_id: str) -> None:
@@ -4071,10 +4078,19 @@ class RunManager:
         chat_id: str = await self._chat_of(thread_id)
         cap: int = self._runtime.config.agent.chat_tasks
         for task_thread in (chat_id, *await store.lanes_of(chat_id)):
+            # A thread whose last end is recorded but not followed yet keeps its wait: that end decides its queue
+            # first, and may hold it for the owner instead of letting this end start it (item 3454).
+            if task_thread in self._ends_to_follow.values():
+                continue
             if await store.queue_hold_reason(task_thread) != "tasks":
                 continue
             if await store.chat_tasks_at_work(chat_id) >= cap:
                 return
+            # The reads above await: an end of this thread may have been recorded meanwhile and wait to be
+            # followed, though none did when this freeing began. Its check is stale then, and letting go would
+            # start what that end is about to hold for the owner (item 3458).
+            if task_thread in self._ends_to_follow.values():
+                continue
             await store.release_hold(task_thread, "tasks")
             await self._queue_changed(task_thread, None, None, None)
             newest: list[RunRecord] = await store.list_runs(1, task_thread)
@@ -6482,6 +6498,11 @@ class RunManager:
         """Run the cleanup and recording steps after ``run`` closes (:meth:`_drive`), then advance its chat queue."""
         runtime: Runtime = self._runtime
         status: RunStatus = end.status
+        # Before anything awaits, and with no await since ``_close`` let the handle go: from here until this end is
+        # followed, another task's end must not free this thread's queue (item 3454, :meth:`_free_tasks`). A
+        # delegated run's end decides no queue, and a process that leaves the queues to the daemon follows none.
+        if recorded and not self._stopping and run.parent_run_id is None and not self._leaves_queues:
+            self._ends_to_follow[run.id] = run.thread_id
         try:
             if recorded:
                 await self._tail_step(
@@ -6496,12 +6517,17 @@ class RunManager:
                     run, status, "record_job", lambda: record_job(runtime, run, trail, gate.ever_tainted)
                 )
         finally:
-            if recorded and not self._stopping:
-                # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
-                try:
-                    await self._follow_queue(run, _queue_status(status, cancel.is_set()))
-                except Exception:
-                    log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+            try:
+                if recorded and not self._stopping:
+                    # Nothing awaits a run's task: a queue that cannot be moved on is logged here and stays as it was.
+                    try:
+                        await self._follow_queue(run, _queue_status(status, cancel.is_set()))
+                    except Exception:
+                        log.exception("queue_not_followed", run_id=run.id, thread_id=run.thread_id)
+            finally:
+                # Whatever following came to, this end no longer holds the thread's queue back from a free task:
+                # an error there must not leave the thread held for good (item 3454).
+                self._ends_to_follow.pop(run.id, None)
 
     async def _tidy_after_run(self, run: RunRecord, status: RunStatus, needs: str) -> None:
         """The steps after a run's end that tidy the Mac (:meth:`_drive`), each logged on its own (:meth:`_tail_step`).
@@ -6728,6 +6754,8 @@ class RunManager:
         elif await store.list_queued(run.thread_id):
             await store.hold_queue(run.thread_id)
             await self._queue_changed(run.thread_id, None, None, None)
+        # This end has decided its queue, so freeing a task's wait may go on, this thread's own included (item 3454).
+        self._ends_to_follow.pop(run.id, None)
         if self._runtime.config.agent.chat_tasks > 1:
             await self._free_tasks(run.thread_id)
 

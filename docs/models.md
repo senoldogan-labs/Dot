@@ -533,7 +533,8 @@ answer keeps its words, Ollama's too.
   whose model has any tool, MCP server, slash command, skill or plugin besides the door's and Claude Code's search of
   them (`ToolSearch`) is ended failed at once, but the plugins the
   program comes with, by name (`cc-plugin-sec-default`, `-agents-md`, `-privacy`, `-plugin-authoring`, measured on
-  2.1.318, and `-telemetry`, `-verbs`, measured on 2.1.337 on 2026-12-06: with the flags above they gave the model no
+  2.1.318, `-telemetry`, `-verbs`, measured on 2.1.337 on 2026-12-06, and `-flag-gate`, `-flag`, measured on 2.1.352 on
+  2026-12-19: with the flags above they gave the model no
   tool, command or skill, and no `CLAUDE.md` or `AGENTS.md` reached it; a built-in a later version brings ends the run
   until it is measured). That line must also list the tools the run
   cannot do its job without (item 1400): `finish`, where the run's mode has it, and `notify`, when the run is a

@@ -7,7 +7,10 @@ the command line."""
 import asyncio
 import importlib.util
 import plistlib
+import sqlite3
 import subprocess
+import threading
+import time
 from collections.abc import Awaitable, Callable, MutableMapping
 from pathlib import Path
 from typing import get_args
@@ -20,7 +23,7 @@ from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import Command, ServiceInstallCommand, ServiceRestartCommand, ServiceUninstallCommand
 from dotagent.cli_daemon import _restart_line, dispatch
 from dotagent.config import load_user_config
-from dotagent.core.errors import ServiceError
+from dotagent.core.errors import RestartingError, RunConflict, ServiceError
 from dotagent.core.paths import db_path, dot_home, ensure_layout, screenshots_dir, token_path
 from dotagent.core.runenv import RUN_SHELL_MARKER, started_by_a_run
 from dotagent.launchd import (
@@ -40,6 +43,7 @@ from dotagent.launchd import (
     restart_job,
     restart_job_path,
 )
+from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, clear_fence, fence_active, raise_fence
 from dotagent.restart_request import duration_words as _duration
 from dotagent.restart_when_idle import (
     Busy,
@@ -49,6 +53,7 @@ from dotagent.restart_when_idle import (
     night_work_of,
     wait_until_idle,
 )
+from dotagent.scheduler.runner import _chat_busy
 from dotagent.store.db import Store
 from dotagent.store.models import WORKING_STATUSES, RunRecord, RunStatus, ThreadRecord
 from dotagent.tools.shell import child_env
@@ -217,6 +222,113 @@ async def test_the_wait_goes_on_while_background_work_is_active_and_asks_only_on
         assert [entry["night_work"] for entry in told] == [["plugin_scout"]]
     finally:
         await store.close()
+
+
+def test_the_fence_is_a_lease_and_clearing_it_twice_is_fine(tmp_path: Path) -> None:
+    """Item 3439: a value that is no moment closes nothing; ``clear_fence`` lifts the fence, and none is fine."""
+    assert fence_active("200.0", 100.0) and not fence_active("100.0", 100.0)
+    assert not fence_active("soon", 100.0) and not fence_active(None, 100.0)
+    assert not fence_active("inf", 100.0) and not fence_active("1e999", 100.0)
+    assert fence_active("110.0", 100.0) and not fence_active(repr(100.0 + FENCE_LEASE_S + 1), 100.0)
+    database: Path = tmp_path / "dot.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT)")
+    clear_fence(database)
+    raise_fence(database, time.time())
+    clear_fence(database)
+    clear_fence(database)
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT 1 FROM kv WHERE key = ?", (FENCE_KEY,)).fetchone() is None
+
+
+async def test_a_run_admitted_at_the_last_moment_is_waited_for_and_the_next_is_refused_typed(tmp_path: Path) -> None:
+    """Item 3439, on a real store: a last-moment admission is waited for; the next is the typed refusal."""
+    database: Path = tmp_path / "dot.sqlite3"
+    store: Store = await Store.open(database, tmp_path / "images")
+    try:
+        admitted: list[RunRecord] = []
+
+        async def night() -> tuple[str, ...]:
+            if not admitted:
+                admitted.append(await _run_in(store, "running", 1))
+            return ()
+
+        waiting: asyncio.Task[Busy] = asyncio.create_task(wait_until_idle(database, 0.01, 30.0, night, 30.0))
+        await asyncio.sleep(0.1)
+        assert admitted and not waiting.done(), "the last-moment run is waited for, not cut off"
+        # The fence was lifted for the wait: another run may be admitted meanwhile.
+        other: RunRecord = await _run_in(store, "running", 2)
+        await store.set_run_status(admitted[0].id, "done")
+        await store.set_run_status(other.id, "done")
+        assert await asyncio.wait_for(waiting, 10.0) == Busy(0, ())
+        with pytest.raises(RestartingError) as refused:
+            await _run_in(store, "running", 3)
+        assert refused.value.context["code"] == "restarting" and refused.value.context["retry"] is True
+        clear_fence(database)
+        await _run_in(store, "running", 3)
+    finally:
+        await store.close()
+
+
+async def test_a_fence_left_by_a_dead_waiter_lapses_and_giving_up_lifts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3439: a lapsed fence admits; giving up after the fence went up lifts it and admissions open."""
+    database: Path = tmp_path / "dot.sqlite3"
+    store: Store = await Store.open(database, tmp_path / "images")
+    try:
+        raise_fence(database, time.time() - FENCE_LEASE_S - 1)
+        run: RunRecord = await _run_in(store, "running", 1)
+        await store.set_run_status(run.id, "done")
+        with sqlite3.connect(database) as connection:
+            connection.execute("UPDATE kv SET value = '1e999' WHERE key = ?", (FENCE_KEY,))
+            connection.commit()
+        run = await _run_in(store, "running", 1)
+        await store.set_run_status(run.id, "done")
+        raised: list[str] = []
+
+        def raise_and_admit(path: Path, now: float) -> float:
+            until: float = raise_fence(path, now)
+            raised.append(run.id)
+            with sqlite3.connect(path) as connection:
+                connection.execute("UPDATE runs SET status = 'running' WHERE id = ?", (run.id,))
+            return until
+
+        monkeypatch.setattr(restart_when_idle, "raise_fence", raise_and_admit)
+        assert await wait_until_idle(database, 0.01, 0.005) == Busy(1, (), run.id)
+        assert raised == [run.id], "the fence went up at the idle look"
+        assert await store.kv_get(FENCE_KEY) is None, "giving up lifted the fence"
+        await store.set_run_status(run.id, "done")
+        await _run_in(store, "running", 2)
+    finally:
+        await store.close()
+
+
+def test_raise_fence_waits_out_a_held_write_lock_and_then_succeeds(tmp_path: Path) -> None:
+    """Item 3439: a write lock the live daemon holds is retried with backoff; once it goes, the fence is up."""
+    database: Path = tmp_path / "dot.sqlite3"
+    holder: sqlite3.Connection = sqlite3.connect(database, check_same_thread=False)
+    holder.execute("CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT)")
+    holder.commit()
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO kv(key, value) VALUES('held', '1')")
+    threading.Timer(0.35, holder.commit).start()
+    began: float = time.monotonic()
+    until: float = raise_fence(database, time.time())
+    holder.close()
+    assert time.monotonic() - began >= 0.35, "the fence waited the lock out instead of refusing at once"
+    with sqlite3.connect(database) as connection:
+        row: tuple[str] | None = connection.execute("SELECT value FROM kv WHERE key = ?", (FENCE_KEY,)).fetchone()
+    assert row is not None and float(row[0]) == until
+
+
+def test_a_firing_refused_by_the_fence_waits_due_as_one_whose_chat_is_busy() -> None:
+    """Item 3439: the scheduler reads the typed restarting refusal as a busy chat, so the firing waits due."""
+    assert _chat_busy(RestartingError("restarting"))
+    assert RestartingError("x", {"code": "no", "retry": False}).context == {"code": "restarting", "retry": True}
+    assert _chat_busy(RunConflict("active", {"thread_id": "chat_1"}))
+    assert not _chat_busy(RunConflict("active", {}))
+    assert not _chat_busy(ServiceError("down", {}))
 
 
 async def test_the_wait_gives_up_on_background_work_that_exceeds_its_time(tmp_path: Path) -> None:

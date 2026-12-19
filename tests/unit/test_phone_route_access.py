@@ -1,19 +1,22 @@
 """The registered daemon routes and the phone boundary, without opening a real runtime."""
 
 import asyncio
+import base64
 from collections import Counter
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
+from starlette.routing import Mount
 
+from dotagent.oauth.accounts import CameBack
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import from_a_phone
-from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess
+from dotagent.server.phone_routes import PHONE_CONDITIONS, PHONE_ROUTES, PhoneAccess
 from dotagent.server.phone_routes import route_keys as phone_route_keys
 from dotagent.server.phones import PairedPhones
 
@@ -21,7 +24,9 @@ TOKEN: str = "test-installation-token"
 PORT: int = 18766
 
 
-async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, dict[str, str]]:
+async def _app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, callback: CameBack | None = None
+) -> tuple[FastAPI, dict[str, str]]:
     for name in ("DOT_HOME", "DOT_LOG_DIR", "DOT_CHROME_DIR"):
         folder: Path = tmp_path / name.lower()
         await asyncio.to_thread(folder.mkdir)
@@ -34,6 +39,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI
     runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
+    runtime.accounts.come_back = AsyncMock(return_value=callback)
     ctx: ServerContext = ServerContext(
         runtime=runtime,
         manager=MagicMock(),
@@ -59,6 +65,42 @@ async def test_every_registered_route_has_its_own_phone_declaration(
     assert not (PHONE_ROUTES.keys() - keys.keys() - {"MOUNT /voice/static voice"})
     assert PHONE_ROUTES["GET /api/outbox/receipt"] is PhoneAccess.PAIRED
     assert PHONE_ROUTES["WS /api/voice/live"] is PhoneAccess.PAIRED
+
+
+def test_every_conditional_route_carries_the_condition_its_handler_enforces() -> None:
+    conditional = {key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.CONDITIONAL}
+    assert conditional == set(PHONE_CONDITIONS)
+    assert PHONE_CONDITIONS == {
+        "DELETE /api/rules/{rule_id}": (
+            "a phone may delete only an allow or pre-approved rule, and not an allow rule that an enabled "
+            "pre-approved rule after it would stand in for"
+        ),
+        "PATCH /api/rules/{rule_id}": (
+            "a phone may switch on only a rule that asks or hands the step to you, and switch off only an allow or "
+            "pre-approved rule that no enabled pre-approved rule after it would stand in for"
+        ),
+        "POST /api/mcp/servers": (
+            "a phone may add only a catalogue service that signs in with Dot's own client at its address, takes "
+            "no key, does not move money and does not come back to this Mac alone, named alone with no key, "
+            "client, name or address of its own, and not in place of a different server of that name"
+        ),
+        "POST /api/rules": (
+            "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"
+        ),
+        "POST /api/skills/elsewhere/import": "a phone may import only skills found elsewhere, never a connected app",
+        "PUT /api/mcp/servers/{name}/read-only": (
+            "a phone may make the connected app read only, not let it write again"
+        ),
+        "PUT /api/policy/free": "a phone may switch free mode off, and on only with confirmed",
+        "PUT /api/shell/sandbox": "a phone may switch the safe box of Dot's commands on, not off",
+        "PUT /api/skills/elsewhere": (
+            "a phone may add or take back a skill found elsewhere and take back a connected app, "
+            "but not add a connected app"
+        ),
+    }
+    # The extra checker has no phone condition in its handler: the owner may switch it on or off from the
+    # phone (item 3191), so it is paired, not conditional.
+    assert PHONE_ROUTES["PUT /api/judge"] is PhoneAccess.PAIRED
 
 
 async def test_an_undeclared_route_is_refused_to_the_phone_and_not_the_installation_token(
@@ -158,3 +200,66 @@ async def test_handler_mac_only_refusals_answer_the_same_shape(tmp_path: Path, m
             assert refused.status_code == 403, (path, refused.status_code, refused.text)
             body = refused.json()
             assert body["code"] == "mac_only" and body["detail"] == body["message"] and body["where"], path
+
+
+@pytest.mark.parametrize(
+    ("with_index", "with_mount"),
+    [(True, True), (False, True), (False, False)],
+    ids=("with-index", "no-index", "no-ui-mount"),
+)
+async def test_sign_in_assets_outlive_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_index: bool, with_mount: bool
+) -> None:
+    static = tmp_path / "static"
+    if with_index:
+        static.mkdir()
+        (static / "index.html").write_text("Dot", encoding="utf-8")
+        notice = static / "icons" / "plugins" / "LICENSE"
+        notice.parent.mkdir(parents=True)
+        notice.write_text("Fixture notice", encoding="utf-8")
+    monkeypatch.setattr("dotagent.server.app.STATIC_DIR", static)
+    outcome = CameBack(kind="declined", provider="google", address=None, reason=None)
+    app, phone = await _app(tmp_path, monkeypatch, callback=outcome)
+    if not with_mount:
+        # Exercise the assets when the last, optional UI mount is entirely removed.
+        app.routes[:] = [route for route in app.routes if not (isinstance(route, Mount) and route.name == "ui")]
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        index = client.get("/")
+        assert index.status_code == (200 if with_index else 404)
+        for path, media in (
+            ("/icons/favicon-64.png", "image/png"),
+            ("/icons/plugins/google-icon.svg", "image/svg+xml"),
+            ("/icons/plugins/microsoft-icon.svg", "image/svg+xml"),
+            ("/icons/plugins/notion-icon.svg", "image/svg+xml"),
+            ("/fonts/InterVariable.woff2", "font/woff2"),
+            ("/fonts/GeistMono-Variable.woff2", "font/woff2"),
+        ):
+            response = client.get(path)
+            assert response.status_code == 200 and response.headers["content-type"] == media
+            paired = client.get(path, headers=phone)
+            assert (paired.status_code, paired.content) == (200, response.content)
+            assert response.headers["cache-control"] == "no-cache"
+            assert response.headers["x-content-type-options"] == "nosniff"
+            assert response.headers["cross-origin-resource-policy"] == (
+                "cross-origin" if path.startswith("/icons/") else "same-origin"
+            )
+            if with_index:
+                assert response.headers["x-dot-pages"] == index.headers["x-dot-pages"]
+            head = client.head(path, headers=phone)
+            assert head.status_code == 200 and not head.content
+            assert head.headers["content-length"] == str(len(response.content))
+            held = client.get(path, headers={"if-none-match": response.headers["etag"]})
+            assert held.status_code == 304 and held.headers["x-dot-pages"] == response.headers["x-dot-pages"]
+        favicon = client.get("/icons/favicon-64.png")
+        callback = client.get("/oauth/callback", params={"state": "test-declined-sign-in"})
+        assert callback.status_code == 200 and "Google" in callback.text
+        mark = client.get("/icons/plugins/google-icon.svg")
+        assert base64.b64encode(mark.content).decode("ascii") in callback.text
+        assert base64.b64encode(favicon.content).decode("ascii") in callback.text
+        assert "style-src 'sha256-" in callback.headers["content-security-policy"]
+        assert (client.get("/fonts/InterVariable-Italic.woff2")).status_code == 404
+        notice_response = client.get("/icons/plugins/LICENSE")
+        assert notice_response.status_code == (200 if with_index else 404)
+        if with_index:
+            assert notice_response.text == "Fixture notice"
+            assert client.post("/icons/favicon-64.png").status_code == 405

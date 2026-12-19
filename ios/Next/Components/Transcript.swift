@@ -68,6 +68,8 @@ struct DotBubble<Content: View>: View {
 /// (item 2997, the owner's ask of 2026-12-09), no stroke.
 struct UserBubble: View {
     let text: String
+    /// The chat these words are in, for a file they name by its bare name (item 3307).
+    var thread: String? = nil
     /// The lines shown while a long message is folded; `nil` shows it whole.
     var lineLimit: Int? = nil
     /// The file the owner's words name that was tapped (item 2781): it shows in its preview sheet.
@@ -96,7 +98,7 @@ struct UserBubble: View {
                 return .handled
             }
         )
-        .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }) }
+        .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }, thread: thread) }
     }
 }
 

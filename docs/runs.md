@@ -25,12 +25,18 @@ run does is still what you asked.
 
 `GET /api/prompt` previews a new tool-capable chat (`mode` also accepts `task` and `research`). It masks known secrets
 and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
-The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
-`/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
-they grant no permissions. The same routes accept `owner_persona`, `owner_style` and `owner_workflow` as additional
-preferences, not replacements for built-in guidance. The limit is 20,000 Unicode characters per key and 40,000 total.
-Use `editable` for edit access; `safety` labels protected rule sections. Invalid saved text returns 422 naming the
-section; runs omit that text while keeping valid siblings. Replace or reset the invalid preference.
+The Mac and paired phones can `PUT` `{"text":"…"}` (up to 20,000 characters, no secrets) at
+`/api/prompt/sections/<key>` or `DELETE` to reset. The preference keys `owner_instructions`, `owner_persona`,
+`owner_style` and `owner_workflow` take nonblank text and stand after the rules; they grant no permissions. Every
+rule section is editable too (item 3210): a saved text replaces the built-in section where it stands in later runs,
+saving it empty empties the section, and `DELETE` brings the built-in text back. A section a run does not have
+(its tool is not offered, there is no agent or lead) stays out of that run. Safety sections carry `safety: true`
+and a `warning` naming what only the text holds and what code still enforces, for the phone to show before saving;
+saving one is never refused for being a safety section, and the other sections' `warning` is `null`. Approvals, the
+vault and the secret guards are code, not prompt text, so no saved section changes them. The limit is 20,000 Unicode
+characters per key and 40,000 total. Use `editable` for edit access; listed parts are edited on their own pages
+and refuse here. Invalid saved text returns 422 naming the section; runs omit that text while keeping valid
+siblings. Replace or reset the invalid section.
 
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
@@ -201,11 +207,13 @@ With the system's reduced motion (and on the web with Settings › Appearance �
 at once and never moves; a screen reader hears the bot's name and the word, never the picture. On a narrow
 phone the mascot stays in the middle of the bar while it fits there, and moves only as far as it must to stay clear of
 the bar's buttons (item 3025). While a task works and
-neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. Settings ›
-General › Chat › **Show Dot in chats** on the web (kept in this browser as `dot.mascot`) and Settings › Chat ›
-**Show Dot in chats** in Dot Next turn off both the mascot and its extra typing bubble; the ordinary live work line
-and its steps stay. An agent's, a team's and a helper's chat keep their own header, as does a chat Dot Next opens from
-elsewhere (Activity, an agent's page), whose header names the chat. The setting is on until turned off.
+neither writes its answer nor waits, Dot's side of the transcript ends in a bubble of three typing dots. In Dot Next
+the live work line replaces the dots and the visible “Thinking” caption while it says what the task does (item 3139);
+the fold button alone does not. Settings › General › Chat › **Show Dot in chats** on the web (kept in this browser as
+`dot.mascot`) and Settings › Chat › **Show Dot in chats** in Dot Next turn off both the mascot and its extra typing
+bubble; the ordinary live work line and its steps stay. An agent's, a team's and a helper's chat keep their own header,
+as does a chat Dot Next opens from elsewhere (Activity, an agent's page), whose header names the chat. The setting is
+on until turned off.
 
 `finish` takes the `answer` and a `success` flag. The `answer` is the complete message the user reads (the findings, the
 figures or the text that was asked for, with the links to the sources), and it is the result of the run: the web UI
@@ -328,7 +336,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - `tool_surface` in `[agent]` decides which tools a run's model sees. `full` offers all of them at every step. `grouped`, the default
   since item 1280, starts with the core tools (files, the shell, the web, searching and saving notes, delegation, skills,
   the plan and `finish`) and the groups the thread already used. The other groups (`browser`, `desktop`, `safari`, `schedule`,
-  `terminal`, `drafts`, `mcp_resources`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
+  `terminal`, `drafts`, `accounts`, `phone_app`, `team`, `pages`, `waits`, `recon`, `skills`, `judge`, `codes`, and `mcp__<server>` for
   each MCP server) are
   listed in the system prompt with what they are for and
   their tools, at most 16 of a group: in a bigger group, those that share the most words with the run's goal first. A
@@ -953,7 +961,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/look?path=` and `GET
   /api/attachments/{id}/look` (where the drawing is served; 422 when Quick Look cannot draw the file), `GET
   /api/files/web-page?path=` (where a web page is served, item 1077), `GET
-  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781).
+  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named in: a bare or relative name then first matches the paths that chat's runs wrote or read, still under the same place rules, so a file made outside the workspace opens by its bare name; without it, the workspace search as before (item 3307).
 
 The character a run works by is the owner's (items 1210 and 1211): bold in method, conservative in consequence; the
 result before the account of it, the short line with its calls the only narration; the next step left ready, in the
@@ -1100,11 +1108,10 @@ message that reaches the run too late to be read get none.
 | Terminal        | `terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`                                                |
 | Waits           | `wait_until` (item 887, in the core since item 2262): a wait in code for a check, an address or a file             |
 | Web             | `web_search`, `web_fetch` (item 2773: one tool with a `mode`: `text`, `crawl` or `fields`, which were `web_fetch`, `web_crawl` and `web_extract`); `judge_items` (tool group `judge`, offered once the Google key is saved): a list ranked by one question asked of every item |
-| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), `browser_extension_load`, `browser_extension_list` and `browser_extension_remove` (item 2322), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
+| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
 | Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Vault and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
 | Video           | `watch_video` (item 1212, tool group `video`): a video file or a link, as frames with their moments and a transcript by the minute ([Watching videos](video.md)) |
 | Pictures        | `generate_image` (item 1969, tool group `images`; a plugin, off by default until `[image_generation] enabled = true`, item 3259): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
-| Proof           | `add_proof` (item 1853, tool group `proof`): a command that must exit 0 before the run counts as done ([Autonomy](autonomy.md)) |
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |

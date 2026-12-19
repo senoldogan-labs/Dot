@@ -3,7 +3,7 @@ import Testing
 
 @testable import DotEngine
 
-// Dot's welcome on an empty Dot (item 2185): the pieces, their pauses and the starters.
+// Dot's welcome on an empty Dot (item 2185): the pieces and their pauses.
 
 @Test func theGreetingsPiecesAreItsWordsAndJoinedAreTheGreeting() {
     let text: String = "Merhaba! Ben Dot. Mac'inde senin için çalışırım, sen yokken bile. Hadi başlayalım — ne yapmamı istersin?"
@@ -19,13 +19,4 @@ import Testing
     let pauses: [Int] = welcomePauses(chunks)
     #expect(pauses == [320, 45, 140, 45, 45, 320, 320])
     #expect(welcomePauses(welcomeChunks(String(repeating: "word ", count: 20))).reduce(0, +) < 3000)
-}
-
-@Test func aBotsStarterDeckKeepsTheDaemonsOrderAndUsesSafeFallbacks() throws {
-    let wire = Data(#"{"skills":[],"accounts":[],"chat_starters":{"art":["cartoon","unknown","cartoon"]}}"#.utf8)
-    let deck = try JSONDecoder().decode(PaletteView.self, from: wire).chatStarters?["art"]
-    #expect(ChatStarter.cards(deck, light: false) == [.cartoon, .week, .draft, .ideas, .explain])
-    #expect(ChatStarter.cards(deck, light: true) == ChatStarter.plain)
-    let old = try JSONDecoder().decode(PaletteView.self, from: Data(#"{"skills":[],"accounts":[]}"#.utf8))
-    #expect(ChatStarter.cards(old.chatStarters?["art"], light: false) == ChatStarter.plain)
 }
