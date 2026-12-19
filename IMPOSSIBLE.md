@@ -184,31 +184,6 @@ An entry that a later change makes possible is taken out by that change.
 - **Check:** `skip the refusal comes at the registration and the sign-in page, which this command does not
   reach: try Sign in on Gamma's address in Settings › Connect apps`
 
-### mcp-heroku
-
-- **Asked:** sign in to Heroku's MCP server (`https://mcp.heroku.com/mcp`), which is in the catalogue.
-- **Evidence:** "Heroku's authorization server sends the browser straight back with an error ... from either address",
-  found on 2026-12-02 (`roadmap/2461.md`, PR #1643).
-- **Why it failed:** not known: the authorization server sends the browser back with an error before its sign-in
-  page.
-- **Would make it possible:** knowing the error Heroku sends back and changing what Dot asks for, or Heroku changing
-  its server.
-- **Re-run:** `dotx impossible check --id mcp-heroku`
-- **Check:** `skip the failure comes after the registration, in the browser: try Sign in on Heroku in
-  Settings › Connect apps`
-
-### mcp-clerk
-
-- **Asked:** sign in to Clerk's MCP server (`https://mcp.clerk.com/mcp`), which is in the catalogue.
-- **Evidence:** "Clerk's sign-in fails before its page, from either address", found on 2026-12-02
-  (`roadmap/2461.md`, PR #1643).
-- **Why it failed:** not known: the sign-in fails before Clerk shows its page.
-- **Would make it possible:** knowing where Clerk's sign-in fails and changing what Dot sends, or Clerk changing its
-  server.
-- **Re-run:** `dotx impossible check --id mcp-clerk`
-- **Check:** `skip the failure comes after the registration, in the browser: try Sign in on Clerk in
-  Settings › Connect apps`
-
 ### meet-join
 
 - **Asked:** join the owner's Google Meet call, take notes and answer in it (items 1138 and 1150).
