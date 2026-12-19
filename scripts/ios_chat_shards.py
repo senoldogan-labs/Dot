@@ -75,6 +75,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testTheQuestionCardGrowsAtAX3InTurkishAndDark",
         "testTheWorkLogGroupsToolsLeavesTheHelpersOutAndSaysWhatItWaitsOn",
         "testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers",
+        "testTheLiveLineReplacesTheTypingBubble",
         "testWithTheStepsOpenTheThinkingIsSaidOnce",
     ),
     "chat3": (
@@ -83,6 +84,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAPhotoInTheComposerOpensFullScreenAtItsOwnSizeAndCloses",
         "testAMarkdownFileReadsFormattedAndScrollsClearOfTheControls",
         "testAQueuedMessageThatMayRunOnItsOwnOffersRunSeparately",
+        "testTheQueueOffersSteerOnlyWhileTheChatWorksOnline",
         "testASwipeOnAMessageQuotesWhileTheEdgeSwipeStillGoesBack",
         "testAVideoAndASoundPlayAndAnotherKindSaysSoInThePhonesLanguage",
         "testAnAnswerTheFinishSaysAgainStandsOnce",

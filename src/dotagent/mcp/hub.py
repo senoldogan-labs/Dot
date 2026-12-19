@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
-from mcp.types import CallToolResult, GetPromptResult, ReadResourceResult
+from mcp.types import CallToolResult, GetPromptResult
 from pydantic import JsonValue
 
 from dotagent.config import McpServerConfig
@@ -233,27 +233,6 @@ class McpHub:
         """The lists kept from the server's connection, with no request to the server."""
         connection: McpConnection | None = self._connections.get(server)
         return McpCatalogue() if connection is None else connection.catalogue
-
-    def resource_catalogues(self) -> tuple[tuple[str, McpCatalogue], ...]:
-        return tuple(
-            (server, connection.catalogue)
-            for server, connection in self._connections.items()
-            if connection.catalogue.resources
-        )
-
-    def resource_timeout(self) -> float:
-        """Time for the slowest resource server to reconnect and answer a read."""
-        return max(
-            self._configs[server].startup_timeout_s + self._configs[server].call_timeout_s
-            for server in self.connected()
-            if self.catalogue(server).resources
-        )
-
-    async def read_resource(self, server: str, uri: str) -> ReadResourceResult:
-        connection: McpConnection | None = self._connections.get(server)
-        if connection is None or not any(resource.uri == uri for resource in connection.catalogue.resources):
-            raise McpError("the MCP server has not listed this resource", {"server": server})
-        return await connection.read_resource(uri)
 
     async def get_prompt(self, server: str, name: str, arguments: dict[str, str]) -> GetPromptResult:
         connection: McpConnection | None = self._connections.get(server)

@@ -233,7 +233,8 @@ public struct AwayRead: Codable, Sendable, Hashable {
 }
 
 /// `GET/PUT /api/brief`: the morning brief as its card shows it. `custom` says its schedule fires at a time the card
-/// cannot show (saving replaces it); `accounts` is how many mail and calendar accounts are signed in.
+/// cannot show (switching it off or on keeps it; only a change of time or days replaces it, item 3411); `accounts` is
+/// how many mail and calendar accounts are signed in.
 public struct BriefView: Codable, Sendable, Hashable {
     public let enabled: Bool
     /// `HH:MM` in `zone`.

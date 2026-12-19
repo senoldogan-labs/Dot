@@ -1,0 +1,86 @@
+import DotEngine
+import XCTest
+
+@testable import DotNext
+
+final class PhoneDraftTests: XCTestCase {
+    func testOldWordsAndAQuoteOnlyDraftRoundTrip() throws {
+        XCTAssertEqual(try PhoneDraft.decode("old words"), PhoneDraft(words: "old words"))
+        let draft = PhoneDraft(quote: "the original message")
+        XCTAssertEqual(try PhoneDraft.decode(draft.encoded()), draft)
+        XCTAssertNil(try PhoneDraft().encoded())
+    }
+
+    func testOnlySentFieldsAreRemovedFromANewerDraft() {
+        let sent = PhoneDraft.File(id: UUID(), name: "one", type: "text/plain", count: 7, streamed: false)
+        let added = PhoneDraft.File(id: UUID(), name: "two", type: "text/plain", count: 7, streamed: false)
+        let newer = PhoneDraft(words: "new", quote: "new quote", files: [sent, added])
+        XCTAssertEqual(newer.afterSending(words: "old", quote: "old quote", files: [sent.id]),
+                       PhoneDraft(words: "new", quote: "new quote", files: [added]))
+        XCTAssertEqual(newer.afterSending(words: "new", quote: "new quote", files: [sent.id, added.id]), PhoneDraft())
+    }
+
+    func testRecoveryBoundsTheNumberAndSizesAndNeverAcceptsAPathAsAName() {
+        let limits = (OutgoingAttachment.maximumCount, OutgoingAttachment.maximumBytes)
+        func file(_ name: String, _ count: Int) -> PhoneDraft.File {
+            .init(id: UUID(), name: name, type: "text/plain", count: count, streamed: false)
+        }
+        let good = file("notes.txt", limits.1)
+        let stored = PhoneDraft(files: [file("/outside/notes.txt", 1), file("too-big.txt", limits.1 + 1), good, good])
+        XCTAssertEqual(stored.keepingAvailable { _ in true }.files, [good])
+        let many = PhoneDraft(files: (0...limits.0).map { file("p-\($0)", 1) })
+        XCTAssertEqual(many.keepingAvailable { _ in true }.files.count, limits.0)
+    }
+
+    @MainActor
+    func testReadyFileReferencesSurviveReopeningAndMissingOnesDropWithoutLosingTheQuote() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = URL.temporaryDirectory.appending(path: suite)
+        defer { if FileManager.default.fileExists(atPath: folder.path) { try? FileManager.default.removeItem(at: folder) } }
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: folder)
+        let payload = Data(repeating: 0x5a, count: 8192)
+        let item = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "report.txt", mediaType: "text/plain", data: payload)))
+        let staged = shelf.stage([item])
+        let ref = try XCTUnwrap(staged.first)
+        let draft = PhoneDraft(words: "read it", quote: "which one?", files: [ref])
+        shelf.write(draft, to: "one")
+        let manifest = try XCTUnwrap(defaults.data(forKey: "draft.one"))
+        XCTAssertLessThan(manifest.count, payload.count)
+        XCTAssertNil(manifest.range(of: Data(folder.path.utf8)))
+        XCTAssertEqual(shelf.read("other"), PhoneDraft())
+        let reopened = PhoneDraftShelf(defaults: defaults, folder: folder)
+        let (again, files) = reopened.recover("one")
+        XCTAssertEqual(again, draft)
+        XCTAssertEqual(files.first?.id, item.id)
+        XCTAssertEqual(files.first?.outgoing, item.outgoing)
+        try FileManager.default.removeItem(at: folder.appending(path: ref.id.uuidString))
+        XCTAssertEqual(reopened.recover("one").0, PhoneDraft(words: "read it", quote: "which one?"))
+        XCTAssertTrue(reopened.read("one").files.isEmpty)
+    }
+
+    @MainActor
+    func testNamingAChatDoesNotReplaceItsNewerDraftAndReleasesDiscardedFiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: URL.temporaryDirectory.appending(path: suite))
+        defer { shelf.erase() }
+        let file = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "old.txt", mediaType: "text/plain", data: Data([1]))))
+        shelf.write(PhoneDraft(words: "pending", files: shelf.stage([file])), to: "pending")
+        shelf.move("pending", to: "named")
+        XCTAssertEqual(shelf.recover("named").1.count, 1)
+        XCTAssertEqual(shelf.read("pending"), PhoneDraft())
+        shelf.write(PhoneDraft(words: "newer"), to: "other")
+        shelf.move("named", to: "other")
+        XCTAssertEqual(shelf.read("other").words, "newer")
+        XCTAssertEqual(shelf.recover("named").1.count, 1)
+        shelf.write(PhoneDraft(), to: "named")
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: shelf.folder.path).isEmpty)
+        let orphan = shelf.folder.appending(path: UUID().uuidString)
+        try Data([1]).write(to: orphan)
+        shelf.removeOrphans()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
+}

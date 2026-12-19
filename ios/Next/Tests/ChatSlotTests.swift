@@ -71,4 +71,22 @@ final class ChatSlotTests: XCTestCase {
         _ = model.bots
         XCTAssertEqual(model.botsMemo?.pinned, ["agt_x"], "a pin builds them again")
     }
+
+    func testLearningHelperParentsDoesNotRedrawAChatUsingTheDefaultSteps() {
+        let model = AppModel()
+        let saved = model.stepsOverrides
+        defer { model.stepsOverrides = saved }
+        model.stepsOverrides = [:]
+        let flag = Flag()
+        withObservationTracking {
+            XCTAssertTrue(model.showsSteps(of: "parent", everywhere: true))
+        } onChange: {
+            flag.raise()
+        }
+        model.noteHelpers(["child"], of: "parent")
+        XCTAssertFalse(flag.raised, "learning who these helpers work for does not change the default")
+        model.stepsOverrides = ["parent": false]
+        XCTAssertTrue(flag.raised, "a new choice still invalidates the old answer")
+        XCTAssertFalse(model.showsSteps(of: "child", everywhere: true), "the helper still inherits its parent's choice")
+    }
 }

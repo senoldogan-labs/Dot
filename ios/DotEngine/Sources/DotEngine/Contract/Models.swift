@@ -974,11 +974,9 @@ public struct PaletteView: Codable, Sendable, Hashable {
     public let accounts: [PaletteAccount]
     public let prompts: [PalettePrompt]?
     public let servers: [PaletteProfileServer]?
-    public var chatStarters: [String: [String]]? = nil
 
     enum CodingKeys: String, CodingKey {
         case skills, accounts, prompts, servers
-        case chatStarters = "chat_starters"
     }
 }
 
