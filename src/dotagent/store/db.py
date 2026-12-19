@@ -7351,6 +7351,19 @@ class Store:
         return cursor.rowcount > 0
 
     @_writing
+    async def release_tasks_hold(self, chat_id: str, thread_id: str, cap: int) -> bool:
+        """Release the ``tasks`` hold of ``thread_id`` only while fewer than ``cap`` tasks of the chat ``chat_id``
+        work, counted as :meth:`chat_tasks_at_work` counts them, in the same write that lets the hold go (item
+        3520): a freeing that decided a place was free and then waited must not act on that stale count once
+        another task has taken the place. Whether a row went."""
+        cursor = await self._db.execute(
+            f"DELETE FROM queue_holds WHERE thread_id = ? AND reason = 'tasks' AND ( {_CHAT_TASKS_AT_WORK_SQL}) < ?",
+            (thread_id, chat_id, chat_id, time.time() - LANE_START_GRACE_S, cap),
+        )
+        await self._db.commit()
+        return cursor.rowcount > 0
+
+    @_writing
     async def release_queue(self, thread_id: str) -> None:
         await self._db.execute("DELETE FROM queue_holds WHERE thread_id = ?", (thread_id,))
         await self._db.commit()

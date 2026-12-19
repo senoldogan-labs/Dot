@@ -4054,7 +4054,12 @@ class RunManager:
             # start what that end is about to hold for the owner (item 3458).
             if task_thread in self._ends_to_follow.values():
                 continue
-            await store.release_hold(task_thread, "tasks")
+            # The count above is stale by the time the release runs: another task may have taken the free place
+            # meanwhile, and a failed end whose following raised leaves no mark for the check above to see. The
+            # store asks again where the hold is let go, in the same write (item 3520); a hold it keeps is not
+            # drained here, and the next end to free a place lets it go.
+            if not await store.release_tasks_hold(chat_id, task_thread, cap):
+                continue
             await self._queue_changed(task_thread, None, None, None)
             newest: list[RunRecord] = await store.list_runs(1, task_thread)
             if newest:
