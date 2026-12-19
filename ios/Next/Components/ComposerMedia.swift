@@ -81,6 +81,35 @@ struct ComposerAttachment: Identifiable, Equatable {
             duration: nil, icon: "photo")
     }
 
+    /// A file taken back from a message that was not sent (Edit), as the composer holds it again (item 3075): a photo or a
+    /// document with the bytes it was kept with, a video or a sound copied out of the outbox's folder (which lets go of its
+    /// own copy next). `nil` when the copy cannot be made, with the file and the error logged: the caller must then not
+    /// release the message, so the file stays in the outbox, not lost.
+    static func restored(_ file: OutgoingAttachment) -> ComposerAttachment? {
+        switch file.content {
+        case .bytes(let data):
+            let type: UTType? = UTType(mimeType: file.mediaType)
+            let isImage: Bool = type?.conforms(to: .image) == true
+            let preview: UIImage? = isImage ? UIImage(data: data).map { ImageSizing.fitted($0, longest: ImageSizing.preview) } : nil
+            let icon: String = isImage ? "photo" : type?.conforms(to: .pdf) == true ? "doc.richtext" : "doc"
+            return ComposerAttachment(id: UUID(), content: .ready(file), preview: preview, duration: nil, icon: icon)
+        case .file(let url):
+            let copy: MovieFile
+            do {
+                copy = try MovieFile.copy(url)
+            } catch {
+                composerLogger.warning("A file could not be copied back for Edit name=\(file.name, privacy: .public) error=\(String(describing: error), privacy: .public)")
+                return nil
+            }
+            let again: OutgoingAttachment = OutgoingAttachment(name: file.name, mediaType: file.mediaType, file: copy.url, byteCount: file.byteCount)
+            let icon: String = file.mediaType.hasPrefix("video/") ? "film" : "waveform"
+            return ComposerAttachment(id: UUID(), content: .ready(again), preview: nil, duration: nil, icon: icon, holds: copy)
+        case .kept:
+            composerLogger.warning("A kept file was not resolved for Edit name=\(file.name, privacy: .public)")
+            return nil
+        }
+    }
+
     static func document(_ url: URL) async throws -> ComposerAttachment {
         let scoped: Bool = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -158,6 +187,8 @@ struct ComposerAttachment: Identifiable, Equatable {
 }
 
 /// Hands an export's progress to the main actor, a step of 2 % at a time: a frame at 30 a second is not a change of the ring.
+/// `@unchecked` because `progress` is the main actor's observable, touched only through a main-actor task below;
+/// `last` itself is touched only under `lock`.
 private final class Ring: @unchecked Sendable {
     private let progress: ExportProgress?
     private let lock: NSLock = NSLock()

@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from dotagent.claude_code.session import LimitWindow, limit_of
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
-from dotagent.repair.claude import LimitWindow, limit_of
 
 type BlockKind = Literal["text", "thinking", "tool"]
 
@@ -138,7 +138,8 @@ def _int(value: object) -> int:
 # version brings (it could carry hooks or skills) ends the run until it is measured and added here. 2.1.337 brought
 # cc-plugin-telemetry and cc-plugin-verbs: measured 2026-12-06 with a run's own flags (`--tools ""`,
 # `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`), the init line lists no tool, slash
-# command or skill with them.
+# command or skill with them. 2.1.352 brought cc-plugin-flag-gate and cc-plugin-flag: measured 2026-12-19 with the same
+# flags plus an empty `--mcp-config`, the init line lists no tool, slash command, skill or MCP server with them.
 _BUILT_IN: str = "builtin"
 MEASURED_BUILT_INS: frozenset[str] = frozenset(
     {
@@ -148,6 +149,8 @@ MEASURED_BUILT_INS: frozenset[str] = frozenset(
         "cc-plugin-plugin-authoring",
         "cc-plugin-telemetry",
         "cc-plugin-verbs",
+        "cc-plugin-flag-gate",
+        "cc-plugin-flag",
     }
 )
 

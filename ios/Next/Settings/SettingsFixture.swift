@@ -1,6 +1,7 @@
 #if DEBUG
     import DotEngine
     import Foundation
+    import os
 
     /// Settings' fixtures (debug builds only): a daemon served from memory through a `URLProtocol`, so the pages read
     /// it with the real `DaemonAPI` and the real decoding (the contract's JSON), for the screenshot harness and the UI
@@ -20,6 +21,7 @@
         case voice = "settings-voice"
         case schedules = "settings-schedules"
         case scheduleEdit = "settings-schedule-edit"
+        case scheduleDefaultsReadFailure = "settings-schedule-defaults-read-failure"
         case rules = "settings-rules"
         case memory = "settings-memory"
         case memoryTrash = "settings-memory-trash"
@@ -65,6 +67,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
+            case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
             case .agentsOrdersWriteFailure: .ordersWriteFailure
             default: .normal
@@ -83,7 +86,7 @@
             case .appearance: .appearance
             case .chat: .chat
             case .voice: .voice
-            case .schedules, .scheduleEdit: .schedules
+            case .schedules, .scheduleEdit, .scheduleDefaultsReadFailure: .schedules
             case .rules: .rules
             case .memory: .memory
             case .memoryTrash: .memoryTrash
@@ -115,13 +118,15 @@
         }
 
         var start: SettingsStart {
-            SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "", editsFirstSchedule: self == .scheduleEdit, connectApps: connectAppsOpening)
+            SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
+                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening)
         }
 
         func api() -> DaemonAPI {
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
+            FixtureDaemonProtocol.webResearchOn = true
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -142,6 +147,7 @@
         case unreachable
         case keyRefused
         case stopped
+        case scheduleDefaultsReadFailure
         case ordersReadFailure
         case ordersWriteFailure
         /// A read of a page never ends: its answer trickles a space every two seconds, so it never times out either (the
@@ -150,15 +156,36 @@
     }
 
     /// Serves the fixture daemon. Every answer is the JSON the daemon's routes give (`server/views.py`).
+    /// Fixture only (previews and UI tests, never a live daemon): the statics below are set by the launching test
+    /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
         nonisolated(unsafe) static var deskFresh: Bool = false
+        /// Whether Dot's built-in web research server is switched on in Connect apps (item 3397).
+        nonisolated(unsafe) static var webResearchOn: Bool = true
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
+
+        private static let grantLock = NSLock()
+        nonisolated(unsafe) private static var checkedGrants = false
+
+        /// The first read finds one missing grant; a later GET sees the owner's change on the Mac.
+        private static func permissions() -> String {
+            let checked = grantLock.withLock {
+                defer { checkedGrants = true }
+                return checkedGrants
+            }
+            let panes = checked ? "[]" : #"["accessibility"]"#
+            return #"""
+            {"program":"/Applications/Dot.app","accessibility":true,"input_events":\#(checked),"screen_recording":true,
+             "panes":\#(panes),"titles":{"accessibility":"Accessibility","screen_recording":"Screen & System Audio Recording",
+             "input_monitoring":"Input Monitoring","automation":"Automation","full_disk_access":"Full Disk Access"},"service":true,"service_problem":null}
+            """#
+        }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -216,6 +243,8 @@
             return data
         }
 
+        private static let fullDoctorFinished = OSAllocatedUnfairLock(initialState: false)
+
         private func answer(method: String, path: String, behaviour: FixtureBehaviour) -> (Int, String) {
             if path == "/api/health" { return (200, #"{"ok":true,"version":"0.2.0","notifications":"ok","awake":"holding"}"#) }
             if path == "/api/proof" {
@@ -225,9 +254,13 @@
             if behaviour == .keyRefused { return (401, #"{"message":"a valid bearer token is required","context":{}}"#) }
             let now: Double = Date().timeIntervalSince1970
             switch (method, path) {
-            case ("GET", "/api/status"): return (200, status(engaged: behaviour == .stopped))
+            case ("GET", "/api/status"):
+                if behaviour == .scheduleDefaultsReadFailure { return (503, #"{"message":"Could not read the schedule defaults.","context":{}}"#) }
+                return (200, status(engaged: behaviour == .stopped))
             case ("GET", "/api/failsafe"): return (200, #"{"engaged":\#(behaviour == .stopped),"cancelled_runs":[]}"#)
             case ("DELETE", "/api/failsafe"): return (200, #"{"engaged":false,"cancelled_runs":[]}"#)
+            case ("POST", "/api/queue/q1/steer"), ("POST", "/api/queue/q2/steer"):
+                return (409, #"{"message":"no run works on the chat to steer"}"#)
             case ("GET", "/api/assistant"), ("PUT", "/api/assistant"):
                 if method == "PUT", let body = sentBody(), let change = try? JSONDecoder().decode(DeveloperModeChange.self, from: body) {
                     Self.developerMode = change.developerMode
@@ -384,18 +417,32 @@
             case ("DELETE", let route) where route.hasPrefix("/api/mcp/servers/"): return (200, connectServers)
             case ("PUT", "/api/mcp/servers/github/read-only"):
                 return (200, #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":true}"#)
+            case ("PUT", "/api/mcp/servers/web-research/switch"):
+                if let data = sentBody(), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let on = json["on"] as? Bool {
+                    Self.webResearchOn = on
+                }
+                return (200, connectServers)
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
-            case ("GET", "/api/desktop/permissions"): return (200, #"{"service":true,"service_problem":null}"#)
+            case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
+            case ("GET", "/api/diagnostics/health"):
+                return (200, #"{"read_at":\#(now),"started":14,"done":14,"failed":0,"tool_calls":88,"tool_errors":1,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)
             case ("GET", "/api/diagnostics/logs"):
                 return (200, #"{"folder":"/tmp/logs","files":[{"name":"dotx.log","bytes":48,"modified_at":1}]}"#)
             case ("GET", "/api/diagnostics/logs/dotx.log"):
                 return (200, #"{"name":"dotx.log","lines":["Dot is ready","A routine finished"]}"#)
             case ("GET", "/api/browser"):
                 return (200, #"{"mode":"own","enabled":true,"connected":true,"signing_in":false,"raise_window":false,"remote_input":false,"debug_port":0,"profile":"default","profiles":[{"name":"default","kind":"default"},{"name":"work","kind":"added"}],"look":{"fit_window":true,"viewport_width":1280,"viewport_height":720,"appearance":"system","zoom":100}}"#)
+            case ("POST", "/api/doctor/full"), ("GET", "/api/doctor/full"):
+                return Self.fullDoctorFinished.withLock { finished in
+                    if method == "POST" { finished = true }
+                    return (200, finished
+                        ? #"{"state":"done","ran_at":22,"started_at":20,"checks":[{"name":"Browser","ok":true,"required":true,"detail":"A fresh browser started."}],"problem":null}"#
+                        : #"{"state":"never","ran_at":null,"started_at":null,"checks":[],"problem":null}"#)
+                }
             case ("GET", "/api/diagnostics/programs"):
                 return (
                     200,
@@ -481,9 +528,12 @@
         }
 
         private var connectServers: String {
-            #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
+            let builtinState: String = Self.webResearchOn ? "ready" : "disabled"
+            let builtinTools: String = Self.webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+            return #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
                 + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
-                + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null}],"#
+                + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
+                + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
                 + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}]}"#
         }
 

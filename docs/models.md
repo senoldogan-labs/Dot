@@ -142,7 +142,7 @@ another family only, above). A refused key or access and a missing key end the r
 run that needs you asks you first. On a spent credit, a limit or a technical block the run goes on from the same step, with the tools
 that step had, on the first standby model that can take it over, the model is told, and the timeline shows the switch,
 which the model chip follows. The phone shows it as a note of Dot's at the step (item 2317), and the web and the phone both give the reason in the app's language. The run's reasoning level becomes the nearest one the new model offers, the lower of two as near, the cheaper: one rule (`choose_effort` in `llm/traits.py`) for a call, a standby model and a schedule's firing (item 1307). A run takes each
-model once at most, in the order of the list, and never goes back to one it left. The goal check of a goal-mode run goes down the same list when the main model cannot answer for the same reasons
+model once at most, in the order of the list, and never goes back to one it left. Whichever way a chat moves to another model, a standby takeover or the owner picking one for the next message, the new model is sent the visible turns, tool calls and results, but not another model's thinking; and a model that cannot see is sent no picture from an earlier turn, only a note where it stood (item 3463). The goal check of a goal-mode run goes down the same list when the main model cannot answer for the same reasons
 (item 1354), or because its server is down (item 2273: on 2026-11-30 three finished runs ended failed for a check
 model's HTTP 503 with the next model unasked): a run whose work was done no longer ends failed only because the main
 model's quota was spent or its service was down; when no
@@ -533,7 +533,8 @@ answer keeps its words, Ollama's too.
   whose model has any tool, MCP server, slash command, skill or plugin besides the door's and Claude Code's search of
   them (`ToolSearch`) is ended failed at once, but the plugins the
   program comes with, by name (`cc-plugin-sec-default`, `-agents-md`, `-privacy`, `-plugin-authoring`, measured on
-  2.1.318, and `-telemetry`, `-verbs`, measured on 2.1.337 on 2026-12-06: with the flags above they gave the model no
+  2.1.318, `-telemetry`, `-verbs`, measured on 2.1.337 on 2026-12-06, and `-flag-gate`, `-flag`, measured on 2.1.352 on
+  2026-12-19: with the flags above they gave the model no
   tool, command or skill, and no `CLAUDE.md` or `AGENTS.md` reached it; a built-in a later version brings ends the run
   until it is measured). That line must also list the tools the run
   cannot do its job without (item 1400): `finish`, where the run's mode has it, and `notify`, when the run is a

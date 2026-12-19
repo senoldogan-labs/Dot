@@ -29,6 +29,8 @@
         case left = "n2-left"
         /// The queue sheet over a working chat.
         case queue = "n2-queue"
+        case queueIdle = "n2-queue-idle"
+        case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
         case editing = "n2-editing"
         /// A run that failed, then one the usage limit stopped.
@@ -98,7 +100,7 @@
 
         var panel: ChatPanel? {
             switch self {
-            case .queue: .queue
+            case .queue, .queueIdle, .queueOffline: .queue
             case .agents: .agents
             case .inspector: .inspector
             case .model: .model
@@ -110,7 +112,7 @@
         /// The snapshot the scene draws.
         func snapshot(now: Double) -> EngineSnapshot {
             var snapshot: EngineSnapshot = .empty
-            let linked: Bool = self != .offline && self != .offlineSaved && self != .offlineList
+            let linked: Bool = self != .offline && self != .offlineSaved && self != .offlineList && self != .queueOffline
             snapshot.transport = linked ? .up : .offline
             snapshot.online = linked
             if self == .offlineSaved || self == .offlineList {
@@ -226,14 +228,14 @@
         private var runB: String {
             switch self {
             case .failed: "failed"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left: "done"
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle: "done"
             default: "running"
             }
         }
 
         private func viewJSON(now: Double) -> String {
             let queue: String =
-                self == .queue || self == .editing || self == .work
+                panel == .queue || self == .editing || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
                 : "[]"
             let sourceA: String = self == .routine ? "schedule" : "phone"
@@ -245,15 +247,23 @@
                 self == .tasks
                 ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"running","state":"working","own":true,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"running","state":"working","own":false,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"waits","own":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane3","title":"Book the garage","run_id":"run_l3","status":"cancelled","state":"ended","own":false,"agent_id":"agent_gone","agent_name":null}]}"#
                 : #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[]}"#
-            return """
+            let secondRun: String = """
+                {"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"\(runB)","created_at":\(now - 2475),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":3212154,"output_tokens":8132,"approvals":"auto"}
+                """
+            let newest: String = panel == .queue
+                ? """
+                {"run":\(secondRun),"title":"Dentist and the website","active":\(runB == "running"),"held":false,"choices":null}
+                """
+                : "null"
+            let json = """
                 {"revision":7,
                  "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
                  "summary":null,
                  "runs":[
                    {"id":"run_a","thread_id":"thr_fixture","goal":"Find out why the site's build fails on CI and fix it","mode":"task","model":"claude_code:opus","status":"done","created_at":\(now - 3000),"finished_at":\(now - 2866),"result":"","parent_run_id":null,"source":"\(sourceA)","effort":"medium","input_tokens":48210,"output_tokens":3120,"approvals":"auto"},
-                   {"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"\(runB)","created_at":\(now - 2475),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":3212154,"output_tokens":8132,"approvals":"auto"}
+                   \(secondRun)
                  ],
-                 "older":\(self == .earlier),"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "older":\(self == .earlier),"newest":\(newest),"newest_events":[],"newest_events_cut":false,
                  "queue":{"held":false,"messages":\(queue),"beside_run_id":"run_b","beside_thread_id":null},
                  "asks":\(asks),
                  "helpers":[
@@ -266,6 +276,17 @@
                  "schedules":\(schedules),
                  "tasks":\(tasks)}
                 """
+            guard self == .failed else { return json }
+            let failed = #""status":"failed""#
+            switch UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") {
+            case "failed":
+                return json.replacingOccurrences(of: failed, with: failed + #","failure_reason":"The service could not finish this task.""#)
+            case "unverified":
+                return json.replacingOccurrences(
+                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Dot could not confirm the reservation.""#)
+            default:
+                return json
+            }
         }
 
         private func eventsJSON(now: Double) -> String {

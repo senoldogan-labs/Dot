@@ -461,6 +461,14 @@ class RunConflict(DotError):
     proposed for a note taken or dropped, in the state it is in."""
 
 
+class RestartingError(RunConflict):
+    """A run was not admitted because Dot is restarting (item 3439): the caller may send it again once Dot answers.
+    Its context always carries ``code`` ``restarting`` and ``retry`` true, whatever the caller adds."""
+
+    def __init__(self, message: str, context: Mapping[str, JsonValue] | None = None) -> None:
+        super().__init__(message, {**(context or {}), "code": "restarting", "retry": True})
+
+
 class HopLimitReached(RunConflict):
     """A hand-off from one agent to another was not made: it is further from the message of a person, a schedule or a
     watcher than ``[agent] max_hops`` allows (item 1741). The owner has a card for it; the run it came from goes on."""

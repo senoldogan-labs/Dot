@@ -63,13 +63,6 @@ def answers_single_question(provider: str) -> bool:
     return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
 
 
-def runs_dots_tools(provider: str) -> bool:
-    """Whether a run on a model of ``provider`` has Dot's tools: a model Dot's own loop drives, or one of the owner's
-    Claude plan, whose door gives every tool of that loop (item 1063); not one of Zen's free models, whose OpenCode
-    agent gets a part of them. The look for work, a run that keeps Dot's list and reads the owner's mail, needs them."""
-    return provider not in WHOLE_RUN_AGENTS or provider == "claude_code"
-
-
 # The name of a custom provider (``[providers.custom.<name>]``, docs/models.md): the prefix of its model references, in
 # lower case, from a letter, up to 32 letters, digits, ``_`` and ``-``; never a built-in provider's name nor
 # :data:`RESERVED_PROVIDER_NAMES`.
@@ -117,7 +110,9 @@ class ToolCall(FrozenModel):
 
 
 class Message(FrozenModel):
-    """One conversation turn. ``tool`` messages answer a ``ToolCall`` and may carry screenshots."""
+    """One conversation turn. ``tool`` messages answer a ``ToolCall`` and may carry screenshots. ``thinking_origin``
+    is the ``provider:model`` that wrote ``thinking`` (``None`` when it was never recorded, as in a chat stored
+    before item 3463): the thinking goes back to that model alone, as ``raw`` does under ``raw_origin``."""
 
     role: Role
     content: str
@@ -126,6 +121,7 @@ class Message(FrozenModel):
     tool_call_id: str | None
     tool_name: str | None
     thinking: str | None
+    thinking_origin: str | None = None
     raw: tuple[JsonObject, ...]
     raw_origin: str | None
 
@@ -277,6 +273,7 @@ def assistant_from_reply(reply: ModelReply, origin: str) -> Message:
         tool_call_id=None,
         tool_name=None,
         thinking=reply.thinking or None,
+        thinking_origin=origin if reply.thinking else None,
         raw=reply.raw,
         raw_origin=origin if reply.raw else None,
     )

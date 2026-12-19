@@ -7,6 +7,7 @@ final class SettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
         app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments.append("-DotFastUITests")
         app.launch()
         return app
     }
@@ -134,10 +135,32 @@ final class SettingsUITests: XCTestCase {
             seen.formUnion(app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map { $0.label })
             app.scrollViews.firstMatch.swipeUp()
         }
-        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins", "Skills"] {
+        for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins"] {
             XCTAssertFalse(seen.contains { $0 == gone || $0.hasPrefix(gone + ",") }, "\(gone) has a row of its own: \(seen.sorted())")
         }
-        XCTAssertTrue(seen.contains { $0.hasPrefix("From other AI apps") }, "the rows were read: \(seen.sorted())")
+        XCTAssertTrue(app.buttons["settings.skills"].exists, "the rows were read: \(seen.sorted())")
+    }
+
+    func testMacPermissionsRecheckReadsTheGrantAgain() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"]
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let rows = app.descendants(matching: .any)
+        let input = rows["system.grant.input_events"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.label, "Posting input events, Missing")
+        XCTAssertEqual(rows["system.grant.accessibility"].firstMatch.label, "Accessibility, Granted")
+        XCTAssertEqual(rows["system.grant.screen_recording"].firstMatch.label, "Screen Recording, Granted")
+
+        let recheck = app.buttons["system.grants.recheck"]
+        for _ in 0..<4 where !recheck.isHittable { app.swipeUp() }
+        XCTAssertTrue(recheck.isHittable)
+        recheck.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Posting input events, Granted"), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
     }
 
     func testDevicesOpensStraightFromSettings() {
@@ -152,9 +175,33 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    func testFullCheckOnlyRunsAfterConfirmation() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"].firstMatch
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let run = app.buttons["system.fullCheck"].firstMatch, confirm = app.buttons["system.fullCheck.confirm"].firstMatch
+        let result = app.staticTexts["system.fullCheck.result"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !run.isHittable { app.swipeUp() }
+        XCTAssertTrue(run.isHittable)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        dismissConfirmation(app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(result.exists)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+    }
+
     func testSystemShowsHealthChecksAndConfirmsARestart() {
         let app: XCUIApplication = launch("settings-system")
-        let checks: XCUIElement = app.buttons["Health checks"].firstMatch
+        let checks: XCUIElement = app.buttons["system.checks"].firstMatch
         XCTAssertTrue(checks.waitForExistence(timeout: 10))
         checks.tap()
         let chrome: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Google Chrome")).firstMatch
@@ -398,6 +445,45 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "could not")).firstMatch.exists)
     }
 
+    /// Item 3397: Connect apps shows Dot's built-in web research toggle with what turning it off means, and switches it
+    /// off and back on against the typed daemon route.
+    func testBuiltInWebResearchSwitchTurnsOffAndOn() {
+        let app: XCUIApplication = launch("settings-connect-apps")
+        XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
+        let toggle: XCUIElement = app.switches["connect.webResearch"]
+        for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "1", "on by default")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Turning this off stops built-in web research now")).firstMatch.exists)
+        toggle.tap()
+        let off: XCTestExpectation = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed, "switched off")
+        toggle.tap()
+        let on: XCTestExpectation = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "switched back on")
+    }
+
+    func testRoutineViewsOpenInsideScheduledTasks() {
+        let app: XCUIApplication = launch("settings-home")
+        let schedules: XCUIElement = app.buttons["Scheduled tasks"]
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
+        let views: [String] = ["Unscheduled"]
+        for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
+        schedules.tap()
+        for title in views {
+            XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+            let row: XCUIElement = app.buttons[title]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            let bar: XCUIElement = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), title)
+            bar.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+    }
+
     func testAScheduleIsPausedWithItsSwitch() {
         let app: XCUIApplication = launch("settings-schedules")
         XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
@@ -427,6 +513,18 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForExistence(timeout: 10))
         again.buttons["schedules.idle.dismiss"].tap()
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForNonExistence(timeout: 5), "the dismissed offer is gone")
+    }
+
+    func testScheduleDefaultsReadFailureIsVisibleInTheEditSheet() {
+        let app: XCUIApplication = launch("settings-schedule-defaults-read-failure")
+        let failed: XCUIElement = app.staticTexts["That did not work: Could not read the schedule defaults."]
+        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        let history: XCUIElement = app.descendants(matching: .any)["schedule.historyRuns"].firstMatch
+        for _ in 0..<4 where !history.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(history.exists)
+        let unknown = "Use Mac setting (value unavailable)"
+        XCTAssertTrue(history.label.contains(unknown) || (history.value as? String) == unknown, history.debugDescription)
     }
 
     /// G1(a): a new schedule is made from the phone (+, its name and goal, Add) and lands in the list; a schedule's menu

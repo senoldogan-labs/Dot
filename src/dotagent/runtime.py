@@ -18,7 +18,6 @@ from dotagent.agent.judge import JudgeService, SwitchedJudge, judge_for
 from dotagent.agent.peers import Peers
 from dotagent.assistant import Assistant, mac_first_name
 from dotagent.awake import KeepAwake
-from dotagent.browser.extensions import PHONE_ON_REFUSAL
 from dotagent.browser.ledger import ledger_files
 from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import RECONNECT_NOTICE, BrowserSession
@@ -104,7 +103,15 @@ from dotagent.phone.wda import WdaClient
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
-from dotagent.policy.sandbox import Sandbox, Seal, SwitchedSandbox, build_sandbox, check_sandbox, hard_linked
+from dotagent.policy.sandbox import (
+    Sandbox,
+    Seal,
+    SwitchedSandbox,
+    build_sandbox,
+    check_sandbox,
+    hard_linked,
+    refuse_hard_linked,
+)
 from dotagent.safari.desk import SafariDesk
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.scopes import RunsAddScopes
@@ -132,12 +139,10 @@ from dotagent.tools.mcp import build_mcp_tools
 from dotagent.tools.memory import build_memory_tools
 from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.notes import build_notes_tools
-from dotagent.tools.objectives import build_objective_tools
 from dotagent.tools.office import build_office_tools
 from dotagent.tools.pages import build_page_tools
 from dotagent.tools.phone import build_phone_tools
 from dotagent.tools.phone_app import build_phone_app_tools
-from dotagent.tools.proof import build_proof_tool
 from dotagent.tools.recall import build_recall_tools
 from dotagent.tools.recon import build_recon_tool
 from dotagent.tools.registry import ToolRegistry, build_registry
@@ -317,13 +322,11 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
         build_notes_tools(),
         build_memory_tools(config.memory.max_chars),
         build_todo_tools(),
-        build_objective_tools(),
         (build_draft_tool(),),
         build_mail_calendar_tools(),
         # Drafts in the owner's own Gmail or Outlook (item 2047), in the accounts group with the tools that read them.
         (build_mail_draft_tool(),),
         build_schedule_tools(),
-        (build_proof_tool(),),
         build_delegate_tools(),
         build_team_tools(),
         build_work_order_tools(),
@@ -511,7 +514,8 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     ``[policy] sealed_paths`` (the data of the browsers, Mail and Messages: item 531) and from changing ``dot_paths``, a
     search out of every ``protected`` location too, and both from changing anything in Dot's home or its logs but the
     workspace (item 676). It is built whatever [shell] sandbox says, so that Settings can switch it on later, and
-    checked to start when it or [shell] sandbox_unattended (item 2016) is on."""
+    checked to start when it or [shell] sandbox_unattended (item 2016) is on; while either is on, a sealed file with
+    a name outside the sealed places refuses the start (item 3466), and while both are off it is only logged."""
     sealed: tuple[Path, ...] = await asyncio.to_thread(
         expand_protected, config.policy.sealed_paths, _guarded_files(config)
     )
@@ -521,11 +525,14 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     built: Sandbox = build_sandbox(
         sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=phone_ports(config.phone.wda_urls)
     )
-    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name.
-    for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
-        log.warning("sealed_file_has_other_names", path=str(linked), names=names)
+    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
+    # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:
+        await asyncio.to_thread(refuse_hard_linked, sealed)
         await check_sandbox(built)
+    else:
+        for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
+            log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
     return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended)
 
@@ -780,10 +787,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
         browsers.main.tell_reconnects(partial(show_notification, "Chrome asks to allow Dot", RECONNECT_NOTICE))
-        # A start of Dot's Chrome that passed over an extension a run loaded tells the owner which and why (item 2322).
-        browsers.main.tell_extensions_missed(partial(show_notification, "An extension of Dot's browser did not load"))
-        if config.phone.enabled:
-            browsers.refuse_extensions(PHONE_ON_REFUSAL)
         if runtime.phone is not None:
             # The daemon refuses a held phone's answers (item 2338): an ask to it fails at once, saying so (item 2370).
             runtime.phone_link.hold_with(runtime.phone.handover.leased_phone)

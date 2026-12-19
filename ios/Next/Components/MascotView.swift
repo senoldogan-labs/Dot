@@ -5,8 +5,8 @@ import SwiftUI
 // middle of a chat's header, as a messaging app's contact: a round avatar, Dot's name under it, and under the name a
 // small status word with its emoji ("🔎 Searching", "🎨 Drawing"; none while Dot rests), as the web's `mascot.js`. The
 // avatar is one of six pictures of the owner's (`Mascot-<state>` in the asset catalogue): idle, thinking, working,
-// listening (the owner writes to it), waiting for the owner, and done. While Dot works, three dots in its bubble stand
-// under the conversation (`TypingBubble`).
+// listening (the owner writes to it), waiting for the owner, and done. The live line takes the place of the typing bubble
+// and the visual Thinking caption when it says the work (item 3139).
 
 /// The mascot's states, each one picture of the owner's.
 enum MascotState: String, CaseIterable, Sendable {
@@ -84,9 +84,9 @@ func mascotToolWords(_ tool: String) -> String {
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
 }
 
-/// With the mascot on, its typing bubble shows while Dot works without showing its answer, waiting on you or stopping.
-func typingShown(_ now: WorkNow, showsMascot: Bool) -> Bool {
-    guard showsMascot else { return false }
+/// The mascot's dots never repeat a live status line for the same run (item 3139).
+func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool {
+    guard showsMascot, line != .live else { return false }
     return switch now {
     case .writing, .waitingForYou, .waitingAway, .stopping: false
     case .queued, .typing, .thinking, .tool, .handoff, .told: true
@@ -97,9 +97,17 @@ func typingShown(_ now: WorkNow, showsMascot: Bool) -> Bool {
 struct MascotAtWork: Equatable, Sendable {
     let state: MascotState
     let words: String
+    let showsWords: Bool
+
+    init(_ now: WorkNow, line: ChatWorkLine) {
+        state = mascotState(working: now)
+        words = mascotStatusWords(now)
+        // The live line is more precise than Thinking. Keep the animated state and the header's VoiceOver value.
+        showsWords = state != .thinking || line != .live
+    }
 }
 
-/// Dot in the middle of a chat's header (item 3009): the avatar on its round ground, the name under it and the status
+/// Dot in the middle of a chat's header (item 3009): the mascot alone in a round glass circle, the name under it and the status
 /// word under the name. `atWork` is what Dot does while a run works (`nil` when none does), `ended` the status of the
 /// chat's newest run, and `composing` says whether the owner's words wait in the composer: it is read in this view's body
 /// alone, so that a key the owner types draws the header and never the chat screen (item 2633), and only while no run
@@ -110,7 +118,7 @@ struct MascotHead: View {
     let ended: String?
     let composing: @MainActor () -> Bool
 
-    static let side: CGFloat = 30
+    static let side: CGFloat = Metric.headerMascot
 
     var body: some View {
         VStack(spacing: 0) {
@@ -118,14 +126,15 @@ struct MascotHead: View {
                 state: atWork?.state ?? mascotState(endedAs: ended, composing: composing()),
                 side: Self.side
             )
-            .background(Tone.card, in: Circle())
+            .padding(Space.xs)
+            .interactiveGlass(in: Circle())
             Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
-            if let atWork {
+            if let atWork, atWork.showsWords {
                 Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: atWork?.words)
+        .animation(.easeInOut(duration: 0.25), value: atWork)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(atWork?.words ?? "")
@@ -142,8 +151,11 @@ struct TypingBubble: View {
             .padding(.vertical, Space.s + 2)
             .background(Tone.card, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityHidden(true)
+            // The dots themselves are decorative. Only a debug fixture exposes their container to the UI test.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mascotStatusWords(.typing))
             .accessibilityIdentifier("chat.typing")
+            .accessibilityHidden(!LaunchOptions.read(.standard).drawsFixture)
     }
 }
 

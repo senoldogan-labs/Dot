@@ -415,7 +415,6 @@ from dotagent.tools.meta import (
     FinishArgs,
     UseToolsArgs,
 )
-from dotagent.tools.objectives import OBJECTIVE_TOOLS
 from dotagent.tools.office import (
     SEND_TO_CHAT_TOOL,
 )
@@ -454,9 +453,8 @@ NOT_FOR_DELEGATED_RUNS: frozenset[str] = frozenset(
         SEND_TO_CHAT_TOOL,
         CREATE_AGENT_TOOL,
         CREATE_TEAM_TOOL,
-        # The lead hands work out and keeps the objectives (items 907, 908); a run it handed a part to does neither.
+        # The lead hands work out (item 907); a run it handed a part to does not.
         *WORK_ORDER_TOOLS,
-        *OBJECTIVE_TOOLS,
     }
 )
 
@@ -3538,7 +3536,7 @@ async def withheld_tools(
     app's calendars and location (item 2051) while no phone holds Dot Next open (item 2127); the logins
     of 1Password (item 493) while it is not connected, and those of Dot's own vault (item 621) while it holds none;
     messaging and work orders with no teammate, unless the run may make one (item 99: then they stay, so a teammate
-    made mid-run can be messaged at once); the objectives in an agent's run (item 908: they are Dot's own); the skill
+    made mid-run can be messaged at once); the skill
     tool with no skill offered (``has_skills``); consulting a helper where the config allows none or none of the
     ``helpers`` can answer; and ``scope_add`` while the owner keeps runs from registering scopes (item 2219)."""
     names: set[str] = set(
@@ -3559,8 +3557,6 @@ async def withheld_tools(
         names |= PHONE_APP_TOOLS - (WAKEABLE_TOOLS if runtime.phone_link.can_wake() else frozenset())
     if not team and CREATE_AGENT_TOOL not in offered:
         names |= {MESSAGE_AGENT_TOOL, *WORK_ORDER_TOOLS}
-    if run.agent_id is not None:
-        names.update(OBJECTIVE_TOOLS)
     if runtime.config.agent.consult_max_per_run == 0:
         names.add(CONSULT_TOOL)
     # The owner's switch (item 2219): off, a run registers no scope itself and hands them a full-path Python command.
@@ -4052,7 +4048,7 @@ async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _L
 
 async def _opening_history(
     agent: AgentRun,
-    ref: ModelRef,
+    info: ModelInfo,
     offers_tools: bool,
     opening: RunOpening,
     grouped: bool,
@@ -4068,10 +4064,15 @@ async def _opening_history(
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     config: AgentConfig = runtime.config.agent
-    candidates: tuple[_Candidate, ...] = await _routing(agent, ref, offers_tools)
+    candidates: tuple[_Candidate, ...] = await _routing(agent, parse_model_ref(run.model), offers_tools)
     history: list[Message] = repair_history(
         await runtime.store.load_messages(run.thread_id, config.keep_recent_screenshots)
     )
+    if not info.vision:
+        # The chat moved to a model that cannot see (item 3463): a picture an earlier turn carries is left out of
+        # what this run sends, with the omission said where it stood, as a standby takeover already does. The
+        # stored chat keeps the picture for a model that can see it.
+        history = drop_old_images(history, 0)
     own: tuple[str, ...] = (
         (TODOS_GROUP,)
         if run.source == INITIATIVE_SOURCE
@@ -4229,7 +4230,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         listed = await _pinned_prompt(runtime, run, prompt_inputs, free_line, held_at_start)
         system = system_message(listed.system)
     # The routed candidates, the repaired history and the tool groups on (item 3095: _opening_history).
-    candidates, history, on = await _opening_history(agent, ref, bool(specs), opening, grouped, groups, surface_reason)
+    candidates, history, on = await _opening_history(agent, info, bool(specs), opening, grouped, groups, surface_reason)
     goal: Message = await message_with_attachments(
         runtime,
         run.thread_id,

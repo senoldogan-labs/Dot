@@ -211,10 +211,10 @@ Each tile's mark is the service's logo, drawn in one colour, the theme's ink, on
 Dot.app whenever the page repainted, a key typed in the composer among it), so that a logo reads the same in every look
 and scheme and no brand's colours show. Each file is read once a page and every mark of it drawn from that (`inked.js`,
 which draws a model provider's mark so too, as the composer's model pill wears it), keeping only the elements that draw
-a shape. The logos are files of `static/icons/plugins`: Simple Icons' symbol (version 16.36.0, CC0) for
-every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0) for the rest (Slack, Microsoft,
-OpenAI, AWS and twenty more); the folder's LICENSE names the files, the source and the commit they came from, and the
-brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
+a shape. The logos are packaged in `server/assets/icons/plugins` and served at `/icons/plugins/<name>`: Simple Icons'
+symbol (version 16.36.0, CC0) for every brand it draws, and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0)
+for the rest (Slack, Microsoft, OpenAI, AWS and twenty more); `static/icons/plugins/LICENSE` names the files, their
+source and commit, and the brands' guidelines. A mark identifies its service and nothing more. A service with no logo (the applications of this
 Mac, DeepWiki, Context7, Jina, Mobbin, Parallel, Plain, MailerLite, Klaviyo, Honeycomb, Attio and Granola among them;
 Cal.com's symbol is its wordmark, too small to read) wears the icon of the interface it was given, else the plug, in the
 same ink on the same tile. A server added by hand wears the mark of the service it is one of, and the composer's menus
@@ -372,15 +372,14 @@ The ways a service connects:
 
   From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
   yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,
-  Plaid, Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
+  Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
   (item 2483); from Connect apps: the system's sign-in sheet
   opens the service's page, which comes back to `/oauth/callback` at the address the phone reaches Dot at
   (`[server] reach`), where the daemon trades the code and keeps the tokens, and the daemon then sends the sheet on to the app's
   own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
-  Mac's own address alone (`mac_callback_only`: Canva, Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
-  Dot's client found on 2026-12-02) is signed in to on the Mac. Item 2461 added the experimental connectors Canva, Higgsfield, Datadog's US1 site,
-  Plaid's dashboard, Railway, Otter.ai and Ahrefs, each seen to open its sign-in page to Dot's own client on 2026-12-02;
+  Mac's own address alone (`mac_callback_only`: Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
+  Dot's client found on 2026-12-02) is signed in to on the Mac;
   what is still left out, and why, is in `mcp/catalogue.py`.
 
   This is MCP's own authorization: OAuth with PKCE, Dot registering itself with the service as a client without a
@@ -620,9 +619,8 @@ it a refresh token and it keeps going past the hour.
 
 **Resources and prompts.** Settings › Connect apps on the web and Settings › Connect apps on the phone list the
 resources and prompts each connected server advertised. Dot discovers these lists when the server connects. A run
-can use the experimental `mcp_resource` tool to list servers and their resources, and read a listed URI as context. Dot fetches the content
-through the MCP server and treats the result as untrusted. The resource group is available when a connected server
-lists a resource. Resource contents stay out of the prompt until a run reads them.
+has no tool that reads a resource: the list is for you to see what a server offers, and resource contents stay out
+of the prompt.
 
 The composer's `/` menu lists MCP prompts by server and name. Pick a prompt, fill in the arguments it asks for, and
 insert its text into the draft. Review and edit the draft before sending it as a message. Text and embedded text
@@ -768,8 +766,8 @@ evals use that to measure what the words change
 
 `dotx mcp list` starts the servers of `[[mcp]]` tables, those of plugins and the one that comes with Dot, which it
 marks `built-in` (not the ones added on Connectors), and shows the tools each offers, or why one does not start.
-Tools, resources and prompts are used (no sampling): a resource a server lists is read through the `mcp_resource`
-tool, and a prompt it lists is a starter in the composer, expanded into editable text without starting a run.
+Tools and prompts are used (no sampling): the resources a server lists are shown on Connect apps, and a prompt it
+lists is a starter in the composer, expanded into editable text without starting a run.
 A server at a URL may
 sign in as MCP's authorization asks (OAuth): `oauth = true` has
 Dot send the token it keeps for it, which **Authorize** on [Settings › Connect apps](#settings--connectors) gets, and the servers added
@@ -950,7 +948,7 @@ before it), whose URL names no host, or whose entry holds values of the wrong ki
 Runs do not see them: Dot uses one only once you add it (below), or name its folder in `[skills] dirs` or
 `[plugins] dirs`.
 
-**Adding what is found.** On iPhone, Settings › **From other AI apps** keeps the controls for adding or taking back a skill.
+**Adding what is found.** On iPhone, Settings › **Skills** keeps the controls for adding or taking back a skill.
 The daemon API for skills and servers remains `PUT /api/skills/elsewhere` (`kind`, `agent`, `name` and `added`;
 `dotx skills list` marks what you added). A skill is copied into `<home>/skills/<name>`, without its hidden files and
 with a hidden marker of where it came from, and every run is offered it at once. The copy is what you said yes to: it
@@ -1019,7 +1017,8 @@ What is read, from each app's own layout:
   ([Where things live on disk](https://docs.openclaw.ai/help/faq/where-things-live-on-disk),
   [Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace)). Skills are `~/.openclaw/skills`,
   `<workspace>/skills` and `skills.load.extraDirs` when those directories are inside the home. Notes are the
-  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent), `memory/*.md`, `USER.md`,
+  workspace's `MEMORY.md` (or the legacy `memory.md` when `MEMORY.md` is absent, named as it is spelled
+  on disk), `memory/*.md`, `USER.md`,
   `SOUL.md`, `AGENTS.md` and `IDENTITY.md`. A state folder moved with `OPENCLAW_STATE_DIR`, `OPENCLAW_CONFIG_PATH` or
   `--profile` is not read, nor the skills of `~/.agents/skills` that other apps share.
 - **Hermes.** `~/.hermes/config.yaml` holds `mcp_servers` (`command`, `args` and `env`, or `url` and `headers`;

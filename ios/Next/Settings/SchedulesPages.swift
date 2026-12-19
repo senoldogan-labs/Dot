@@ -143,8 +143,8 @@ enum ScheduleScope: Equatable, Sendable {
     func holds(_ schedule: ScheduleView) -> Bool {
         switch self {
         case .all: true
-        case .dot: schedule.agent == nil
-        case .agent(let id): schedule.agent?.id == id
+        case .dot: schedule.agentId == nil
+        case .agent(let id): schedule.agentId == id
         case .chats(let ids): schedule.record.threadId.map(ids.contains) ?? false
         }
     }
@@ -160,6 +160,24 @@ enum ScheduleScope: Equatable, Sendable {
     var makesNew: Bool {
         if case .chats = self { return false }
         return true
+    }
+}
+
+/// The same titles, destinations and order in Scheduled tasks and in Settings search.
+struct ScheduleLink: Identifiable {
+    let id: String
+    let page: SettingsPage
+    let symbol: String
+    let title: String
+    let keywords: String
+
+    static var heading: String { String(localized: "Routines", comment: "Related views in Scheduled tasks") }
+
+    static var links: [ScheduleLink] {
+        [
+            ScheduleLink(id: "unscheduled", page: .unscheduled, symbol: "tray",
+                         title: String(localized: "Unscheduled", comment: "Settings row and page: what Dot keeps for the owner that no time or event starts"), keywords: "unscheduled"),
+        ]
     }
 }
 
@@ -186,6 +204,13 @@ struct SchedulesPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Scheduled tasks", comment: "Settings row")) {
+            if case .all = scope {
+                GroupedSection(header: ScheduleLink.heading, footer: nil) {
+                    ForEach(ScheduleLink.links) { link in
+                        PageRow(page: link.page, systemImage: link.symbol, title: link.title, description: nil, detail: nil)
+                    }
+                }
+            }
             if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
             if let said { Notice(tone: .info, message: said, dismiss: { self.said = nil }) }
             LoadedPage(state: state, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: { Task { await load() } }) { schedules in
@@ -376,7 +401,7 @@ struct SchedulesPage: View {
 
     private func replace(_ saved: ScheduleView) {
         guard var all = state.value, let index = all.firstIndex(where: { $0.id == saved.id }) else { return }
-        all[index] = saved
+        if scope.holds(saved) { all[index] = saved } else { all.remove(at: index) }
         state = .loaded(all)
     }
 
@@ -420,20 +445,26 @@ func approvalWords(_ mode: String?) -> String {
     return ApprovalChoice(rawValue: mode)?.title ?? mode
 }
 
-/// Edits a schedule's name, goal, approval mode and goal mode; its rhythm and its agent stay as they are (changed on
-/// the Mac), and the daemon gets the whole schedule back as it takes it.
+/// Edits a schedule without replacing untouched overrides. Timing and agent controls are for task and research goals.
 struct ScheduleEditSheet: View {
     let schedule: ScheduleView
     /// What its runs of the last seven days came to (item 2139); `nil` before they are read.
     let results: RunResults?
     let save: (ScheduleEdit) async -> SettingsFailure?
     @Environment(\.dismiss) private var dismiss: DismissAction
+    @Environment(AppModel.self) private var model: AppModel
+    @State private var runner: ScheduleRunner = ScheduleRunner()
+    @State private var didLoadDraft: Bool = false
+    @State private var runTimezone: String?
     @State private var name: String = ""
     @State private var goal: String = ""
     @State private var approvals: String?
     @State private var goalMode: Bool = false
     /// Its watched sources (item 2138), one a line.
     @State private var watch: String = ""
+    @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
+    @State private var scheduleStatus: Loadable<StatusView> = .loading
+    @State private var rhythmDraft = ScheduleRhythmDraft()
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
@@ -442,8 +473,13 @@ struct ScheduleEditSheet: View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Edit scheduled task", comment: "Title of the schedule edit sheet")) {
                 if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
+                if case .failed(let failure) = scheduleStatus {
+                    FailureBanner(
+                        failure: failure, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"),
+                        retry: { Task { await readScheduleDefaults() } })
+                }
                 if !editable {
-                    Notice(tone: .info, message: String(localized: "A chat schedule is edited on your Mac.", comment: "Schedule edit: a chat-mode schedule cannot be edited here"), dismiss: nil)
+                    Notice(tone: .info, message: String(localized: "This older kind of chat schedule can’t be edited here.", comment: "Schedule edit: older chat-mode schedules are read-only here"), dismiss: nil)
                 }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
                     TextField(String(localized: "Name", comment: "Schedule edit: the name"), text: $name).textRole(.body).padding(Space.groupedGutter)
@@ -451,9 +487,15 @@ struct ScheduleEditSheet: View {
                 if let command = schedule.record.options.command {
                     commandSections(command)
                 } else {
-                    GroupedSection(header: String(localized: "What Dot does", comment: "Schedule edit: the goal"), footer: rhythm) {
+                    GroupedSection(header: String(localized: "What Dot does", comment: "Schedule edit: the goal"), footer: showsRhythm ? nil : rhythm) {
                         TextField(String(localized: "What Dot does", comment: "Schedule edit: the goal"), text: $goal, axis: .vertical).lineLimit(3...10).textRole(.body).padding(Space.groupedGutter)
                     }
+                }
+                if showsRhythm {
+                    ScheduleWhen(
+                        draft: $rhythmDraft, repeatZone: repeatZone, onceZone: onceZone, originalDay: originalDay,
+                        repeatId: "scheduleEdit.repeat", onceFooter: zoneNote)
+                    zoneSection
                 }
                 GroupedSection(header: String(localized: "Approvals", comment: "Schedule edit: the approval mode"), footer: nil) {
                     ForEach(scheduleApprovals, id: \.self) { mode in
@@ -478,6 +520,10 @@ struct ScheduleEditSheet: View {
                             .accessibilityIdentifier("schedule.watch")
                     }
                 }
+                if editable, schedule.record.options.command == nil {
+                    ScheduleRunnerFields(runner: $runner, savedAgentId: schedule.agentId, savedAgentName: schedule.agent?.name)
+                }
+                if editable { runChoicesSection }
                 if let results {
                     GroupedSection(
                         header: String(localized: "Last 7 days", comment: "Usage: the days shown"),
@@ -497,7 +543,7 @@ struct ScheduleEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark") { Task { await commit() } }
-                        .disabled(!dirty || saving || !editable || name.trimmingCharacters(in: .whitespaces).isEmpty || goal.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!dirty || saving || !editable || !timingComplete || name.trimmingCharacters(in: .whitespaces).isEmpty || goal.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .confirmationDialog(String(localized: "Discard your changes?", comment: "Edit sheet: cancel with unsaved changes"), isPresented: $discardAsked, titleVisibility: .visible) {
@@ -507,12 +553,117 @@ struct ScheduleEditSheet: View {
         .presentationDetents([.large])
         .interactiveDismissDisabled(dirty || saving)
         .onAppear {
+            guard !didLoadDraft else { return }
+            didLoadDraft = true
+            runner = originalRunner
+            runTimezone = schedule.record.options.timezone
             name = schedule.record.name
             goal = schedule.record.goal
             approvals = schedule.record.options.approvals
             goalMode = schedule.record.options.goalMode ?? false
             watch = (schedule.record.options.watch ?? []).joined(separator: "\n")
+            runChoices = schedule.record.options.runChoices
+            if let original = timingEdit.original { rhythmDraft = ScheduleRhythmDraft(selection: original) }
         }
+        .task { if editable { await readScheduleDefaults() } }
+    }
+
+    private func readScheduleDefaults() async {
+        scheduleStatus = .loading
+        scheduleStatus = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }
+    }
+
+    private var originalRunner: ScheduleRunner {
+        ScheduleRunner(agentId: schedule.agentId, mode: schedule.record.mode, modelRef: schedule.record.options.model, effort: schedule.record.options.effort)
+    }
+
+    private var zoneSection: some View {
+        let zones: [String] = Array(Set(["UTC", TimeZone.current.identifier, schedule.zone] + [schedule.record.options.timezone].compactMap { $0 })).sorted()
+        return GroupedSection(header: nil, footer: nil) {
+            Picker(String(localized: "Time zone", comment: "Schedule edit: time zone for this schedule"), selection: $runTimezone) {
+                Text(String(localized: "Use the Mac’s time zone", comment: "Schedule edit: no time zone override")).tag(nil as String?)
+                ForEach(zones, id: \.self) { zone in Text(verbatim: zone).tag(Optional(zone)) }
+            }
+            .pickerRow()
+            .accessibilityIdentifier("schedule.timezone")
+        }
+    }
+
+    private var repeatZone: String? { runTimezone ?? (schedule.record.options.timezone == nil ? schedule.zone : nil) }
+
+    private var zoneChanged: Bool { runTimezone != schedule.record.options.timezone }
+    /// Selecting the already effective zone as an explicit override must not round an unchanged one-off.
+    private var clockZoneChanged: Bool { zoneChanged && runTimezone != schedule.zone }
+
+    private var zoneNote: String? {
+        guard clockZoneChanged, rhythmDraft.kind == .once else { return nil }
+        guard !rhythmChanged, let at = schedule.runAtInput else {
+            return String(localized: "The date and clock time you pick will use this time zone.", comment: "Schedule edit: a new one-time date is read in the newly selected zone")
+        }
+        return String(localized: "If you leave the date unchanged, the saved time (\(at)) uses this zone unless it already includes an offset.", comment: "Schedule edit: a zone-only change keeps the saved clock time when it has no offset")
+    }
+
+    private var runChoicesSection: some View {
+        let options: ScheduleOptions = schedule.record.options
+        let defaults: ScheduleRunChoices? = scheduleStatus.value?.scheduleDefaults
+        return GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
+            runChoice(
+                String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "schedule.historyRuns",
+                selection: $runChoices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: options.historyRuns), fallback: defaults?.historyRuns
+            ) { count in
+                switch count {
+                case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
+                case 1: String(localized: "The last task", comment: "Schedule edit: carries the most recent task into a firing")
+                default: String(localized: "The last \(count) tasks", comment: "Schedule edit: number of earlier tasks a firing knows")
+                }
+            }
+            runChoice(
+                String(localized: "Chat", comment: "Settings row: chat preferences"), id: "schedule.sameChat",
+                selection: $runChoices.sameChat, values: [false, true], fallback: defaults?.sameChat
+            ) { same in
+                same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
+                    : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
+            }
+            runChoice(
+                String(localized: "Notifications", comment: "Settings row"), id: "schedule.notify",
+                selection: $runChoices.notify, values: ["always", "problems", "never"], fallback: defaults?.notify
+            ) { level in
+                switch level {
+                case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
+                case "problems": String(localized: "Only when it fails or needs me", comment: "Schedule edit: notifies only for problems")
+                case "never": String(localized: "Never notify", comment: "Schedule edit: does not notify about a firing")
+                default: level
+                }
+            }
+            runChoice(
+                String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "schedule.stopAfterFailures",
+                selection: $runChoices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: options.stopAfterFailures), fallback: defaults?.stopAfterFailures
+            ) { count in
+                count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
+                    : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
+            }
+        }
+    }
+
+    /// The web's presets include any custom count already saved on this schedule.
+    private func runCounts(_ presets: [Int], saved: Int?) -> [Int] {
+        Set(presets + (saved.map { [$0] } ?? [])).sorted()
+    }
+
+    private func runChoice<Value: Hashable>(
+        _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
+    ) -> some View {
+        let defaultLabel: String = if let fallback {
+            String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
+        } else {
+            String(localized: "Use Mac setting (value unavailable)", comment: "Schedule edit: inherit the Mac's setting without claiming to know its value")
+        }
+        return Picker(title, selection: selection) {
+            Text(defaultLabel).tag(nil as Value?)
+            ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
+        }
+        .pickerRow()
+        .accessibilityIdentifier(id)
     }
 
     /// When it runs, in words, under what it does.
@@ -544,19 +695,44 @@ struct ScheduleEditSheet: View {
     /// The daemon's edit takes `task` or `research`; a chat schedule keeps its mode by not being edited here.
     private var editable: Bool { schedule.record.mode == "task" || schedule.record.mode == "research" }
 
+    private var timingEdit: ScheduleEditTiming {
+        ScheduleEditTiming(cron: schedule.record.cron, runAt: schedule.record.runAt)
+    }
+
+    private var onceZone: TimeZone? { TimeZone(identifier: schedule.zone) }
+
+    private var showsRhythm: Bool { editable && schedule.record.options.command == nil && timingEdit.original != nil && onceZone != nil }
+
+    private var originalDay: Date? {
+        guard case .once(let day)? = timingEdit.original else { return nil }
+        return day
+    }
+
+    private var rhythmChanged: Bool { showsRhythm && rhythmDraft.selection != timingEdit.original }
+
+    private var timingComplete: Bool { !rhythmChanged || rhythmDraft.complete }
+
     private var dirty: Bool {
-        name != schedule.record.name || goal != schedule.record.goal || approvals != schedule.record.options.approvals || goalMode != (schedule.record.options.goalMode ?? false)
-            || watchedSources(watch) != (schedule.record.options.watch ?? [])
+        runner != originalRunner || zoneChanged
+            || name != schedule.record.name || goal != schedule.record.goal || approvals != schedule.record.options.approvals || goalMode != (schedule.record.options.goalMode ?? false)
+            || watchedSources(watch) != (schedule.record.options.watch ?? []) || runChoices != schedule.record.options.runChoices || rhythmChanged
     }
 
     private func commit() async {
         let record: ScheduleRecord = schedule.record
+        let selection: ScheduleRhythm? = showsRhythm ? rhythmDraft.selection : nil
+        let shownZone: TimeZone = onceZone ?? .current
+        let timing = clockZoneChanged ? timingEdit.valuesAfterZoneChange(for: selection, in: shownZone, keepingClock: schedule.runAtInput)
+            : timingEdit.values(for: selection, in: shownZone)
+        let editedName = name == record.name ? record.name : name.trimmingCharacters(in: .whitespaces)
+        let editedGoal = goal == record.goal ? record.goal : goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let edit: ScheduleEdit = ScheduleEdit(
-            name: name.trimmingCharacters(in: .whitespaces), goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), cron: record.cron,
-            at: record.cron == nil ? schedule.runAtInput : nil, mode: record.mode, model: record.options.model, effort: record.options.effort, approvals: approvals,
-            goalMode: record.options.goalMode == nil && !goalMode ? nil : goalMode, timezone: record.options.timezone,
+            name: editedName, goal: editedGoal, cron: timing.cron,
+            at: timing.at, mode: runner.mode, model: runner.modelRef, effort: runner.effort, approvals: approvals,
+            goalMode: record.options.goalMode == nil && !goalMode ? nil : goalMode, timezone: runTimezone,
             // Sent only when changed, so a Mac before item 2138 is not handed a key it refuses.
-            watch: watchedSources(watch) == (record.options.watch ?? []) ? nil : watchedSources(watch))
+            watch: watchedSources(watch) == (record.options.watch ?? []) ? nil : watchedSources(watch),
+            runChoices: runChoices, originalRunChoices: record.options.runChoices, agentId: runner.agentId, originalAgentId: schedule.agentId)
         saving = true
         problem = await save(edit)
         saving = false

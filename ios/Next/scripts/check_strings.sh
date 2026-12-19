@@ -6,7 +6,7 @@
 # Usage: ios/Next/scripts/check_strings.sh <derived data folder of a DotNext build>
 #   The build writes the keys the compiler found (.stringsdata, SWIFT_EMIT_LOC_STRINGS). A copy of the catalog is
 #   synced with them; any change the sync makes is a failure. After adding strings: copy the synced catalog over
-#   Resources/Localizable.xcstrings (the script prints its path), add the Turkish to translations_tr.py and run
+#   Resources/Localizable.xcstrings (the script prints its path), add the Turkish to a per-feature fragment in translations_tr/ (see its README) and run
 #   apply_translations.py.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

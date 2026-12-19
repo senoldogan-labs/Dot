@@ -24,7 +24,9 @@ from dotagent.connections.directory import (
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
 _STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
-_LOGOS: Path = _STATIC / "icons" / "plugins"
+_LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
+# The logos' licence stays in the web tree for now (item 3400).
+_LOGO_LICENCE: Path = _STATIC / "icons" / "plugins" / "LICENSE"
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",
@@ -71,8 +73,7 @@ def test_every_way_of_a_listing_is_a_catalogue_s_and_says_how_it_connects() -> N
         assert view.ways, view.id
         for way in view.ways:
             assert way.ref and way.how and way.data and way.does, view.id
-    # Their servers let in only the clients registered with them, which Dot cannot be. Canva's has let Dot's own client
-    # reach its sign-in page since 2026-12-02 (item 2461), with this Mac's address alone.
+    # Their servers let in only the clients registered with them, which Dot cannot be.
     assert not {"asana", "box"} & {view.id for view in plugin_views()}
 
 
@@ -112,7 +113,7 @@ def test_each_mark_is_a_logo_file_an_icon_of_the_interface_or_the_plug() -> None
 
 
 def test_the_logo_files_are_svg_pictures_that_run_nothing_and_reach_nothing_each_named_in_the_licence() -> None:
-    licence: str = (_LOGOS / "LICENSE").read_text(encoding="utf-8")
+    licence: str = _LOGO_LICENCE.read_text(encoding="utf-8")
     assert "CC0 1.0" in licence and "trademarks of their owners" in licence
     full: set[str] = _logo_names(_licence_paragraph(licence, "gilbarbara/logos"))
     simple: set[str] = _logo_names(_licence_paragraph(licence, "Simple Icons"))

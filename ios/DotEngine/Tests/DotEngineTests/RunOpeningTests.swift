@@ -6,12 +6,27 @@ import XCTest
 /// Item 2845 (issue 1958): a push, a link and a row of Activity open a run through one resolver, which prefers the chat at
 /// the top of the run's delegations. This is its pure part; `AppModel.resolveRun` reads the runs from the Mac.
 final class RunOpeningTests: XCTestCase {
+    /// Every `#/runs` link shape the daemon writes into push payloads, owner tells and `/api/activity` rows (item 3396;
+    /// `tests/unit/test_runs_link_contract.py` checks `src/dotagent` against this list).
+    static let enginePushAndActivityShapes: [String] = ["#/runs/<id>", "#/runs"]
+    /// Outbound channel text URL shape (`src/dotagent/channels/router.py`), a web link rather than a push or activity route.
+    static let engineChannelShapes: [String] = ["<base>#/runs/<id>"]
+
     private func run(_ id: String, thread: String, parent: String? = nil, agent: String? = nil) -> RunRecord {
         var record: RunRecord = RunRecord(
             id: id, threadId: thread, goal: "g", mode: "task", model: "m", status: "done", createdAt: 1, finishedAt: 2, result: "", parentRunId: parent,
             source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
         record.agentId = agent
         return record
+    }
+
+    private func activityRow(
+        href: String, runId: String?, rootThreadId: String? = nil, threadId: String? = nil, parentRunId: String? = nil,
+        kind: String = "run", section: String = "recent"
+    ) -> ActivityRow {
+        ActivityRow(
+            id: runId ?? "row", section: section, kind: kind, title: "T", detail: "", since: 1, href: href, runId: runId, status: "done",
+            minutes: nil, tokens: nil, steps: nil, parentRunId: parentRunId, rootThreadId: rootThreadId, actorId: nil, threadId: threadId)
     }
 
     func testARootThreadIsTheChatAndNothingIsRead() {
@@ -49,5 +64,121 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertEqual(PhoneRunLink.run(inRoute: "#/runs/run_abc123"), "run_abc123")
         XCTAssertEqual(PhoneRunLink.run(inURL: URL(string: "dotnext://run/run_abc123")!), "run_abc123")
         XCTAssertNil(PhoneRunLink.run(inRoute: "#/chat/thr_1"), "a route that names no run is not one")
+    }
+
+    /// Item 3450: the link a chat's menu copies is the web's, and the phone opens it (and the older links) on the
+    /// paired Mac; another Mac's link is told apart, so Home can say so instead of asking this Mac for its run.
+    func testAChatLinkOpensOnThePairedMacAndAnotherMacsIsToldApart() throws {
+        let origin: URL = try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net"))
+        XCTAssertEqual(PhoneRunLink.webLink(origin: origin, run: "run_abc123"), "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")
+        XCTAssertNil(PhoneRunLink.webLink(origin: origin, run: "thr_1"), "no link for an id that is not a run's")
+        let paired: String = "mac.tail0a1b2.ts.net"
+        func route(_ link: String) throws -> ChatLinkRoute {
+            PhoneRunLink.route(url: try XCTUnwrap(URL(string: link)), pairedHost: paired)
+        }
+        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123"), .open(run: "run_abc123"), "the copied link")
+        XCTAssertEqual(try route("https://mac.tail0a1b2.ts.net/#/runs/run_abc123?thread=thr_1"), .open(run: "run_abc123"), "an older link's query")
+        XCTAssertEqual(try route("dotnext://run/run_abc123"), .open(run: "run_abc123"), "this app's own link, as before")
+        XCTAssertEqual(try route("https://other.tail0a1b2.ts.net/#/runs/run_abc123"), .anotherMac)
+        XCTAssertEqual(
+            PhoneRunLink.route(url: try XCTUnwrap(URL(string: "https://mac.tail0a1b2.ts.net/#/runs/run_abc123")), pairedHost: nil),
+            .anotherMac, "no Mac paired: the link's Mac is not this phone's")
+        for link: String in [
+            "https://mac.tail0a1b2.ts.net/#/runs", "https://mac.tail0a1b2.ts.net/#/runs/thr_1",
+            "https://mac.tail0a1b2.ts.net/#/runs/run_abc123/more", "https://mac.tail0a1b2.ts.net/settings#/runs/run_abc123",
+            "http://mac.tail0a1b2.ts.net/#/runs/run_abc123", "https://mac.tail0a1b2.ts.net:8443/#/runs/run_abc123",
+            "dotnext://pair?host=https://mac.tail0a1b2.ts.net&code=7KQ2M9XD",
+        ] {
+            XCTAssertEqual(try route(link), .notALink, link)
+        }
+    }
+
+    /// Item 3396: every `#/runs` route shape the daemon writes into push payloads and owner tells keeps opening the right
+    /// run and chat when the web interface is gone.
+    func testEveryEnginePushAndTellLinkShapeOpensTheRightRunAndChat() throws {
+        let dotId: String = "run_mf3k2w9z_a1b2c3"
+        let botId: String = "run_mf3k2wa0_d4e5f6"
+        let helperId: String = "run_mf3k2wa1_7890ab"
+        let runRouteShape: String = Self.enginePushAndActivityShapes[0]
+        let bareRunsShape: String = Self.enginePushAndActivityShapes[1]
+
+        let dotRoute: String = runRouteShape.replacingOccurrences(of: "<id>", with: dotId)
+        XCTAssertEqual(PhoneRunLink.run(inRoute: dotRoute), dotId)
+        XCTAssertEqual(PhoneRunLink.run(inURL: try XCTUnwrap(PhoneRunLink.url(forRun: dotId))), dotId)
+        XCTAssertEqual(runTarget(rootThread: nil, chain: [run(dotId, thread: "thr_dot")]), RunTarget(thread: "thr_dot", agent: nil))
+
+        let botRoute: String = runRouteShape.replacingOccurrences(of: "<id>", with: botId)
+        XCTAssertEqual(PhoneRunLink.run(inRoute: botRoute), botId)
+        XCTAssertEqual(
+            runTarget(rootThread: nil, chain: [run(botId, thread: "thr_scribe", agent: "agt_scribe")]),
+            RunTarget(thread: "thr_scribe", agent: "agt_scribe"))
+
+        // Approval, handoff, stuck-run and `notify` tells on a delegated run emit `#/runs/<helper id>` and climb to the root chat.
+        let helperRoute: String = runRouteShape.replacingOccurrences(of: "<id>", with: helperId)
+        let helperChain: [RunRecord] = [
+            run(helperId, thread: "thr_helper", parent: botId, agent: "agt_helper"),
+            run(botId, thread: "thr_scribe", agent: "agt_scribe"),
+        ]
+        XCTAssertEqual(PhoneRunLink.run(inRoute: helperRoute), helperId)
+        XCTAssertEqual(runTarget(rootThread: nil, chain: helperChain), RunTarget(thread: "thr_scribe", agent: "agt_scribe"))
+
+        // `DAEMON_RESTARTED_EVENT` emits bare `#/runs`, which names no single run or chat.
+        XCTAssertNil(PhoneRunLink.run(inRoute: bareRunsShape))
+        XCTAssertNil(runTarget(rootThread: nil, chain: []))
+
+        let nonRunRoutes: [String] = [
+            "#/", "#/memory", "#/agents", "#/settings", "#/settings/schedules", "#/settings/diagnostics",
+            "#/settings/keys", "#/settings/plugins", "#/settings/repair", "#/settings/phone",
+        ]
+        for route in nonRunRoutes {
+            XCTAssertNil(PhoneRunLink.run(inRoute: route), route)
+        }
+        let channelLink: String = Self.engineChannelShapes[0]
+            .replacingOccurrences(of: "<base>", with: "https://mac.example.ts.net/")
+            .replacingOccurrences(of: "<id>", with: dotId)
+        XCTAssertNil(PhoneRunLink.run(inRoute: channelLink))
+        XCTAssertNil(PhoneRunLink.run(inURL: try XCTUnwrap(URL(string: channelLink))))
+    }
+
+    /// Item 3396: every `/api/activity` row shape (`_run_row`, `_working_row`, `_approval_row`, due schedules and older
+    /// `href`-only rows) opens the right run and chat through `runOpened(by:)` and `runTarget`.
+    func testEveryEngineActivityLinkShapeOpensTheRightRunAndChat() {
+        let dotId: String = "run_mf3k2w9z_a1b2c3"
+        let botId: String = "run_mf3k2wa0_d4e5f6"
+        let helperId: String = "run_mf3k2wa1_7890ab"
+
+        let topRow: ActivityRow = activityRow(href: "#/runs/\(dotId)", runId: dotId, threadId: "thr_dot")
+        XCTAssertEqual(runOpened(by: topRow), dotId)
+        XCTAssertEqual(
+            runTarget(rootThread: topRow.rootThreadId, chain: [run(dotId, thread: "thr_dot")]),
+            RunTarget(thread: "thr_dot", agent: nil))
+
+        let delegatedRow: ActivityRow = activityRow(
+            href: "#/runs/\(helperId)", runId: helperId, rootThreadId: "thr_scribe", threadId: "thr_helper",
+            parentRunId: botId, kind: "delegated", section: "working")
+        XCTAssertEqual(runOpened(by: delegatedRow), helperId)
+        XCTAssertEqual(runTarget(rootThread: delegatedRow.rootThreadId, chain: []), RunTarget(thread: "thr_scribe", agent: nil))
+
+        let approvalRow: ActivityRow = activityRow(
+            href: "#/runs/\(helperId)", runId: helperId, rootThreadId: nil, threadId: "thr_helper",
+            kind: "approval", section: "waiting")
+        let helperChain: [RunRecord] = [
+            run(helperId, thread: "thr_helper", parent: botId, agent: "agt_helper"),
+            run(botId, thread: "thr_scribe", agent: "agt_scribe"),
+        ]
+        XCTAssertEqual(runOpened(by: approvalRow), helperId)
+        XCTAssertEqual(
+            runTarget(rootThread: approvalRow.rootThreadId, chain: helperChain),
+            RunTarget(thread: "thr_scribe", agent: "agt_scribe"))
+
+        // Older or stripped rows where only `href` carries `#/runs/<id>` still open that run, while sub-routes and `#/runs` do not.
+        XCTAssertEqual(runOpened(by: activityRow(href: "#/runs/\(dotId)", runId: nil)), dotId)
+        XCTAssertEqual(runOpened(by: activityRow(href: "#/runs/\(dotId)", runId: "")), dotId)
+        XCTAssertNil(runOpened(by: activityRow(href: "#/settings/schedules", runId: nil, kind: "schedule", section: "due")))
+        XCTAssertNil(runOpened(by: activityRow(href: "#/runs", runId: nil)))
+        XCTAssertNil(runOpened(by: activityRow(href: "#/runs/", runId: nil)))
+        XCTAssertNil(runOpened(by: activityRow(href: "#/runs/\(dotId)/steps", runId: nil)))
+        XCTAssertNil(runOpened(by: activityRow(href: "#/runs/\(dotId)?x=1", runId: nil)))
+        XCTAssertNil(runOpened(by: activityRow(href: "#/runs/not_a_run", runId: nil)))
     }
 }

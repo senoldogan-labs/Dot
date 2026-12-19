@@ -42,7 +42,13 @@ public actor Outbox {
     private static let heldWait: Double = 30
     private var receiptCheck: (id: String, at: Double)?
     private var draining: Task<Void, Never>?
-    private var suspended: Bool = false
+    /// Not private: the tests read it, to see that a start refused during ``quiesce()`` left it set.
+    private(set) var suspended: Bool = false
+    /// How many ``quiesce()`` calls wait for the sending to stop. While any does, a request cancelled is not a failure of
+    /// its doing, and ``start()`` starts nothing (not private: the tests look at it to stop inside the wait).
+    private(set) var quieting: Int = 0
+    /// The messages Edit has claimed (``claim(_:)``): the composer is taking them, so nothing else may send or take them.
+    private var claimed: Set<String> = []
     private var changeWatchers: [UUID: AsyncStream<[OutboxItem]>.Continuation] = [:]
     private var outcomeWatchers: [UUID: AsyncStream<OutboxOutcome>.Continuation] = [:]
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "outbox")
@@ -141,11 +147,15 @@ public actor Outbox {
                 names.append(name)
             }
         }
-        try enqueue(action, id: id, names: names)
+        try enqueue(action, id: id, names: names, firstAttemptAt: nil)
     }
 
     /// Stores typed attachments alongside legacy JPEGs without changing the outbox's message format.
     public func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment]) throws {
+        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil)
+    }
+
+    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?) throws {
         var names: [String] = []
         do {
             if !attachments.isEmpty {
@@ -165,7 +175,7 @@ public actor Outbox {
                 try data.write(to: imageFolder.appending(path: name), options: [.atomic])
                 names.append(name)
             }
-            try enqueue(action, id: id, names: names)
+            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt)
         } catch {
             for name in names { removeImage(named: name) }
             // The copy that was being made when the failure came has no record yet.
@@ -174,7 +184,7 @@ public actor Outbox {
         }
     }
 
-    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String]) throws {
+    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?) throws {
         let kept: OutboxItem.Action =
             switch action {
             case .message(let thread, let text, _, _, let picks): names.isEmpty ? action : .message(thread: thread, text: text, images: names, uploaded: [], picks: picks)
@@ -184,11 +194,21 @@ public actor Outbox {
             default: action
             }
         try takeInDisk()
-        let next: [OutboxItem] = items + [OutboxItem(id: id, action: kept, createdAt: clock.now())]
+        let now = clock.now()
+        var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
+        if firstAttemptAt != nil { item.attempts = 1 }
+        item.holdIfExpired(at: now)
+        let next: [OutboxItem] = items + [item]
         try persist(next)
         items = next
         publishChanges()
         start()
+    }
+
+    /// Protected storage may have become readable since launch; deduplicate against the durable item first.
+    func alreadyAdopted(_ id: String) throws -> Bool {
+        try takeInDisk()
+        return items.contains { $0.id == id }
     }
 
     /// Takes an item back (Edit on a message that was not sent): the item and its photos, for the composer.
@@ -199,6 +219,80 @@ public actor Outbox {
         removePhotos(of: removed)
         save()
         return (removed, photos)
+    }
+
+    /// What Edit takes back from a message that was not sent: its words and everything typed or attached to it, read
+    /// without taking anything out of the outbox. The message, its record and its files stay where they are until the
+    /// composer holds them and says so with ``release(_:)``, so a hand-off that fails midway loses nothing.
+    ///
+    /// A photo kept by a build before typed attachments comes back as a JPEG of its own, and a kept video or sound as a
+    /// file in the outbox's folder: copy it before ``release(_:)``, which removes it. A file that cannot be read any more
+    /// is never dropped in silence: it is logged and named in ``RecoveredMessage/skipped``, and the message is then not
+    /// ``RecoveredMessage/isComplete``.
+    public func recover(_ id: String) -> RecoveredMessage? {
+        guard let item: OutboxItem = items.first(where: { $0.id == id }) else { return nil }
+        var found: [OutgoingAttachment] = []
+        var skipped: [String] = []
+        for name in item.images {
+            if let file: OutgoingAttachment = recovered(name, of: id) {
+                found.append(file)
+            } else {
+                skipped.append(name)
+            }
+        }
+        return RecoveredMessage(item: item, attachments: found, skipped: skipped)
+    }
+
+    /// One kept file as the composer takes it, or `nil` (logged) when it cannot be read.
+    private func recovered(_ name: String, of id: String) -> OutgoingAttachment? {
+        guard let data: Data = try? Data(contentsOf: imageFolder.appending(path: name)) else {
+            logger.warning("a kept file could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
+            return nil
+        }
+        guard name.hasSuffix(Self.recordSuffix) else { return OutgoingAttachment(name: "Photo.jpg", mediaType: "image/jpeg", data: data) }
+        guard let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data) else {
+            logger.warning("a kept record could not be read for Edit id=\(id, privacy: .public) name=\(name, privacy: .public)")
+            return nil
+        }
+        guard case .kept(let kept) = stored.content else { return stored }
+        let media: URL = imageFolder.appending(path: kept)
+        guard FileManager.default.isReadableFile(atPath: media.path) else {
+            logger.warning("a kept media file could not be read for Edit id=\(id, privacy: .public) name=\(kept, privacy: .public)")
+            return nil
+        }
+        return OutgoingAttachment(name: stored.name, mediaType: stored.mediaType, file: media, byteCount: stored.byteCount)
+    }
+
+    /// Edit's one step to take a message that was not sent: reads it (``recover(_:)``) and reserves it in the same turn of
+    /// the actor, so of two taps on Edit only the first gets it and the second gets `nil`. While it is claimed, Try again
+    /// and Send as a new message do nothing on it: the composer is about to hold what this returned, and a copy in the
+    /// composer beside the queued original would be sent twice.
+    ///
+    /// The message stays in the outbox, and on disk, whole. The caller then either puts all of it in the composer and
+    /// ``release(_:)``s it, or gives it up with ``unclaim(_:)``. A message with a file that could not be read comes back
+    /// with it in ``RecoveredMessage/skipped`` and is *not* claimed: put none of it in the composer, say so, and leave it
+    /// where it is.
+    public func claim(_ id: String) -> RecoveredMessage? {
+        guard !claimed.contains(id), items.contains(where: { $0.id == id && $0.phase == .failed }),
+            let back: RecoveredMessage = recover(id)
+        else { return nil }
+        if back.isComplete { claimed.insert(id) }
+        return back
+    }
+
+    /// Gives a claimed message up: the composer could not take all of it, so it is the outbox's again, whole.
+    public func unclaim(_ id: String) { claimed.remove(id) }
+
+    /// Lets a message go once the composer holds what ``claim(_:)`` gave it: the item, its records and its files. Only a
+    /// message that is still not sent goes; one the owner tried again meanwhile is on its way and stays.
+    @discardableResult
+    public func release(_ id: String) -> Bool {
+        claimed.remove(id)
+        guard let at: Int = items.firstIndex(where: { $0.id == id && $0.phase == .failed }) else { return false }
+        let removed: OutboxItem = items.remove(at: at)
+        removePhotos(of: removed)
+        save()
+        return true
     }
 
     /// The messages a reset would leave unsent (`DaemonRules.afterReset`), read without dropping them: they are kept
@@ -229,9 +323,9 @@ public actor Outbox {
     /// Tries now: the wait is cut short, and a doing that failed for good is tried again (a message too old to be sent as
     /// it was is sent as a new one with a new key: the owner chose it). The kind stays the item's own.
     public func retry(_ id: String) {
-        guard let at: Int = items.firstIndex(where: { $0.id == id }) else { return }
+        guard !claimed.contains(id), let at: Int = items.firstIndex(where: { $0.id == id }) else { return }
         if items[at].phase == .failed {
-            if items[at].isMessage, clock.now() - items[at].createdAt > OutboxItem.keyKept {
+            if items[at].isExpired(at: clock.now()) {
                 items[at] = renewed(items[at], action: items[at].action)
             } else {
                 items[at].phase = .waiting
@@ -250,7 +344,7 @@ public actor Outbox {
     /// `queue`, made only once the owner saw the refusal, plan §11). `nil` when the item is not such a steer.
     @discardableResult
     public func sendAsMessage(_ id: String) -> String? {
-        guard let at: Int = items.firstIndex(where: { $0.id == id }), items[at].phase == .failed,
+        guard !claimed.contains(id), let at: Int = items.firstIndex(where: { $0.id == id }), items[at].phase == .failed,
             case .steer(_, let thread, let text, let images, _) = items[at].action
         else { return nil }
         let old: OutboxItem = items.remove(at: at)
@@ -261,20 +355,14 @@ public actor Outbox {
         return fresh.id
     }
 
-    /// The item made again under a new key, its photos renamed to it and to be uploaded again.
+    /// The new message owns the same attachment files. Their names are storage handles, not sending keys.
     private func renewed(_ old: OutboxItem, action: OutboxItem.Action) -> OutboxItem {
-        let key: String = newMessageKey()
-        var renamed: [String] = []
-        for name in old.images {
-            let target: String = name.replacingOccurrences(of: old.id, with: key)
-            try? FileManager.default.moveItem(at: imageFolder.appending(path: name), to: imageFolder.appending(path: target))
-            renamed.append(target)
-        }
+        let key = newMessageKey()
         let next: OutboxItem.Action =
             switch action {
-            case .message(let thread, let text, _, _, let picks): .message(thread: thread, text: text, images: renamed, uploaded: [], picks: picks)
-            case .steer(let run, let thread, let text, _, _): .steer(run: run, thread: thread, text: text, images: renamed, uploaded: [])
-            case .newChat(let text, _, _, let start, let agent): .newChat(text: text, images: renamed, uploaded: [], start: start, agent: agent)
+            case .message(let thread, let text, _, _, let picks): .message(thread: thread, text: text, images: old.images, uploaded: [], picks: picks)
+            case .steer(let run, let thread, let text, _, _): .steer(run: run, thread: thread, text: text, images: old.images, uploaded: [])
+            case .newChat(let text, _, _, let start, let agent): .newChat(text: text, images: old.images, uploaded: [], start: start, agent: agent)
             default: action
             }
         return OutboxItem(id: key, action: next, createdAt: clock.now())
@@ -282,6 +370,11 @@ public actor Outbox {
 
     /// Starts sending, or goes on: the app is in front, the link is back.
     public func start() {
+        // Not while ``quiesce()`` waits: the actor is open at that wait, and a drain started now would outlive it.
+        guard quieting == 0 else {
+            logger.notice("the outbox was asked to start while it is being quieted; it stays quiet")
+            return
+        }
         suspended = false
         do {
             try takeInDisk()
@@ -306,6 +399,28 @@ public actor Outbox {
         Task { await waker.wake() }
     }
 
+    /// Stops sending and returns only once the outbox is quiet for good: nothing of it is on the wire, and nothing of it
+    /// will write its file again until the next ``start()``. For an engine that is replaced (the key forgotten, another
+    /// connection or model), whose file a new outbox reads and writes next: ``suspend()`` lets a request already on the
+    /// wire record its answer, and that late write of the whole file could put an older picture over a message the new
+    /// outbox kept meanwhile.
+    ///
+    /// What is on the wire is cancelled, and its doing goes back to waiting, whole on disk: the key it was made with
+    /// makes the new owner's sending the daemon's one message (`send_once`; "being sent already" waits for the receipt).
+    public func quiesce() async {
+        suspended = true
+        quieting += 1
+        defer { quieting -= 1 }
+        activeUpload?.task.cancel()
+        // The actor is open at every wait, so look again after each: `start()` is refused while `quieting` is above zero,
+        // and the loop leaves only when no sending is left, never on the strength of the one first seen.
+        while let running: Task<Void, Never> = draining {
+            running.cancel()
+            await waker.wake()
+            await running.value
+        }
+    }
+
     public var isBusy: Bool { draining != nil }
 
     // MARK: Sending
@@ -318,9 +433,7 @@ public actor Outbox {
             let at: Int = items[head].receiptDeadline == nil
                 ? head
                 : items[(head + 1)...].firstIndex(where: { $0.phase == .waiting && Self.isUrgent($0.action) }) ?? head
-            if items[at].isMessage, clock.now() - items[at].createdAt > OutboxItem.keyKept, items[at].attempts > 0 {
-                items[at].phase = .failed
-                items[at].failure = .tooOld
+            if items[at].holdIfExpired(at: clock.now()) {
                 save()
                 continue
             }
@@ -338,6 +451,11 @@ public actor Outbox {
                 continue
             }
             guard let now: Int = items.firstIndex(where: { $0.id == candidate.id && $0.phase != .failed }) else { continue }
+            // The async eligibility check may have spanned a sleep or a day boundary.
+            if items[now].holdIfExpired(at: clock.now()) {
+                save()
+                continue
+            }
             if let deadline: Double = items[now].receiptDeadline {
                 let current: Double = clock.now()
                 if let check = receiptCheck, check.id == candidate.id, current < min(check.at, deadline) {
@@ -359,12 +477,23 @@ public actor Outbox {
             }
             do {
                 let outcome: OutboxOutcome = try await perform(item)
-                finish(item.id, outcome)
+                if case .refused(_, let failure) = outcome { refuse(item, failure: failure) }
+                else { finish(item.id, outcome) }
             } catch {
                 let failure: DaemonRequestError = error
                 if case .transport(_, let error) = failure, error.code == .cancelled,
                     !items.contains(where: { $0.id == item.id && $0.phase == .sending })
                 { continue }
+                if quieting > 0 {
+                    // The wait for a quiet outbox cancelled the request: the doing waits again, uncounted, for whoever
+                    // owns the file next, and nothing is written after this.
+                    if let back: Int = items.firstIndex(where: { $0.id == item.id && $0.phase == .sending }) {
+                        items[back].phase = .waiting
+                        items[back].attachmentUpload = nil
+                        save()
+                    }
+                    return
+                }
                 // A failure that will not pass by itself, or one that did not pass in a few tries, is the owner's at
                 // once, under the message with Try again: never a "Pending" that waits unseen (item 2108).
                 let failures: Int = (items.first(where: { $0.id == item.id })?.failures ?? item.failures) + 1
@@ -501,14 +630,15 @@ public actor Outbox {
     /// One doing, once. A failure that may go away is thrown for the loop to wait out; the answers that say a doing is
     /// moot (a card closed, a message already gone, a run already over) are outcomes, not failures.
     private func perform(_ item: OutboxItem) async throws(DaemonRequestError) -> OutboxOutcome {
+        let ids: [String] = item.isMessage ? try await upload(item) : []
+        // Preparing attachments may span the cutoff. The in-flight attempt is included in attempts here.
+        if item.attempts > 1, item.isExpired(at: clock.now()) { return .refused(item, failure: .tooOld) }
         switch item.action {
         case .message(let thread, let text, _, _, let picks):
-            let ids: [String] = try await upload(item)
             let message: QueueMessage = QueueMessage(
                 text: text, key: item.id, attachments: ids, skills: picks.skills, accounts: picks.accounts, planFirst: picks.planFirst, once: picks.once)
             return .delivered(item, queue: try await api.queue(message, thread: thread))
         case .steer(let run, let thread, let text, _, _):
-            let ids: [String] = try await upload(item)
             guard item.routesSteer == true else {
                 try await api.steer(SteerMessage(text: text, key: item.id, attachments: ids), run: run)
                 return .steered(item)
@@ -520,7 +650,6 @@ public actor Outbox {
             guard let into: String = queue.steeredRunId else { return .delivered(item, queue: queue) }
             return .steered(into == run ? item : item.steering(into))
         case .newChat(let text, _, _, let start, let agent):
-            let ids: [String] = try await upload(item)
             return .started(
                 item, run: try await api.startChat(NewChatMessage(goal: text, key: item.id, attachments: ids, start: start ?? .daemons, agentId: agent)))
         case .decision(let approval, _, _, let approve, let note, let remember):
@@ -707,11 +836,27 @@ public actor Outbox {
 
     /// A kept image or attachment record, and the media file its record names.
     private func removeImage(named name: String) {
-        try? FileManager.default.removeItem(at: imageFolder.appending(path: name))
-        if name.hasSuffix(Self.recordSuffix) { try? FileManager.default.removeItem(at: imageFolder.appending(path: Self.mediaName(of: name))) }
+        let record: URL = imageFolder.appending(path: name)
+        let kept: String? = name.hasSuffix(Self.recordSuffix) ? Self.keptMediaName(in: record) : nil
+        try? FileManager.default.removeItem(at: record)
+        if let kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: kept)) }
+        if name.hasSuffix(Self.recordSuffix) {
+            let derived: String = Self.mediaName(of: name)
+            if derived != kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: derived)) }
+        }
     }
 
     private static let recordSuffix: String = ".attachment"
+
+    /// The media basename an attachment record names (`.kept`), or `nil` for inline bytes or an unreadable record.
+    private static func keptMediaName(in record: URL) -> String? {
+        guard let data: Data = try? Data(contentsOf: record),
+            let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data),
+            case .kept(let kept) = stored.content,
+            !kept.isEmpty, kept != ".", kept != "..", !kept.contains(where: { $0 == "/" || $0 == "\\" })
+        else { return nil }
+        return kept
+    }
 
     /// The name of the media file a record ``<id>-<n>.attachment`` names.
     private static func mediaName(of record: String) -> String { String(record.dropLast(recordSuffix.count)) + ".media" }
@@ -720,9 +865,28 @@ public actor Outbox {
     public func clear() {
         activeUpload?.task.cancel()
         items = []
+        claimed = []
         unread = nil
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: imageFolder)
         for watcher in changeWatchers.values { watcher.yield([]) }
     }
+}
+
+/// A message that was not sent, as Edit takes it back (``Outbox/recover(_:)``): the item, each file it holds as the
+/// composer takes it again, and the files it could not read, which are never dropped in silence.
+public struct RecoveredMessage: Sendable, Equatable {
+    public let item: OutboxItem
+    public let attachments: [OutgoingAttachment]
+    /// The kept files (their names in the outbox's folder) that could not be read, so are not in ``attachments``.
+    public let skipped: [String]
+
+    public init(item: OutboxItem, attachments: [OutgoingAttachment], skipped: [String]) {
+        self.item = item
+        self.attachments = attachments
+        self.skipped = skipped
+    }
+
+    /// Every file the message holds is in ``attachments``. Without it the message must stay where it is.
+    public var isComplete: Bool { skipped.isEmpty }
 }

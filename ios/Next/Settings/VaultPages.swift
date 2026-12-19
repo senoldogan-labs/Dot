@@ -109,6 +109,9 @@ struct VaultPage: View {
                                     ForEach(group.items) { item in row(item) }
                                 }
                             }
+                            #if DEBUG
+                                .probeVaultHeader(group.kind, count: group.items.count)
+                            #endif
                         }
                     }
                     Text(
@@ -146,6 +149,9 @@ struct VaultPage: View {
     }
 
     private func row(_ item: VaultItem) -> some View {
+        #if DEBUG
+            if VaultOpenMeter.enabled, item.kind == .login { VaultOpenMeter.shared.madeLogin(item.id) }
+        #endif
         let words: (title: String, sub: String) = vaultRowWords(item)
         return Button { form = .edit(item) } label: {
             ListRow(systemImage: vaultKindSymbol(item.kind), title: words.title, description: words.sub.isEmpty ? nil : words.sub, accessory: .chevron)
@@ -159,6 +165,11 @@ struct VaultPage: View {
     }
 
     private func load() async {
+        #if DEBUG
+            if VaultOpenMeter.slowPage {
+                do { try await Task.sleep(for: .milliseconds(3250)) } catch { return }
+            }
+        #endif
         state = await model.read { api throws(DaemonRequestError) in try await api.vaultItems() }
     }
 
@@ -423,7 +434,7 @@ private struct VaultLoginSheet: View {
         ) {
             GroupedSection(
                 header: nil,
-                footer: String(localized: "A site and the account you sign in with. Dot types it for you where you ask, only on that site.", comment: "Vault: what a login is")
+                footer: String(localized: "A site and the account you sign in with. Dot types it for you where you ask, on that site, a page under it, or where that site signs you in.", comment: "Vault: what a login is")
             ) {
                 VaultField(label: String(localized: "Website", comment: "Vault form: a login's site"), trailing: nil, problem: nil) {
                     TextField(String("example.com"), text: $website).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()

@@ -200,7 +200,8 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 ## License and security
 
 Dot is released under the MIT License ([LICENSE](https://github.com/senoldogann/Dot/blob/main/LICENSE)). The parts it carries from others keep their own licences,
-each beside them: the Inter and Geist Mono fonts (SIL Open Font License, `static/fonts`), the icons, which are Lucide's
+each beside them: the Inter and Geist Mono fonts (SIL Open Font License; the licence and the italic face in `static/fonts`,
+the two faces the sign-in page needs in `server/assets/fonts`), the icons, which are Lucide's
 (ISC, and MIT for those Lucide took from Feather, `static/js/LICENSE-Lucide.txt`), the providers' marks
 (`static/icons/providers/LICENSE`), the parts of the appearance settings ported from an MIT-licensed project
 (`static/js/appearance/LICENSE`), and the character, a port of bloub (MIT, `static/js/character/LICENSE`).
@@ -208,5 +209,6 @@ each beside them: the Inter and Geist Mono fonts (SIL Open Font License, `static
 Report a security problem privately, as [SECURITY.md](https://github.com/senoldogann/Dot/blob/main/SECURITY.md) says, not in a public issue. Dependabot raises
 alerts and fixes for dependencies with a known vulnerability, and each week one pull request per kind of dependency
 that brings it up to date (`.github/dependabot.yml`: Python, the desktop app's npm and Cargo packages and its Rust, the
-CI's actions), which merges by itself once the checks pass when it raises no major version; the weekly audit of the CI
-(`audit.yml`, item 217) stays.
+CI's actions), which merges by itself once the checks pass when it raises no major version; the audit of the locked
+dependencies (`audit.yml`, item 217) stays: every week, on demand, and on a pull request that changes a lockfile
+(item 3464).

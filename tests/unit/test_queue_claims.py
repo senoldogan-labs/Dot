@@ -98,6 +98,34 @@ async def test_a_message_that_could_not_start_stays_first_in_a_held_queue(tmp_pa
         await store.close()
 
 
+async def test_a_claim_refused_by_the_restart_fence_stays_first_unheld_and_marked(tmp_path: Path) -> None:
+    """Item 3439: ``release_claimed`` ends the claim without holding the queue, and marks the message so the
+    daemon that comes up drains it; taking the mark is once only, and the message claims again as before."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        thread: ThreadRecord = await store.create_thread("t", "test")
+        first: QueuedMessage = await _queued(store, thread, "first")
+        await _queued(store, thread, "second")
+        assert await store.claim_queued(thread.id, "owner-a") == first
+        await store.release_claimed(thread.id)
+        assert await _texts(store, thread) == ["first", "second"]
+        assert not await store.queue_held(thread.id)
+        assert await store.claim_owners() == []
+        assert await store.restart_drain_marked(thread.id)
+        # A mark whose fence never led to a restart expires with that fence: it no longer drains or unholds.
+        await store.kv_set(f"queue_restart_drain:{first.id}", "0")
+        assert not await store.restart_drain_marked(thread.id)
+        assert not await store.take_restart_drain(thread.id)
+        assert await store.claim_queued(thread.id, "owner-b") == first
+        await store.release_claimed(thread.id)
+        assert await store.take_restart_drain(thread.id)
+        assert not await store.restart_drain_marked(thread.id)
+        assert not await store.take_restart_drain(thread.id)
+        assert await store.claim_queued(thread.id, "owner-b") == first
+    finally:
+        await store.close()
+
+
 async def test_the_claims_of_a_process_that_is_gone_end_and_hold_their_queues(tmp_path: Path) -> None:
     store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
     try:

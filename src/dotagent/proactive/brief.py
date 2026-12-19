@@ -124,8 +124,9 @@ class BriefRequest(FrozenModel):
 
 class BriefView(FrozenModel):
     """The brief as the card shows it. ``custom`` says that its schedule fires at a time the card cannot show (it was
-    changed in the list), which saving the card replaces; ``accounts`` is how many mail and calendar accounts are
-    signed in, which the run reads."""
+    changed in the list): switching it off or on, or saving it unchanged, keeps that schedule, and only a change of
+    the time or the days replaces it (item 3411). ``accounts`` is how many mail and calendar accounts are signed in,
+    which the run reads."""
 
     enabled: bool
     time: str
@@ -167,6 +168,16 @@ def parse_cron(cron: str | None) -> tuple[str, BriefDays] | None:
     if minute > 59 or hour > 23:
         return None
     return f"{hour:02d}:{minute:02d}", "every" if found[3] == "*" else "weekdays"
+
+
+def kept_cron(current: str | None, shown: tuple[str, BriefDays], asked: tuple[str, BriefDays]) -> str:
+    """The cron a save of the brief or the check-in keeps (item 3411): the schedule's own when it is a custom one the
+    card cannot show (:func:`parse_cron` is ``None``) and the save asks for the time and days the card showed, which
+    is what switching it off or on sends back, so the owner's custom timing stands; the card's cron for the time and
+    days asked for in every other case, a real change of either included."""
+    if current is not None and parse_cron(current) is None and asked == shown:
+        return current
+    return brief_cron(*asked)
 
 
 def clean_lines(lines: Sequence[str]) -> tuple[str, ...]:
@@ -281,7 +292,7 @@ async def _keep(runtime: Runtime, request: BriefRequest, lines: tuple[str, ...],
     plan: ScheduleRequest = ScheduleRequest(
         name=BRIEF_NAME,
         goal=BRIEF_LISTED_GOAL,
-        cron=brief_cron(request.time, request.days),
+        cron=kept_cron(None if record is None else record.cron, (state.time, state.days), (request.time, request.days)),
         at=None,
         mode="research",
         options=_OPTIONS,

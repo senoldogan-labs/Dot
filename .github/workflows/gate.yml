@@ -4,10 +4,10 @@
 # and the desktop checks and zizmor when their files change. It runs no browser test and no iPhone test: the long UI
 # suites are their own workflows (the owner's decision of 2026-12-09, items 3039 and 3040, which replaced the night-only
 # rule of 2026-12-06, item 2723): browser.yml, ios.yml and smoke-macos.yml run every night, and on a pull request the
-# browser tests its files can break run on the owner's Mac right before the merge (scripts/merge_pr.py), while ios.yml
+# browser suite runs at night and by hand only (no browser test before a merge, item 3190), while ios.yml
 # and smoke-macos.yml run the parts its changed files can affect on GitHub (scripts/ui_ci.py; the smoke files are this
 # gate's own selection, `plan` below, run again on macOS). The owner's deploy waits for the nights to be green
-# (scripts/main_macos_green.py check); a merge waits for this gate, for those two runs and for the Mac's browser tests.
+# (scripts/main_macos_green.py check); a merge waits for this gate and for those two runs.
 # The other macOS jobs run on the push to main that merges a pull request, chosen by the
 # files changed since main was last green: the unit tests Linux leaves out (`--macos-only`), `dotx eval check` and the
 # smoke tests when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is seen on
@@ -60,6 +60,9 @@ on:
       - "**/AGENTS.md"
       - "**/CLAUDE.md"
       - "**/CONTRIBUTING.md"
+  # GitHub Merge Queue validates the combined batch tip against `main` (grouping_strategy HEADGREEN) before landing.
+  merge_group:
+    types: [checks_requested]
   # The release runs the whole gate again on the tagged commit before it publishes (release.yml, item 457); a call
   # ignores the paths above, so the gate always runs whole there.
   workflow_call:
@@ -81,10 +84,11 @@ permissions:
 # macOS; since item 1886 main's runs are the only macOS jobs of the gate, and over 44 hours of December 2026, 21 of 48
 # runs of main held their five macOS runners to the end (906 runner-minutes) while a newer commit's run waited behind
 # them, 14 minutes at the median and 101 at most. scripts/main_macos_green.py reads a run of main cancelled for a newer
-# one as saying nothing of its commit. A release's tag (through `workflow_call`) is never stopped halfway.
+# one as saying nothing of its commit. A release's tag (through `workflow_call`) and a Merge Queue batch
+# (`merge_group`) are never stopped halfway.
 concurrency:
   group: gate-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The work is spread so a change waits on its slowest part. The checks run on Linux and take none of the five macOS
 # runners. The unit tests and the first half of the smoke tests run here, the eval references and the second half in
@@ -312,7 +316,9 @@ jobs:
       - name: Types
         run: uv run mypy src
       - name: Keep the types cache
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: >-
+          ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
@@ -517,6 +523,7 @@ jobs:
     needs: [prose]
     if: >-
       ${{ !cancelled() && (github.event_name == 'pull_request'
+      || github.event_name == 'merge_group'
       || github.event_name == 'push' && github.ref == 'refs/heads/main')
       && needs.prose.outputs.prose_only != 'true' }}
     runs-on: ubuntu-latest
@@ -548,6 +555,7 @@ jobs:
         id: decide
         env:
           EVENT: ${{ github.event_name }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
@@ -568,6 +576,10 @@ jobs:
               BASE=""
             fi
             echo "the merge's first parent: ${BASE:-none found}"
+          fi
+          if [[ "$EVENT" == "merge_group" ]]; then
+            BASE="$MERGE_BASE"
+            echo "the merge group's base: ${BASE:-none found}"
           fi
           if [[ "$EVENT" == "push" ]]; then
             if ! BASE="$(gh api "repos/$REPO/actions/workflows/gate.yml/runs?branch=main&status=success&per_page=1" \
@@ -642,7 +654,9 @@ jobs:
       # On main's push the smoke tests that run on Linux in a pull request (item 2703) are not run again here: only the
       # ones tests/smoke/linux_macos_only.tsv names or whose file Linux cannot import (`tests` runs the rest, on this
       # push too). A run by hand and the night's (smoke-macos.yml) run all of them.
-      SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
+      SMOKE_SCOPE: >-
+        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        && '--macos-smoke-only' || '' }}
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
@@ -674,15 +688,10 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request'
       && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
-    # Main's runs (its pushes and runs by hand on main) take Dot's own Mac (item 3410): a runner the dispatcher makes for
-    # them alone and before any other, with the label `dot-mac-main` that no pull request's job asks for. On 2026-12-17
-    # this job waited for hours on `macos-latest` behind the pull requests' iPhone jobs. The runner is single-use, holds
-    # no credentials and is reset after the job (item 3214). Nothing moves the job to GitHub's runners: when Dot's Mac is
-    # down the dispatcher cancels a run whose job waited 20 minutes, a stop that reads as red and holds merges. A
-    # release's tag keeps GitHub's runner.
-    runs-on: >-
-      ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted", "macOS", "ARM64", "dot-mac-main"]')
-      || 'macos-latest' }}
+    # Item 3410 moved main's runs to Dot's own Mac (label `dot-mac-main`); its first run there failed `dotx eval check`
+    # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back on
+    # `macos-latest` until that difference is understood. The dispatcher still serves the label first.
+    runs-on: macos-latest
     # Room for one retry of the smoke tests below. A second failure still ends the job, inside this bound.
     timeout-minutes: 50
     env:
@@ -693,7 +702,9 @@ jobs:
       # Playwright names (item 3060, as smoke-macos.yml and browser.yml do).
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
       TZ: UTC
-      SMOKE_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--macos-smoke-only' || '' }}
+      SMOKE_SCOPE: >-
+        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        && '--macos-smoke-only' || '' }}
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
@@ -773,7 +784,11 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request'
       && needs.prose.outputs.prose_only != 'true'
       && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
-    runs-on: macos-26
+    # This repository's own pull requests run on Dot's own Mac (item 3442): GitHub's macOS runners were the queue's
+    # bottleneck. A fork's keeps GitHub's runner; the job-started hook there refuses a fork's job anyway.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 20
     env:
       # As ios.yml's: the engine needs Swift tools 6.2.
@@ -782,7 +797,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dot's own Mac has one Xcode (26.5, Swift 6.2), already selected; its job user has no sudo.
       - name: Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: swift test
         working-directory: ios/DotEngine
@@ -797,7 +814,9 @@ jobs:
           CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The Mac app's build (desktop/build-workspace.sh) uses the same build system.
+        run: swift test --build-system swiftbuild
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
   # .github/, for the same reason as the desktop checks: `ci` waits for it. A push to main, the week and a demand run

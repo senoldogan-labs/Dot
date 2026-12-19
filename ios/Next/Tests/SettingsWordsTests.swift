@@ -112,6 +112,16 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(index.first { $0.0.id == "skills-elsewhere" }?.1, .skillsElsewhere)
     }
 
+    func testRoutineSearchReturnsToScheduledTasks() {
+        let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
+        for (query, page) in [("unscheduled", SettingsPage.unscheduled)] {
+            let first: SettingsEntry? = searchSettings(query, in: index.map(\.0)).first
+            XCTAssertEqual(index.first { $0.0.id == first?.id }?.1, page, query)
+            XCTAssertEqual(first?.path, "Scheduled tasks")
+            XCTAssertEqual(settingsTrail(page), [.schedules, page])
+        }
+    }
+
     func testPluginSearchOpensOneConnectAppsResult() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: true)
         for query in ["plugins", "install extensions", "plugins revert"] {

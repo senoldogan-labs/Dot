@@ -18,6 +18,13 @@ struct DotNextApp: App {
         WindowGroup {
             RootView(launch: LaunchOptions.read(UserDefaults.standard))
                 .environment(model)
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { note in
+                    guard ProcessInfo.processInfo.arguments.contains("-DotFastUITests"),
+                          let window = note.object as? UIWindow else { return }
+                    window.layer.speed = 4
+                }
+                #endif
                 .onOpenURL { url in model.open(url: url) }
         }
         .onChange(of: scenePhase) { _, phase in model.scene(phase) }
@@ -161,20 +168,21 @@ struct RootView: View {
                     .modifier(FixtureDotChat(shows: fixture != .group && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
                     .modifier(FixtureGroupChat(shows: fixture == .group))
                 case .settingsFixture(let fixture):
-                    paired(HomeShell(opensFirstChat: false, settings: fixture.start))
+                    paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start))
                         .onAppear { model.showSettingsFixture(fixture) }
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):
-                paired(HomeShell(opensFirstChat: false, settings: scene == .settings ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed) : nil))
-            case .liveChat: paired(HomeShell(opensFirstChat: true, settings: nil))
-            case nil: paired(HomeShell(opensFirstChat: false, settings: nil))
+                paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: scene == .settings ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed) : nil))
+            case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil))
+            case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil))
             }
         }
         // The chat screen made once, unseen, after the launch's first frame (item 2637): the first chat opens as fast as the next.
         .background { ChatWarmUp(wanted: ChatWarmUp.wanted(launch, .standard)) }
         .tint(Tone.text)
         .appearancePreferences()
+        .modifier(ShakeToReport())
         .sheet(item: Binding(get: { model.phoneQuestion }, set: { model.phoneQuestion = $0 })) { asked in
             PhoneTakeSheet(asked: asked, answered: { model.phoneQuestion = nil })
         }
@@ -230,7 +238,7 @@ struct RootView: View {
                     shows
                         ? ChatSwitch(
                             open: ChatFixture.thread, scope: .groupChats(team: ChatFixture.groupTeam.record.id),
-                            chats: botChatRows(model.list.rows, open: ChatFixture.thread), select: { _ in })
+                            chats: botChatRows(model.list.rows, open: ChatFixture.thread, group: true, muted: false), select: { _ in })
                         : nil)
         }
 
@@ -248,11 +256,7 @@ struct RootView: View {
 
         func body(content: Content) -> some View {
             if shows {
-                content.environment(
-                    \.botChat,
-                    BotChat(
-                        record: AppModel.fallbackDot, team: nil, unread: [], drawsBack: false, back: {}, showUnread: { _ in }, openProfile: {},
-                        menu: { _ in }, freshOffer: nil))
+                content.environment(\.botChat, WarmChat.header)
             } else {
                 content
             }

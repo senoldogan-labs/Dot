@@ -83,9 +83,6 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
 - `tests/smoke/test_stopped_run_text.py::test_an_emergency_stop_keeps_the_words_too_and_says_stopped_in_turkish` — a run the emergency stop ended kept the daemon's English sentence and lost its streamed words (item 1980's review).
 - `tests/smoke/test_scheduler.py::test_the_emergency_stop_cancels_the_kind_pass_under_way_and_starts_none` — the
   hourly pass that asks the fast model the kind of a note went on under the emergency stop (item 1975's review).
-- `tests/smoke/test_work_orders_page.py::test_a_next_step_written_after_outside_content_is_marked` — the Agents page and the
-  phone's bot profile showed an objective's next step with no outside-words mark: the step has its own flag, which the mark
-  left out (item 2009's review).
 - `tests/unit/test_first_words.py::test_a_fault_of_the_first_words_is_logged_not_lost` — the first words are a task
   nothing awaits, so a fault that was no error of Dot's was dropped with no line in the log (item 2018's review).
 - `tests/smoke/test_agents.py::test_the_first_meeting_of_an_agent_with_its_own_reasoning_level_still_starts` — the welcome ran
@@ -206,7 +203,7 @@ It is under REVIEW.md's "Always needs a human" and in CODEOWNERS, as REVIEW.md i
   error, which carries a site's words, reached the model unfenced and left the run trusted (item 1212).
 - `tests/unit/test_video_watch.py::test_the_line_says_how_the_frames_were_chosen` — the line that tells the model how
   a look chose its frames was guessed from counts and said the wrong thing when quick cuts spread them (item 1214).
-- `tests/unit/test_objectives.py::test_a_next_step_a_run_wrote_after_reading_outside_content_is_counted_not_quoted` — a
+- `tests/unit/test_work_lines.py::test_a_stored_next_step_written_after_outside_content_is_counted_not_quoted` — a
   next step a reply's run set reached the look and the brief as the owner's plan (item 1227).
 - `tests/unit/test_shell_guard_zsh.py::test_what_zsh_runs_of_a_line_the_guard_reads_too` — the shell guard read six
   ways of zsh's (`+=`, a comment in `$(...)`, `cd OLD NEW` and `cdpath`, a C shell, braces in the command's place, an

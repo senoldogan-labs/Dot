@@ -1,4 +1,4 @@
-"""A native PR compiles early, and runs the UI parts its files reach (item 3039), without touching its release verdict,
+"""A native PR compiles without running UI parts, changing the release verdict,
 holding a secret or a privileged token."""
 
 import importlib.util
@@ -81,22 +81,74 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
         if step.get("name") == "Keep the build for the tests" or "upload-artifact" in step.get("uses", "")
     ]
     assert len(artifact_steps) == 2
-    # The build is kept for the parts that run from it: only when `select` named one on a pull request.
+    # The build is kept for full and batch tests: pull requests are compile-only (item 3485).
     assert all(
-        step["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.parts != '0' }}"
+        step["if"] == "${{ env.FULL == 'true' || github.event_name == 'repository_dispatch' }}"
         for step in artifact_steps
     )
+    assert "-scheme DotNextCI" in next(step["run"] for step in steps if "build-for-testing" in step.get("run", ""))
     # No job of a pull request holds a secret or more than the read-only token; the compile runs for the files that
-    # `select` says and for no draft or fork.
+    # `select` says and for no draft or fork. `select` reads the branch's earlier runs (item 3456), read-only.
     for name in ("select", "tests"):
         job = jobs[name]
-        assert not ({"permissions", "environment", "secrets"} & set(job)), name
+        assert not ({"environment", "secrets"} & set(job)), name
         assert "secrets." not in str(job), name
+    assert "permissions" not in jobs["tests"]
+    assert jobs["select"]["permissions"] == {"contents": "read", "actions": "read"}
     assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
     assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
-        "${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}"
+        "${{ always() && github.event_name != 'pull_request' && "
+        "github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main' }}"
     )
     assert "github.ref" in workflow["concurrency"]["group"]
     assert "'whole' || 'short'" in workflow["concurrency"]["group"]
     assert "github.ref != 'refs/heads/main'" in workflow["concurrency"]["cancel-in-progress"]
+
+
+def test_the_iphone_jobs_run_on_githubs_runner_and_still_could_on_dots_mac() -> None:
+    """Item 3448: on 2026-12-18 Dot's two Macs, one job at a time with a reset between jobs, held 102 queued jobs while
+    GitHub ran five macOS jobs again, so the iPhone build and test parts went back to GitHub's runner. The steps item
+    3445 made fit for Dot's Mac stay: the Xcode step only on GitHub's runner, XcodeGen from brew only where none is."""
+    jobs = _workflow()["jobs"]
+    for name in ("build", "e2e"):
+        assert jobs[name]["runs-on"] == "macos-26", name
+    for name in ("build", "tests"):
+        xcode = next(step for step in jobs[name]["steps"] if step.get("name") == "Xcode")
+        assert xcode["if"] == "runner.environment == 'github-hosted'", name
+    xcodegen = next(step for step in jobs["build"]["steps"] if step.get("name") == "XcodeGen")
+    assert xcodegen["run"].startswith("(command -v xcodegen >/dev/null || brew install xcodegen)")
+
+
+def test_pull_requests_compile_dotnextci_without_running_ui_shards() -> None:
+    """Item 3485 (owner's 2026-12-19 <=10 minute merge goal): pull requests run `build` only with the CI-only
+    `DotNextCI` scheme (no DotEngineTests/DotLookTests, no products.tgz upload); UI test parts run at night and on
+    demand only."""
+    jobs = _workflow()["jobs"]
+    tests_if = " ".join(jobs["tests"]["if"].split())
+    assert tests_if == (
+        "${{ !cancelled() && needs.build.result == 'success' && needs.engine.result == 'success' "
+        "&& (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}"
+    )
+    assert jobs["tests"]["runs-on"] == "macos-26"
+
+
+def test_batch_and_night_require_their_own_jobs() -> None:
+    import subprocess
+
+    verdict: str = _workflow()["jobs"]["ios"]["steps"][0]["run"]
+    for event, required in (
+        ("repository_dispatch", ("BUILD", "BATCH")),
+        ("schedule", ("ENGINE", "BUILD", "TESTS", "WALKS", "E2E")),
+        ("workflow_dispatch", ("ENGINE", "BUILD", "TESTS", "WALKS", "E2E")),
+        ("push", ("ENGINE", "BUILD")),
+    ):
+        jobs = ("ENGINE", "BUILD", "TESTS", "WALKS", "BATCH", "E2E")
+        results = {job: "success" if job in required else "skipped" for job in jobs}
+        env = {**results, "SPLIT": "true", "EVENT": event, "FULL": "true" if "E2E" in required else "false"}
+        subprocess.run(["/bin/bash", "-ec", verdict], env=env, check=True)
+        if "WALKS" in required:
+            subprocess.run(["/bin/bash", "-ec", verdict], env={**env, "SPLIT": "false", "WALKS": "skipped"}, check=True)
+        for job in required:
+            missing = subprocess.run(["/bin/bash", "-ec", verdict], env={**env, job: "skipped"}, check=False)
+            assert missing.returncode != 0, (event, job)

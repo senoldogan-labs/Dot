@@ -1,11 +1,12 @@
 import DotEngine
 import SwiftUI
 
-private var systemPlace: String {
+var systemPlace: String {
     String(localized: "Settings › System", comment: "Where on the Mac: the System page")
 }
 
 struct SystemChecksPage: View {
+    let permissions: MacPermissionsReading
     @Environment(AppModel.self) private var model: AppModel
     @State private var checks: Loadable<[SystemCheck]> = .loading
 
@@ -13,22 +14,36 @@ struct SystemChecksPage: View {
         SettingsScroll(title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist")) {
             LoadedPage(state: checks, macPlace: systemPlace, retry: { Task { await load() } }) { checks in
                 GroupedSection(header: nil, footer: nil) {
-                    ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                        DisclosureGroup {
-                            Text(verbatim: check.detail)
-                                .textRole(.body).foregroundStyle(Tone.secondary)
-                                .textSelection(.enabled)
-                                .padding(Space.groupedGutter)
-                        } label: {
-                            ListRow(systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle",
-                                    title: check.name, description: nil, accessory: .detail(checkWords(check)))
-                        }
-                    }
+                    SystemCheckRows(checks: checks)
                 }
             }
+            FullDoctorSection()
+            MacGrantsSection(reading: permissions)
         }
         .task { await load() }
-        .refreshable { await load() }
+        .refreshable { await load(); await permissions.refresh(model) }
+    }
+
+    private func load() async {
+        checks = await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
+    }
+}
+
+struct SystemCheckRows: View {
+    let checks: [SystemCheck]
+
+    var body: some View {
+        ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
+            DisclosureGroup {
+                Text(verbatim: check.detail)
+                    .textRole(.body).foregroundStyle(Tone.secondary)
+                    .textSelection(.enabled)
+                    .padding(Space.groupedGutter)
+            } label: {
+                ListRow(systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle",
+                        title: check.name, description: nil, accessory: .detail(checkWords(check)))
+            }
+        }
     }
 
     private func checkWords(_ check: SystemCheck) -> String {
@@ -36,10 +51,6 @@ struct SystemChecksPage: View {
         return check.required
             ? String(localized: "Failing", comment: "Health checks: a required check failed")
             : String(localized: "Optional", comment: "Health checks: an optional check failed")
-    }
-
-    private func load() async {
-        checks = await model.read { api throws(DaemonRequestError) in try await api.systemChecks() }
     }
 }
 
@@ -57,7 +68,7 @@ private enum RestartProgress: Equatable {
 struct SystemRestartRow: View {
     let reconnected: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
-    @State private var availability: Loadable<RestartAvailability> = .loading
+    @State private var permissions = MacPermissionsReading()
     @State private var confirming: Bool = false
     @State private var progress: RestartProgress = .idle
 
@@ -69,8 +80,9 @@ struct SystemRestartRow: View {
         GroupedSection(header: nil, footer: nil) {
             NavigationRow(systemImage: "stethoscope",
                           title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist"),
-                          description: nil, detail: nil) { SystemChecksPage() }
-            switch availability {
+                          description: nil, detail: nil) { SystemChecksPage(permissions: permissions) }
+                .accessibilityIdentifier("system.checks")
+            switch permissions.state {
             case .loaded(let permissions):
                 if permissions.service {
                     Button { confirming = true } label: {
@@ -120,7 +132,7 @@ struct SystemRestartRow: View {
     }
 
     private func load() async {
-        availability = await model.read { api throws(DaemonRequestError) in try await api.restartAvailability() }
+        await permissions.refresh(model)
     }
 
     private func restart() async {

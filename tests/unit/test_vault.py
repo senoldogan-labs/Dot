@@ -65,6 +65,11 @@ from dotagent.vault.masking import MASK, in_address, mask_error, masked
         ("https://login.evil.wordpress.com/", ("login.wordpress.com",), False),
         ("https://other.co.uk/login", ("example.co.uk",), False),
         ("https://bob.github.io/login", ("https://alice.github.io",), False),
+        # Item 3465: a website that is itself a public suffix names no site of its own, so a host under it is
+        # somebody else's site and never fills; a host under a real site still does.
+        ("https://alice.github.io/login", ("github.io",), False),
+        ("https://example.co.uk/login", ("co.uk",), False),
+        ("https://login.alice.github.io/", ("alice.github.io",), True),
         ("https://evil.herokuapp.com/", ("myapp.herokuapp.com",), False),
         ("https://github.io/", ("alice.github.io",), False),
         ("http://idmsa.apple.com/", ("appstoreconnect.apple.com",), False),

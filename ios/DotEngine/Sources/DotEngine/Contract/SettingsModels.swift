@@ -64,7 +64,7 @@ public struct HealthView: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/status`: the part System and Connections show.
+/// `GET /api/status`: the part System, Connections and the schedule editor show.
 public struct StatusView: Codable, Sendable, Hashable {
     public let version: String
     public let uptimeS: Double
@@ -78,10 +78,20 @@ public struct StatusView: Codable, Sendable, Hashable {
     public let goalMode: Bool
     public let models: ModelsConfig
     public let resume: ResumeConfig
+    private let scheduleHistoryRuns: Int?
+    private let scheduleSameChat: Bool?
+    private let scheduleStopAfterFailures: Int?
+    private let scheduleNotify: String?
+
+    /// What a schedule uses when it leaves a run choice to the Mac.
+    public var scheduleDefaults: ScheduleRunChoices {
+        ScheduleRunChoices(historyRuns: scheduleHistoryRuns, sameChat: scheduleSameChat, stopAfterFailures: scheduleStopAfterFailures, notify: scheduleNotify)
+    }
 
     public init(
         version: String, uptimeS: Double, activeRuns: [String], pendingApprovals: Int, schedulerRunning: Bool, failsafeEngaged: Bool,
-        approvals: String, goalMode: Bool, models: ModelsConfig, resume: ResumeConfig
+        approvals: String, goalMode: Bool, models: ModelsConfig, resume: ResumeConfig,
+        scheduleHistoryRuns: Int? = nil, scheduleSameChat: Bool? = nil, scheduleStopAfterFailures: Int? = nil, scheduleNotify: String? = nil
     ) {
         self.version = version
         self.uptimeS = uptimeS
@@ -93,6 +103,10 @@ public struct StatusView: Codable, Sendable, Hashable {
         self.goalMode = goalMode
         self.models = models
         self.resume = resume
+        self.scheduleHistoryRuns = scheduleHistoryRuns
+        self.scheduleSameChat = scheduleSameChat
+        self.scheduleStopAfterFailures = scheduleStopAfterFailures
+        self.scheduleNotify = scheduleNotify
     }
 
     enum CodingKeys: String, CodingKey {
@@ -103,6 +117,10 @@ public struct StatusView: Codable, Sendable, Hashable {
         case pendingApprovals = "pending_approvals"
         case schedulerRunning = "scheduler_running"
         case failsafeEngaged = "failsafe_engaged"
+        case scheduleHistoryRuns = "schedule_history_runs"
+        case scheduleSameChat = "schedule_same_chat"
+        case scheduleStopAfterFailures = "schedule_stop_after_failures"
+        case scheduleNotify = "schedule_notify"
     }
 }
 
@@ -292,55 +310,6 @@ public struct PushSettings: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/standing-orders` (item 2848): something Dot was told to do later or when something happens, as a row: a
-/// schedule, a loop, the morning brief, the evening check-in, a watcher or a hook (never one for a phone's key). `ref` is
-/// the id of its record in its own list; `kind`, `trigger`, `action` and `state` are the daemon's words (`schedule`,
-/// `web_change`, `tell` or `run`, `on`, `paused` or `failing`). Read-only.
-public struct StandingOrder: Codable, Sendable, Hashable, Identifiable {
-    public let ref: String
-    public let kind: String
-    public let name: String
-    public let trigger: String
-    public let cron: String?
-    public let runAt: Double?
-    public let minutes: Int?
-    public let action: String
-    public let bot: String?
-    public let state: String
-    public let lastAt: Double?
-    public let nextAt: Double?
-    public let note: String
-
-    public var id: String { "\(kind):\(ref)" }
-
-    public init(
-        ref: String, kind: String, name: String, trigger: String, cron: String?, runAt: Double?, minutes: Int?, action: String, bot: String?,
-        state: String, lastAt: Double?, nextAt: Double?, note: String
-    ) {
-        self.ref = ref
-        self.kind = kind
-        self.name = name
-        self.trigger = trigger
-        self.cron = cron
-        self.runAt = runAt
-        self.minutes = minutes
-        self.action = action
-        self.bot = bot
-        self.state = state
-        self.lastAt = lastAt
-        self.nextAt = nextAt
-        self.note = note
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case kind, name, trigger, cron, minutes, action, bot, state, note
-        case ref = "id"
-        case runAt = "run_at"
-        case lastAt = "last_at"
-        case nextAt = "next_at"
-    }
-}
-
 /// `GET /api/standing-orders/unscheduled` (item 2851): a thing with no trigger, as a row: on Dot's list (`todo`) or an
 /// objective, with `status` (`open` or `doing` for a thing, `active` for an objective) and who wrote it (`written_by`:
 /// `owner` or `dot`). Read-only.
@@ -370,79 +339,6 @@ public struct UnscheduledItem: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// A run to come in the routine agenda (items 2859 and 2875): a schedule's firing time, with its bot (`nil` is Dot) and clock time
-/// in the agenda's zone. `state` is the daemon's word (`scheduled`), `cautions` what may stop it starting (`watch`,
-/// `check`, `asleep`) and `overlaps` the names of the other schedules with a run within `overlapS` seconds of it.
-public struct AgendaRun: Codable, Sendable, Hashable, Identifiable {
-    public let scheduleId: String
-    public let name: String
-    public let bot: String?
-    public let at: Double
-    public let time: String
-    public let state: String
-    public let cautions: [String]
-    public let overlaps: [String]
-
-    public var id: String { "\(scheduleId)@\(at)" }
-
-    public init(scheduleId: String, name: String, bot: String?, at: Double, time: String, state: String, cautions: [String], overlaps: [String]) {
-        self.scheduleId = scheduleId
-        self.name = name
-        self.bot = bot
-        self.at = at
-        self.time = time
-        self.state = state
-        self.cautions = cautions
-        self.overlaps = overlaps
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case name, bot, at, time, state, cautions, overlaps
-        case scheduleId = "schedule_id"
-    }
-}
-
-/// The runs of one day of the routine agenda: `date` is `YYYY-MM-DD` in the agenda's zone.
-public struct AgendaDay: Codable, Sendable, Hashable, Identifiable {
-    public let date: String
-    public let runs: [AgendaRun]
-
-    public var id: String { date }
-
-    public init(date: String, runs: [AgendaRun]) {
-        self.date = date
-        self.runs = runs
-    }
-}
-
-/// `GET /api/standing-orders/agenda` (items 2859 and 2875): the coming week's runs of every enabled schedule, grouped by day,
-/// read-only. `more` names the schedules with more runs than the daemon lists, `heldAwake` says whether Dot keeps the Mac
-/// awake around its work and `catchUpS` how late a firing missed while it slept may still start.
-public struct RoutineAgenda: Codable, Sendable, Hashable {
-    public let zone: String
-    public let days: [AgendaDay]
-    public let more: [String]
-    public let heldAwake: Bool
-    public let catchUpS: Int
-    public let overlapS: Int
-
-    public init(zone: String, days: [AgendaDay], more: [String], heldAwake: Bool, catchUpS: Int, overlapS: Int) {
-        self.zone = zone
-        self.days = days
-        self.more = more
-        self.heldAwake = heldAwake
-        self.catchUpS = catchUpS
-        self.overlapS = overlapS
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case zone, days, more
-        case heldAwake = "held_awake"
-        case catchUpS = "catch_up_s"
-        case overlapS = "overlap_s"
-    }
-}
-
 /// `GET /api/schedules`: a schedule and its times in the Mac's zone.
 public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     public let record: ScheduleRecord
@@ -457,6 +353,8 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     public let lastResult: String?
 
     public var id: String { record.id }
+    /// The stored owner still exists as an ID when its entry is missing from the Mac's agent list.
+    public var agentId: String? { record.options.agentId ?? agent?.id }
 
     public init(
         record: ScheduleRecord, when: String, nextLocal: String?, lastLocal: String?, runAtInput: String?, zone: String, agent: ScheduleAgent?,
@@ -533,25 +431,61 @@ public struct ScheduleOptions: Codable, Sendable, Hashable {
     public let approvals: String?
     public let goalMode: Bool?
     public let timezone: String?
+    public let agentId: String?
+    public let historyRuns: Int?
+    public let sameChat: Bool?
+    public let stopAfterFailures: Int?
+    public let notify: String?
     /// The sources each firing reads first, without a model (item 2138); `nil` from a Mac before it.
     public let watch: [String]?
     /// The command each firing runs with no model, in place of a model's run of the goal (item 2323); `nil` for a goal's
     /// schedule and from a Mac before it.
     public let command: ScheduleCommand?
 
-    public init(model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?, watch: [String]?, command: ScheduleCommand?) {
+    public var runChoices: ScheduleRunChoices {
+        ScheduleRunChoices(historyRuns: historyRuns, sameChat: sameChat, stopAfterFailures: stopAfterFailures, notify: notify)
+    }
+
+    public init(
+        model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?, watch: [String]?, command: ScheduleCommand?,
+        historyRuns: Int? = nil, sameChat: Bool? = nil, stopAfterFailures: Int? = nil, notify: String? = nil, agentId: String? = nil
+    ) {
         self.model = model
         self.effort = effort
         self.approvals = approvals
         self.goalMode = goalMode
         self.timezone = timezone
+        self.agentId = agentId
         self.watch = watch
         self.command = command
+        self.historyRuns = historyRuns
+        self.sameChat = sameChat
+        self.stopAfterFailures = stopAfterFailures
+        self.notify = notify
     }
 
     enum CodingKeys: String, CodingKey {
-        case model, effort, approvals, timezone, watch, command
+        case model, effort, approvals, timezone, watch, command, notify
+        case agentId = "agent_id"
         case goalMode = "goal_mode"
+        case historyRuns = "history_runs"
+        case sameChat = "same_chat"
+        case stopAfterFailures = "stop_after_failures"
+    }
+}
+
+/// The settings of each firing. An absent override takes the configured choice; false and zero are choices of their own.
+public struct ScheduleRunChoices: Sendable, Hashable {
+    public var historyRuns: Int?
+    public var sameChat: Bool?
+    public var stopAfterFailures: Int?
+    public var notify: String?
+
+    public init(historyRuns: Int? = nil, sameChat: Bool? = nil, stopAfterFailures: Int? = nil, notify: String? = nil) {
+        self.historyRuns = historyRuns
+        self.sameChat = sameChat
+        self.stopAfterFailures = stopAfterFailures
+        self.notify = notify
     }
 }
 
@@ -591,10 +525,9 @@ public struct ScheduleAgent: Codable, Sendable, Hashable {
     }
 }
 
-/// The body of `PATCH /api/schedules/{id}`: the whole schedule as it should stand (the daemon takes no partial edit).
-/// `agent_id` is left out, so the schedule keeps its agent; `enabled` is left out, so it keeps its switch; `watch` is
-/// left out when `nil`, so the schedule keeps its watched sources (item 2138).
-public struct ScheduleEdit: Codable, Sendable, Hashable {
+/// The body of `PATCH /api/schedules/{id}`. The required fields are written even when null. Enabled and
+/// unchanged agent, watch and run choices are left out; an explicit null run choice clears its override (item 3407).
+public struct ScheduleEdit: Encodable, Sendable, Hashable {
     public let name: String
     public let goal: String
     public let cron: String?
@@ -606,10 +539,15 @@ public struct ScheduleEdit: Codable, Sendable, Hashable {
     public let goalMode: Bool?
     public let timezone: String?
     public let watch: [String]?
+    private let agentId: String?
+    private let originalAgentId: String?
+    private let runChoices: ScheduleRunChoices
+    private let originalRunChoices: ScheduleRunChoices
 
     public init(
         name: String, goal: String, cron: String?, at: String?, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?,
-        watch: [String]?
+        watch: [String]?, runChoices: ScheduleRunChoices = ScheduleRunChoices(), originalRunChoices: ScheduleRunChoices = ScheduleRunChoices(),
+        agentId: String? = nil, originalAgentId: String? = nil
     ) {
         self.name = name
         self.goal = goal
@@ -622,14 +560,21 @@ public struct ScheduleEdit: Codable, Sendable, Hashable {
         self.goalMode = goalMode
         self.timezone = timezone
         self.watch = watch
+        self.runChoices = runChoices
+        self.originalRunChoices = originalRunChoices
+        self.agentId = agentId
+        self.originalAgentId = originalAgentId
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, goal, cron, at, mode, model, effort, approvals, timezone, watch
+        case name, goal, cron, at, mode, model, effort, approvals, timezone, watch, notify
+        case agentId = "agent_id"
         case goalMode = "goal_mode"
+        case historyRuns = "history_runs"
+        case sameChat = "same_chat"
+        case stopAfterFailures = "stop_after_failures"
     }
 
-    /// Writes every key, nulls included: the daemon requires each of them (an absent key is a 422).
     public func encode(to encoder: any Encoder) throws {
         var container: KeyedEncodingContainer<CodingKeys> = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .name)
@@ -642,7 +587,12 @@ public struct ScheduleEdit: Codable, Sendable, Hashable {
         try container.encode(approvals, forKey: .approvals)
         try container.encode(goalMode, forKey: .goalMode)
         try container.encode(timezone, forKey: .timezone)
+        if agentId != originalAgentId { try container.encode(agentId, forKey: .agentId) }
         try container.encodeIfPresent(watch, forKey: .watch)
+        if runChoices.historyRuns != originalRunChoices.historyRuns { try container.encode(runChoices.historyRuns, forKey: .historyRuns) }
+        if runChoices.sameChat != originalRunChoices.sameChat { try container.encode(runChoices.sameChat, forKey: .sameChat) }
+        if runChoices.stopAfterFailures != originalRunChoices.stopAfterFailures { try container.encode(runChoices.stopAfterFailures, forKey: .stopAfterFailures) }
+        if runChoices.notify != originalRunChoices.notify { try container.encode(runChoices.notify, forKey: .notify) }
     }
 }
 

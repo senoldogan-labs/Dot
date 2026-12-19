@@ -57,6 +57,7 @@ final class FakeDaemon: @unchecked Sendable {
     /// `/new` or the fast model's `0` does; `false` (the start) keeps them in the chat they were sent to.
     private var messagesStartApart: Bool = false
     private(set) var acceptedTexts: [String] = []
+    private var doctorRan = false
     private var uploads: Int = 0
     private var decided: [String: String] = [:]
     private var voiceBytes: [String: Int] = [:]
@@ -82,6 +83,36 @@ final class FakeDaemon: @unchecked Sendable {
         set { lock.withLock { holdingUploads = newValue } }
     }
     private var holdingUploads: Bool = false
+
+    /// Requests whose path ends with one of these stay open, unanswered, until `releaseParked()` (a request cancelled
+    /// meanwhile never hears the answer): an answer that comes late, after the phone moved on.
+    func parkRequests(endingIn suffixes: Set<String>) { lock.withLock { parking = suffixes } }
+    private var parking: Set<String> = []
+    private var parked: [@Sendable () -> Void] = []
+
+    /// How many requests are parked now.
+    var parkedCount: Int { lock.withLock { parked.count } }
+
+    /// Parks `respond` and says so when the path is one that is parked.
+    fileprivate func park(path: String, _ respond: @escaping @Sendable () -> Void) -> Bool {
+        lock.withLock {
+            guard parking.contains(where: { path.hasSuffix($0) }) else { return false }
+            parked.append(respond)
+            return true
+        }
+    }
+
+    /// Answers every parked request, and parks no more.
+    func releaseParked() {
+        let waiting: [@Sendable () -> Void] = lock.withLock {
+            defer {
+                parked = []
+                parking = []
+            }
+            return parked
+        }
+        for respond in waiting { respond() }
+    }
 
     /// The daemon from before item 1686: the sync calls answer 404.
     var old: Bool = false
@@ -408,6 +439,21 @@ final class FakeDaemon: @unchecked Sendable {
             let proof: String = expectedProof(key: provedKey, nonce: query["nonce"] ?? "")
             return Reply(status: 200, body: Data("{\"proof\":\"\(proof)\"}".utf8), stream: false, lost: false)
         }
+        if path == "/api/doctor/full", method == "GET" || method == "POST" {
+            return lock.withLock {
+                if method == "POST" {
+                    doctorRan = true
+                    if lostAnswers > 0 {
+                        lostAnswers -= 1
+                        return Reply(status: 0, body: Data(), stream: false, lost: true)
+                    }
+                }
+                let json = doctorRan
+                    ? #"{"state":"done","ran_at":22,"started_at":20,"checks":[{"name":"Browser","ok":true,"required":true,"detail":"A fresh browser started."}],"problem":null}"#
+                    : #"{"state":"never","ran_at":null,"started_at":null,"checks":[],"problem":null}"#
+                return Reply(status: 200, body: Data(json.utf8), stream: false, lost: false)
+            }
+        }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "status"]) {
             _ = found
             return Reply(status: 200, body: Self.json(DaemonStatus(version: version, storeId: store)), stream: false, lost: false)
@@ -543,6 +589,7 @@ final class FakeDaemon: @unchecked Sendable {
 
     private var heldAsks: [String] = []
     private var takenAnswers: [String: Data] = [:]
+    private var builtinWebResearchOn: Bool = true
 
     /// An ask the next `GET /api/phone/asks/next` gives, as the daemon writes it.
     func queueAsk(_ json: String) { lock.withLock { heldAsks.append(json) } }
@@ -570,7 +617,15 @@ final class FakeDaemon: @unchecked Sendable {
         func ok(_ json: String) -> Reply { Reply(status: 200, body: Data(json.utf8), stream: false, lost: false) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "pause"]) { return ok(Self.agentJSON(found[0], pausedAt: "1795750115.4")) }
         if method == "POST", let found: [String] = Self.match(parts, ["api", "agents", "*", "resume"]) { return ok(Self.agentJSON(found[0], pausedAt: "null")) }
+        if method == "PUT", let found: [String] = Self.match(parts, ["api", "mcp", "servers", "*", "switch"]) {
+            let on: Bool = fields["on"]?.bool ?? true
+            lock.withLock { if found[0] == "web-research" { builtinWebResearchOn = on } }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
+        }
         switch (method, parts) {
+        case ("GET", ["api", "mcp", "servers"]):
+            let on: Bool = lock.withLock { builtinWebResearchOn }
+            return ok(Self.mcpServersJSON(webResearchOn: on))
         case ("POST", ["api", "agents", "instructions"]):
             let name: String = fields["name"]?.string ?? ""
             return ok(
@@ -624,6 +679,12 @@ final class FakeDaemon: @unchecked Sendable {
         default:
             return nil
         }
+    }
+
+    private static func mcpServersJSON(webResearchOn: Bool) -> String {
+        let state: String = webResearchOn ? "ready" : "disabled"
+        let tools: String = webResearchOn ? #"["web_scrape","web_extract","web_map"]"# : "[]"
+        return #"{"servers":[{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(state)","tools":\#(tools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null,"owner_client":false,"read_only":null}],"services":[]}"#
     }
 
     /// Web search's engines with `order` on, in that order, and the others of the two off (item 2210).
@@ -729,9 +790,18 @@ final class FakeDaemon: @unchecked Sendable {
 
     /// `POST /api/queue/{id}/steer`: the message leaves the queue and is a steer of the run at work.
     private func steerQueued(_ id: String) -> Reply {
-        guard let (thread, text) = takeQueued(id) else { return Self.refused(404, "no such queued message") }
-        guard let run: RunRecord = activeRun(of: thread) else { return Self.refused(409, "no run works on the chat to steer") }
-        say(run.id, "steer", ["text": .string(text), "files": .array([])])
+        let found: (thread: String, text: String, run: String?)? = lock.withLock {
+            for (thread, chat) in chats {
+                guard let message: QueuedMessageView = chat.queue.first(where: { $0.id == id }) else { continue }
+                let run: String? = runs.values.first { $0.threadId == thread && $0.parentRunId == nil && $0.isActive }?.id
+                if run != nil { chats[thread]?.queue.removeAll { $0.id == id } }
+                return (thread, message.text, run)
+            }
+            return nil
+        }
+        guard let (thread, text, run) = found else { return Self.refused(404, "no such queued message") }
+        guard let run else { return Self.refused(409, "no run works on the chat to steer") }
+        say(run, "steer", ["text": .string(text), "files": .array([])])
         bump(thread, tell: true)
         let view: QueueView = lock.withLock { QueueView(held: false, messages: chats[thread]?.queue ?? [], besideRunId: nil, besideThreadId: nil) }
         return Reply(status: 200, body: Self.json(view), stream: false, lost: false)
@@ -966,25 +1036,29 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
         let query: [String: String] = asked
         let body: Data? = readBody()
         if (method == "POST" && url.path == "/api/attachments") || (method == "PUT" && url.path == "/api/attachments/stream"), found.holdUploads { return }
-        DispatchQueue.global().async { [self] in
-            let reply: FakeDaemon.Reply =
-                found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
-                ?? found.reply(method: method, path: url.path, query: query, body: body)
-            if isStopped { return }
-            if reply.lost {
-                client?.urlProtocol(self, didFailWithError: URLError(found.offline ? .notConnectedToInternet : .networkConnectionLost))
-                return
+        let respond: @Sendable () -> Void = { [self] in
+            DispatchQueue.global().async { [self] in
+                let reply: FakeDaemon.Reply =
+                    found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
+                    ?? found.reply(method: method, path: url.path, query: query, body: body)
+                if isStopped { return }
+                if reply.lost {
+                    client?.urlProtocol(self, didFailWithError: URLError(found.offline ? .notConnectedToInternet : .networkConnectionLost))
+                    return
+                }
+                if reply.stream {
+                    open(url: url, query: query, on: found)
+                    return
+                }
+                let response: HTTPURLResponse = HTTPURLResponse(
+                    url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: reply.body)
+                client?.urlProtocolDidFinishLoading(self)
             }
-            if reply.stream {
-                open(url: url, query: query, on: found)
-                return
-            }
-            let response: HTTPURLResponse = HTTPURLResponse(
-                url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: reply.body)
-            client?.urlProtocolDidFinishLoading(self)
         }
+        if found.park(path: url.path, respond) { return }
+        respond()
     }
 
     private var isStopped: Bool { state.withLock { stopped } }

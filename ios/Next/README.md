@@ -97,9 +97,8 @@ names, the language, the clock, Queue or Steer, the confirmation of deleting a c
 steps over the text size for the chat, the chat list and the details, as the web's Appearance has them for its answers and
 message box, its sidebar and its details panel, items 2778 and 2779; Terminal and Code and diffs with a preview, a size of their
 own and word break, the tool calls in chat, response streaming, the reading width), Chat (haptics, reactions'
-follow-ups), Standing orders (read-only: the schedules, loops, brief, check-in and watchers in one list, each with what sets it
-off, what it does, its last and next firing and paused or failing, item 2848; a schedule's switch is its own and its row opens Scheduled tasks), Next 7 days (read-only: the coming week's runs of every enabled schedule by day, each as scheduled with its bot and time, with what may stop it starting and the runs that overlap, items 2859 and 2875), Unscheduled (read-only: Dot's list and the objectives, each saying whether you or Dot wrote it, item 2851), Saved (the pages you saved from a chat, pinned first, searched by title; a row opens the page with a picker of its revisions and Restore, which publishes an earlier one as the new current one and says so when the page changed meanwhile, its context menu pins or removes it, item 2871; a page shown in a chat has a Save bookmark beside its full-screen mark, item 2870), Scheduled tasks (next or last run, paused, failed; a
-switch on each row; edit, run now, delete; + makes a new one, item 1911, and a schedule's History lists its runs,
+follow-ups), Unscheduled (read-only: Dot's list and the objectives, each saying whether you or Dot wrote it, item 2851), Saved (the pages you saved from a chat, pinned first, searched by title; a row opens the page with a picker of its revisions and Restore, which publishes an earlier one as the new current one and says so when the page changed meanwhile, its context menu pins or removes it, item 2871; a page shown in a chat has a Save bookmark beside its full-screen mark, item 2870), Scheduled tasks (next or last run, paused, failed; a
+switch on each row; edit when a task or research schedule runs, its agent, mode, model, reasoning level and time zone (item 3446); run now, delete; + makes a new one (item 1911), and History lists its runs,
 each opening its chat), Rules (saved rules and their recent use, draft and preview a rule that asks or leaves the step
 to you, the starting approval mode and the switch to turn free mode off), Memory (the runs' proposed rewrites with Use and Drop, search, a new note, every note to read, edit, pin or
 forget, and the Trash to restore from), Agents (`Agents/`: the list, an agent's page, a chat with it, its model),
@@ -227,21 +226,20 @@ with `ChatSettingsUITests`, `SettingsUITests` and `VaultUITests`), `tests (chat-
 throwaway daemon of the same commit), and `ios`, which passes only when all of them did.
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
-  checker gets the `build` job for early compile feedback (item 3013) and the `tests` parts its files reach (item 3039,
-  `scripts/ui_ci.py`: a UI test class's file the parts that hold it, a file of `Settings/` the settings parts that
-  reach its page (not all four), `App/` and `Components/` the chat parts, what the whole app shares `settings` and
-  `chat1`; a change to no part's file, such as a README, runs none), from that build, which it keeps for one day for
-  them and uploads for no other reason. `e2e` stays at night. `scripts/merge_pr.py` waits for the run. It does not
-  replace the required gate. The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
+  checker gets the `DotNextCI` build without a product upload. The merge script waits for that build.
+  For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
+  The latter includes the profile and device navigation checks. Read the batch verdict separately from the night.
+  The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
   `e2e`) runs every night and when asked:
   `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges.
-- A failure opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
+- A push or whole run failure on main opens the fix item "ios.yml is red on main" (`scripts/main_macos_green.py`) and holds no merge: only the
   gate blocks. It holds the deploy: `uv run python scripts/main_macos_green.py check` is not green while the newest
   completed night (or manual) run of `ios.yml` on `main` failed, so look at it before `scripts/install_phone.sh`.
 - A test added to `ChatUITests` or one of its three extension files must be dealt to a shard in
   `scripts/ios_chat_shards.py`: `build` fails until it is, so a chat test cannot quietly stop running.
-- A run holds two macOS runners at most, so that three of the account's five stay free for the gate.
+- The night uses at most two hosted slots, leaving three for the gate. With `IOS_SPLIT_WALKS=true` on main,
+  two additional slots on Dot’s Macs run the Settings walks. See `docs/development.md`.
 - A test that fails, unit or UI, runs once more (`-retry-tests-on-failure`; `e2e` runs its whole script once more): a
   fresh runner's simulator sometimes fails to launch the app or start the test runner. A test that fails twice fails
   the part; one that passed only on its retry is named in the job's summary as "passed on retry: <test>" and as a
@@ -357,11 +355,13 @@ proposal, pairs a phone, makes a schedule, runs `SettingsLiveUITests` (every pag
 daemon's side what each tap wrote. `ConnectAppsLiveUITests` reads Connect apps; `RealDaemonWalkUITests` walks
 Settings and sends one message to the local scripted model.
 
-`scripts/e2e_chats.sh <simulator udid> <derived data> [model ref]` starts a throwaway daemon on a free port, makes two
-"[test]" chats and runs `ChatListLiveUITests` (a UI test that fails fails it): two chats pinned and deleted together
-(the deletion read on the daemon), and a new chat on the model, level
-and approvals picked in its settings (a real model, `claude_code:haiku` by default: the owner's Claude plan through the
-`claude` CLI), whose run record it reads, and the recorder on the Mac's dictation.
+`scripts/e2e_chats.sh <simulator udid> <derived data> [model ref]` starts a throwaway daemon on a free port, makes three
+"[test]" chats and runs `ChatListLiveUITests` (a UI test or a check on the daemon's side that fails fails it): two
+chats pinned and deleted together (the deletion read on the daemon), a task's chat that keeps the mode and goal mode
+picked in its settings, a new chat on the model, level and approvals picked in its settings (a real model,
+`claude_code:haiku` by default: the owner's Claude plan through the `claude` CLI), whose run record it reads, and
+the recorder on the Mac's dictation. The tests find the
+chats by the thread ids the script passes, since a chat is renamed after its first message.
 
 ## Screenshots
 
