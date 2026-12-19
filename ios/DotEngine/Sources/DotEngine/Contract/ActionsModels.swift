@@ -20,8 +20,9 @@ public struct RewoundFile: Codable, Sendable, Hashable {
     public let reason: String?
 }
 
-/// `POST /api/runs/{id}/rewind` (`server.views.RewindView`, item 282): the run the chat ends with now (`nil` when none
-/// is left), the message's words and files for the composer, the files taken back and those left.
+/// `POST /api/runs/{id}/rewind` (`server.views.RewindView`, item 282), and the same answer kept for
+/// `GET /api/runs/{id}/rewind` (item 3073): the run the chat ends with now (`nil` when none is left), the message's
+/// words and files for the composer, the files taken back and those left.
 public struct RewindView: Codable, Sendable, Hashable {
     public let threadId: String
     public let backTo: String?

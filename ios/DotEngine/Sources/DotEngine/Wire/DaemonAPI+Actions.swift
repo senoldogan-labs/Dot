@@ -24,6 +24,23 @@ extension DaemonAPI {
         try await send("POST", "/api/runs/\(run)/rewind", body: Self.json(RewindBody(files: files)))
     }
 
+    /// What the rewind to before `run`'s message answered (item 3073, the web's receipt read): for an edit or retry
+    /// whose answer never arrived, which cannot ask again (the chat was rewound already) and must still give the
+    /// owner the message back. `nil` only when the daemon says the chat was not rewound to before this message;
+    /// any other 404 (no such run, a daemon from before the receipt) and every other failure throw, so that an
+    /// unknown outcome is never read as one that did not land. Nothing is rewound by asking.
+    public func rewindReceipt(run: String) async throws(DaemonRequestError) -> RewindView? {
+        let path: String = "/api/runs/\(run)/rewind"
+        do throws(DaemonRequestError) {
+            let receipt: RewindView = try await get(path, query: [])
+            return receipt
+        } catch {
+            if case .status(let route, 404, _) = error, route == path,
+                error.detail == "the chat was not rewound to before this message" { return nil }
+            throw error
+        }
+    }
+
     /// A new run with the given words and choices (`POST /api/runs`): Retry's message sent again after its rewind.
     public func startRun(_ run: RetryRun) async throws(DaemonRequestError) -> RunRecord {
         try await send("POST", "/api/runs", body: Self.json(run))
