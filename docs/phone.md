@@ -450,12 +450,12 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
    symbols are semibold. The other themes keep their ground and bubbles (`AppTheme.hasChatLook`). The web draws
    the same in its default theme (`docs/dot-ui.md`).
 
-   **Icons** (items 3269 and 3341): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
+   **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
    names every icon. Each is a 24 pt `currentColor` template taking the ink of its control: most are solid shapes
    with rounded corners and at most one lighter tone; simple glyphs (the chevrons, check, plus, x, search, share and a
-   few more) are 2.4 pt strokes. Some of those keep the shapes of the earlier outline set, so its ISC licence ships in
-   DotLook's bundle (`LICENSE-lucide.txt`). Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
+   few more) are 2.4 pt strokes, all redrawn as Dot's own shapes (item 3500), so no earlier outline set's licence ships
+   in DotLook's bundle. Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
    match.
 
    **Its look** (items 2282, 2283 and 3338): the phone starts in Obsidian, near black with a warm pearl action in dark

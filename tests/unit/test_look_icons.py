@@ -21,8 +21,8 @@ def test_icon_set() -> None:
         assert (root.get("width"), root.get("height"), root.get("viewBox")) == ("24", "24", "0 0 24 24")
         assert "currentColor" in text and "lucide" not in text.lower() and "var(--" not in text
         assert not re.search(r'(?:fill|stroke)="#[0-9a-fA-F]{3,8}"', text)
-    # The iPhone's duplicate catalogue is gone; DotLook's licence stays, as some simple glyphs keep the earlier
-    # set's shapes (item 3341's review).
+    # The iPhone's duplicate catalogue is gone, and the stroke glyphs are Dot's own (item 3500), so the earlier
+    # outline set's licence is gone from both places too.
     assert not (ROOT / "ios/Next/Design/DotIcon.swift").exists()
     assert not (ROOT / "ios/Next/Resources/LICENSE-lucide.txt").exists()
-    assert (ROOT / "ios/DotLook/Sources/DotLook/Resources/LICENSE-lucide.txt").is_file()
+    assert not (ROOT / "ios/DotLook/Sources/DotLook/Resources/LICENSE-lucide.txt").exists()
