@@ -4062,6 +4062,12 @@ class RunManager:
             # drained here, and the next end to free a place lets it go.
             if not await store.release_tasks_hold(chat_id, task_thread, cap):
                 continue
+            # The release awaited too: an end of this thread may have been recorded while it waited and wait to
+            # be followed now, though none did at the check above. That end decides the queue first, so the wait
+            # this freeing let go is put back and nothing is drained here (item 3530).
+            if task_thread in self._ends_to_follow.values():
+                await store.hold_queue(task_thread, "tasks")
+                continue
             await self._queue_changed(task_thread, None, None, None)
             newest: list[RunRecord] = await store.list_runs(1, task_thread)
             if newest:
@@ -4363,7 +4369,7 @@ class RunManager:
                 return thread_id
         await self._queue_changed(thread_id, None, None, None)
         # A chat whose runs are gone (pruned with age) has none to follow: the message starts all the same.
-        await self._drain(thread_id, newest[0].id if newest else None)
+        await self._drain(thread_id, newest[0].id if newest else None, following=newest[0].id if newest else None)
         log.info("queued_message_sent_now", thread_id=thread_id, message_id=message_id, stopped=None)
         return thread_id
 
@@ -4382,8 +4388,10 @@ class RunManager:
         """Let a held queue go on: its next message starts now when no run works on the chat, else after that run."""
         await self._runtime.store.release_queue(thread_id)
         await self._queue_changed(thread_id, None, None, None)
-        # A chat whose runs are gone (pruned with age) starts its queue all the same, with no run to follow.
-        await self._drain(thread_id, await self._newest_run_id(thread_id))
+        # A chat whose runs are gone (pruned with age) starts its queue all the same, with no run to follow. The
+        # press is the owner's word, so it follows the newest end itself rather than wait for its tail.
+        newest_id: str | None = await self._newest_run_id(thread_id)
+        await self._drain(thread_id, newest_id, following=newest_id)
 
     async def decide(
         self,
@@ -6711,7 +6719,7 @@ class RunManager:
         store: Store = self._runtime.store
         if sent_now and status != "done":
             # Stopped for the queue's first message (:meth:`send_queued_now`): it starts now.
-            await self._drain(run.thread_id, run.id)
+            await self._drain(run.thread_id, run.id, following=run.id)
         elif status == "failed" and await self._retry_transient(run):
             # Tried once more on its own (item 3251): the queue moves on as that run ends, by the same rule.
             pass
@@ -6720,7 +6728,7 @@ class RunManager:
             # the drain claims nothing while the queue is held.
             if run.source == RESUME_SOURCE:
                 await store.release_hold(run.thread_id, "crash")
-            await self._drain(run.thread_id, run.id)
+            await self._drain(run.thread_id, run.id, following=run.id)
             if status == "done":
                 await self._tell_ended_commands(run.thread_id)
                 await self._tell_helper_reports(run.thread_id)
@@ -6776,20 +6784,24 @@ class RunManager:
         log.info("transient_retry_started", run_id=retried.id, from_run_id=run.id)
         return True
 
-    async def _drain(self, thread_id: str, after_run_id: str | None) -> None:
+    async def _drain(self, thread_id: str, after_run_id: str | None, following: str | None = None) -> None:
         """Start the first message of a chat's queue as the chat's next run, unless the queue is held or a run of any
         process works on the chat; ``after_run_id`` is the run it follows, the chat's newest (``None`` for a chat with
-        none left), so that a page showing that run follows the chat to the new one. The message is claimed in the
-        store before its run starts (:meth:`Store.claim_queued`), so it starts once whichever process moves the queue,
-        and is not edited, taken out or steered meanwhile; it leaves the queue once its run has started. A message
-        that cannot start holds the queue, and the pages are told why. A cancellation waits for the claim to end
-        (:func:`_uncancelled`): a claim left open would keep the chat's queue from moving."""
+        none left), so that a page showing that run follows the chat to the new one. An end of the chat recorded but
+        not followed yet decides its queue first (:meth:`_free_tasks`, item 3454), so nothing drains here while one
+        waits, but the following of that end itself (``following`` is its run, item 3530) and the owner's press,
+        which follows the newest end itself. The message is claimed in the store before its run starts
+        (:meth:`Store.claim_queued`), so it starts once whichever process moves the queue, and is not edited, taken
+        out or steered meanwhile; it leaves the queue once its run has started. A message that cannot start holds
+        the queue, and the pages are told why. A cancellation waits for the claim to end (:func:`_uncancelled`): a
+        claim left open would keep the chat's queue from moving."""
         async with self._draining:
             if (
                 self._stopping
                 or thread_id in self._claimed
                 or self._active_on(thread_id) is not None
                 or self._ending_on(thread_id)
+                or any(waited == thread_id and run_id != following for run_id, waited in self._ends_to_follow.items())
             ):
                 return
             run: RunRecord | None = await _uncancelled(self._start_next(thread_id))
