@@ -71,10 +71,11 @@ func standingOrderLine(_ order: StandingOrder, now: Date, locale: Locale) -> Str
 /// Settings › Scheduled tasks, which switch on the row too; a watcher is changed on the Mac (pure).
 func standingEditsOnPhone(_ kind: String) -> Bool { ["schedule", "loop", "brief", "checkin"].contains(kind) }
 
-/// Settings › Standing orders: everything Dot was told to do later or when something happens, read-only, as the web's
+/// Settings › Scheduled tasks › Standing orders: everything Dot was told to do later or when something happens, read-only, as the web's
 /// list at the top of Scheduled tasks. A schedule's switch is its own enable and disable; its row opens Scheduled tasks,
 /// where it is edited. A watcher is changed on the Mac.
 struct StandingOrdersPage: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[StandingOrder]> = .loading
     @State private var problem: SettingsFailure?
@@ -111,7 +112,7 @@ struct StandingOrdersPage: View {
     @ViewBuilder private func row(_ order: StandingOrder) -> some View {
         HStack(spacing: Space.s) {
             if standingEditsOnPhone(order.kind) {
-                NavigationLink { SchedulesPage(editsFirst: false, scope: .all) } label: { text(order) }.buttonStyle(.plain)
+                Button { dismiss() } label: { text(order) }.buttonStyle(.plain)
                 Toggle(isOn: Binding(get: { order.state != "paused" }, set: { on in Task { await set(order, on) } })) { EmptyView() }
                     .toggleStyle(InkSwitchStyle())
                     .fixedSize()
