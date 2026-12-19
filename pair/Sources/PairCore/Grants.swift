@@ -7,6 +7,9 @@ public struct GrantFacts: Decodable, Equatable, Sendable {
     public let screenRecording: Bool
     public let panes: [String]
 
+    /// Count the same ordered panes the engine offers to open.
+    public var missingCount: Int { panes.count }
+
     enum CodingKeys: String, CodingKey {
         case accessibility
         case screenRecording = "screen_recording"

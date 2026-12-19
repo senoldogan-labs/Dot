@@ -119,6 +119,14 @@ struct EngineClient: Sendable {
         _ = try await call("DELETE", "api/phone/phones/\(id)", json: nil)
     }
 
+    /// A successful HTTP exchange alone is not confirmation: the engine must say it engaged its stop.
+    func stopAll() async throws -> Bool {
+        struct Receipt: Decodable { let engaged: Bool }
+        let path = "api/failsafe"
+        let data = try await call("POST", path, json: nil)
+        return try decode(Receipt.self, data, path).engaged
+    }
+
     func grants() async throws -> GrantFacts {
         try decode(GrantFacts.self, try await call("GET", "api/desktop/permissions", json: nil), "api/desktop/permissions")
     }

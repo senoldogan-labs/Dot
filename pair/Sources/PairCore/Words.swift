@@ -27,7 +27,13 @@ public struct Words: Equatable, Sendable {
     public let remove: String
     public let removeAsk: String
     public let cancel: String
-    public let grantsMissing: String
+    public let stopAll: String
+    public let stopAsk: String
+    public let stopping: String
+    public let stopConfirmed: String
+    public let stopUnconfirmed: String
+    public let oneMissingGrant: String
+    public let missingGrants: String
     public let grant: String
     public let close: String
     public let failed: String
@@ -59,7 +65,13 @@ public let englishWords: Words = Words(
     remove: "Remove",
     removeAsk: "This phone will no longer reach Dot.",
     cancel: "Cancel",
-    grantsMissing: "Dot cannot use the screen yet",
+    stopAll: "Stop all",
+    stopAsk: "Stop every running task and pause schedules and desktop control until the stop is released?",
+    stopping: "Stopping…",
+    stopConfirmed: "Dot confirmed the stop.",
+    stopUnconfirmed: "Dot did not confirm the stop",
+    oneMissingGrant: "1 permission needed",
+    missingGrants: "%d permissions needed",
     grant: "Allow",
     close: "Close",
     failed: "Dot did not answer"
@@ -91,7 +103,13 @@ public let turkishWords: Words = Words(
     remove: "Kaldır",
     removeAsk: "Bu telefon artık Dot'a ulaşamaz.",
     cancel: "Vazgeç",
-    grantsMissing: "Dot henüz ekranı kullanamıyor",
+    stopAll: "Tümünü durdur",
+    stopAsk: "Çalışan tüm görevler durdurulsun mu? Durdurmayı kaldırana kadar zamanlanmış görevler ve masaüstü denetimi bekler.",
+    stopping: "Durduruluyor…",
+    stopConfirmed: "Dot durdurmayı onayladı.",
+    stopUnconfirmed: "Dot durdurmayı onaylamadı",
+    oneMissingGrant: "1 izin gerekiyor",
+    missingGrants: "%d izin gerekiyor",
     grant: "İzin ver",
     close: "Kapat",
     failed: "Dot cevap vermedi"
