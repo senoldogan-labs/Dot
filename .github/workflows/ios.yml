@@ -279,7 +279,20 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/dd/Build" && tar -C "$RUNNER_TEMP/dd/Build" -xzf "$RUNNER_TEMP/products.tgz"
           app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/DotNext.app"
-          xcrun simctl install "$UDID" "$app"
+          # The install alone is tried up to three times, ten seconds apart (item 3457): on a just-booted simulator it
+          # failed with IXErrorDomain code=2 ("Failed to set metadata") on both kinds of runner while the same part
+          # passed on the next try. The third failure fails the step with its error; the tests are never retried here.
+          for attempt in 1 2 3; do
+            echo "install attempt $attempt of 3"
+            if xcrun simctl install "$UDID" "$app"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::the app did not install on simulator $UDID after 3 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
           xcrun simctl launch "$UDID" dev.dotagent.phone.next
           sleep 10
           xcrun simctl terminate "$UDID" dev.dotagent.phone.next
