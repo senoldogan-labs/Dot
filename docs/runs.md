@@ -961,7 +961,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/look?path=` and `GET
   /api/attachments/{id}/look` (where the drawing is served; 422 when Quick Look cannot draw the file), `GET
   /api/files/web-page?path=` (where a web page is served, item 1077), `GET
-  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781).
+  /api/files/page` (a PDF's page as a PNG), `GET /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the Finder, for a file the panel cannot show; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named in: a bare or relative name then first matches the paths that chat's runs wrote or read, still under the same place rules, so a file made outside the workspace opens by its bare name; without it, the workspace search as before (item 3307).
 
 The character a run works by is the owner's (items 1210 and 1211): bold in method, conservative in consequence; the
 result before the account of it, the short line with its calls the only narration; the next step left ready, in the
