@@ -70,7 +70,8 @@ bir uygulama. iPhone'da iOS 17.5 veya sonrası gerekir.
 
 - Telefon, Mac açık ve uyanıkken Dot'a ulaşır. Ayarlar › Cihazlar'daki **Şarj olurken bu Mac'i uyanık tut**, Mac prize
   takılıyken işe yarar; kapağı kapalı bir MacBook yine de uyur.
-- **Dot Next**, deneysel bir iPhone uygulamasıdır (iOS 26 veya sonrası). Mac'ten kurulur
+- **Dot Next**, deneysel bir iPhone uygulamasıdır (iOS 26 veya sonrası). Apple'ın deneme sürümleri
+  uygulaması TestFlight'tan **Dot Next Agent** adıyla gelir ya da Mac'ten kurulur
   (`ios/Next/scripts/install_phone.sh`). Eşlemek için Mac'te **Kodu göster**'e basın
   ve kodun yanındaki ikinci QR kodunu okutun.
 - Bir telefonu kaldırmak için **Ayarlar › Cihazlar**'ı kullanın; oturumu hemen kapanır.

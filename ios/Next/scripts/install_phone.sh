@@ -3,7 +3,7 @@
 # signed for development with team 79DZ4AA4DW. Run from the repository on the Mac: `ios/Next/scripts/install_phone.sh`.
 # With more than one paired iPhone in reach it refuses and names them; pass one's identifier to choose it:
 # `ios/Next/scripts/install_phone.sh <device-id>`.
-# Dot Next is not distributed through TestFlight. Installing over a build signed the same way keeps the app's saved Mac
+# Away from the Mac, scripts/testflight.sh ships it through TestFlight. Installing over a build signed the same way keeps the app's saved Mac
 # address and key; installing over a differently signed build drops them, and the phone must be paired again from
 # Dot Pair on the Mac.
 set -euo pipefail

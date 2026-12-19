@@ -161,6 +161,8 @@ targets:
     info:
       path: NextNotificationService/Info.plist
       properties:
+        # App Store Connect refuses an upload whose extension has no display name (item 3532).
+        CFBundleDisplayName: Dot Next
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations:
           - en
