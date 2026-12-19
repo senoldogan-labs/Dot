@@ -425,8 +425,10 @@ Paths: `P = src/dotagent/`, `R = src/dotagent/server/`, `I = ios/Next/Settings/`
 - **Foreground daemon, signed-in opening, URL** — Missing install/remove, Mac-only
   Operation: P/cli_daemon:270,281,287. Service install with optional launcher, status, restart, permissions, uninstall: P/cli:791–819; P/cli_daemon:442–475,645 installs service plus watchdog and removes locally. · Evidence: I/DesktopAppSection:26–37, FW/Safety:34–43, R/routes_desktop_app:35–38 are login and menu settings only. I/SettingsRoot:212–244 exposes no equivalent install/uninstall. · Recommendation: P0: guide to the Mac if service is missing or not responsible. A disconnected phone cannot start a dead daemon via that daemon.
 
-- **Service status** — Partial
-  Operation: `dotx service status` includes job, watchdog, pending restart and launch issues; `GET /api/system/service` (item 3377) now answers the phone the same reading, narrowly: installed or not, the job's state and last exit, whether the daemon is the service's process, the watchdog's state, whether a restart waits, and `unknown` with the reason when launchd cannot be asked; names and states only, no path. · Evidence: the engine half is done; I/SystemPages:23–66, FW/Settings:27–35 still provide runtime status only, and I/ConnectionPages:18–34,213–238, FW/Settings:118–165 test reachability/identity, not launchd state. · Recommendation: P0: the iPhone shows the service status, separating last contact, reachable daemon, running as service, and unknown.
+- **Service status** — Native, read-only
+  Operation: **Health and version › Mac service** (item 3425) reads `GET /api/system/service` (item 3377) on open
+  and refresh: installation, whether the service owns this Dot, job and last exit, watchdog and pending restart.
+  Unknown shows the Mac’s reason; an older Mac without the route omits only this section. Install or repair on the Mac.
 
 - **Restart now vs when idle** — Native
   Operation: the CLI and the paired phone can ask for either. · Evidence: I/SystemChecks and I/SystemDeferredRestart in Health and version (Developer mode). Restart Dot confirms and checks uptime. Restart when idle confirms, calls the existing item 3367 route, and shows a pending request without asking again. · Recommendation: Waiting is not proof of a restart. No generic command runner, and no restart from a disconnected phone. Resume after interruption is separate.

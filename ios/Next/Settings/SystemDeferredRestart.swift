@@ -6,6 +6,7 @@ struct SystemDeferredRestart: View {
     let immediateBusy: Bool
     let refresh: Int
     @Binding var sending: Bool
+    let serviceChanged: () async -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var state: Loadable<RestartWhenIdleView> = .loading
@@ -89,6 +90,7 @@ struct SystemDeferredRestart: View {
         case .success(let receipt):
             state = .loaded(receipt)
             alreadyRequested = receipt.already
+            await serviceChanged()
         case .failure(let box):
             if box.failure == .unreachable { requestUnconfirmed = true }
             else { refusal = plainRefusal(box.failure) }

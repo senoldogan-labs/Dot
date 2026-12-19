@@ -1,0 +1,15 @@
+{
+  "Dot could not read the Mac service.": "Dot, Mac servisinin durumunu okuyamadı.",
+  "Last exit: %@": "Son çıkış: %@",
+  "Mac service": "Mac servisi",
+  "No restart is waiting.": "Bekleyen yeniden başlatma yok.",
+  "Not loaded": "Yüklü değil",
+  "Not running": "Çalışmıyor",
+  "Restart status is unknown.": "Yeniden başlatma durumu bilinmiyor.",
+  "Service job: %@": "Servis işlemi: %@",
+  "Set up the service on your Mac with dotx service install.": "Servisi Mac’inde dotx service install komutuyla kur.",
+  "The Mac service is not installed.": "Mac servisi kurulu değil.",
+  "The Mac service is running this Dot.": "Bu Dot, Mac servisi tarafından çalıştırılıyor.",
+  "This Dot is running outside the Mac service.": "Bu Dot, Mac servisinden bağımsız çalışıyor.",
+  "Watchdog: %@": "Gözetim işlemi: %@"
+}
