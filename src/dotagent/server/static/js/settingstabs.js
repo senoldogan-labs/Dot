@@ -31,7 +31,6 @@ export const TABS = [
   { id: "keys", label: t("settingstabs.aiServices"), icon: "key", words: t("settingstabs.keysApiProvidersOpenaiAnthropic") },
   { id: "phone", label: t("settingstabs.phone"), icon: "smartphone", words: t("settingstabs.tailscalePairDevicesIphone") },
   { id: "channels", label: t("settingstabs.channels"), icon: "message", words: t("settingstabs.imessageTelegramWhatsappMessaging") },
-  { id: "hooks", label: t("settingstabs.hooks"), icon: "bolt", words: t("settingstabs.webhooksSignedCallsHttpTrigger") },
   { id: "system", label: t("settingstabs.system"), icon: "monitor", words: t("settingstabs.daemonHealthEmergencyStopVersion") },
   { id: "repair", label: t("settingstabs.problems"), icon: "wrench", words: t("settingstabs.problemsWords") },
   { id: "diagnostics", label: t("settingstabs.diagnostics"), icon: "terminal", words: t("settingstabs.processesLogsDiskUsage") },
@@ -68,7 +67,6 @@ export const SETTINGS_GROUPS = [
       { tab: "connectors", line: t("settingstabs.theAppsAndServicesDot") },
       { tab: "keys", line: t("settingstabs.theKeysOfTheAi") },
       { tab: "channels", line: t("settingstabs.imessageAndTheOtherWays") },
-      { tab: "hooks", line: t("settingstabs.signedCallsFromServicesThat") },
     ],
   },
   {
@@ -88,7 +86,7 @@ export const SETTINGS_GROUPS = [
 
 // The pages only developer mode lists (item 3020): off, the settings' groups, the nav and the search leave them out (an
 // address of one still opens it). The System page stays listed: it holds the emergency stop and the permissions.
-const DEVELOPER_TABS = new Set(["hooks", "repair", "diagnostics", "speed"]);
+const DEVELOPER_TABS = new Set(["repair", "diagnostics", "speed"]);
 
 /** Whether the settings list the page `id` while developer mode is `developer`. */
 export function listsTab(id, developer) {

@@ -3,6 +3,7 @@ it whatever path, link or letter case the process uses, and keeps it from having
 program it starts but the service that would run what the program hands it (item 418); and its switch (item 262): off,
 a process starts without it, and on, only once its profiles start."""
 
+import asyncio
 import errno
 import os
 import subprocess
@@ -32,6 +33,7 @@ from dotagent.policy.sandbox import (
     SwitchedSandbox,
     build_sandbox,
     hard_linked,
+    refuse_hard_linked,
     sandbox_exec_verdict,
     sandbox_profile,
     sealed_step,
@@ -609,8 +611,64 @@ def test_a_sealed_file_that_has_another_name_is_found(tmp_path: Path) -> None:
     alone.write_text("x", encoding="utf-8")
     (tmp_path / "workspace").mkdir()
     os.link(token, tmp_path / "workspace" / "link")
-    assert hard_linked([token, alone, tmp_path / "workspace", tmp_path / "missing"]) == {token: 2}
+    assert hard_linked([token, alone, tmp_path / "missing"]) == {token: 2}
     assert hard_linked([]) == {}
+
+
+def test_a_hard_linked_sealed_file_is_refused_and_an_ordinary_one_is_not(tmp_path: Path) -> None:
+    """Item 3466: a sealed file with a name outside the sealed places is refused, not only logged, while a file with
+    one name, and one whose other name is sealed too, pass."""
+    token: Path = tmp_path / "token"
+    token.write_text("secret", encoding="utf-8")
+    alone: Path = tmp_path / ".env"
+    alone.write_text("x", encoding="utf-8")
+    refuse_hard_linked([alone, tmp_path / "missing"])
+    (tmp_path / "workspace").mkdir()
+    os.link(token, tmp_path / "workspace" / "link")
+    with pytest.raises(ConfigError, match="another name outside") as refused:
+        refuse_hard_linked([token, alone])
+    assert str(token) in str(refused.value)
+    # The other name sealed as well: the profile closes both, so nothing is refused.
+    refuse_hard_linked([token, tmp_path / "workspace"])
+
+
+def test_a_hard_linked_file_inside_a_sealed_folder_is_found(tmp_path: Path) -> None:
+    """Item 3466: sealed folders are searched, not only sealed files: a file deep in one whose other name lies
+    outside is found and refused; one whose names all lie inside, and an ordinary file, are not."""
+    store: Path = tmp_path / "store"
+    deep: Path = store / "a" / "b"
+    deep.mkdir(parents=True)
+    (tmp_path / "workspace").mkdir()
+    ordinary: Path = deep / "ordinary"
+    ordinary.write_text("x", encoding="utf-8")
+    inside: Path = deep / "inside"
+    inside.write_text("x", encoding="utf-8")
+    os.link(inside, store / "inside-too")
+    leaked: Path = deep / "leaked"
+    leaked.write_text("secret", encoding="utf-8")
+    os.link(leaked, tmp_path / "workspace" / "link")
+    assert hard_linked([store]) == {leaked: 2}
+    with pytest.raises(ConfigError, match="another name outside"):
+        refuse_hard_linked([store])
+    (tmp_path / "workspace" / "link").unlink()
+    assert hard_linked([store]) == {}
+    refuse_hard_linked([store])
+
+
+def test_switching_the_sandbox_on_refuses_a_hard_linked_sealed_file(tmp_path: Path) -> None:
+    """Item 3466: the check runs again when the sandbox is switched on, so a link made while it was off does not
+    slip past the start's check; switching off needs no check."""
+    token: Path = tmp_path / "token"
+    token.write_text("secret", encoding="utf-8")
+    os.link(token, tmp_path / "link")
+    seal: Seal = Seal(sealed=(token,), unwritable=(), closed=(), open_folders=())
+    built: Sandbox = Sandbox(commands=(), search=())
+    switched: SwitchedSandbox = SwitchedSandbox(built, seal, False, False)
+    with pytest.raises(ConfigError, match="another name outside"):
+        asyncio.run(switched.switch(True))
+    assert switched.on is False
+    asyncio.run(switched.switch(False))
+    assert switched.on is False
 
 
 @pytest.mark.macos

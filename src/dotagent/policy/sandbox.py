@@ -5,7 +5,7 @@ The shell guard (:mod:`dotagent.policy.shell`) reads a line, not what the progra
 and then runs, or code that builds a path, reaches whatever the user's account reaches. So the processes of a run (a
 shell command, a terminal session, an AppleScript and what it runs, the search tools' ripgrep) start under
 ``sandbox-exec``: those of a run the owner started outside yolo, and those of a run nobody started (a schedule's, a
-watcher's, a hook's, Dot's own initiative's) in every mode (item 2016, ``[shell] sandbox_unattended``,
+watcher's, Dot's own initiative's) in every mode (item 2016, ``[shell] sandbox_unattended``,
 :meth:`SwitchedSandbox.for_run`). Its profile allows everything but four things: reading or changing Dot's own files
 (its keys, token, settings, database, browser profiles and journals) and the stores no program has any use for
 (``[policy] sealed_paths``: the data of the user's browsers, Mail and Messages, item 531), changing what it loads and
@@ -17,10 +17,12 @@ programs a shell runs (ssh, git, a cloud CLI) read their own credentials there, 
 the guard's to keep. macOS refuses such a call with "Operation not permitted", whatever path, symbolic link or letter
 case names the file. A hard link is the exception: the profile matches the path a file has, so a hard link that a
 process outside the sandbox (a yolo run, a run while ``[shell] sandbox = false``) made to one of them earlier is another
-path to it, which the profile does not name; the daemon says so in its log when it starts (:func:`hard_linked`, item
-561). ``[shell] sandbox = false`` starts the processes of the owner's runs without it, and Settings › Rules switches it
-while the daemon runs (:class:`SwitchedSandbox`); ``[shell] sandbox_unattended = false`` has the runs nobody started
-follow that switch and yolo as the owner's do.
+path to it, which the profile does not name; so the daemon refuses to start, and refuses to switch the sandbox on,
+while a sealed file has a name outside the sealed places (:func:`refuse_hard_linked`, items 561 and 3466), and only
+logs it while both ``[shell] sandbox`` and ``sandbox_unattended`` are off. ``[shell] sandbox = false`` starts the
+processes of the owner's runs without it, and Settings › Rules switches it while the daemon runs
+(:class:`SwitchedSandbox`); ``[shell] sandbox_unattended = false`` has the runs nobody started follow that switch
+and yolo as the owner's do.
 
 A process that has another program act for it would act outside the sandbox, so the profile refuses that too:
 opening an application, a document or an address through Launch Services (``open``, a program's own call), starting the
@@ -286,19 +288,118 @@ def confined_server(words: tuple[str, ...], writable: tuple[Path, ...], port: in
     return (program, flag, "\n".join(rules))
 
 
-def hard_linked(paths: Sequence[Path]) -> dict[Path, int]:
-    """The regular files among ``paths`` that have more than one name on this Mac, each with how many (item 561). A
-    profile of paths cannot close a hard link made outside the sandbox: it is another path to the same file, and a run's
-    command that reads it reads what the profile seals. A folder among ``paths`` is not searched. Blocking."""
-    linked: dict[Path, int] = {}
+def _sealed_roots(paths: Sequence[Path]) -> list[Path]:
+    """``paths`` without repeats (letter case aside) and without a place another of them already holds, so that a
+    name found by searching a folder is counted once however the list names it."""
+    roots: list[Path] = []
     for path in paths:
-        try:
-            status: os.stat_result = os.lstat(path)
-        except OSError:
-            continue
-        if stat.S_ISREG(status.st_mode) and status.st_nlink > 1:
-            linked[path] = status.st_nlink
-    return linked
+        if not any(within(path, kept) for kept in roots):
+            roots = [kept for kept in roots if not within(kept, path)]
+            roots.append(path)
+    return roots
+
+
+def _note_name(
+    path: Path, status: os.stat_result, names: dict[tuple[int, int], list[Path]], links: dict[tuple[int, int], int]
+) -> None:
+    """Record one sealed name of a regular file that has more than one name, with how many it has."""
+    if status.st_nlink <= 1:
+        return
+    key: tuple[int, int] = (status.st_dev, status.st_ino)
+    found: list[Path] = names.setdefault(key, [])
+    if path not in found:
+        found.append(path)
+    links[key] = max(links.get(key, 0), status.st_nlink)
+
+
+def _scan_sealed(
+    root: Path, names: dict[tuple[int, int], list[Path]], links: dict[tuple[int, int], int], unreadable: list[Path]
+) -> None:
+    """Record the sealed names under ``root``: itself when it is a regular file, and every regular file in it when it
+    is a folder, searched without following a link (a folder swapped for one is refused by ``O_NOFOLLOW`` and named
+    in ``unreadable``, as a folder that cannot be read is). A place that is not there records nothing."""
+    try:
+        status: os.stat_result = os.lstat(root)
+    except OSError:
+        return
+    if stat.S_ISREG(status.st_mode):
+        _note_name(root, status, names, links)
+        return
+    if not stat.S_ISDIR(status.st_mode):
+        return
+    stack: list[Path] = [root]
+    while stack:
+        _scan_folder(stack.pop(), stack, names, links, unreadable)
+
+
+def _scan_folder(
+    folder: Path,
+    stack: list[Path],
+    names: dict[tuple[int, int], list[Path]],
+    links: dict[tuple[int, int], int],
+    unreadable: list[Path],
+) -> None:
+    """Record the sealed names directly in ``folder``, queueing its folders on ``stack``; the folder is opened
+    without following a link, and one that cannot be opened or read is named in ``unreadable``."""
+    try:
+        handle: int = os.open(folder, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        unreadable.append(folder)
+        return
+    try:
+        for entry in list(os.scandir(handle)):
+            try:
+                entry_status: os.stat_result = os.stat(entry.name, dir_fd=handle, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(entry_status.st_mode):
+                stack.append(folder / entry.name)
+            elif stat.S_ISREG(entry_status.st_mode):
+                _note_name(folder / entry.name, entry_status, names, links)
+    except OSError:
+        unreadable.append(folder)
+    finally:
+        os.close(handle)
+
+
+def hard_linked(paths: Sequence[Path]) -> dict[Path, int]:
+    """The sealed regular files that have a name outside the sealed places ``paths``, each with how many names it has
+    on this Mac (items 561 and 3466). A profile of paths cannot close a hard link made outside the sandbox: it is
+    another path to the same file, and a run's command that reads it reads what the profile seals. A folder among
+    ``paths`` is searched; a file whose names all lie in the sealed places is not returned, as the profile closes
+    every one of them, and a folder that cannot be read is logged and skipped, so a name it holds counts as outside.
+    Blocking, and as slow as the sealed folders are large: it stats every file in them."""
+    names: dict[tuple[int, int], list[Path]] = {}
+    links: dict[tuple[int, int], int] = {}
+    unreadable: list[Path] = []
+    for root in _sealed_roots(paths):
+        _scan_sealed(root, names, links, unreadable)
+    if unreadable:
+        log.warning(
+            "sealed_folders_not_scanned",
+            folders=[str(folder) for folder in unreadable[:10]],
+            count=len(unreadable),
+        )
+    linked: dict[Path, int] = {
+        path: links[key] for key, found in names.items() if len(found) < links[key] for path in found
+    }
+    return dict(sorted(linked.items(), key=lambda item: str(item[0])))
+
+
+def refuse_hard_linked(paths: Sequence[Path]) -> None:
+    """Refuse (``ConfigError``) while a sealed file has another name outside the sealed places ``paths``
+    (:func:`hard_linked`): the sandbox would seal the name it knows and leave the other open, so starting, or
+    switching it on, fails closed instead of logging (item 3466). Blocking."""
+    linked: dict[Path, int] = hard_linked(paths)
+    if not linked:
+        return
+    named: str = ", ".join(f"{path} ({count} names)" for path, count in list(linked.items())[:10])
+    more: str = f" and {len(linked) - 10} more" if len(linked) > 10 else ""
+    raise ConfigError(
+        f"a sealed file has another name outside the sealed places, which the sandbox cannot close: {named}{more}; "
+        "remove the other name, or turn off [shell] sandbox and sandbox_unattended",
+        {"paths": [str(path) for path in linked]},
+    )
 
 
 async def check_sandbox(sandbox: Sandbox) -> None:
@@ -382,7 +483,7 @@ async def probe_sandbox_exec() -> SandboxExecProbe:
 class SwitchedSandbox:
     """Where the processes of a run start. A run the owner started: outside yolo, in the sandbox while ``[shell]
     sandbox`` says so at the daemon's start or as the owner switched it since in Settings › Rules (item 262). A run
-    nobody started (a schedule's, a watcher's, a hook's, Dot's own initiative: item 2016): in the sandbox in every
+    nobody started (a schedule's, a watcher's, Dot's own initiative: item 2016): in the sandbox in every
     mode, yolo and free mode too, whatever that switch says, while ``[shell] sandbox_unattended`` holds
     (``unattended``). The sandbox is built at start whatever the settings, and checked to start each time it is
     switched on, so that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
@@ -425,9 +526,11 @@ class SwitchedSandbox:
     async def switch(self, on: bool) -> None:
         """Start the processes of the owner's runs outside yolo in the sandbox, or without it, from the next one on; a
         process or a terminal session already started keeps where it started, and the runs nobody started keep the
-        sandbox while ``[shell] sandbox_unattended`` holds. Switching it on starts its profiles first
-        (:func:`check_sandbox`): when they do not start, nothing changes and the error says why."""
+        sandbox while ``[shell] sandbox_unattended`` holds. Switching it on first refuses a sealed file with a name
+        outside the sealed places, as the daemon's start does (:func:`refuse_hard_linked`, item 3466), and starts its
+        profiles (:func:`check_sandbox`): when either refuses, nothing changes and the error says why."""
         if on:
+            await asyncio.to_thread(refuse_hard_linked, self._seal.sealed)
             await check_sandbox(self._built)
         self._on = on
         log.info("sandbox_switched", on=on)

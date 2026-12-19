@@ -1,7 +1,7 @@
 """Developer mode (item 3020) in a real browser against a real server.
 
 Off, the run's panel has no Lineage, Automations, Facts and cost or Mac at a glance, the chat's settings offer no Mode,
-Reasoning or Plan first, and the settings list no Problems, Diagnostics, Speed or Hooks. Settings › General switches it
+Reasoning or Plan first, and the settings list no Problems, Diagnostics or Speed. Settings › General switches it
 on through the daemon, and then each shows. The run is seeded in the store (``panel_seed``); no model is called."""
 
 from collections.abc import AsyncIterator
@@ -19,7 +19,7 @@ from dotagent.store.models import RunRecord
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
 _DEVELOPER_SECTIONS: tuple[str, ...] = ("lineage", "automations", "more", "macStats")
-_DEVELOPER_PAGES: tuple[str, ...] = ("repair", "diagnostics", "speed", "hooks")
+_DEVELOPER_PAGES: tuple[str, ...] = ("repair", "diagnostics", "speed")
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")

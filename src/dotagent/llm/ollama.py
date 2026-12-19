@@ -149,7 +149,7 @@ def _wire_images(images: tuple[ImageData, ...]) -> list[JsonValue]:
     return [image.data_b64 for image in images]
 
 
-def to_wire_messages(messages: tuple[Message, ...]) -> list[JsonObject]:
+def to_wire_messages(messages: tuple[Message, ...], origin: str) -> list[JsonObject]:
     """Convert neutral messages to Ollama's schema.
 
     Screenshots returned by tools are re-attached as a user message after the tool results that produced them,
@@ -166,7 +166,7 @@ def to_wire_messages(messages: tuple[Message, ...]) -> list[JsonObject]:
             wire.append(entry)
         elif message.role == "assistant":
             assistant: JsonObject = {"role": "assistant", "content": message.content}
-            if message.thinking:
+            if message.thinking and message.thinking_origin == origin:
                 assistant["thinking"] = message.thinking
             if message.tool_calls:
                 assistant["tool_calls"] = [_wire_tool_call(call) for call in message.tool_calls]
@@ -256,7 +256,7 @@ def build_chat_payload(request: ChatRequest, details: OllamaModelDetails, config
         options["num_predict"] = request.max_output_tokens
     payload: JsonObject = {
         "model": request.model,
-        "messages": list(to_wire_messages(request.messages)),
+        "messages": list(to_wire_messages(request.messages, f"ollama:{request.model}")),
         "stream": True,
         "keep_alive": config.keep_alive,
         "options": options,

@@ -175,4 +175,57 @@ final class ConnectCatalogTests: XCTestCase {
         XCTAssertEqual(actionCardStanding(connect, app: nil), .nothing)
         XCTAssertEqual(actionCardStanding(setting, app: nil), .open)
     }
+
+    /// Item 3397: `builtin_mcp.web_research` is exposed when `GET /api/mcp/servers` lists `web-research` with `origin == "builtin"`,
+    /// stays on while `left_out` or `trying` (`state != "disabled"`), and is absent when replaced by a `config` server.
+    func testBuiltinWebResearchSwitchReadsStateAndFilters() {
+        func server(origin: String = "builtin", state: String, error: String? = nil) -> McpServerView {
+            McpServerView(name: "web-research", origin: origin, service: nil, state: state, error: error, readOnly: nil)
+        }
+        let ready: BuiltinServerSwitch? = builtinWebResearchSwitch([server(state: "ready")])
+        XCTAssertEqual(ready, BuiltinServerSwitch(server: "web-research", isOn: true, isBusy: false, error: nil))
+        XCTAssertEqual(
+            builtinWebResearchSwitch([server(state: "disabled")]),
+            BuiltinServerSwitch(server: "web-research", isOn: false, isBusy: false, error: nil))
+        XCTAssertEqual(
+            builtinWebResearchSwitch([server(state: "left_out", error: "Dot did not start it")]),
+            BuiltinServerSwitch(server: "web-research", isOn: true, isBusy: false, error: "Dot did not start it"))
+        XCTAssertEqual(
+            builtinWebResearchSwitch([server(state: "trying")]),
+            BuiltinServerSwitch(server: "web-research", isOn: true, isBusy: true, error: nil))
+        XCTAssertNil(builtinWebResearchSwitch([server(origin: "config", state: "ready")]), "a config server of the same name replaces it")
+        XCTAssertNil(builtinWebResearchSwitch([]))
+
+        XCTAssertTrue(matchesBuiltinWebResearch(ready, section: nil, onlyConnected: false, query: ""))
+        XCTAssertTrue(matchesBuiltinWebResearch(ready, section: "research", onlyConnected: false, query: ""))
+        XCTAssertFalse(matchesBuiltinWebResearch(ready, section: "code", onlyConnected: false, query: ""))
+        XCTAssertFalse(matchesBuiltinWebResearch(ready, section: nil, onlyConnected: true, query: ""))
+        XCTAssertTrue(matchesBuiltinWebResearch(ready, section: nil, onlyConnected: false, query: "web research"))
+        XCTAssertFalse(matchesBuiltinWebResearch(ready, section: nil, onlyConnected: false, query: "notion"))
+    }
+
+    /// Item 3397: `setMcpServerSwitch` sends `PUT /api/mcp/servers/web-research/switch` with `{"on": ...}` and decodes
+    /// the updated `McpServersView`.
+    func testBuiltinWebResearchSwitchWireReadsAndWrites() async throws {
+        let daemon: FakeDaemon = FakeDaemon(version: "1.0")
+        let api: DaemonAPI = daemon.api()
+        let initial: McpServersView = try await api.mcpServers()
+        XCTAssertEqual(builtinWebResearchSwitch(initial.servers)?.isOn, true)
+
+        let turnedOff: McpServersView = try await api.setMcpServerSwitch("web-research", on: false)
+        XCTAssertEqual(builtinWebResearchSwitch(turnedOff.servers)?.isOn, false)
+        let offBody: [String: JSONValue] = try JSONDecoder().decode(
+            [String: JSONValue].self,
+            from: try XCTUnwrap(daemon.bodies("PUT", "/api/mcp/servers/web-research/switch").last))
+        XCTAssertEqual(offBody["on"]?.bool, false)
+        let reread: McpServersView = try await api.mcpServers()
+        XCTAssertEqual(builtinWebResearchSwitch(reread.servers)?.isOn, false)
+
+        let turnedOn: McpServersView = try await api.setMcpServerSwitch("web-research", on: true)
+        XCTAssertEqual(builtinWebResearchSwitch(turnedOn.servers)?.isOn, true)
+        let onBody: [String: JSONValue] = try JSONDecoder().decode(
+            [String: JSONValue].self,
+            from: try XCTUnwrap(daemon.bodies("PUT", "/api/mcp/servers/web-research/switch").last))
+        XCTAssertEqual(onBody["on"]?.bool, true)
+    }
 }

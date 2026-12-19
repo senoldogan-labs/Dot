@@ -1,5 +1,5 @@
-"""Item 2016: which runs nobody started, whose processes keep the sandbox in every mode. A schedule's, a watcher's
-(a hook's among both), Dot's own initiative's, a reply's, and a notice's run are; a run that goes on in a
+"""Item 2016: which runs nobody started, whose processes keep the sandbox in every mode. A schedule's, a watcher's and
+Dot's own initiative's, a reply's, and a notice's run are; a run that goes on in a
 chat without the owner's message is as the chat's opener; the owner's message, a phone's, `dotx run`, a review and an
 eval's task are the owner's; an origin that cannot be read is unattended."""
 

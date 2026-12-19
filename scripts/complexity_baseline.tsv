@@ -36,8 +36,6 @@ src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12
 src/dotagent/tools/recon.py::_tls	11
-src/dotagent/tools/safari.py::_act_tool	18
-src/dotagent/tools/safari.py::_act_tool.run	15
 src/dotagent/vault/items.py::VaultItems._card	15
 src/dotagent/vault/items.py::VaultItems._login	11
 src/dotagent/web/search.py::parse_anthropic	11

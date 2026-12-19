@@ -173,7 +173,7 @@ or free run deny something it allowed is a regression too.
   its service worker could reach WebDriverAgent's ports past the browser's guards and drive the phone without its
   handover.
 - **A run nobody started keeps the sandbox in yolo and free mode** (item 2016, the owner's word of 2026-11-27,
-  `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, a hook, Dot's own
+  `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, Dot's own
   initiative and what goes on from them (`SwitchedSandbox.for_run`, `policy/sandbox.py`; which run it is,
   `unattended_origin` in `agent/manager.py`) can neither read nor change Dot's own files and `[policy] sealed_paths`,
   nor what Dot loads and runs, nor hand work to launchd, Shortcuts or Launch Services, nor reach the clipboard,
@@ -237,8 +237,7 @@ it for a change to the paths `.claude/hooks/pre-push-review.sh` lists, and main'
 - **One table of calls of every kind of tool**, each prepared by the tool's own `prepare`, so that it follows the tools'
   classification and not a hand-written action: shell (read, write and delete in and outside the workspace, `curl`, `git
   push`, a deploy, mail), files (write and edit anywhere, Dot's own files, a protected place), the browser (navigate,
-  click, type, submit a form, a post, a payment, an upload, a vault login), the owner's Safari (the same steps,
-  judged as the browser's are, and a password field), the desktop (click, type, open an app,
+  click, type, submit a form, a post, a payment, an upload, a vault login), the desktop (click, type, open an app,
   AppleScript), the web, MCP (a read, a change, a message, a payment, and the invitations, answers and access requests
   item 2440 counts as messages), schedules, memory, delegation and teams, the terminal, waits, drafts, the phone,
   code mode's `code_run` and the site actions' save and replay (item 2638: a replay's own call is a read,

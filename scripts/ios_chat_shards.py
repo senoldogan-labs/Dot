@@ -35,6 +35,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
     "chat1": (
         "testACSVFileIsATable",
         "testAFailedRunIsOnePlainRowAndTheFoldSaysOnlyHowLong",
+        "testAFailedRunShowsTheDaemonReason",
         "testAHelperShowsItsStepsAsItsParent",
         "testAJSONFileIsLaidOutAndALogIsText",
         "testALongChatHasTheLoadEarlierPillAboveItsFirstMessage",

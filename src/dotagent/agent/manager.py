@@ -349,8 +349,8 @@ _NOT_THE_OWNERS_WORDS: frozenset[str] = frozenset(
 # (the independent review of item 860: a mail its run had put off until a command ended went out unasked).
 _NOBODY_WATCHES: frozenset[str] = UNWATCHED_SOURCES | {NOTICE_SOURCE, EVAL_SOURCE}
 # The sources of the runs nobody started (item 2016), whose processes keep the sandbox in every mode while [shell]
-# sandbox_unattended holds: a schedule's firing (a hook bound to a schedule fires it), a watcher's run (a hook bound to
-# an agent starts one), a run of Dot's own initiative, a run handed a mail's reply, and a watcher's notice.
+# sandbox_unattended holds: a schedule's firing, a watcher's run, a run of Dot's own initiative, a run handed a
+# mail's reply, and a watcher's notice.
 # An eval's task stands for the owner's message (``OWNER_SOURCES``), and is the owner's.
 _NOBODY_STARTED: frozenset[str] = UNWATCHED_SOURCES | {NOTICE_SOURCE}
 # The sources of the runs that go on in a chat without a message of the owner's: one is unattended in a chat a source of
@@ -1630,43 +1630,6 @@ class RunManager:
                 tainted=True,
             ),
             None,
-        )
-        return run
-
-    async def start_hooked(self, agent: AgentRecord, goal: str, opening: str, thread_id: str) -> RunRecord:
-        """Queue the run a call to a hook bound to ``agent`` starts (:mod:`dotagent.hooks`), in the chat ``thread_id``,
-        as a watcher's run starts (:meth:`start_alert`): ``goal`` is the hook's template, the owner's own words;
-        ``opening`` holds what the call carried, fenced. The run is the agent's, within its own bounds and nothing
-        else (:func:`agent_bounds` with nothing asked), a task nobody watches (:data:`WATCHER_SOURCE`), and it starts
-        tainted: whoever called wrote what it carried."""
-        bounds: AgentBounds = agent_bounds(agent, None, None, None)
-        effort: Effort | None = bounds.effort
-        if effort is not None:
-            effort = await self._firing_effort(
-                parse_model_ref(bounds.model if bounds.model is not None else self.main_model()), effort
-            )
-        run, _ = await self._launch(
-            goal,
-            "task",
-            bounds.model,
-            thread_id,
-            WATCHER_SOURCE,
-            None,
-            effort,
-            "standard",
-            bounds.approvals,
-            None,
-            RunOpening(
-                text=opening,
-                files=(),
-                resumed=None,
-                once=None,
-                carried=(),
-                picks=NO_PICKS,
-                owner_words=typed_words(goal),
-                tainted=True,
-            ),
-            agent.id,
         )
         return run
 

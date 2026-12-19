@@ -43,11 +43,6 @@ API_PREFIX: str = f"{API_ROOT}/"
 PROOF_PATH: str = f"{API_ROOT}/proof"
 PAIR_PATH: str = f"{API_ROOT}/phone/pair"
 PUBLIC_PATHS: frozenset[str] = frozenset({f"{API_ROOT}/health", PROOF_PATH, PAIR_PATH})
-# The hooks (``docs/hooks.md``): a call to one, ``POST /api/hooks/<id>``, is signed with the hook's secret instead of
-# the token, so the guard lets that exact shape through without it (:func:`is_hook_call`); the rest of the hooks' routes
-# make and change a way into Dot, and answer the installation's token alone.
-HOOKS_PATH: str = f"{API_ROOT}/hooks"
-_HOOK_CALL: re.Pattern[str] = re.compile(rf"{HOOKS_PATH}/[0-9a-f]{{12}}")
 LOOKS_PREFIX: str = "/looks/"
 # Where the guard leaves, in the state of a request a phone's key let in, the id of that phone (item 678): what a route
 # reads to know the request came from a phone, whatever its Host header says, which any client may write.
@@ -292,13 +287,8 @@ def is_launcher_path(path: str) -> bool:
     return path.startswith(LAUNCHER_PATHS)
 
 
-def is_hook_call(path: str) -> bool:
-    """Whether ``path`` is the address of a call to a hook, which its signature lets in (:mod:`dotagent.hooks`)."""
-    return _HOOK_CALL.fullmatch(path) is not None
-
-
 def needs_token(path: str) -> bool:
-    return is_api_path(path) and path not in PUBLIC_PATHS and not is_hook_call(path)
+    return is_api_path(path) and path not in PUBLIC_PATHS
 
 
 def is_page_path(path: str) -> bool:
@@ -337,7 +327,7 @@ def has_dot_segment(path: str) -> bool:
 
 def needs_main_token(path: str) -> bool:
     """Whether ``path`` answers the installation's token alone (item 670): what opens or closes a way into Dot, a phone,
-    a number of the iMessage channel or a hook."""
+    or a number of the iMessage channel."""
     return main_token_path(path)
 
 
@@ -551,8 +541,7 @@ def _ends_when_held(receive: Receive, held: Callable[[], bool]) -> Receive:
 
 class LocalGuard:
     """ASGI middleware that applies :func:`check_request` to every request and adds the security headers. ``phones``
-    are the phones that hold a key of their own (item 670); none when it is ``None``. ``hook_hosts`` are the hosts a
-    call to a hook may come in under besides ``reach`` (``[server] hook_hosts``), for that path alone."""
+    are the phones that hold a key of their own (item 670); none when it is ``None``."""
 
     def __init__(
         self,
@@ -560,7 +549,6 @@ class LocalGuard:
         token: str,
         port: int,
         reach: frozenset[str],
-        hook_hosts: frozenset[str],
         phones: PairedPhones | None = None,
         held: HeldPhone | None = None,
         routes: Sequence[BaseRoute] = (),
@@ -572,7 +560,6 @@ class LocalGuard:
         self._token: str = token
         self._port: int = port
         self._reach: frozenset[str] = reach
-        self._hook_hosts: frozenset[str] = hook_hosts
         self._phones: PairedPhones | None = phones
 
     async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -635,7 +622,7 @@ class LocalGuard:
             authorization,
             self._token,
             self._port,
-            (self._reach | self._hook_hosts) if is_hook_call(path) else self._reach,
+            self._reach,
             phone,
         )
         if refusal is None and paired is not None:

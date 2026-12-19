@@ -13,10 +13,10 @@ a provider Dot knows (`[models] search` an Anthropic one), a site under `[policy
 lower case without `www.`, such as `example.com`. The error names each setting; for a key this version of Dot does not have it says
 that a newer Dot may add it, and for a removed table (`[trading]`, item 1286) it says to delete it (a daemon that runs an
 older checkout than the one that wrote the file refuses it). Keys and whole tables left by features Dot removed are not an
-error: they are dropped before validation, and one log line names them (items 2661, 2726, 2732, 2733 and 3331). This covers
+error: they are dropped before validation, and one log line names them (items 2661, 2726, 2732, 2733, 3260 and 3331). This covers
 the campaign keys (`[agent] campaign_*`, `[judge] draft_check_threshold`), the old repair keys in `[repair]`,
 `[assistant] introduced`, the old context, model and memory keys in `[agent]`, `[models]`, `[memory]` and
-`[initiative]`, the old lesson keys in `[agent]`, and the whole `[budget]`, `[posts]`, `[harness]`, `[meetings]`
+`[initiative]`, the old lesson keys in `[agent]`, `[server] hook_hosts`, and the whole `[budget]`, `[posts]`, `[harness]`, `[meetings]`
 and `[phone]` tables. Four environment variables of the process move the folders: `DOT_HOME` (the home directory), `DOT_LOG_DIR` (the
 logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot reads only when you ask) and
 `DOT_STAGING_DIR` (where Dot copies a picture it sends over iMessage, `~/Pictures/Dot` by default).
@@ -27,7 +27,7 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `.env`                                           | API keys (mode 0600)                                                 |
 | `dot.sqlite3`                                    | runs, events, conversations, notes, schedules, rules, approvals      |
 | `api-token`                                      | the bearer token of the web UI and the API (mode 0600)               |
-| `hooks.json`                                     | the hooks: what each starts, its template and fields, its secret and its last calls (mode 0600, see [Hooks](hooks.md)) |
+| `hooks.json`                                     | left by the removed webhook routines (item 3260): nothing reads it now; delete it by hand when you no longer want the secrets it holds |
 | `phones.json`                                    | the phones paired with a code: names, dates and the SHA-256 of each one's key, never the key (mode 0600, item 670) |
 | `vapid-key.pem`                                  | the daemon's web push key pair, made on its first start (see [Dot on the phone](phone.md#dot-on-the-phone)) |
 | `workspace/`                                     | the working directory of the shell and the file tools                |

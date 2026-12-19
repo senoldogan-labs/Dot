@@ -42,7 +42,6 @@ from dotagent.core.paths import (
     ensure_layout,
     env_file_path,
     failsafe_path,
-    hooks_path,
     log_dir,
     mcp_sign_ins_dir,
     meetings_profile_dir,
@@ -103,8 +102,15 @@ from dotagent.phone.wda import WdaClient
 from dotagent.plugins.catalog import PluginShelf, load_plugins, plugin_roots
 from dotagent.plugins.types import PluginCatalog
 from dotagent.policy.paths import expand_protected
-from dotagent.policy.sandbox import Sandbox, Seal, SwitchedSandbox, build_sandbox, check_sandbox, hard_linked
-from dotagent.safari.desk import SafariDesk
+from dotagent.policy.sandbox import (
+    Sandbox,
+    Seal,
+    SwitchedSandbox,
+    build_sandbox,
+    check_sandbox,
+    hard_linked,
+    refuse_hard_linked,
+)
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.scopes import RunsAddScopes
 from dotagent.secrets import env_lock_path, optional_secret
@@ -225,8 +231,6 @@ class Runtime:
     browser: BrowserSession
     browsers: BrowserPool
     desktop: "DesktopSession"
-    # The owner's own Safari, driven in its pages through AppleScript (item 1959): each chat's tab and its last read.
-    safari: SafariDesk
     # The daemon's hold on the Mac's sleep while it charges (item 271); off until the daemon starts it.
     awake: KeepAwake
     # The daemon's hold on the Mac's idle sleep while Dot works (item 1671, ``[daemon] keep_awake``).
@@ -352,9 +356,8 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
     # frameworks are not, as on the Linux that runs a cloud agent's unit tests (item 1270).
     from dotagent.tools.apple import build_apple_tool
     from dotagent.tools.desktop import build_desktop_tools
-    from dotagent.tools.safari import build_safari_tools
 
-    return (*core, build_desktop_tools(), (build_apple_tool(),), build_safari_tools())
+    return (*core, build_desktop_tools(), (build_apple_tool(),))
 
 
 def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:
@@ -382,8 +385,9 @@ def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:
 
 def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
     """What the agent must neither read nor change: secrets and the lock of their file, the paired phones' keys' hashes
-    (item 670: a row written there would be a key the guard takes), the hooks' file and its lock (its secrets sign a
-    call that starts work), what signing in to an MCP server
+    (item 670: a row written there would be a key the guard takes), the file the removed webhook routines kept
+    their secrets in and its lock (item 3260: it stays on disk unused until the owner deletes it by hand, and its
+    secrets stay sealed meanwhile), what signing in to an MCP server
     gave Dot (its tokens), the browser profiles (Dot's own, the Chrome of the user, and the one an older Dot made
     for its meetings, where Dot's own Google account may still be signed in: Dot no longer reads it, so it stays
     sealed until the owner deletes it, item 2712), the settings that decide what it
@@ -409,8 +413,8 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         phones_path(),
         # What proves a payment's yes (item 2339): a key written there would answer payments.
         payment_keys_path(),
-        hooks_path(),
-        hooks_path().with_name(f"{hooks_path().name}.lock"),
+        dot_home() / "hooks.json",
+        dot_home() / "hooks.json.lock",
         vapid_path(),
         mcp_sign_ins_dir(),
         browser_profile_dir(),
@@ -506,7 +510,8 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     ``[policy] sealed_paths`` (the data of the browsers, Mail and Messages: item 531) and from changing ``dot_paths``, a
     search out of every ``protected`` location too, and both from changing anything in Dot's home or its logs but the
     workspace (item 676). It is built whatever [shell] sandbox says, so that Settings can switch it on later, and
-    checked to start when it or [shell] sandbox_unattended (item 2016) is on."""
+    checked to start when it or [shell] sandbox_unattended (item 2016) is on; while either is on, a sealed file with
+    a name outside the sealed places refuses the start (item 3466), and while both are off it is only logged."""
     sealed: tuple[Path, ...] = await asyncio.to_thread(
         expand_protected, config.policy.sealed_paths, _guarded_files(config)
     )
@@ -516,11 +521,14 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
     built: Sandbox = build_sandbox(
         sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=phone_ports(config.phone.wda_urls)
     )
-    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name.
-    for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
-        log.warning("sealed_file_has_other_names", path=str(linked), names=names)
+    # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
+    # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:
+        await asyncio.to_thread(refuse_hard_linked, sealed)
         await check_sandbox(built)
+    else:
+        for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
+            log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
     return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended)
 
@@ -737,7 +745,6 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                 mac_presence(config.desktop.away_after_s),
                 starter_of(config.desktop),
             ),
-            safari=SafariDesk(),
             terminals=Terminals(config.shell.terminal_sessions, config.shell.terminal_idle_s, shell_env),
             web=WebClient(
                 config.web,

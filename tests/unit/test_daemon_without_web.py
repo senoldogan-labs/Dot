@@ -30,7 +30,6 @@ def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, static: Path) -> FastA
     monkeypatch.setattr(app_module, "STATIC_DIR", static)
     runtime = MagicMock()
     runtime.config.server.reach = ()
-    runtime.config.server.hook_hosts = ()
     runtime.config.voice.live = False
     runtime.phone = None
     runtime.store.get_shown_page = AsyncMock(

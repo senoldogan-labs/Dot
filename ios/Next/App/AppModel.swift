@@ -134,6 +134,13 @@ final class AppModel {
     var phoneQuestion: PhoneAsked?
     @ObservationIgnored private var push: PhonePush?
     var requestedRun: String?
+    /// The run a link asked for (item 3450): a link that cannot open lands on Home, where a push's failure leaves the
+    /// screen the owner is on. Kept with the run's id, so a push that replaces `requestedRun` is never taken for a link.
+    var linkedRun: String?
+    /// A chat link for another Mac (item 3450), new for each such link, waiting for Home to land and say so.
+    var anotherMacLink: UUID?
+    /// A web chat link read before the paired Mac's address is known (item 3450), routed once the launch is ready.
+    @ObservationIgnored private var parkedLink: URL?
     /// Which chats the home lists (item 2731): all, or the unread ones that the count beside a chat's back button opens.
     var homeFilter: HomeFilter = .all
     @ObservationIgnored private(set) var visiblePushThread: String?
@@ -224,6 +231,8 @@ final class AppModel {
             for thread in gone.subtracting(goneChats) {
                 galleryCache.remove(thread)
                 galleryReads.removeValue(forKey: thread)?.task.cancel()
+                // A deleted chat is not the one a cold launch comes back to (item 3444).
+                LastChatStore.clear(thread: thread)
             }
             goneChats = gone
         }
@@ -461,6 +470,8 @@ final class AppModel {
     @ObservationIgnored let perf: PerfReporter = PerfReporter()
     /// Debug builds only: the time each probe message was sent, by its client key (`LatencyProbe`).
     @ObservationIgnored var probeSent: [String: Date] = [:]
+    /// One reaction settings transaction across page loads and navigation.
+    let reactionPreferences = ReactionPreferences()
     @ObservationIgnored let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "app")
 
     init() {}
@@ -553,6 +564,10 @@ final class AppModel {
         self.asks = asks
         phase = .ready
         push?.connect(to: engine.api)
+        if let parkedLink {
+            self.parkedLink = nil
+            open(url: parkedLink)
+        }
         watching = Task { [weak self] in
             for await next in await engine.store.updates() {
                 guard let self else { return }
@@ -596,11 +611,24 @@ final class AppModel {
         Task { await forget() }
     }
 
-    /// A run link opens its chat. A pair link waits for the owner's tap.
+    /// A chat link opens its chat on the paired Mac (item 3450): this app's own run link and the web's
+    /// `https://<Mac>/#/runs/<id>` alike. Another Mac's link lands on Home saying so; one read before a paired Mac is known waits for it. A pair link
+    /// waits for the owner's tap.
     func open(url: URL) {
-        if let run = PhoneRunLink.run(inURL: url) {
+        switch PhoneRunLink.route(url: url, pairedHost: host?.name) {
+        case .open(let run):
+            linkedRun = run
             requestedRun = run
             return
+        case .anotherMac where phase != .ready:
+            // No paired Mac read yet (loading, or not paired): the link waits for one instead of counting as another Mac's.
+            parkedLink = url
+            return
+        case .anotherMac:
+            anotherMacLink = UUID()
+            return
+        case .notALink:
+            break
         }
         guard let start: PairingStart = pairingStart(url.absoluteString) else {
             logger.warning("an unknown link was ignored scheme=\(url.scheme ?? "", privacy: .public) host=\(url.host() ?? "", privacy: .public)")
@@ -659,6 +687,9 @@ final class AppModel {
         push?.disconnect()
         clearGallery()
         requestedRun = nil
+        linkedRun = nil
+        anotherMacLink = nil
+        parkedLink = nil
         visiblePushThread = nil
         watching?.cancel()
         watching = nil
@@ -690,6 +721,8 @@ final class AppModel {
         }
         if fixtureMac == nil { phoneDrafts.erase() }
         hosts.forget()
+        // The last chat open was that Mac's (item 3444): unpairing forgets it with the key.
+        LastChatStore.clear()
         fixtureMac = nil
         fixtureAPI = nil
         show(.empty)

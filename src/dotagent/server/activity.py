@@ -99,6 +99,7 @@ def _run_row(
         actor_id=_actor_of(run),
         root_thread_id=root_threads.get(run.id),
         thread_id=run.thread_id,
+        failure_reason=run.failure_reason,
     )
 
 

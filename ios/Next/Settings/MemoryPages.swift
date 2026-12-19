@@ -35,6 +35,8 @@ struct MemoryPage: View {
     @State private var adding: Bool = false
     @State private var notice: String?
     @State private var about: Loadable<AboutYouNotes> = .loading
+    @State private var embeddings: Loadable<MemoryEmbeddingsView> = .loading
+    @State private var switchingEmbeddings: Bool = false
     @State private var editingAbout: MemoryNote?
     @State private var forgetting: MemoryNote?
 
@@ -119,6 +121,12 @@ struct MemoryPage: View {
                     ForEach(list) { note in proposalCard(note) }
                 }
             }
+            switch embeddings {
+            case .loaded(let state):
+                embeddingsSection(state)
+            case .failed(.daemonTooOld), .loading: EmptyView()
+            case .failed(let failure): FailureBanner(failure: failure, macPlace: macPlace, retry: { Task { await loadEmbeddings() } })
+            }
             GroupedSection(header: nil, footer: String(localized: "A forgotten note waits here for a while, and can be brought back.", comment: "Memory: what the trash is")) {
                 NavigationLink(value: SettingsPage.memoryTrash) {
                     ListRow(systemImage: "trash", title: String(localized: "Trash", comment: "Memory: the notes that were forgotten"), description: nil, accessory: .chevron)
@@ -154,6 +162,24 @@ struct MemoryPage: View {
         }
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private func embeddingsSection(_ state: MemoryEmbeddingsView) -> some View {
+        GroupedSection(
+            header: nil,
+            footer: state.restartNeeded
+                ? String(localized: "Restart Dot on your Mac for this change to take effect.", comment: "Memory: memory embeddings changed and waits for a daemon restart")
+                : String(localized: "Changes take effect after Dot restarts.", comment: "Memory: changing memory embeddings requires restarting Dot")
+        ) {
+            ToggleRow(
+                systemImage: nil,
+                title: String(localized: "Memory embeddings", comment: "Memory: switch for finding notes by meaning"),
+                description: String(localized: "When off, search falls back to words only and nothing is deleted.", comment: "Memory: what turning off memory embeddings changes"),
+                isOn: Binding(get: { state.embedEnabled }, set: { on in Task { await switchEmbeddings(on) } })
+            )
+            .disabled(switchingEmbeddings)
+            .accessibilityIdentifier("memory.embeddings")
+        }
     }
 
     private func sectionTitle(_ section: MemorySection) -> String {
@@ -212,12 +238,30 @@ struct MemoryPage: View {
         notice = nil
         await loadNotes(count: max(notes.value?.items.count ?? pageSize, pageSize))
         await loadAbout()
+        await loadEmbeddings()
         proposals = await model.read { api throws(DaemonRequestError) in try await api.proposedNotes() }
         if hits != nil { await search() }
     }
 
     private func loadAbout() async {
         about = await model.read { api throws(DaemonRequestError) in try await api.aboutYou() }
+    }
+
+    private func loadEmbeddings() async {
+        embeddings = await model.read { api throws(DaemonRequestError) in try await api.memoryEmbeddings() }
+    }
+
+    private func switchEmbeddings(_ on: Bool) async {
+        guard !switchingEmbeddings else { return }
+        switchingEmbeddings = true
+        defer { switchingEmbeddings = false }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.setMemoryEmbeddings(on) }) {
+        case .success(let saved):
+            problem = nil
+            embeddings = .loaded(saved)
+        case .failure(let box):
+            problem = box.failure
+        }
     }
 
     /// Says a note about the owner is right as it was shown (item 2297): tasks are handed it again. A note changed since

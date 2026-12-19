@@ -4048,7 +4048,7 @@ async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _L
 
 async def _opening_history(
     agent: AgentRun,
-    ref: ModelRef,
+    info: ModelInfo,
     offers_tools: bool,
     opening: RunOpening,
     grouped: bool,
@@ -4064,10 +4064,15 @@ async def _opening_history(
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     config: AgentConfig = runtime.config.agent
-    candidates: tuple[_Candidate, ...] = await _routing(agent, ref, offers_tools)
+    candidates: tuple[_Candidate, ...] = await _routing(agent, parse_model_ref(run.model), offers_tools)
     history: list[Message] = repair_history(
         await runtime.store.load_messages(run.thread_id, config.keep_recent_screenshots)
     )
+    if not info.vision:
+        # The chat moved to a model that cannot see (item 3463): a picture an earlier turn carries is left out of
+        # what this run sends, with the omission said where it stood, as a standby takeover already does. The
+        # stored chat keeps the picture for a model that can see it.
+        history = drop_old_images(history, 0)
     own: tuple[str, ...] = (
         (TODOS_GROUP,)
         if run.source == INITIATIVE_SOURCE
@@ -4225,7 +4230,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         listed = await _pinned_prompt(runtime, run, prompt_inputs, free_line, held_at_start)
         system = system_message(listed.system)
     # The routed candidates, the repaired history and the tool groups on (item 3095: _opening_history).
-    candidates, history, on = await _opening_history(agent, ref, bool(specs), opening, grouped, groups, surface_reason)
+    candidates, history, on = await _opening_history(agent, info, bool(specs), opening, grouped, groups, surface_reason)
     goal: Message = await message_with_attachments(
         runtime,
         run.thread_id,
