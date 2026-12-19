@@ -79,6 +79,7 @@ PUT /api/skills/elsewhere
 DELETE /api/accounts/{provider}/{address}
 DELETE /api/agents/{agent_id}
 DELETE /api/browser/profiles/{name}
+DELETE /api/desktop/hold/{hold_id}
 DELETE /api/failsafe
 DELETE /api/installed-plugins/{name}
 DELETE /api/keys/{name}
@@ -317,8 +318,12 @@ POST /api/channels/imessage/check
 POST /api/channels/imessage/poll
 POST /api/channels/progress
 POST /api/connections/{app_id}
+POST /api/desktop/hold
+POST /api/desktop/hold/challenge
+POST /api/desktop/hold/{hold_id}/input
 POST /api/desktop/permissions
 POST /api/desktop/permissions/open
+POST /api/desktop/remote-input
 POST /api/doctor/full
 POST /api/drafts/{draft_id}/discard
 POST /api/drafts/{draft_id}/send

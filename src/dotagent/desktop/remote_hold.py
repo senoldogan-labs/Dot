@@ -5,12 +5,16 @@ targets and inert receipts. Nothing here sends input; a restart forgets all of i
 """
 
 import hashlib
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from secrets import token_hex
 from typing import Literal
 
+from dotagent.core.logs import get_logger
 from dotagent.desktop.safety import app_role, is_secrets_app
+
+log = get_logger(__name__)
 
 InputClass = Literal["pointer", "keyboard"]
 EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked", "physical"]
@@ -122,6 +126,10 @@ class RemoteHold:
         self._enable_challenges: dict[str, tuple[str, int]] = {}
         self._challenges: dict[str, Challenge] = {}
         self.lease: Lease | None = None
+        self.facts: Callable[[], TargetFacts] | None = None  # a caller's own reader (tests); None reads the Mac
+
+    def set_verify(self, verify: Verify) -> None:
+        self._verify = verify
 
     # Enable: only a phone's own signed enable creates its allowlist entry (H6).
     def enable_challenge(self, phone_id: str, now: float) -> tuple[str, int, bytes]:
@@ -219,6 +227,10 @@ class RemoteHold:
         self._end(reason)
         return lease
 
+    def revoke(self) -> None:
+        if self.lease is not None:
+            self._end("revoke")
+
     def physical_input(self) -> None:
         if self.lease is not None:
             self._end("physical")
@@ -237,6 +249,10 @@ class RemoteHold:
         if lease is None or lease.ended is not None:
             return
         lease.ended = reason
+        # The audit line: who held, how much of each class, how long, why it ended; never what was pressed.
+        log.info("desktop_hold_ended", phone=lease.phone_id, reason=reason, duration_s=time.time() - lease.started_at,
+                 pointer=sum(r.count for r in lease.receipts if r.action_class == "pointer"),
+                 keyboard=sum(r.count for r in lease.receipts if r.action_class == "keyboard"))  # fmt: skip
         # Release only what this session pressed, in reverse order, exactly once (H2).
         for pressed in reversed(lease.pressed):
             lease.receipts.append(Receipt("release", 1, None, pressed))
