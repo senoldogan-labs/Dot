@@ -1785,17 +1785,6 @@
         }
       }
     },
-    "A bot that is gone": {
-      "comment": "Work order: its bot was deleted",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Silinmiş bir bot"
-          }
-        }
-      }
-    },
     "A card kept in your Mac's Keychain. Dot never sees its number, expiry or code.": {
       "comment": "Vault: what a card is",
       "localizations": {
@@ -2023,17 +2012,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hakkında bir satır"
-          }
-        }
-      }
-    },
-    "A message written while Dot works waits here and starts after the task.": {
-      "comment": "Queue sheet empty state detail",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot çalışırken yazılan mesaj burada bekler ve görev bitince başlar."
           }
         }
       }
@@ -2678,6 +2656,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'a ekle"
+          }
+        }
+      }
+    },
+    "Add to current task": {
+      "comment": "Queue sheet: sends a queued message into the running task without stopping it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut göreve ekle"
           }
         }
       }
@@ -4506,6 +4495,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bilgi %@"
+          }
+        }
+      }
+    },
+    "Change brief and check-in times in Settings › Scheduled tasks on your Mac.": {
+      "comment": "Activity: where the brief and check-in times are set",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özeti ve akşam değerlendirmesi saatlerini Mac’inizde Ayarlar › Zamanlanmış görevler bölümünden değiştirin."
           }
         }
       }
@@ -8427,13 +8427,13 @@
         }
       }
     },
-    "Edited on this phone: Send sends these words.": {
+    "Edited here. Send uses this version.": {
       "comment": "Draft card: the owner changed the words here",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu telefonda düzenlendi: Gönder bu sözleri gönderir."
+            "value": "Burada düzenlendi. Gönder’e dokunduğunuzda bu sürüm gönderilir."
           }
         }
       }
@@ -9694,6 +9694,17 @@
         }
       }
     },
+    "From": {
+      "comment": "Draft card: the account of the owner's the email goes from",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderen"
+          }
+        }
+      }
+    },
     "From %@": {
       "comment": "Top of a chat that was started from an answer of another: the line that opens that chat; the argument is its name",
       "localizations": {
@@ -9899,17 +9910,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ne okumuş olursa olsun ilerler"
-          }
-        }
-      }
-    },
-    "Goes from": {
-      "comment": "Draft card: the account of the owner's the email goes from",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gönderen hesap"
           }
         }
       }
@@ -10979,17 +10979,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başarıyla biten denemeler: bu hafta %%%lld, geçen hafta %%%lld."
-          }
-        }
-      }
-    },
-    "It was deleted on your Mac or another device.": {
-      "comment": "Empty state of a deleted chat",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde ya da başka bir cihazda silindi."
           }
         }
       }
@@ -12301,17 +12290,6 @@
         }
       }
     },
-    "Make a bot with + to give a job its own chat.": {
-      "comment": "Home: the hint when the owner has no agent yet",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir işe kendi sohbetini vermek için + ile bot oluştur."
-          }
-        }
-      }
-    },
     "Make a plan first, then do it": {
       "comment": "Composer command: what /plan does",
       "localizations": {
@@ -12660,6 +12638,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesajlarda aranamadı: %@"
+          }
+        }
+      }
+    },
+    "Messages sent while Dot is busy wait here.": {
+      "comment": "Queue sheet empty state detail",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot meşgulken gönderilen mesajlar burada bekler."
           }
         }
       }
@@ -13617,6 +13606,17 @@
         }
       }
     },
+    "No activity today": {
+      "comment": "Activity: no run works, waits, ended or is due today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugün etkinlik yok"
+          }
+        }
+      }
+    },
     "No apps here": {
       "comment": "Connect apps: a chip lists nothing",
       "localizations": {
@@ -14063,6 +14063,17 @@
         }
       }
     },
+    "No saved copy. This chat will load when your Mac reconnects.": {
+      "comment": "Empty chat when offline with nothing saved",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı kopya yok. Mac’iniz yeniden bağlandığında bu sohbet yüklenecek."
+          }
+        }
+      }
+    },
     "No saved items yet": {
       "comment": "Saved: empty",
       "localizations": {
@@ -14218,23 +14229,12 @@
       }
     },
     "None yet": {
-      "comment": "Access state: nothing of it yet\nBot profile: no apps or skills yet",
+      "comment": "Access state: nothing of it yet\nActivity: no watchers\nBot profile: no apps or skills yet",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Henüz yok"
-          }
-        }
-      }
-    },
-    "None yet: add one in Watchers": {
-      "comment": "Activity: no watcher; one is added on the Watchers page",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Henüz yok: İzleyiciler'den bir tane ekle"
           }
         }
       }
@@ -14756,17 +14756,6 @@
         }
       }
     },
-    "Nothing in motion today": {
-      "comment": "Activity: no run works, waits, ended or is due today",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugün hareket eden bir şey yok"
-          }
-        }
-      }
-    },
     "Nothing measured": {
       "comment": "Speed: no runs in the window",
       "localizations": {
@@ -14785,17 +14774,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz ölçüm yok. iOS ölçümlerini günde bir kez kadar verir; yalnızca Mac'ine gider."
-          }
-        }
-      }
-    },
-    "Nothing of this chat is saved on this phone yet. It loads once the phone reaches your Mac.": {
-      "comment": "Empty chat when offline with nothing saved",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu sohbetten bu telefonda henüz bir şey kayıtlı değil. Telefon Mac'ine ulaşınca yüklenir."
           }
         }
       }
@@ -15444,6 +15422,17 @@
         }
       }
     },
+    "Only the group is removed. You keep its bots and chats with Dot.": {
+      "comment": "Confirmation of deleting a group chat: what happens",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca grup kaldırılır. Botları ve Dot ile sohbetleriniz kalır."
+          }
+        }
+      }
+    },
     "Only the newest steps were checked.": {
       "comment": "Rules: the estimate covers only part of the requested time",
       "localizations": {
@@ -15462,17 +15451,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Burada dosyanın yalnızca başı görünüyor; gerisi için Mac'te aç."
-          }
-        }
-      }
-    },
-    "Only the team goes. Its bots stay yours, and so do its chats, which stay as chats with Dot.": {
-      "comment": "Confirmation of deleting a group chat: what happens",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yalnızca ekip gider. Botları sizin kalır, sohbetleri de; onlar Dot ile sohbet olarak kalır."
           }
         }
       }
@@ -15973,13 +15951,13 @@
         }
       }
     },
-    "Or answer in the chat below": {
+    "Or reply in chat.": {
       "comment": "Choice card: under Dot's question, the owner may write an answer of their own instead",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ya da aşağıdaki sohbette yanıtla"
+            "value": "Ya da sohbette yanıtlayın."
           }
         }
       }
@@ -17318,6 +17296,17 @@
         }
       }
     },
+    "Queue paused.": {
+      "comment": "Queue sheet: the queue is held",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuyruk duraklatıldı."
+          }
+        }
+      }
+    },
     "Queue: starts after this task": {
       "comment": "Composer: queues the message after the run at work",
       "localizations": {
@@ -18524,13 +18513,13 @@
         }
       }
     },
-    "Review the starter in your draft before sending.": {
+    "Review your draft before sending.": {
       "comment": "MCP starter form instruction",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Göndermeden önce taslaktaki başlangıç metnini inceleyin."
+            "value": "Göndermeden önce taslağınızı gözden geçirin."
           }
         }
       }
@@ -18751,6 +18740,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yalnız bir şey değişince çalış"
+          }
+        }
+      }
+    },
+    "Run separately": {
+      "comment": "Queue sheet: starts a queued message now as a task of its own, beside the one at work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrı çalıştır"
           }
         }
       }
@@ -19488,17 +19488,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gönderilemedi"
-          }
-        }
-      }
-    },
-    "Send into the current task": {
-      "comment": "Queue sheet: sends a queued message into the running task without stopping it",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mevcut göreve gönder"
           }
         }
       }
@@ -21036,17 +21025,6 @@
         }
       }
     },
-    "Start as a separate task": {
-      "comment": "Queue sheet: starts a queued message now as a task of its own, beside the one at work",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ayrı bir görev olarak başlat"
-          }
-        }
-      }
-    },
     "Start fresh": {
       "comment": "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats",
       "localizations": {
@@ -21510,17 +21488,6 @@
         }
       }
     },
-    "Swipe a bot to the left to hide it from the list.": {
-      "comment": "Hidden bots list: empty state detail",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir botu listeden gizlemek için sola kaydır."
-          }
-        }
-      }
-    },
     "Swipe a chat to the left to hide it from the list.": {
       "comment": "Hidden chats list: empty state detail",
       "localizations": {
@@ -21528,6 +21495,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sohbeti listeden gizlemek için sola kaydır."
+          }
+        }
+      }
+    },
+    "Swipe left to hide a bot or group.": {
+      "comment": "Hidden bots list: empty state detail",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir botu veya grubu gizlemek için sola kaydırın."
           }
         }
       }
@@ -21991,6 +21969,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot ile konuş için Google AI Studio anahtarın gerekli. Ayarlar › Sağlayıcılar › Google'dan ekle."
+          }
+        }
+      }
+    },
+    "Tap + to create a bot.": {
+      "comment": "Home: the hint when the owner has no agent yet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bot oluşturmak için + düğmesine dokunun."
           }
         }
       }
@@ -23172,17 +23161,6 @@
         }
       }
     },
-    "The queue is held: nothing starts until you resume it.": {
-      "comment": "Queue sheet: the queue is held",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sıra bekletiliyor: sen sürdürene kadar hiçbir şey başlamaz."
-          }
-        }
-      }
-    },
     "The quick brown fox jumps over the lazy dog.": {
       "comment": "Appearance: the text size's live preview sentence",
       "localizations": {
@@ -23678,6 +23656,17 @@
         }
       }
     },
+    "This chat was deleted on another device.": {
+      "comment": "Empty state of a chat deleted on a different device",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazda silindi."
+          }
+        }
+      }
+    },
     "This device": {
       "comment": "Settings › Voice: transcribe on this phone",
       "localizations": {
@@ -23788,13 +23777,13 @@
         }
       }
     },
-    "This link is for another Mac, not the one this phone is paired with.": {
+    "This link is for a different Mac than the one paired with this phone.": {
       "comment": "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu bağlantı, bu telefonun eşlendiği Mac'e değil, başka bir Mac'e ait."
+            "value": "Bu bağlantı, bu telefonla eşlenmiş Mac için değil, başka bir Mac için."
           }
         }
       }
@@ -24487,6 +24476,17 @@
         }
       }
     },
+    "Unavailable bot": {
+      "comment": "Work order: its bot name is unavailable",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılamayan bot"
+          }
+        }
+      }
+    },
     "Undo": {
       "comment": "Component gallery (debug builds): a heading or sample text\nInspector: takes a file's change back\nToast action: takes back what was just done",
       "localizations": {
@@ -24604,17 +24604,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Okunmamış"
-          }
-        }
-      }
-    },
-    "Unread chats": {
-      "comment": "Home: the title of the list narrowed to the bots and group chats with something unread",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Okunmamış sohbetler"
           }
         }
       }
@@ -24967,17 +24956,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevi devraldığımda sayfayı ekrandan kullan"
-          }
-        }
-      }
-    },
-    "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac. A watcher is added and changed in Watchers.": {
-      "comment": "Activity: the brief and check-in switches are here, their timing is edited on the Mac, and a watcher is set up in Watchers",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir."
           }
         }
       }
@@ -25700,17 +25678,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un yapacağı"
-          }
-        }
-      }
-    },
-    "What Dot does on its own shows here.": {
-      "comment": "Activity: what fills the list",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un kendi başına yaptıkları burada görünür."
           }
         }
       }

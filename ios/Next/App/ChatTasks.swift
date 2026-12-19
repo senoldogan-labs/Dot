@@ -32,11 +32,10 @@ func taskPhaseWords(_ phase: TaskPhase) -> String {
     }
 }
 
-/// Who works on a task, as its row names it (item 2760): the bot's name the daemon sent, "A bot that is gone" once it
-/// was deleted; `nil` from an older daemon, which named nobody.
+/// Older daemons omit the worker; a known worker ID without a name is unavailable, not necessarily deleted.
 func taskWorkerWords(_ task: ChatTaskView) -> String? {
     guard task.agentId != nil else { return nil }
-    return task.agentName ?? String(localized: "A bot that is gone", comment: "Work order: its bot was deleted")
+    return task.agentName ?? String(localized: "Unavailable bot", comment: "Work order: its bot name is unavailable")
 }
 
 /// A task's name in the sheet and the Move picker: "This chat" for the chat's own.

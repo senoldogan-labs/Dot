@@ -4,7 +4,7 @@ import SwiftUI
 struct EmptyState: View {
     let title: String
     let systemImage: String
-    let detail: String
+    let detail: String?
     let actionTitle: String?
     let action: () -> Void
 
@@ -18,7 +18,7 @@ struct EmptyState: View {
                 .foregroundStyle(Tone.tertiary)
                 .padding(.bottom, Space.xxs)
             Text(title).textRole(.headline).foregroundStyle(Tone.text)
-            Text(detail).textRole(.footnote).foregroundStyle(Tone.secondary)
+            if let detail { Text(detail).textRole(.footnote).foregroundStyle(Tone.secondary) }
             if let actionTitle {
                 Button(actionTitle, action: action).buttonStyle(PrimaryButtonStyle()).padding(.top, Space.xs)
             }
