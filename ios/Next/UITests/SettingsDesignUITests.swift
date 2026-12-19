@@ -55,6 +55,28 @@ final class SettingsDesignUITests: XCTestCase {
         add(shot)
     }
 
+    /// Item 3505: the bot page in Settings › Agents shows the same profile as the chat's, so it shows no recent chats,
+    /// connected apps or skills either. Shots light and dark.
+    func testTheAgentsBotPageShowsNoRecentChatsConnectedAppsOrSkills() throws {
+        for (scheme, extra) in [("light", [String]()), ("dark", ["-colorScheme", "dark"])] {
+            let app: XCUIApplication = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "settings-agents", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+            app.launch()
+            let scout = app.buttons["Scout, Finds leads and checks them"]
+            XCTAssertTrue(scout.waitForExistence(timeout: 10))
+            scout.tap()
+            XCTAssertTrue(app.staticTexts["Advanced"].waitForExistence(timeout: 10), "the bot's page in Agents")
+            for identifier in ["profile.apps", "profile.skills", "profile.model"] {
+                XCTAssertFalse(app.descendants(matching: .any)[identifier].exists, identifier)
+            }
+            for header in ["Recent chats", "Connected apps", "Skills", "What it can do"] {
+                XCTAssertFalse(app.staticTexts[header].exists, header)
+            }
+            shot(app, "agents-bot-page-\(scheme)")
+            app.terminate()
+        }
+    }
+
     func testTodaysHandoffOpensItsOriginatingChat() {
         let app = XCUIApplication()
         app.launchArguments = ["-DotNextScene", "settings-agents", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

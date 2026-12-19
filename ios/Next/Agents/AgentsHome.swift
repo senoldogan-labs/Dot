@@ -35,7 +35,7 @@ struct AgentsHome: View {
             LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
-                    footer: String(localized: "Ask Dot for a big job and it hands parts to them. On this iPhone, open Bots, tap + and choose New bot.", comment: "Agents: what agents are for and how to create a bot from the Bots home on iPhone")
+                    footer: String(localized: "Dot delegates work to bots. To add one, open Bots › + › New bot.", comment: "Agents: what agents are for and how to create a bot from the Bots home on iPhone")
                 ) {
                     ForEach(model.agentList) { item in
                         switch item {
@@ -229,7 +229,6 @@ struct AgentProfilePage: View {
             LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { detail in
                 let record: AgentRecordView = detail.record
                 let bot = model.bots.first { $0.id == id }
-                let recent = bot?.chats.map(\.summary).filter { $0.hiddenAt == nil }.prefix(5) ?? []
                 VStack(spacing: Space.s) {
                     LivingBotFace(id: id, look: record.look, size: profileFaceSize, alive: bot.map { botState($0).isLive } ?? false)
                     Text(record.name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
@@ -248,24 +247,6 @@ struct AgentProfilePage: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(opening)
-                BotProfileAbilities(bot: id, tools: record.tools, learned: detail.learned)
-                GroupedSection(header: String(localized: "Recent chats", comment: "Bot profile: the owner's newest chats with this bot"), footer: nil) {
-                    if !recent.isEmpty {
-                        ForEach(recent, id: \.id) { row in
-                            Button { chat = row.id } label: {
-                                ListRow(systemImage: "bubble.left", title: row.title, description: nil, accessory: .chevron)
-                            }
-                            .buttonStyle(RowPressStyle())
-                        }
-                    } else if let home = detail.home {
-                        Button { chat = home.id } label: {
-                            ListRow(systemImage: "bubble.left", title: home.title, description: nil, accessory: .chevron)
-                        }
-                        .buttonStyle(RowPressStyle())
-                    } else {
-                        ListRow(systemImage: nil, title: String(localized: "No chat yet", comment: "Home: a bot that has no chat"), description: nil, accessory: .none)
-                    }
-                }
                 GroupedSection(header: String(localized: "Advanced", comment: "Bot profile: technical settings"), footer: String(localized: "Changed on your Mac.", comment: "Agents: edit the agent on the Mac")) {
                     ListRow(systemImage: nil, title: String(localized: "Approvals", comment: "Schedule edit: the approval mode"), description: nil, accessory: .detail(approvalWords(record.approvals)))
                     ListRow(
