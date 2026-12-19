@@ -7,12 +7,12 @@ import UIKit
 import AppKit
 #endif
 
-/// Every icon the enum names is in the bundle as a template the system can draw, at the size and stroke the set is
-/// drawn with; a case without its asset (or an asset renamed under it) fails here rather than as a blank row.
+/// Every icon the enum names is in the bundle as a template the system can draw, and the chat-topic icons are part
+/// of the set; a case without its asset (or an asset renamed under it) fails here rather than as a blank row.
 struct DotIconTests {
     @Test func everyIconResolvesInTheBundle() throws {
         let bundle = try LookResources.bundle()
-        #expect(DotIcon.allCases.count == 65)
+        #expect(DotIcon.allCases.count == 69)
         #expect(Set(DotIcon.allCases.map(\.rawValue)).count == DotIcon.allCases.count)
         for icon in DotIcon.allCases {
             #if canImport(UIKit)
@@ -25,8 +25,7 @@ struct DotIconTests {
         }
     }
 
-    @Test func theSetIsDrawnAtOneSizeAndStroke() {
+    @Test func theSetIsDrawnAtOneSize() {
         #expect(DotIcon.standardSize == 24)
-        #expect(DotIcon.strokeWidth == 1.75)
     }
 }

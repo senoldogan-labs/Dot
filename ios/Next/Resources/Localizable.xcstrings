@@ -12019,13 +12019,13 @@
         }
       }
     },
-    "Lucide": {
-      "comment": "Component gallery (debug builds): the Lucide icon set heading",
+    "Dot icons": {
+      "comment": "Component gallery (debug builds): the icon set heading",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lucide"
+            "value": "Dot ikonları"
           }
         }
       }

@@ -1,2 +1,1 @@
-<!-- Lucide arrow-up. ISC licence, see LICENSE-lucide.txt. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.2a1 1 0 0 1 .7.3l6 6a1 1 0 0 1-1.4 1.4L13 6.6V20a1 1 0 0 1-2 0V6.6l-4.3 4.3a1 1 0 0 1-1.4-1.4l6-6a1 1 0 0 1 .7-.3z"/></svg>

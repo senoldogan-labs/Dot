@@ -39,7 +39,7 @@ public enum LookResources {
         throw .missing(tried: tried.map(\.path))
     }
 
-    /// A file of the bundle's copied folders (`Mascot/idle.mov`, `LICENSE-lucide.txt`).
+    /// A file of the bundle's copied folders (`Mascot/idle.mov`).
     public static func file(_ relativePath: String) throws(LookResourcesError) -> URL {
         let root = try bundle()
         guard let base = root.resourceURL else { throw .missing(tried: [root.bundlePath]) }
