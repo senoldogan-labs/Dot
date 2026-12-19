@@ -2550,13 +2550,13 @@
         }
       }
     },
-    "Add an app on your Mac": {
-      "comment": "Connect apps: opens the instructions for adding a custom connection",
+    "Add an app by address": {
+      "comment": "Connect apps: opens the form for adding a custom connection by its address",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’inde uygulama ekle"
+            "value": "Adresle uygulama ekle"
           }
         }
       }
@@ -2660,6 +2660,17 @@
         }
       }
     },
+    "Add this connected app.": {
+      "comment": "Face ID prompt: why adding a connected app asks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlı uygulamayı ekle."
+          }
+        }
+      }
+    },
     "Add to Dot": {
       "comment": "Skills elsewhere: the switch that adds a skill to Dot or takes it back",
       "localizations": {
@@ -2689,6 +2700,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yapılacak ekle"
+          }
+        }
+      }
+    },
+    "Add with Face ID": {
+      "comment": "Connect apps: adds the custom connection after Face ID",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID ile ekle"
           }
         }
       }
@@ -2733,6 +2755,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adres satırı 2"
+          }
+        }
+      }
+    },
+    "Address, like https://example.com/mcp": {
+      "comment": "Connect apps: the address of a custom connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres, örneğin https://example.com/mcp"
           }
         }
       }
@@ -7328,6 +7361,17 @@
         }
       }
     },
+    "Dot icons": {
+      "comment": "Component gallery (debug builds): the icon set heading",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ikonları"
+          }
+        }
+      }
+    },
     "Dot is asking you": {
       "comment": "Ask dock title: a question",
       "localizations": {
@@ -8825,6 +8869,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yalnızca bu mesaj için çok yüksek; birbirinden bağımsız parçalar aynı anda çalışan yardımcılara verilir"
+          }
+        }
+      }
+    },
+    "Face ID is needed to add it; the passcode is not taken here.": {
+      "comment": "Connect apps: Face ID failed or is off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklemek için Face ID gerekir; burada parola kabul edilmez."
           }
         }
       }
@@ -12063,17 +12118,6 @@
         }
       }
     },
-    "Dot icons": {
-      "comment": "Component gallery (debug builds): the icon set heading",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot ikonları"
-          }
-        }
-      }
-    },
     "MM/YY": {
       "comment": "Vault form: the expiry's placeholder",
       "localizations": {
@@ -13034,6 +13078,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Karttaki ad (isteğe bağlı)"
+          }
+        }
+      }
+    },
+    "Name, like my-app": {
+      "comment": "Connect apps: the name of a custom connection",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ad, örneğin my-app"
           }
         }
       }
@@ -15187,17 +15242,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde"
-          }
-        }
-      }
-    },
-    "On your Mac, open Dot and go to Settings › Connect apps › Add connected app. Enter the connection address there.": {
-      "comment": "Connect apps: adding a custom connection is only available on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac’inde Dot’u aç ve Ayarlar › Uygulamaları bağla › Bağlı uygulama ekle’ye git. Bağlantı adresini oraya gir."
           }
         }
       }

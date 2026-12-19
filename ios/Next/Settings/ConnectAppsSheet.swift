@@ -41,7 +41,7 @@ struct ConnectAppsSheet: View {
     @State private var stepProblem: SettingsFailure?
     @State private var switchingBuiltin: Bool = false
     @State private var builtinProblem: SettingsFailure?
-    @State private var showsAddByAddressHelp: Bool = false
+    @State private var showsAddByAddress: Bool = false
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -50,16 +50,8 @@ struct ConnectAppsSheet: View {
                 .background(Tone.sheet)
                 .navigationTitle(String(localized: "Connect apps", comment: "Title of the Connect apps sheet"))
                 .navigationBarTitleDisplayMode(.inline)
-                .alert(
-                    String(localized: "Finish on your Mac", comment: "Connect apps: the step of this service is answered on the Mac"),
-                    isPresented: $showsAddByAddressHelp
-                ) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), role: .cancel) {}
-                } message: {
-                    Text(String(
-                        localized: "On your Mac, open Dot and go to Settings › Connect apps › Add connected app. Enter the connection address there.",
-                        comment: "Connect apps: adding a custom connection is only available on the Mac"
-                    ))
+                .sheet(isPresented: $showsAddByAddress) {
+                    AddByAddressSheet { started in await addedByAddress(started) }
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -132,9 +124,9 @@ struct ConnectAppsSheet: View {
         let builtin: BuiltinServerSwitch? = builtinWebResearchSwitch(servers)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                Button { showsAddByAddressHelp = true } label: {
+                Button { showsAddByAddress = true } label: {
                     ListRow(systemImage: "plus",
-                            title: String(localized: "Add an app on your Mac", comment: "Connect apps: opens the instructions for adding a custom connection"),
+                            title: String(localized: "Add an app by address", comment: "Connect apps: opens the form for adding a custom connection by its address"),
                             description: String(localized: "Use a connection address", comment: "Connect apps: a custom app starts with its connection address"),
                             accessory: .chevron)
                 }
@@ -521,6 +513,17 @@ struct ConnectAppsSheet: View {
         }
     }
 
+    /// Item 3511: a server added by address is tried as a catalogue service is, sign-in sheet included.
+    private func addedByAddress(_ started: McpServerView) async {
+        showsAddByAddress = false
+        await load()
+        if let link = await signInLink(started),
+           let app = sources.value.flatMap({ directory($0).first { $0.id == "server:\(started.name)" } }) {
+            await openSignIn(app, link: link)
+        }
+        await load()
+    }
+
     /// Item 2459: the daemon adds or tries `app`'s server again (`start`); once its server asks for a sign-in, the
     /// authorization server's page opens in the system's sign-in sheet, which comes back to the daemon, which trades
     /// the code and keeps the tokens, and then to the app's own address, which ends the sheet. A server that needs no
@@ -669,6 +672,64 @@ struct ConnectAppsSheet: View {
 /// sign-in page (item 2459); the daemon gives up on the sign-in itself after ten minutes.
 private let signInReads: Int = 20
 private let phoneAppsSection: String = "phone-apps"
+
+/// Adding a connected app by its address from the phone (item 3511): a name and an https address, a challenge from
+/// the daemon for that add, and Face ID signing it; the daemon's refusal is shown with its reason.
+private struct AddByAddressSheet: View {
+    let added: (McpServerView) async -> Void
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dismiss) private var dismiss: DismissAction
+    @State private var name: String = ""; @State private var address: String = ""
+    @State private var busy: Bool = false; @State private var problem: SettingsFailure?
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Space.m) {
+                TextField(String(localized: "Name, like my-app", comment: "Connect apps: the name of a custom connection"), text: $name)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("connect.addByAddress.name")
+                TextField(String(localized: "Address, like https://example.com/mcp", comment: "Connect apps: the address of a custom connection"), text: $address)
+                    .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("connect.addByAddress.address")
+                if let problem { FailureBanner(failure: problem, macPlace: "Settings › Connect apps", retry: nil) }
+                Button(String(localized: "Add with Face ID", comment: "Connect apps: adds the custom connection after Face ID")) { Task { await add() } }
+                    .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("connect.addByAddress.add")
+                    .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                Spacer()
+            }
+            .padding(Space.gutter).navigationTitle(String(localized: "Add an app by address", comment: "Connect apps: opens the form for adding a custom connection by its address"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+    private func add() async {
+        busy = true; defer { busy = false }; problem = nil
+        let wantedName: String = name.trimmingCharacters(in: .whitespaces)
+        let wantedAddress: String = address.trimmingCharacters(in: .whitespaces)
+        let challenge: McpAddChallenge
+        switch await model.write({ api throws(DaemonRequestError) in try await api.mcpAddChallenge(name: wantedName, address: wantedAddress) }) {
+        case .success(let issued): challenge = issued
+        case .failure(let box): problem = box.failure; return
+        }
+        let signature: String
+        do throws(PaymentFaceError) {
+            signature = try PaymentFace.sign(
+                Data(challenge.message.utf8),
+                reason: String(localized: "Add this connected app.", comment: "Face ID prompt: why adding a connected app asks"))
+        } catch {
+            problem = .other(String(localized: "Face ID is needed to add it; the passcode is not taken here.", comment: "Connect apps: Face ID failed or is off"))
+            return
+        }
+        switch await model.write({ api throws(DaemonRequestError) in
+            try await api.addMcpServer(name: wantedName, address: wantedAddress, challenge: challenge, signature: signature)
+        }) {
+        case .success(let started): await added(started)
+        case .failure(let box): problem = box.failure
+        }
+    }
+}
 
 /// What a Disconnect came to: the refusal that stopped it, and the providers' notices of a grant they kept.
 struct DisconnectOutcome: Sendable {

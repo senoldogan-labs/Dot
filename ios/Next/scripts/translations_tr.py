@@ -2915,9 +2915,7 @@ TR.update(
 TR.update({
     "Accounts, apps and permissions": "Hesaplar, uygulamalar ve izinler",
     "Manage plugins": "Eklentileri yönet",
-    "Add an app on your Mac": "Mac’inde uygulama ekle",
     "Use a connection address": "Bağlantı adresiyle ekle",
-    "On your Mac, open Dot and go to Settings › Connect apps › Add connected app. Enter the connection address there.": "Mac’inde Dot’u aç ve Ayarlar › Uygulamaları bağla › Bağlı uygulama ekle’ye git. Bağlantı adresini oraya gir.",
     "Other connected apps": "Diğer bağlı uygulamalar",
     "Use actions from this app.": "Bu uygulamanın işlemlerini kullanır.",
     "iPhone apps": "iPhone uygulamaları",

@@ -93,6 +93,13 @@ def take_message(rule: str, at: int) -> bytes:
     return f"dot-take:{rule}:{at}".encode()
 
 
+def mcp_add_message(phone_id: str, nonce: str, expires_at: int, name: str, address: str) -> bytes:
+    """What a phone's Face ID key signs to add ``name`` at ``address`` (item 3511): phone, one-use nonce, expiry,
+    and the SHA-256 of the name and address, so one yes answers that add alone."""
+    scope: str = hashlib.sha256(f"{name}\n{address}".encode()).hexdigest()
+    return f"dot-mcp-add:v1:{phone_id}:{nonce}:{expires_at}:{scope}".encode()
+
+
 def phone_signed(content: KeysFile, phone_id: str, message: bytes, signature: str) -> bool:
     """Whether ``signature`` is the registered Face ID key of ``phone_id`` over ``message`` (a pending key is none)."""
     raw: str | None = content.phones.get(phone_id)

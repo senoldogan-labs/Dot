@@ -125,19 +125,22 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Installed plugins"].waitForExistence(timeout: 5))
     }
 
-    func testAddingAnAppByAddressExplainsWhereToFinishOnTheMac() {
+    func testAddingAnAppByAddressAsksForANameAndAddressOnThePhone() {
         let app: XCUIApplication = launch("settings-connect-apps")
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
         let add: XCUIElement = app.buttons["connect.addByAddress"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        XCTAssertTrue(add.label.hasPrefix("Add an app on your Mac"), add.label)
+        XCTAssertTrue(add.label.hasPrefix("Add an app by address"), add.label)
         add.tap()
-        let help: XCUIElement = app.alerts["Finish on your Mac"]
-        XCTAssertTrue(help.waitForExistence(timeout: 5))
-        XCTAssertTrue(help.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Settings › Connect apps › Add connected app")).firstMatch.exists)
-        XCTAssertEqual(help.textFields.count, 0)
-        help.buttons["Close"].tap()
-        XCTAssertTrue(add.isHittable)
+        XCTAssertTrue(app.navigationBars["Add an app by address"].waitForExistence(timeout: 5))
+        let name: XCUIElement = app.textFields["connect.addByAddress.name"]
+        let address: XCUIElement = app.textFields["connect.addByAddress.address"]
+        XCTAssertTrue(name.exists && address.exists)
+        let confirm: XCUIElement = app.buttons["connect.addByAddress.add"]
+        XCTAssertTrue(confirm.exists && !confirm.isEnabled)
+        name.tap(); name.typeText("mine")
+        address.tap(); address.typeText("https://mcp.example.com/mcp")
+        XCTAssertTrue(confirm.isEnabled)
     }
 
     func testSearchingApprovalsFindsPermissionsAndOpensIt() {
