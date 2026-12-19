@@ -38,6 +38,7 @@
         case key = "settings-key"
         case channels = "settings-channels"
         case webSearch = "settings-web-search"
+        case plugins = "settings-plugins"
         case skillsElsewhere = "settings-skills-elsewhere"
         case snapshots = "settings-snapshots"
         case speed = "settings-speed"
@@ -69,6 +70,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
+            case .plugins: .pluginGallery
             case .connectionDoctor: .doctorFailures
             case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
@@ -99,6 +101,7 @@
             case .key: .key("OPENROUTER_API_KEY")
             case .channels: .channels
             case .webSearch: .webSearch
+            case .plugins: .plugins
             case .skillsElsewhere: .skillsElsewhere
             case .snapshots: .snapshots
             case .speed: .speed
@@ -129,6 +132,7 @@
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
+            if self == .plugins { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
@@ -148,6 +152,7 @@
 
     enum FixtureBehaviour: Sendable {
         case normal
+        case pluginGallery
         case unreachable
         case keyRefused
         case stopped
@@ -166,6 +171,7 @@
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         static let firstDoctorRead = Mutex(true)
+        static let galleryNotesInstalled = Mutex(false)
         private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
@@ -277,6 +283,16 @@
 
         private static let fullDoctorFinished = OSAllocatedUnfairLock(initialState: false)
 
+        private static func gallery(notesInstalled: Bool) -> String {
+            #"""
+            {"plugins":[
+             {"id":"reports","name":"Reports","does":"Writes reports","state":"updated","revertible":true},
+             {"id":"notes","name":"Notes","does":"Organizes notes","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "state":"\#(notesInstalled ? "installed" : "available")","revertible":false}
+            ],"others":[]}
+            """#
+        }
+
         private func answer(method: String, path: String, behaviour: FixtureBehaviour) -> (Int, String) {
             if path == "/api/health" { return (200, #"{"ok":true,"version":"0.2.0","notifications":"ok","awake":"holding"}"#) }
             if path == "/api/proof" {
@@ -367,6 +383,16 @@
                 )
             case ("GET", "/api/desktop-app"): return (200, #"{"start_at_login":true,"language":"en"}"#)
             case ("PUT", "/api/desktop-app"): return (200, #"{"start_at_login":false,"language":"en"}"#)
+            case ("POST", "/api/plugin-gallery/notes") where behaviour == .pluginGallery:
+                let wasInstalled = Self.galleryNotesInstalled.withLock { installed in
+                    let previous = installed
+                    installed = true
+                    return previous
+                }
+                if wasInstalled { return (409, #"{"message":"Dot already has a plugin named notes","context":{}}"#) }
+                return (200, Self.gallery(notesInstalled: true))
+            case ("GET", "/api/plugin-gallery") where behaviour == .pluginGallery:
+                return (200, Self.gallery(notesInstalled: Self.galleryNotesInstalled.withLock { $0 }))
             case ("GET", "/api/plugin-gallery"):
                 return (200, #"{"plugins":[{"id":"reports","name":"Reports","does":"Writes reports","state":"updated","revertible":true}],"others":[]}"#)
             case ("GET", "/api/rules"): return (200, "[\(storedRule)]")
