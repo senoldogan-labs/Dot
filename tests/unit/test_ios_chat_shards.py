@@ -122,8 +122,8 @@ def _night_parts() -> list[str]:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     select = loaded["jobs"]["select"]
     whole = next(step for step in select["steps"] if step.get("id") == "whole")
-    line = next(row for row in whole["run"].splitlines() if row.startswith("echo 'matrix="))
-    include = json.loads(line.removeprefix("echo 'matrix=").split("' >>")[0])["include"]
+    line = next(row for row in whole["run"].splitlines() if row.startswith("matrix='"))
+    include = json.loads(line.removeprefix("matrix='").removesuffix("'"))["include"]
     return [entry["part"] for entry in include]
 
 
@@ -131,13 +131,13 @@ def test_the_night_s_run_holds_every_part_and_every_chat_shard() -> None:
     loaded = yaml.safe_load((_ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8"))
     strategy = loaded["jobs"]["tests"]["strategy"]
     walks = loaded["jobs"]["walks"]
-    part = _night_parts() + walks["strategy"]["matrix"]["part"]
+    part = _night_parts()
 
     assert strategy["matrix"] == "${{ fromJSON(needs.select.outputs.matrix) }}"
     assert len(part) == len(set(part)), "a part named twice"
     assert set(part) == {"controls", "rows", "settings", "chat-detail", "settings-detail", *shards.SHARDS}
     assert strategy["max-parallel"] == 2 and strategy["fail-fast"] is False
-    assert walks["strategy"]["max-parallel"] == "${{ needs.select.outputs.walks == 'true' && 2 || 1 }}"
+    assert walks["strategy"]["max-parallel"] == 2
     assert "dot-mac" in walks["runs-on"]
     assert walks["steps"] == loaded["jobs"]["tests"]["steps"]
     batch = loaded["jobs"]["batch"]

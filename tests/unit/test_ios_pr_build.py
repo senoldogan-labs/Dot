@@ -81,7 +81,7 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
         if step.get("name") == "Keep the build for the tests" or "upload-artifact" in step.get("uses", "")
     ]
     assert len(artifact_steps) == 2
-    # The build is kept for the night's and manual runs' tests only: pull requests are compile-only (item 3485).
+    # The build is kept for full and batch tests: pull requests are compile-only (item 3485).
     assert all(
         step["if"] == "${{ env.FULL == 'true' || github.event_name == 'repository_dispatch' }}"
         for step in artifact_steps
@@ -145,8 +145,10 @@ def test_batch_and_night_require_their_own_jobs() -> None:
     ):
         jobs = ("ENGINE", "BUILD", "TESTS", "WALKS", "BATCH", "E2E")
         results = {job: "success" if job in required else "skipped" for job in jobs}
-        env = {**results, "EVENT": event, "FULL": "true" if "E2E" in required else "false"}
+        env = {**results, "SPLIT": "true", "EVENT": event, "FULL": "true" if "E2E" in required else "false"}
         subprocess.run(["/bin/bash", "-ec", verdict], env=env, check=True)
+        if "WALKS" in required:
+            subprocess.run(["/bin/bash", "-ec", verdict], env={**env, "SPLIT": "false", "WALKS": "skipped"}, check=True)
         for job in required:
             missing = subprocess.run(["/bin/bash", "-ec", verdict], env={**env, job: "skipped"}, check=False)
             assert missing.returncode != 0, (event, job)

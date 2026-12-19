@@ -92,7 +92,11 @@ jobs:
         env:
           SPLIT: ${{ vars.IOS_SPLIT_WALKS == 'true' && github.ref == 'refs/heads/main' }}
         run: |
-          echo 'matrix={"include":[{"part":"chat3"},{"part":"settings"},{"part":"chat2"},{"part":"settings-detail"},{"part":"chat1"},{"part":"chat-detail"}]}' >> "$GITHUB_OUTPUT"
+          matrix='{"include":[{"part":"chat3"},{"part":"controls"},{"part":"settings"},{"part":"chat2"},{"part":"settings-detail"},{"part":"chat1"},{"part":"chat-detail"},{"part":"rows"}]}'
+          if [ "$SPLIT" = true ]; then
+            matrix=$(jq -c '.include |= map(select(.part != "controls" and .part != "rows"))' <<< "$matrix")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "walks=$SPLIT" >> "$GITHUB_OUTPUT"
           echo "parts=8" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
@@ -313,7 +317,7 @@ jobs:
             rows) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryRowOfSettingsOpensItsPage" ;;
             *) echo "no tests named for the part $PART" >&2; exit 2 ;;
           esac
-          if [ "$GITHUB_EVENT_NAME" = repository_dispatch ] && [ "$PART" = settings ]; then
+          if [ "$PART" = settings ]; then
             ONLY="$ONLY -only-testing:DotNextUITests/SettingsControlsUITests/testProfileAndGeneralOpenDifferentPages -only-testing:DotNextUITests/SettingsControlsUITests/testOpeningThisMacLoadsThePaymentPasskeys"
           fi
           run=$(ls "$RUNNER_TEMP"/dd/Build/Products/*.xctestrun | head -1)
@@ -353,12 +357,12 @@ jobs:
 
   walks:
     needs: [select, build, engine]
-    if: ${{ success() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ${{ needs.select.outputs.walks == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
+    if: ${{ success() && needs.select.outputs.walks == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: [self-hosted, macOS, ARM64, dot-mac]
     timeout-minutes: 65
     strategy:
       fail-fast: false
-      max-parallel: ${{ needs.select.outputs.walks == 'true' && 2 || 1 }}
+      max-parallel: 2
       matrix:
         part: [controls, rows]
     name: tests (${{ matrix.part }})
@@ -465,7 +469,7 @@ jobs:
   # Each event requires its own jobs. Pull requests read the build conclusion directly.
   ios:
     if: ${{ always() && github.event_name != 'pull_request' }}
-    needs: [engine, build, tests, walks, batch, e2e]
+    needs: [select, engine, build, tests, walks, batch, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -474,18 +478,23 @@ jobs:
           ENGINE: ${{ needs.engine.result }}
           BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.tests.result }}
+          SPLIT: ${{ needs.select.outputs.walks }}
           WALKS: ${{ needs.walks.result }}
           BATCH: ${{ needs.batch.result }}
           E2E: ${{ needs.e2e.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "engine=$ENGINE build=$BUILD tests=$TESTS e2e=$E2E full=$FULL event=$EVENT"
+          echo "engine=$ENGINE build=$BUILD tests=$TESTS walks=$WALKS batch=$BATCH e2e=$E2E full=$FULL event=$EVENT"
           [ "$BUILD" = success ] || exit 1
           [ "$EVENT" = repository_dispatch ] || [ "$ENGINE" = success ] || exit 1
           if [ "$EVENT" = repository_dispatch ]; then
             [ "$BATCH" = success ] || exit 1
           elif [ "$FULL" = true ]; then
-            [ "$TESTS" = success ] && [ "$WALKS" = success ] || exit 1
+            [ "$TESTS" = success ] || exit 1
+            case "$SPLIT:$WALKS" in
+              true:success|false:skipped) ;;
+              *) exit 1 ;;
+            esac
           else
             [ "$EVENT" = push ] && [ "$TESTS" = skipped ] && [ "$WALKS" = skipped ] || exit 1
           fi

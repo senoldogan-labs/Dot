@@ -5,6 +5,7 @@ to the coarse question the merge asks; the workflows that use it are held to rea
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -77,11 +78,20 @@ def test_every_ui_test_class_of_the_app_is_run_by_a_part_or_by_none_on_purpose()
 def test_the_parts_are_the_night_s_in_the_night_s_order() -> None:
     workflow = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))
     whole = next(step for step in workflow["jobs"]["select"]["steps"] if step.get("id") == "whole")
-    include = json.loads(re.search(r"matrix=(\{.*\})' >>", whole["run"]).group(1))["include"]  # type: ignore[union-attr]
+    import subprocess
+
     walks = workflow["jobs"]["walks"]["strategy"]["matrix"]["part"]
     assert walks == ["controls", "rows"]
-    assert [part for part in ui_ci.IOS_PARTS if part in walks] == walks
-    assert [part for part in ui_ci.IOS_PARTS if part not in walks] == [entry["part"] for entry in include]
+    for split in ("true", "false"):
+        result = subprocess.check_output(
+            ["bash", "-ec", whole["run"]],
+            env={**os.environ, "GITHUB_OUTPUT": "/dev/stdout", "SPLIT": split},
+            text=True,
+        )
+        include = json.loads(result.splitlines()[0].removeprefix("matrix="))["include"]
+        expected = [part for part in ui_ci.IOS_PARTS if split == "false" or part not in walks]
+        assert [entry["part"] for entry in include] == expected
+        assert f"walks={split}" in result.splitlines()
 
 
 def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:

@@ -228,7 +228,7 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
   checker gets the `DotNextCI` build without a product upload. The merge script waits for that build.
-  After ten PRs merge, the queue requests a fresh build of main and the two batch jobs, chat1 and settings.
+  For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
   The latter includes the profile and device navigation checks. Read the batch verdict separately from the night.
   The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
@@ -239,7 +239,8 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
   completed night (or manual) run of `ios.yml` on `main` failed, so look at it before `scripts/install_phone.sh`.
 - A test added to `ChatUITests` or one of its three extension files must be dealt to a shard in
   `scripts/ios_chat_shards.py`: `build` fails until it is, so a chat test cannot quietly stop running.
-- The two long Settings walks have a separate runner limit from the other six parts. See `docs/development.md`.
+- The night uses at most two hosted slots, leaving three for the gate. With `IOS_SPLIT_WALKS=true` on main,
+  two additional slots on Dot’s Macs run the Settings walks. See `docs/development.md`.
 - A test that fails, unit or UI, runs once more (`-retry-tests-on-failure`; `e2e` runs its whole script once more): a
   fresh runner's simulator sometimes fails to launch the app or start the test runner. A test that fails twice fails
   the part; one that passed only on its retry is named in the job's summary as "passed on retry: <test>" and as a
