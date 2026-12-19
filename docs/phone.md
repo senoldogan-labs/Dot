@@ -1047,6 +1047,11 @@ composer's text changing away from the command forgets it too). When the connect
 outbox is cancelled and waited for before the new one reads the file (`Outbox.quiesce`, which refuses a `start()` while
 it waits), so a late answer cannot write an older picture of the file over a newer message; what was on the wire goes
 again under its own key, which the Mac answers once.
+An outbox file the phone cannot read is never emptied in silence (item 3461). A file whose words do not decode, or one
+an older build wrote, is kept beside it as `outbox.unreadable*.json` (never over an earlier one), the queue goes on
+empty, and the phone says "This phone could not read your unsent items. You may need to send those messages again."
+until the owner dismisses it. A file a newer build wrote, or one that could not be kept aside, stays where it is and
+the outbox takes no new message until it can be read again, as that build can still send what it holds.
 
 ## DotNext push and Live Activities
 

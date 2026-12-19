@@ -35,6 +35,8 @@ public actor Outbox {
     /// its data protection keeps it closed to an app iOS launched in the background): nothing is written over it until
     /// it is read, so the doings it holds are never lost (item 2371).
     private var unread: String?
+    public private(set) var readNotice: OutboxReadNotice?
+    private var noticeWatchers: [UUID: AsyncStream<OutboxReadNotice?>.Continuation] = [:]
     private var activeUpload: (item: String, token: UUID, task: Task<Result<String, DaemonRequestError>, Never>)?
     private static let receiptWait: Double = 120
     private static let receiptPoll: Double = 5
@@ -70,7 +72,9 @@ public actor Outbox {
         do {
             self.items = Self.waitingAgain(try Self.read(file))
             self.unread = nil
+            self.readNotice = OutboxReadNotice.pending(in: directory, blocked: nil)
         } catch {
+            self.readNotice = OutboxReadNotice.pending(in: directory, blocked: error)
             self.items = []
             self.unread = String(describing: error)
             Self.log.error("the outbox file could not be read; it is read again before any write error=\(String(describing: error), privacy: .public)")
@@ -98,10 +102,22 @@ public actor Outbox {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return []
         }
-        guard let stored: OutboxFile = try? JSONDecoder().decode(OutboxFile.self, from: data), stored.schema == OutboxFile.schema else {
-            let aside: URL = file.deletingLastPathComponent().appending(path: "outbox.unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: file, to: aside)
+        struct Header: Decodable { let schema: Int }
+        let decoder = JSONDecoder()
+        if let header = try? decoder.decode(Header.self, from: data), header.schema > OutboxFile.schema {
+            // A newer version wrote it: its items may not decode as ours, and that version can still read them.
+            throw OutboxReadNotice.Blocked(data, "Unsupported outbox schema: \(header.schema)")
+        }
+        if let header = try? decoder.decode(Header.self, from: data), header.schema < OutboxFile.schema {
+            // An older version wrote it: no version of this app reads it again, so it is kept aside as an unreadable
+            // file is, and the queue goes on empty.
+            try OutboxReadNotice.archive(file, bytes: data)
+            return []
+        }
+        let stored: OutboxFile
+        do { stored = try decoder.decode(OutboxFile.self, from: data) }
+        catch is DecodingError {
+            try OutboxReadNotice.archive(file, bytes: data)
             return []
         }
         return stored.items
@@ -121,6 +137,29 @@ public actor Outbox {
         return stream
     }
 
+    public func readNotices() -> AsyncStream<OutboxReadNotice?> {
+        let (stream, continuation) = AsyncStream<OutboxReadNotice?>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        noticeWatchers[id] = continuation
+        continuation.yield(readNotice)
+        continuation.onTermination = { [weak self] _ in Task { await self?.forgetNoticeWatcher(id) } }
+        return stream
+    }
+
+    private func forgetNoticeWatcher(_ id: UUID) { noticeWatchers[id] = nil }
+
+    public func dismissReadNotice(_ notice: OutboxReadNotice) throws {
+        guard notice == readNotice else { return }
+        try notice.acknowledge(in: directory)
+        setReadNotice(nil)
+    }
+
+    private func setReadNotice(_ notice: OutboxReadNotice?) {
+        guard notice != readNotice else { return }
+        readNotice = notice
+        for watcher in noticeWatchers.values { watcher.yield(notice) }
+    }
+
     public func outcomes() -> AsyncStream<OutboxOutcome> {
         let (stream, continuation): (AsyncStream<OutboxOutcome>, AsyncStream<OutboxOutcome>.Continuation) = AsyncStream.makeStream(
             of: OutboxOutcome.self, bufferingPolicy: .unbounded)
@@ -138,6 +177,7 @@ public actor Outbox {
     /// Keeps a doing under `id` and starts sending it. `images` are the photos of a message: written beside the file
     /// first, so that the item never names a photo the disk does not hold.
     public func enqueue(_ action: OutboxItem.Action, id: String, images: [Data]) throws {
+        try takeInDisk()
         var names: [String] = []
         if !images.isEmpty {
             try FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
@@ -156,6 +196,7 @@ public actor Outbox {
     }
 
     func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?) throws {
+        try takeInDisk()
         var names: [String] = []
         do {
             if !attachments.isEmpty {
@@ -193,7 +234,6 @@ public actor Outbox {
             case .newChat(let text, _, _, let start, let agent): names.isEmpty ? action : .newChat(text: text, images: names, uploaded: [], start: start, agent: agent)
             default: action
             }
-        try takeInDisk()
         let now = clock.now()
         var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
         if firstAttemptAt != nil { item.attempts = 1 }
@@ -380,6 +420,7 @@ public actor Outbox {
             try takeInDisk()
         } catch {
             logger.warning("the outbox file still cannot be read error=\(String(describing: error), privacy: .public)")
+            return
         }
         guard draining == nil else {
             Task { await waker.wake() }
@@ -814,7 +855,13 @@ public actor Outbox {
     /// written (item 2371).
     private func takeInDisk() throws {
         guard unread != nil else { return }
-        let held: [OutboxItem] = Self.waitingAgain(try Self.read(file))
+        let held: [OutboxItem]
+        do { held = Self.waitingAgain(try Self.read(file)) }
+        catch {
+            setReadNotice(OutboxReadNotice.pending(in: directory, blocked: error))
+            throw error
+        }
+        setReadNotice(OutboxReadNotice.pending(in: directory, blocked: nil))
         let made: Set<String> = Set(items.map(\.id))
         items = held.filter { !made.contains($0.id) } + items
         unread = nil
@@ -867,6 +914,7 @@ public actor Outbox {
         items = []
         claimed = []
         unread = nil
+        setReadNotice(nil)
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: imageFolder)
         for watcher in changeWatchers.values { watcher.yield([]) }

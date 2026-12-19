@@ -20,6 +20,7 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    "This phone could not read your unsent items. You may need to send those messages again.": "Bu telefon gönderilmeyen öğelerini okuyamadı. Bu mesajları yeniden göndermen gerekebilir.",
     "Asleep": "Uyuyor",
     "Blocked": "Engellendi",
     "Browsing": "Tarayıcıda geziniyor",

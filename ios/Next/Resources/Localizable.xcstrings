@@ -23601,6 +23601,17 @@
         }
       }
     },
+    "This phone could not read your unsent items. You may need to send those messages again.": {
+      "comment": "Outbox recovery: this phone kept an unreadable queue; dismissal leaves the data in place",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefon gönderilmeyen öğelerini okuyamadı. Bu mesajları yeniden göndermen gerekebilir."
+          }
+        }
+      }
+    },
     "This phone forgets its key for the Mac it is paired with; then one tap pairs it with the Mac of the link.": {
       "comment": "Alert: what pairing again does",
       "localizations": {

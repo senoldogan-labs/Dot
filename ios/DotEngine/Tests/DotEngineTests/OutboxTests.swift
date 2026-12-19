@@ -813,6 +813,109 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "outbox.unreadable.json").path))
     }
 
+    func testUnreadableFilesKeepTheirBytesAndNoticeAcrossRelaunchAndDismissal() async throws {
+        let file = folder.appending(path: "outbox.json")
+        let one = Data("first broken file".utf8), two = Data("second broken file".utf8)
+        let link = LinkWatcher(initial: .down)
+        try one.write(to: file)
+        let first = box(link, mayStartChat: { true })
+        let firstNotice = await first.readNotice
+        XCTAssertNotNil(firstNotice)
+        try await first.enqueue(message("new"), id: newMessageKey(), images: [])
+        await first.suspend()
+        let next = box(link, mayStartChat: { true })
+        let replay = await next.readNotice
+        XCTAssertEqual(replay, firstNotice, "a valid new queue must not hide the warning after relaunch")
+        let archive = folder.appending(path: "outbox.unreadable.json")
+        XCTAssertEqual(try Data(contentsOf: archive), one)
+        try two.write(to: file)
+        let third = box(link, mayStartChat: { true })
+        let current = await third.readNotice
+        let latest = try XCTUnwrap(current)
+        XCTAssertNotEqual(latest, firstNotice)
+        let stream = await third.readNotices()
+        var iterator = stream.makeAsyncIterator()
+        let initial = await iterator.next()
+        XCTAssertEqual(initial, .some(latest), "a new subscriber gets the warning even with an empty queue")
+        try await third.dismissReadNotice(try XCTUnwrap(firstNotice))
+        let afterStaleTap = await third.readNotice
+        XCTAssertEqual(afterStaleTap, latest, "an older screen cannot dismiss a new incident")
+        try await third.dismissReadNotice(latest)
+        let relaunched = box(link, mayStartChat: { true })
+        let afterDismiss = await relaunched.readNotice
+        XCTAssertNil(afterDismiss)
+        let archives = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("outbox.unreadable") }
+        XCTAssertEqual(archives.count, 2)
+        XCTAssertEqual(Set(try archives.map { try Data(contentsOf: $0) }), [one, two])
+    }
+
+    func testNewerSchemaIsNotDecodedAsCorruptAndRejectsBothAttachmentPathsUntilCompatible() async throws {
+        let file = folder.appending(path: "outbox.json")
+        let bytes = Data(#"{"schema":999,"items":[{"future-only":true}]}"#.utf8)
+        try bytes.write(to: file)
+        let key = newMessageKey()
+        let link = LinkWatcher(initial: .down)
+        let first = box(link, mayStartChat: { true })
+        let notice = await first.readNotice
+        let outbox = box(link, mayStartChat: { true })
+        let replay = await outbox.readNotice
+        XCTAssertNotNil(notice)
+        XCTAssertEqual(replay, notice)
+        await outbox.start()
+        let image = Data([1, 2])
+        do { try await outbox.enqueue(message("one"), id: key, images: [image]); XCTFail("wrote over a newer queue") } catch {}
+        let attachment = OutgoingAttachment(name: "sample.bin", mediaType: "application/octet-stream", data: image)
+        do { try await outbox.enqueue(message("two"), id: key, attachments: [attachment]); XCTFail("created an attachment for a blocked queue") } catch {}
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["outbox.json"])
+        try await outbox.dismissReadNotice(try XCTUnwrap(replay))
+        let afterDismiss = box(link, mayStartChat: { true })
+        let quiet = await afterDismiss.readNotice
+        XCTAssertNil(quiet, "dismissal acknowledges this file, not permission to write over it")
+        XCTAssertThrowsError(try Outbox.read(file))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        try JSONEncoder().encode(OutboxFile(items: [])).write(to: file, options: .atomic)
+        try await outbox.enqueue(message("three"), id: key, images: [])
+        let released = await outbox.readNotice
+        XCTAssertNil(released)
+        XCTAssertEqual(try onDisk().map(\.text), ["three"])
+        await outbox.suspend()
+    }
+
+    func testAnOlderSchemaIsKeptAsideAndTheQueueGoesOn() async throws {
+        let file = folder.appending(path: "outbox.json")
+        let bytes = Data(#"{"schema":1,"items":[{"old-only":true}]}"#.utf8)
+        try bytes.write(to: file)
+        XCTAssertLessThan(1, OutboxFile.schema)
+        let outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let notice = await outbox.readNotice
+        XCTAssertNotNil(notice, "the owner is told the old queue was not read")
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: "outbox.unreadable.json")), bytes)
+        try await outbox.enqueue(message("after"), id: newMessageKey(), images: [])
+        XCTAssertEqual(try onDisk().map(\.text), ["after"])
+        await outbox.suspend()
+    }
+
+    func testUnarchivableCorruptionDoesNotBecomeAnEmptyWritableQueue() async throws {
+        let file = folder.appending(path: "outbox.json")
+        let bytes = Data("invalid queue".utf8)
+        try bytes.write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try Outbox.read(file))
+        let outbox = box(LinkWatcher(initial: .down), mayStartChat: { true })
+        let warning = await outbox.readNotice
+        XCTAssertNotNil(warning)
+        do { try await outbox.enqueue(message("blocked"), id: newMessageKey(), images: []); XCTFail("failed archive let a write through") } catch {}
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        try await outbox.enqueue(message("queued"), id: newMessageKey(), images: [])
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: "outbox.unreadable.json")), bytes)
+        XCTAssertEqual(try onDisk().map(\.text), ["queued"])
+        await outbox.suspend()
+    }
+
     /// Item 2371: a file iOS keeps closed (data protection before the first unlock, here a file the process may not read)
     /// was taken as empty, and the next write put a new message over the unsent ones it held.
     func testAFileThatCannotBeOpenedIsNeverWrittenOverAndIsTakenInOnceItCanBe() async throws {

@@ -80,6 +80,7 @@ final class AppModel {
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     @ObservationIgnored private var sweptDrafts = false
     private(set) var outbox: [OutboxItem] = []
+    private(set) var outboxReadNotice: OutboxReadNotice?
     /// Online-only queue sends still in flight, shared by every instance of the queue sheet.
     private(set) var steeringQueued: Set<String> = []
     private(set) var accepted: [String: AcceptedMessage] = [:]
@@ -152,6 +153,7 @@ final class AppModel {
         push.bind(to: self)
     }
 
+    @ObservationIgnored private var noticeWatching: Task<Void, Never>?
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private let keys: PhoneKeyStore = PhoneKeyStore()
     @ObservationIgnored private let hosts: HostStore = HostStore()
@@ -354,6 +356,14 @@ final class AppModel {
     func resetSeen() {
         guard let engine else { return }
         Task { await engine.store.resetSeen() }
+    }
+
+    func dismissOutboxNotice(_ notice: OutboxReadNotice) {
+        guard let engine else { return }
+        Task {
+            do { try await engine.outbox.dismissReadNotice(notice) }
+            catch { logger.error("the outbox notice could not be dismissed: \(error.localizedDescription, privacy: .public)") }
+        }
     }
 
     /// A chat's messages on their way, from the parts they come from (outbox, accepted, the chat, the link).
@@ -564,6 +574,13 @@ final class AppModel {
         self.asks = asks
         phase = .ready
         push?.connect(to: engine.api)
+        noticeWatching?.cancel()
+        noticeWatching = Task { [weak self, box = engine.outbox] in
+            for await notice in await box.readNotices() {
+                guard !Task.isCancelled, let self, self.engine?.outbox === box else { return }
+                self.outboxReadNotice = notice
+            }
+        }
         if let parkedLink {
             self.parkedLink = nil
             open(url: parkedLink)
@@ -693,6 +710,9 @@ final class AppModel {
         visiblePushThread = nil
         watching?.cancel()
         watching = nil
+        noticeWatching?.cancel()
+        noticeWatching = nil
+        outboxReadNotice = nil
         let pending = loading
         pending?.install.cancel()
         loading = nil
