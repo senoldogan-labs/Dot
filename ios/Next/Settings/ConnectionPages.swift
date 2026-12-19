@@ -178,8 +178,9 @@ struct MacPage: View {
                 }
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("devices.disconnect")
-                .confirmationDialog(String(localized: "Disconnect this iPhone? Pair again with a new code. To revoke its access, remove it on your Mac.", comment: "Devices: confirmation of local disconnect, not revocation"), isPresented: $forgetAsked, titleVisibility: .visible) {
+                .confirmationDialog(String(localized: "Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac.", comment: "Devices: confirmation of local disconnect, not revocation"), isPresented: $forgetAsked, titleVisibility: .visible) {
                     Button(String(localized: "Disconnect", comment: "Devices: confirm forgetting this phone’s local key"), role: .destructive) { Task { await model.forget() } }
+                        .accessibilityIdentifier("devices.disconnect.confirm")
                 }
             }
             diagnosisSection
