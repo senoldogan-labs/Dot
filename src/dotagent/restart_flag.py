@@ -21,7 +21,8 @@ from dotagent.core.types import FrozenModel
 
 FLAG_KEY: str = "service.restart_pending"
 # The admission fence of item 3439: while its value (the epoch second it ends at) is still ahead, the store admits
-# no new run. It is a lease: a waiter that dies leaves admissions closed for at most FENCE_LEASE_S.
+# no new run. It is a lease: a waiter that dies leaves admissions closed for at most FENCE_LEASE_S. The restart
+# itself can outlast the lease; that is harmless, as the old daemon is down by then and admits nothing.
 FENCE_KEY: str = "service.restart_fence"
 FENCE_LEASE_S: float = 180.0
 # The key in which the daemon keeps the ``since`` of the flag it told the owner about.
