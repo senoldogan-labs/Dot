@@ -14,7 +14,9 @@
 # this repository with native files runs `build` (item 3013) and the `tests` parts its files can affect (item 3039, the
 # owner's decision of 2026-12-09): the Linux `select` job asks scripts/ui_ci.py, main's copy, which parts a change to
 # those files reaches (a UI test class's file the parts that hold it, a settings page the settings parts that reach it, the chat
-# screens the chat parts, what the whole app shares two canary parts), with a read-only token and no secret. The
+# screens the chat parts, what the whole app shares two canary parts), with a read-only token and no secret. Brought
+# up to main after a run that passed with a build, the pull request selects only from the files changed since that
+# head that it changes too (scripts/ios_delta.py, item 3456), so a merge of main's Markdown runs no part. The
 # build is kept as an artifact for one day only when a part runs. A pull request that touches no native file runs the
 # `select` job alone, a draft or a fork's runs no Mac job, and scripts/merge_pr.py waits for the run and refuses a
 # merge while it is red or going. `e2e` stays at night. The push to main that changes what the app is made or tested
@@ -76,10 +78,16 @@ env:
 jobs:
   # Which compile and which parts run. The night's run and one asked for run every part, named here without a checkout;
   # a push runs the build as before (`engine` and `build` decide by their own events); a pull request asks
-  # scripts/ui_ci.py (main's copy: the merge's first parent) about the files it changes.
+  # scripts/ui_ci.py (main's copy: the merge's first parent) about the files it changes. Those are the files changed
+  # since the branch's last head that passed this workflow with a build, among the ones the pull request changes, when
+  # the new head descends from it, and the whole diff otherwise (scripts/ios_delta.py, item 3456; the step's log names
+  # the path it took). Reading earlier runs needs `actions: read`.
   select:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.whole.outputs.matrix || steps.pick.outputs.matrix }}
       parts: ${{ steps.whole.outputs.parts || steps.pick.outputs.parts }}
@@ -104,6 +112,11 @@ jobs:
         env:
           # A draft or a fork's pull request spends no Mac runner; marking a draft ready starts the run again.
           SKIP: ${{ github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           if [[ "$SKIP" == "true" ]]; then
             echo "a draft or a fork's pull request runs no iPhone job"
@@ -116,14 +129,22 @@ jobs:
           fi
           base="$(git rev-parse HEAD^1)"
           script=scripts/ui_ci.py
+          delta=scripts/ios_delta.py
+          mkdir -p "$RUNNER_TEMP/main"
+          git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
           if git cat-file -e "HEAD^1:scripts/ui_ci.py" 2>/dev/null; then
-            mkdir -p "$RUNNER_TEMP/main"
-            git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/main"
             script="$RUNNER_TEMP/main/scripts/ui_ci.py"
           else
             echo "main has no scripts/ui_ci.py yet; this branch's decides"
           fi
-          git diff --name-only --no-renames "$base" HEAD | python3 "$script" ios >> "$GITHUB_OUTPUT"
+          if git cat-file -e "HEAD^1:scripts/ios_delta.py" 2>/dev/null; then
+            delta="$RUNNER_TEMP/main/scripts/ios_delta.py"
+          else
+            echo "main has no scripts/ios_delta.py yet; this branch's decides"
+          fi
+          # pipefail: a failed read of the earlier runs fails the job, never an empty list that selects nothing.
+          set -o pipefail
+          git diff --name-only --no-renames "$base" HEAD | python3 "$delta" | python3 "$script" ios >> "$GITHUB_OUTPUT"
 
   engine:
     if: ${{ github.event_name != 'pull_request' }}
@@ -144,7 +165,9 @@ jobs:
         run: swift test
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The gate's DotLook step and desktop/build-workspace.sh name it too.
+        run: swift test --build-system swiftbuild
 
   build:
     needs: [select]
@@ -199,10 +222,14 @@ jobs:
       || (github.event_name == 'pull_request' && needs.select.outputs.parts != '0')) }}
     # After `engine` too, so that `engine` never runs beside two parts: two macOS runners at most.
     needs: [select, build, engine]
-    # GitHub's runner (item 3448): the parts take 8 to 14 minutes each, and on Dot's two Macs, one job at a time with a
-    # reset between jobs, they queued about 100 short jobs behind them while GitHub ran five macOS jobs again. The
-    # short jobs (`build`, the gate's `engine` and desktop checks, the smoke tests) stay on Dot's Mac.
-    runs-on: macos-26
+    # Split between the two (items 3448 and 3455): with every part on Dot's two Macs, one job at a time with a reset
+    # between jobs, about 100 short jobs queued behind them; with every part on GitHub's runner, 146 macOS jobs queued
+    # there while Dot's Macs sat idle. A pull request of this repository runs its three short parts on Dot's Mac, the
+    # long ones on GitHub's runner; a fork's, and every other event's, keeps GitHub's runner.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["controls","rows","chat-detail"]'), matrix.part) &&
+      fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
     # names them in that order (scripts/ui_ci.py IOS_PARTS). With two slots this leaves shorter parts to fill the gaps
@@ -252,7 +279,20 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/dd/Build" && tar -C "$RUNNER_TEMP/dd/Build" -xzf "$RUNNER_TEMP/products.tgz"
           app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/DotNext.app"
-          xcrun simctl install "$UDID" "$app"
+          # The install alone is tried up to three times, ten seconds apart (item 3457): on a just-booted simulator it
+          # failed with IXErrorDomain code=2 ("Failed to set metadata") on both kinds of runner while the same part
+          # passed on the next try. The third failure fails the step with its error; the tests are never retried here.
+          for attempt in 1 2 3; do
+            echo "install attempt $attempt of 3"
+            if xcrun simctl install "$UDID" "$app"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::the app did not install on simulator $UDID after 3 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
           xcrun simctl launch "$UDID" dev.dotagent.phone.next
           sleep 10
           xcrun simctl terminate "$UDID" dev.dotagent.phone.next

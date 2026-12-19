@@ -166,10 +166,12 @@ or free run deny something it allowed is a regression too.
   reads too; the guard narrows less: a read on such a page runs).
 - The phone tools stay away from password managers, Wallet, authenticators, Shortcuts, Settings and Dot's own app and
   web UI in every mode (item 2334, [Dot and your iPhone](phone-control.md); the owner's yes of 2026-12-01).
-- While the phone tools are on (none is offered while `[phone]` is ignored, item 3331), Dot's browser loads no
-  extension in every mode, and the recorded ones are passed over at each start of Chrome (item 2363, M1 of the deep
-  review of 2026-12-01, whose highs and mediums the owner said to fix): an extension's service worker could reach
-  WebDriverAgent's ports past the browser's guards and drive the phone without its handover.
+- No run loads an extension into Dot's browser in any mode: the tools that loaded one were removed (item 3242,
+  M1 of the deep review of 2026-12-01, whose highs and mediums the owner said to fix, item 2363) and the code behind
+  them is deleted (item 3256), so no start of Chrome loads a recorded one either. An extension the owner installed
+  in the profile still loads; while the phone tools are on (none is offered while `[phone]` is ignored, item 3331),
+  its service worker could reach WebDriverAgent's ports past the browser's guards and drive the phone without its
+  handover.
 - **A run nobody started keeps the sandbox in yolo and free mode** (item 2016, the owner's word of 2026-11-27,
   `[shell] sandbox_unattended`, on by default): the processes of a run of a schedule, a watcher, a hook, Dot's own
   initiative and what goes on from them (`SwitchedSandbox.for_run`, `policy/sandbox.py`; which run it is,
@@ -239,7 +241,7 @@ it for a change to the paths `.claude/hooks/pre-push-review.sh` lists, and main'
   judged as the browser's are, and a password field), the desktop (click, type, open an app,
   AppleScript), the web, MCP (a read, a change, a message, a payment, and the invitations, answers and access requests
   item 2440 counts as messages), schedules, memory, delegation and teams, the terminal, waits, drafts, the phone,
-  `add_proof`, code mode's `code_run` and the site actions' save and replay (item 2638: a replay's own call is a read,
+  code mode's `code_run` and the site actions' save and replay (item 2638: a replay's own call is a read,
   and each batch it sends is a `browser_act` call of the run, decided by the gate as the model's). A proof check (item 1853) is a `shell` call Dot makes for the run, judged as
   that row of the table is, so it adds no ask. A real
   `RunGate` on a real store decides each in every way a run can stand: yolo and free (also over `ask`, `auto` and

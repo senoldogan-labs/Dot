@@ -3,7 +3,6 @@ Dot keeps up to date (item 2488), made now."""
 
 import os
 import sys
-import time
 
 from dotagent.cli_commands import (
     Command,
@@ -18,8 +17,8 @@ from dotagent.mcp.types import LeftOutTool
 from dotagent.scheduler.timing import resolve_zone
 from dotagent.updates.registries import registry_client
 from dotagent.updates.report import update_rows
-from dotagent.updates.service import check_all
-from dotagent.updates.state import UpdatesState, read_state, state_path
+from dotagent.updates.service import check_now
+from dotagent.updates.state import UpdatesState
 
 
 def check_line(result: CheckResult) -> str:
@@ -66,9 +65,8 @@ async def cmd_updates(command: UpdatesCommand) -> int:
     package it pins, and print the rows ``dotx doctor`` shows; nothing is installed and nothing is written. The status
     is 1 when a check could not be made."""
     config: AppConfig = load_user_config()
-    before: UpdatesState | None = read_state(state_path())
     async with registry_client() as client:
-        state: UpdatesState = await check_all(config, dict(os.environ), client, before, time.time())
+        state: UpdatesState = await check_now(config, dict(os.environ), client)
     rows = update_rows(state, config.updates, resolve_zone(config.scheduler.timezone))
     for row in rows:
         sys.stdout.write(check_line(CheckResult(name=row.name, ok=row.ok, required=False, detail=row.detail)))

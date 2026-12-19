@@ -407,6 +407,26 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy instructions"].exists)
     }
 
+    func testRoutineViewsOpenInsideScheduledTasks() {
+        let app: XCUIApplication = launch("settings-home")
+        let schedules: XCUIElement = app.buttons["Scheduled tasks"]
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
+        let views: [String] = ["Standing orders", "Next 7 days", "Unscheduled"]
+        for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
+        schedules.tap()
+        for title in views {
+            XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+            let row: XCUIElement = app.buttons[title]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            let bar: XCUIElement = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), title)
+            bar.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+    }
+
     func testAScheduleIsPausedWithItsSwitch() {
         let app: XCUIApplication = launch("settings-schedules")
         XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
@@ -436,6 +456,18 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForExistence(timeout: 10))
         again.buttons["schedules.idle.dismiss"].tap()
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForNonExistence(timeout: 5), "the dismissed offer is gone")
+    }
+
+    func testScheduleDefaultsReadFailureIsVisibleInTheEditSheet() {
+        let app: XCUIApplication = launch("settings-schedule-defaults-read-failure")
+        let failed: XCUIElement = app.staticTexts["That did not work: Could not read the schedule defaults."]
+        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        let history: XCUIElement = app.descendants(matching: .any)["schedule.historyRuns"].firstMatch
+        for _ in 0..<4 where !history.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(history.exists)
+        let unknown = "Use Mac setting (value unavailable)"
+        XCTAssertTrue(history.label.contains(unknown) || (history.value as? String) == unknown, history.debugDescription)
     }
 
     /// G1(a): a new schedule is made from the phone (+, its name and goal, Add) and lands in the list; a schedule's menu

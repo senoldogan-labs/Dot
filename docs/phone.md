@@ -68,7 +68,13 @@ every setting and where it stands is in [roadmap/2205.md](https://github.com/sen
 is shown read only, with the place on the Mac where it is set. Developer mode (item 3020, Settings › General, the
 same setting as the web's; [The Dot interface](dot-ui.md) says what it shows) leaves the technical pages and rows out
 until it is on. Until the last of them is there the Settings list ends
-with "More settings are on your Mac"; its pages are native (item 1791). **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
+with "More settings are on your Mac"; its pages are native (item 1791).
+
+On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
+Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
+still show only its tasks.
+
+**Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. On the web,
 it is the former **Connectors** page; existing bookmarks still open it. In Dot Next it is available from Settings, the
 home and the composer. It brings the service catalogue and custom connections together with a **Manage plugins**
 link and an **iPhone apps** section. Calendar, Contacts and Location still use iOS permissions. The web shows the
@@ -419,8 +425,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it. VoiceOver reads
    a button per card, its name and "selected"; a name wraps between words and grows with the text size up to AX1 (a long
    press shows it large). A theme brings its page,
-   cards, inks and its action's colour, made from the web's own palettes by `ios/Next/scripts/theme_palettes.mjs`
-   (`tests/js/phonethemes.test.js` fails when the web's palettes change and the phone's do not), every one held to the
+   cards, inks and its action's colour, made by `ios/Next/scripts/theme_palettes.mjs` from the phone's own seed colours
+   in `ios/Next/scripts/themes/` (item 3404; it reads no web file, and while the web ships
+   `tests/js/phonethemes.test.js` fails when the two sets of seeds part), every one held to the
    same contrast as Graphite's in light, dark and Increase Contrast; the choice takes at once, with no relaunch, and stays
    on this phone (the share sheet keeps Graphite). Settings › Appearance › Dot's messages draws Dot's words in a bubble
    (the default) or plain on the page at the full width.
@@ -430,8 +437,10 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    or one of your agents, or into one of your eight most recent chats (the list Dot Next keeps, read again from the Mac
    when it answers). The message is kept first in Dot Next's app group (`v2/share-inbox/`), then sent at once with the
    phone's key (`POST /api/runs`, or `POST /api/threads/{id}/queue` for a chat, its pictures through the attachment
-   upload) under a key of its own; when your Mac does not answer, the sheet says so and Dot Next sends it from its
-   outbox once it reaches the Mac, as any message you type there, with the same key, so it starts once. A refusal
+   upload) under a key of its own. If the sheet never got as far as sending, Dot Next sends it once connected, even
+   days later. If an answer was lost, Dot Next retries with the original key for up to 23 hours from the sheet's
+   attempt. After that it keeps the words and files and shows delivery as uncertain. Check your chat first; choose
+   **Try again** only to send a new copy. Older saved shares use the time the sheet kept them. A refusal
    (the key no longer taken, a message too long) is said in the sheet, and nothing is kept.
 
 On a phone Dot works as an iPhone app does (item 1079): a menu (a chat's "…", a row's "…") is a sheet from the foot
@@ -689,12 +698,22 @@ and tears the page down when a later proof fails. The daemon is not proven befor
 nothing that cannot be a code: a token pasted into the code's field stays on the phone. A
 code is as good as a key while it lasts: whoever reads it and reaches the port first is let in, so it is asked for when
 the phone is at hand, and a phone that the code then refuses means that someone else used it. `POST /api/phone/pairing`
-gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. Twenty phones at most hold a key;
+gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. When pairing fails, Dot Next
+says which way it failed (item 3123): a wrong code with the tries left on it (the refusal's `tries_left`), a code
+that no longer works (used, used up by wrong tries or out of date — the daemon answers all three the same, so the
+phone cannot tell them apart), too many tries, no network on this iPhone, a fault in Dot on the Mac, a Mac that
+cannot be reached, or a Dot too old for the app. A phone that is already paired is not refused: pairing again
+gives it a new key. Twenty phones at most hold a key;
 the twenty-first pairing is refused until one is removed, and its code stays good. A `phones.json` the daemon cannot
 read keeps it from starting, and says so: a fault is never taken for no phones, which would pass for a removal; deleting
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+The declaration is one of: public (no phone credential), signed by a hook's own secret, paired, Mac-only at the
+guard, Mac-only in the handler (so its own words answer after the request is read), or conditional. A conditional
+route carries the condition its handler enforces (item 3467): the narrowing half of a switch, a rule that asks, a
+skill rather than a connected app, free mode on only with `confirmed`. The extra checker is paired, not
+conditional: a phone may switch it on or off (the owner's decision, item 3191).
 Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
 the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
 narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
@@ -754,8 +773,10 @@ the name out of `[server] reach`, then restarting the daemon, stops it answering
 
 In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
-**Disconnect this iPhone** asks first, then forgets the pairing on that iPhone; to revoke its key on the server, use
-**Remove** on the Mac. The old web Phone address opens the same Devices page.
+**Disconnect this iPhone** asks first — the question says the Mac still lists this phone until it is removed in
+Settings › Devices on the Mac — then forgets the address and key on that iPhone and returns to pairing; it does
+not ask the daemon to unpair, so to revoke its key on the server, use **Remove** on the Mac. The old web Phone
+address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
 again**, which forgets the key, the address and the saved chats and opens the pairing screen at once, whether or not the
@@ -911,6 +932,20 @@ on the same Mac when the browser reports that the network is down.
   message on the sign-in screen.
 
 Dot keeping a link to the phone from the Mac is another thing: see [Dot and your iPhone](phone-control.md).
+
+## Reporting a problem from the iPhone
+
+Shake the iPhone anywhere in Dot Next and **Report a problem** opens with a picture of the screen you were on (item 3138).
+Write what happened in the box. To show more than one screen, close the sheet (the report is kept), go to the other
+screen and shake again: its picture is added. **Add from Photos** adds screenshots from the library. Up to five pictures go
+with one report; each has a remove button. **Send** uploads the pictures as attachments and then sends the report to
+`POST /api/reports` with the words, the titles of the screens the pictures were taken on, the app's version and build,
+iOS and the phone model. The sheet shows the report's id; **Discard** throws the draft away.
+
+The Mac keeps each report in its own folder, `<dot home>/problem-reports/<id>/`, as `report.json` beside `picture-1.jpg`
+and the rest. The id starts with the time (`20261217-0412-3fa9`), so the folders sort by when they came. The pictures can
+show your chats, so Dot never sends a report anywhere; it stays on the Mac. Turn the shake off in Settings › General ›
+Problems › **Shake to report a problem**.
 
 ## Dot Pair, the Mac's pairing window (item 3137)
 
@@ -1679,6 +1714,10 @@ An **alert** (`alert_payload`):
   Dot's pages, always starting `#/`: `#/runs/<run id>`, `#/settings/schedules`,
   `#/settings/memory` or `#/runs`. DotNext task alerts use `title-loc-key` and `loc-key` so iOS resolves the
   title and body in the app's language.
+- `#/runs/<run id>` and `#/runs` in push `route` fields and `/api/activity` row `href`s are a phone wire contract
+  independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
+  `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
+  queued notifications and activity rows keep opening the right chat when the web interface is removed.
 - With a non-Dot Next topic, the daemon can also send a low- or medium-risk approval with
   `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`. Dot Next opens the chat for approval and
   question alerts.

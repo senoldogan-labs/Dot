@@ -68,7 +68,7 @@ final class ShareModel {
     var note: String = ""
     var stage: Stage = .reading
     var problem: String?
-    var keptBecause: KeptReason = .noAnswer
+    var keptBecause: ShareKeptReason = .noAnswer
     var target: ShareTarget = .newChat(agent: nil)
     var agents: [ShareChoice] = []
     var chats: [ShareChoice] = []
@@ -199,18 +199,21 @@ final class ShareModel {
             return
         }
         do {
-            try await deliver(kept, inbox: inbox, api: reached)
-            inbox.remove(kept)
+            guard try await deliver(kept, inbox: inbox, api: reached, clock: SystemClock()) else {
+                stage = .kept
+                return
+            }
             logger.info("shared to Dot: pictures=\(kept.files.count) addresses=\(self.shared.urls.count)")
             onDone()
-        } catch let error where keptForTheApp(error) != nil {
-            logger.notice("shared message kept for the app: error=\(error.description, privacy: .public)")
-            keptBecause = keptForTheApp(error) ?? .noAnswer
-            stage = .kept
         } catch {
-            logger.error("sharing to Dot was refused: error=\(error.description, privacy: .public)")
-            inbox.remove(kept)
-            fail(refusal(error.statusCode ?? 0))
+            if let reason = keptForTheApp(error) {
+                logger.notice("shared message kept for the app: error=\(error.description, privacy: .public)")
+                keptBecause = reason
+                stage = .kept
+            } else {
+                logger.error("sharing to Dot was refused: error=\(error.description, privacy: .public)")
+                fail(refusal(error.statusCode ?? 0))
+            }
         }
     }
 
@@ -245,19 +248,11 @@ enum ShareProblem: Error {
     }
 }
 
-/// Why a shared message was kept for Dot Next to send rather than sent.
-enum KeptReason: Equatable {
-    /// The Mac did not answer, or answered with a failure that passes.
-    case noAnswer
-    /// The address did not prove it holds this phone's key, so nothing was sent (item 2957): the app sends it once it does.
-    case unproven
-    /// The Mac's Dot has no `/api/proof`: the app sends it once Dot on the Mac is updated.
-    case daemonTooOld
-
+extension ShareKeptReason {
     var words: String {
         switch self {
         case .noAnswer:
-            String(localized: "Your Mac did not answer. Dot Next sends this when it reaches your Mac.", comment: "Share sheet: the message is kept and goes later")
+            String(localized: "Open Dot Next to see your shared message.", comment: "Share sheet: the app handles the saved message instead of this sheet")
         case .unproven:
             String(
                 localized: "This address did not prove it holds this iPhone's key. Dot Next sends this once it does.",
@@ -267,17 +262,6 @@ enum KeptReason: Equatable {
                 localized: "Update Dot on your Mac. Dot Next sends this once it is updated.",
                 comment: "Share sheet: the Mac's Dot is too old to prove it holds the key, so the message is kept and goes later")
         }
-    }
-}
-
-/// Whether a failed send is kept for Dot Next to send, and why (pure); `nil` for a refusal. Nothing went out when the
-/// proof stopped it (item 2957), so a moved address or an old Dot keeps the copy, as no answer does.
-func keptForTheApp(_ error: DaemonRequestError) -> KeptReason? {
-    switch error {
-    case .unproven: .unproven
-    case .daemonTooOld: .daemonTooOld
-    case .status(_, 409, _) where error.detail.range(of: "being sent already", options: .caseInsensitive) != nil: .noAnswer
-    default: error.isRetryable ? .noAnswer : nil
     }
 }
 

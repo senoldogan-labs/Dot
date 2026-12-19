@@ -73,18 +73,23 @@ def pages_build(files: Mapping[str, KeptPage]) -> str:
     return digest.hexdigest()[:_BUILD_DIGITS]
 
 
-def keep_pages(directory: Path, *, source: bool = False) -> KeptPages:
-    """Keep the bundled entry when it is built, or the source entry for development."""
+def read_page(path: Path) -> KeptPage:
+    """Read a file and its validators for one daemon startup snapshot."""
+    body: bytes = path.read_bytes()
+    return KeptPage(body=body, modified=path.stat().st_mtime, digest=hashlib.sha256(body).hexdigest())
+
+
+def keep_pages(directory: Path, *, source: bool = False, assets: Mapping[str, KeptPage] | None = None) -> KeptPages:
+    """Keep the bundled or source entry and the shared assets by their existing web addresses."""
     files: dict[str, KeptPage] = {}
     for path in sorted(directory.rglob("*")):
         place: Path = path.relative_to(directory)
         if source and place.parts[0] == _BUNDLE:
             continue
         if path.is_file() and not any(part.startswith(".") for part in place.parts):
-            body: bytes = path.read_bytes()
-            files[place.as_posix()] = KeptPage(
-                body=body, modified=path.stat().st_mtime, digest=hashlib.sha256(body).hexdigest()
-            )
+            files[place.as_posix()] = read_page(path)
+    if assets is not None:
+        files.update(assets)
     bundled: KeptPage | None = files.pop(f"{_BUNDLE}/{_INDEX}", None)
     if bundled is not None:
         files[_INDEX] = bundled

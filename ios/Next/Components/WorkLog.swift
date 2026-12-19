@@ -6,10 +6,10 @@ import UIKit
 // checklist, the helpers as one group, the asks left in place, how a run ended, and Dot's notes.
 
 extension EnvironmentValues {
-    /// Told when the owner opens or closes a row of the work log (a step, a thought, a fold): the transcript stops
+    /// Set to false when the owner opens or closes a row of the work log (a step, a thought, a fold). The transcript stops
     /// following new words, so that the row they act on stays where it is. Left to follow, the end of the page chased the
     /// growing row with a scroll on every frame of its animation, and the animation stuttered.
-    @Entry var disclosureToggled: @MainActor () -> Void = {}
+    @Entry var transcriptPinned: Binding<Bool>? = nil
     /// The chat's run at work, whose `wait_until` row has the X that ends the wait (item 2754); `nil` with none at work.
     @Entry var waitingRun: String? = nil
 }
@@ -112,13 +112,13 @@ struct ToolGroupRow: View {
     @State private var open: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
 
     var body: some View {
         let words: String = toolGroupWords(entries, locale: locale)
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
@@ -159,7 +159,7 @@ struct WorkToolRow: View {
     @State private var shownFile: OpenedFile?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
     @Environment(\.waitingRun) private var waitingRun: String?
 
     private var detail: String {
@@ -174,7 +174,7 @@ struct WorkToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
@@ -337,7 +337,7 @@ struct WorkFoldView: View {
     @State private var open: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
 
     init(fold: WorkFold, row: @escaping (TranscriptItem) -> AnyView) {
         self.fold = fold
@@ -348,7 +348,7 @@ struct WorkFoldView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Button {
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {
@@ -444,7 +444,7 @@ struct DotNoteRow: View {
 struct HelperReportRow: View {
     let report: HelperReport
     let look: AgentLook?
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
     @State private var open: Bool = false
 
     var body: some View {
@@ -452,7 +452,7 @@ struct HelperReportRow: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 open.toggle()
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
             } label: {
                 HStack(spacing: Space.xs) {
                     if let agentId = report.agentId {
@@ -489,7 +489,7 @@ struct HelperReportRow: View {
 struct WorkReportRow: View {
     let report: WorkReport
     let look: AgentLook?
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
     @State private var open: Bool = false
 
     var body: some View {
@@ -497,7 +497,7 @@ struct WorkReportRow: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Button {
                 open.toggle()
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
             } label: {
                 HStack(alignment: .center, spacing: Space.xs) {
                     if let agentId = report.agentId {
@@ -726,12 +726,12 @@ struct ThoughtRow: View {
     let live: Bool
     @State private var open: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-    @Environment(\.disclosureToggled) private var disclosureToggled: @MainActor () -> Void
+    @Environment(\.transcriptPinned) private var transcriptPinned
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                disclosureToggled()
+                transcriptPinned?.wrappedValue = false
                 open.toggle()
             } label: {
                 HStack(spacing: Space.xs) {

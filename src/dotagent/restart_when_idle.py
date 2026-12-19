@@ -27,6 +27,10 @@ no time limit of its own, for the next time Dot is idle (no run works, none is b
 work is under way), restarts it then, once, and ends; nothing is stopped meanwhile, and schedules and channels
 start their runs as ever.
 
+The last look is fenced (item 3439): once a look finds Dot idle, the job raises the store's admission fence and
+looks again, so a run admitted at the last moment is either seen or refused with a typed ``restarting`` answer it
+can retry. The fence lifts on giving up, after the restart and on any failure; a dead waiter leaves it to lapse.
+
 ``count_working_runs`` reads the database, ``night_work_of`` asks the daemon, and ``wait_until_idle`` polls both;
 ``main`` is the job's entry point.
 """
@@ -59,7 +63,7 @@ from dotagent.launchd import (
     release_restart_job,
     restart_job_path,
 )
-from dotagent.restart_flag import RestartFlag, clear_flag, write_flag
+from dotagent.restart_flag import RestartFlag, clear_fence, clear_flag, raise_fence, write_flag
 from dotagent.server.guard import read_token
 from dotagent.server.links import health_url, status_url
 from dotagent.server.views import HealthView
@@ -183,6 +187,37 @@ async def _unnoted(holder: str) -> None:
     """What :func:`wait_until_idle` calls when the run it waits for changes, when nothing is to be kept."""
 
 
+async def _lift_fence(database: Path) -> None:
+    """Lift the admission fence; one that cannot be lifted is logged and left to lapse (its lease, item 3439)."""
+    try:
+        await asyncio.to_thread(clear_fence, database)
+    except ServiceError as exc:
+        log.warning("restart_when_idle_fence_not_lifted", error=exc.message, context=exc.context)
+
+
+def _wait_decision(
+    working: int,
+    learning: tuple[str, ...],
+    fenced: bool,
+    runs_s: float,
+    limit_s: float,
+    night_s: float,
+    limit_night: float,
+) -> str:
+    """What one look of :func:`wait_until_idle` decides, purely: ``idle`` under the fence, ``fence`` then look
+    again, ``give_up`` with the time spent, or ``wait``."""
+    if working == 0 and not learning:
+        return "idle" if fenced else "fence"
+    if (working and runs_s >= limit_s) or (learning and night_s >= limit_night):
+        return "give_up"
+    return "wait"
+
+
+def _account(runs_s: float, night_s: float, working: int, spent: float) -> tuple[float, float]:
+    """The wait's two clocks after ``spent`` seconds of a look that found ``working`` runs."""
+    return (runs_s + spent, night_s) if working else (runs_s, night_s + spent)
+
+
 async def wait_until_idle(
     database: Path,
     poll_s: float,
@@ -195,33 +230,45 @@ async def wait_until_idle(
     names (item 815), until there is neither, or until runs have worked ``limit_s`` seconds of the wait or background
     work has gone on ``night_limit_s``. ``holder_changed`` is told the id of the run at work the longest (``""``
     when none) at the first look and whenever it changes (item 1310). Returns what was under way at the end: nothing
-    once Dot is idle."""
+    once Dot is idle, with the admission fence raised (item 3439) for the caller to lift after the restart; a busy
+    return, and any failure, leaves the fence lifted."""
     runs_s: float = 0.0
     night_s: float = 0.0
     told: tuple[str, ...] = ()
     held_by: str | None = None
-    while True:
-        began: float = time.monotonic()
-        working_ids: tuple[str, ...] = await asyncio.to_thread(working_run_ids, database)
-        working: int = len(working_ids)
-        holder: str = working_ids[0] if working_ids else ""
-        learning: tuple[str, ...] = () if working else await night()
-        if working == 0 and not learning:
-            return Busy(0, ())
-        if holder != held_by:
-            held_by = holder
-            await holder_changed(holder)
-        if (working and runs_s >= limit_s) or (learning and night_s >= night_limit_s):
-            return Busy(working, learning, holder)
-        if learning and learning != told:
-            log.info("restart_when_idle_waits_for_the_night", night_work=list(learning))
-        told = learning
-        await asyncio.sleep(poll_s)
-        spent: float = time.monotonic() - began
-        if working:
-            runs_s += spent
-        else:
-            night_s += spent
+    fenced: bool = False
+    try:
+        while True:
+            began: float = time.monotonic()
+            working_ids: tuple[str, ...] = await asyncio.to_thread(working_run_ids, database)
+            working: int = len(working_ids)
+            holder: str = working_ids[0] if working_ids else ""
+            learning: tuple[str, ...] = () if working else await night()
+            decision: str = _wait_decision(working, learning, fenced, runs_s, limit_s, night_s, night_limit_s)
+            if decision == "idle":
+                return Busy(0, ())
+            if decision == "fence":
+                # Fence, then look again at once, so no run admitted at the last moment is cut off.
+                fenced = True
+                await asyncio.to_thread(raise_fence, database, time.time())
+                continue
+            if fenced:
+                await _lift_fence(database)
+                fenced = False
+            if holder != held_by:
+                held_by = holder
+                await holder_changed(holder)
+            if decision == "give_up":
+                return Busy(working, learning, holder)
+            if learning and learning != told:
+                log.info("restart_when_idle_waits_for_the_night", night_work=list(learning))
+            told = learning
+            await asyncio.sleep(poll_s)
+            runs_s, night_s = _account(runs_s, night_s, working, time.monotonic() - began)
+    except BaseException:
+        if fenced:
+            await _lift_fence(database)
+        raise
 
 
 class _Flag:
@@ -292,11 +339,15 @@ async def wait_and_restart(database: Path, uid: int, asked_by: str = "") -> int:
             return 1
         log.info("restart_when_idle_idle_after_giving_up", waited_s=waited_s)
     log.info("restart_when_idle_idle", waited_s=waited_s)
-    # The address is read now, not when the job was loaded: the configuration may have changed while it waited.
-    config: AppConfig = load_user_config()
-    health: HealthView = await restart_service(
-        launch_agent_path(Path.home()), uid, health_url(config.server.host, config.server.port)
-    )
+    try:
+        # The address is read now, not when the job was loaded: the configuration may have changed while it waited.
+        config: AppConfig = load_user_config()
+        health: HealthView = await restart_service(
+            launch_agent_path(Path.home()), uid, health_url(config.server.host, config.server.port)
+        )
+    finally:
+        # The fence (item 3439) held admissions through the restart; it lifts whether the daemon came up or not.
+        await _lift_fence(database)
     log.info("restart_when_idle_restarted", waited_s=waited_s, version=health.version)
     await flag.clear()
     return 0
@@ -340,6 +391,7 @@ async def run(uid: int) -> int:
             await asyncio.to_thread(clear_flag, db_path())
         except ServiceError as exc:
             log.warning("restart_when_idle_flag_not_removed", error=exc.message, context=exc.context)
+        await _lift_fence(db_path())
         if code > 1:
             # Before the release: unloading the job ends this process, and nothing after it runs (the pre-push review).
             # A wait that ran out was told when it did (code 1), before it went on.

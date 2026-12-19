@@ -6,8 +6,9 @@ roles, item 1017) goes to it as one call with no tool of its own (:mod:`dotagent
 conversation is refused. The program gets Dot's own tools, and only those, through the provider's bridge
 (:mod:`dotagent.opencode.bridge`).
 
-Whose plan it is is read from ``~/.claude.json``'s ``oauthAccount`` (:func:`dotagent.repair.claude.read_account`): an
-address and an organisation, no secret. Dot never reads Claude Code's credentials nor its Keychain item."""
+Whose plan it is is read from ``~/.claude.json``'s ``oauthAccount``
+(:func:`dotagent.claude_code.session.read_account`): an address and an organisation, no secret. Dot never reads
+Claude Code's credentials nor its Keychain item."""
 
 import asyncio
 from collections.abc import Mapping
@@ -15,6 +16,7 @@ from pathlib import Path
 
 from dotagent.claude_code.ask import ask_claude
 from dotagent.claude_code.models import PlanModel, find_model, plan_models
+from dotagent.claude_code.session import ClaudeAccount, claude_state, read_account
 from dotagent.claude_code.versions import (
     CLAUDE_VERSIONS,
     VersionVerdict,
@@ -31,7 +33,6 @@ from dotagent.llm.traits import effective_effort
 from dotagent.llm.types import ChatRequest, DeltaSink, Effort, ModelInfo, ModelReply
 from dotagent.opencode.bridge import ToolBridge
 from dotagent.opencode.server import find_program
-from dotagent.repair.claude import ClaudeAccount, claude_state, read_account
 
 log = get_logger(__name__)
 
