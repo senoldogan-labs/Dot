@@ -248,7 +248,7 @@ struct HomeList: View {
                     let found: HomeFinds = homeFinds(query, bots: bots, groups: model.groups, hits: hits.value ?? [], files: files.value ?? [])
                     HomeResults(
                         finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope, hits: hits, files: files,
-                        bots: bots, groups: model.groups, open: open, pick: { scope = $0 })
+                        bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
                     list
                 }
@@ -744,7 +744,11 @@ struct HiddenBotsSheet: View {
                     .listRowBackground(Tone.ground).listRowSeparator(.hidden)
                 ForEach(hidden) { bot in
                     HStack(spacing: Space.s) {
-                        Button { open(BotRoute(bot: bot.id, thread: nil, find: nil)) } label: {
+                        // The chat the row describes (item 2840), as a group chat's row here opens: not the main chat
+                        // when an unread chat is what the row's last line and mark say (item 3080).
+                        Button {
+                            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: model.mutedBots.contains(bot.id)).thread, find: nil))
+                        } label: {
                             BotRowView(bot: bot, muted: model.mutedBots.contains(bot.id), pinned: false, now: .now)
                         }
                         .buttonStyle(.plain)
@@ -930,6 +934,8 @@ struct HomeResults: View {
     let bots: [Bot]
     /// The owner's group chats: a find in one of their chats opens under its team's header.
     let groups: [GroupChat]
+    /// The muted bots and group chats: a row's mark and the chat it opens count unread as the home's do (item 3080).
+    let muted: Set<String>
     let open: (BotRoute) -> Void
     let pick: (SearchScope) -> Void
 
@@ -939,7 +945,10 @@ struct HomeResults: View {
             if !finds.groups.isEmpty {
                 section(String(localized: "Group chats", comment: "Home: the header of the owner's teams"), more: finds.bots.isEmpty ? .bots : nil) {
                     ForEach(finds.groups) { group in
-                        Button { open(BotRoute(bot: group.id, thread: nil, find: nil)) } label: { TeamRowView(group: group, muted: false, pinned: false, now: .now) }
+                        // The chat the row describes (item 2840), as on the home (item 3080).
+                        Button {
+                            open(BotRoute(bot: group.id, thread: group.rowChat(muted: muted.contains(group.id)).thread, find: nil))
+                        } label: { TeamRowView(group: group, muted: muted.contains(group.id), pinned: false, now: .now) }
                             .buttonStyle(RowPressStyle())
                     }
                 }
@@ -947,7 +956,9 @@ struct HomeResults: View {
             if !finds.bots.isEmpty {
                 section(String(localized: "Bots", comment: "Title of the home: the list of bots"), more: .bots) {
                     ForEach(finds.bots) { bot in
-                        Button { open(BotRoute(bot: bot.id, thread: nil, find: nil)) } label: { BotRowView(bot: bot, muted: false, pinned: false, now: .now) }
+                        Button {
+                            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: muted.contains(bot.id)).thread, find: nil))
+                        } label: { BotRowView(bot: bot, muted: muted.contains(bot.id), pinned: false, now: .now) }
                             .buttonStyle(RowPressStyle())
                     }
                 }
