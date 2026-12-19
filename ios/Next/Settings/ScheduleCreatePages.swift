@@ -157,10 +157,11 @@ struct ScheduleWhen: View {
 }
 
 /// Settings › Scheduled tasks › +: a new schedule, as the Mac's form makes one, within what a phone is for: its name and
-/// what Dot does, when (every day, weekdays, one weekday, every hour, once, or a cron form), the agent it runs as, task
-/// or research, the model and its reasoning, the approvals and goal mode, and the four run choices each firing takes
-/// (item 3436, as the web form offers them for a once too). Each choice left on Default takes the Mac's configured one
-/// (or the agent's) when it fires and is left out of the body; the time zone choice stays on the Mac's form.
+/// what Dot does, when (every day, weekdays, one weekday, every hour, once, or a cron form), the check and the watched
+/// sources a repeating one can run first (item 3516), the agent it runs as, task or research, the model and its
+/// reasoning, the approvals and goal mode, and the four run choices each firing takes (item 3436, as the web form
+/// offers them for a once too). Each choice left on Default takes the Mac's configured one (or the agent's) when it
+/// fires and is left out of the body; the time zone choice stays on the Mac's form.
 struct ScheduleCreateSheet: View {
     /// The agent a bot's Routines makes it for; `nil`: Dot.
     let agentId: String?
@@ -170,6 +171,9 @@ struct ScheduleCreateSheet: View {
     @State private var name: String = ""
     @State private var goal: String = ""
     @State private var rhythmDraft = ScheduleRhythmDraft()
+    /// Its check file (item 3516), empty for none, and its watched sources, one a line.
+    @State private var precheck: String = ""
+    @State private var watch: String = ""
     @State private var runner: ScheduleRunner
     @State private var approvals: String?
     @State private var goalMode: Bool = false
@@ -199,6 +203,9 @@ struct ScheduleCreateSheet: View {
                         .accessibilityIdentifier("scheduleNew.goal")
                 }
                 ScheduleWhen(draft: $rhythmDraft, repeatZone: nil, onceZone: nil, originalDay: nil, repeatId: "scheduleNew.repeat")
+                if rhythmDraft.kind != .once {
+                    ScheduleCheckFields(precheck: $precheck, watch: $watch, precheckId: "scheduleNew.precheck", watchId: "scheduleNew.watch")
+                }
                 ScheduleRunnerFields(runner: $runner, savedAgentId: agentId, savedAgentName: nil)
                 GroupedSection(header: String(localized: "Approvals", comment: "Schedule edit: the approval mode"), footer: nil) {
                     ForEach(scheduleApprovals, id: \.self) { mode in
@@ -241,13 +248,19 @@ struct ScheduleCreateSheet: View {
     /// Any choice moved from where the sheet opened: a swipe or Cancel then asks before throwing it away.
     private var dirty: Bool {
         !name.isEmpty || !goal.isEmpty || rhythmDraft.selection != .daily(hour: 9, minute: 0) || runner != ScheduleRunner(agentId: agentId) || approvals != nil || goalMode
-            || runChoices != ScheduleRunChoices()
+            || runChoices != ScheduleRunChoices() || !precheck.isEmpty || !watch.isEmpty
     }
 
     private func commit() async {
+        // A repeating schedule only, as the web form sends them; none picked sends neither key (item 3516).
+        let repeating: Bool = rhythmDraft.kind != .once
+        let trimmedPrecheck: String = precheck.trimmingCharacters(in: .whitespaces)
+        let sources: [String] = watchedSources(watch)
         let body: ScheduleCreate = ScheduleCreate(
             name: trimmedName, goal: trimmedGoal, rhythm: rhythmDraft.selection, zone: .current, mode: runner.mode, model: runner.modelRef, effort: runner.effort,
-            approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId, runChoices: runChoices)
+            approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId, runChoices: runChoices,
+            precheck: repeating && !trimmedPrecheck.isEmpty ? trimmedPrecheck : nil,
+            watch: repeating && !sources.isEmpty ? sources : nil)
         saving = true
         problem = await save(body)
         saving = false

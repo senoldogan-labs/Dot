@@ -133,6 +133,44 @@ func watchedSources(_ text: String) -> [String] {
 /// What the box of watched sources shows while empty: an address, not words to translate.
 let watchPlaceholder: String = "https://example.com/jobs"
 
+/// The check and the watched sources a repeating, non-command schedule can run first (items 2138 and 3516), as the
+/// web form offers them in its When section: one plain row for the check file's name, then the sources one a line.
+/// Both forms show the same two sections; the caller decides when they stand and what a save sends. The daemon
+/// refuses the two together, and its refusal is what the form then shows, as on the web.
+struct ScheduleCheckFields: View {
+    @Binding var precheck: String
+    @Binding var watch: String
+    let precheckId: String
+    let watchId: String
+
+    var body: some View {
+        GroupedSection(
+            header: String(localized: "Check first", comment: "Schedule: the check file that runs before the task"),
+            footer: String(
+                localized: "A script in Dot's “checks” folder that runs first, without a model. A last line of {\"wake\": true} starts the task; {\"wake\": false} skips it.",
+                comment: "Schedule: what the check file does"),
+            experimental: true
+        ) {
+            TextField(String("price-drop.sh"), text: $precheck).textRole(.body).monospaced()
+                .textInputAutocapitalization(.never).autocorrectionDisabled().padding(Space.groupedGutter)
+                .accessibilityIdentifier(precheckId)
+                .accessibilityLabel(String(localized: "Check file", comment: "Schedule: the check file's name"))
+                // The daemon takes at most 80 characters, as the web field holds it.
+                .onChange(of: precheck) { if precheck.count > 80 { precheck = String(precheck.prefix(80)) } }
+        }
+        GroupedSection(
+            header: String(localized: "Run only when something changed", comment: "Schedule edit: the watched sources"),
+            footer: String(
+                localized: "One per line: a page's address, “mail” or “github”. Each time reads them first, without a model, and starts the task only when one changed since its last finished task or could not be read; at least one time in six starts the model runs anyway.",
+                comment: "Schedule edit: what the watched sources do")
+        ) {
+            TextField(watchPlaceholder, text: $watch, axis: .vertical).lineLimit(2...6).textRole(.body)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).padding(Space.groupedGutter)
+                .accessibilityIdentifier(watchId)
+        }
+    }
+}
+
 /// Whose schedules a page of them shows: all, Dot's own (those of no agent), one agent's (a bot's Routines) or those of
 /// some chats (a group chat's Routines, item 2289: the schedules that go on in its team's chats).
 enum ScheduleScope: Equatable, Sendable {
@@ -546,6 +584,8 @@ struct ScheduleEditSheet: View {
     @State private var goalMode: Bool = false
     /// Its watched sources (item 2138), one a line.
     @State private var watch: String = ""
+    /// Its check file (item 3516), empty for none.
+    @State private var precheck: String = ""
     @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
     @State private var scheduleStatus: Loadable<StatusView> = .loading
     @State private var rhythmDraft = ScheduleRhythmDraft()
@@ -592,17 +632,8 @@ struct ScheduleEditSheet: View {
                             description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
                     }
                 }
-                if schedule.record.cron != nil, schedule.record.options.command == nil {
-                    GroupedSection(
-                        header: String(localized: "Run only when something changed", comment: "Schedule edit: the watched sources"),
-                        footer: String(
-                            localized: "One per line: a page's address, “mail” or “github”. Each time reads them first, without a model, and starts the task only when one changed since its last finished task or could not be read; at least one time in six starts the model runs anyway.",
-                            comment: "Schedule edit: what the watched sources do")
-                    ) {
-                        TextField(watchPlaceholder, text: $watch, axis: .vertical).lineLimit(2...6).textRole(.body)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).padding(Space.groupedGutter)
-                            .accessibilityIdentifier("schedule.watch")
-                    }
+                if showsCheckFields {
+                    ScheduleCheckFields(precheck: $precheck, watch: $watch, precheckId: "schedule.precheck", watchId: "schedule.watch")
                 }
                 if editable, schedule.record.options.command == nil {
                     ScheduleRunnerFields(runner: $runner, savedAgentId: schedule.agentId, savedAgentName: schedule.agent?.name)
@@ -649,6 +680,7 @@ struct ScheduleEditSheet: View {
             approvals = schedule.record.options.approvals
             goalMode = schedule.record.options.goalMode ?? false
             watch = (schedule.record.options.watch ?? []).joined(separator: "\n")
+            precheck = schedule.record.options.precheck ?? ""
             runChoices = schedule.record.options.runChoices
             if let original = timingEdit.original { rhythmDraft = ScheduleRhythmDraft(selection: original) }
         }
@@ -736,10 +768,31 @@ struct ScheduleEditSheet: View {
 
     private var timingComplete: Bool { !rhythmChanged || rhythmDraft.complete }
 
+    /// The check and the watched sources stand for a repeating, non-command schedule (item 3516), following the
+    /// rhythm the form now picks: a one-off turned repeating gains them, and a repeat turned one-off loses them.
+    private var showsCheckFields: Bool {
+        schedule.record.options.command == nil && rhythmDraft.kind != .once && (schedule.record.cron != nil || showsRhythm)
+    }
+
+    /// What a save sends for the check: the trimmed name, `nil` for none, and `nil` again when the form now makes
+    /// it a one-off, as the web form sends; where the fields never stood, the saved check, left out as unchanged.
+    private var editedPrecheck: String? {
+        guard showsCheckFields || (showsRhythm && rhythmDraft.kind == .once) else { return schedule.record.options.precheck }
+        let trimmed: String = precheck.trimmingCharacters(in: .whitespaces)
+        return showsCheckFields && !trimmed.isEmpty ? trimmed : nil
+    }
+
+    /// What a save sends for the watched sources, on the same terms as the check.
+    private var editedWatch: [String] {
+        guard showsCheckFields || (showsRhythm && rhythmDraft.kind == .once) else { return schedule.record.options.watch ?? [] }
+        return showsCheckFields ? watchedSources(watch) : []
+    }
+
     private var dirty: Bool {
         runner != originalRunner || zoneChanged
             || name != schedule.record.name || goal != schedule.record.goal || approvals != schedule.record.options.approvals || goalMode != (schedule.record.options.goalMode ?? false)
-            || watchedSources(watch) != (schedule.record.options.watch ?? []) || runChoices != schedule.record.options.runChoices || rhythmChanged
+            || editedWatch != (schedule.record.options.watch ?? []) || editedPrecheck != schedule.record.options.precheck
+            || runChoices != schedule.record.options.runChoices || rhythmChanged
     }
 
     private func commit() async {
@@ -755,8 +808,10 @@ struct ScheduleEditSheet: View {
             at: timing.at, mode: runner.mode, model: runner.modelRef, effort: runner.effort, approvals: approvals,
             goalMode: record.options.goalMode == nil && !goalMode ? nil : goalMode, timezone: runTimezone,
             // Sent only when changed, so a Mac before item 2138 is not handed a key it refuses.
-            watch: watchedSources(watch) == (record.options.watch ?? []) ? nil : watchedSources(watch),
-            runChoices: runChoices, originalRunChoices: record.options.runChoices, agentId: runner.agentId, originalAgentId: schedule.agentId)
+            watch: editedWatch == (record.options.watch ?? []) ? nil : editedWatch,
+            runChoices: runChoices, originalRunChoices: record.options.runChoices, agentId: runner.agentId, originalAgentId: schedule.agentId,
+            // The edit itself sends the check only when it changed, an explicit null clearing it (item 3516).
+            precheck: editedPrecheck, originalPrecheck: record.options.precheck)
         saving = true
         problem = await save(edit)
         saving = false

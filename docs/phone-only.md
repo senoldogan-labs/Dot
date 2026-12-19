@@ -184,8 +184,8 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 - **`agent_id`** — none for model runs
   Web form: create + edit · Phone: create + edit for model runs; edit leaves an untouched agent ID out even if its catalog entry is missing; explicitly choosing Dot clears it
 
-- **`watch`** — create cannot set watched sources
-  Web form: create + edit, repeating only · Phone: edit only (repeating, non-command, sent when changed); create sends none
+- **`watch`** — none
+  Web form: create + edit, repeating only · Phone: create + edit (repeating, non-command; create sends none when none are picked, edit sends it when changed, and turning a repeat into a one-off clears it) (item 3516)
 
 - **`enabled`** — none for switching; no create-switched-off
   Web form: edit switch, sent only when touched · Phone: list toggle (`enable`/`disable`); create always on
@@ -196,8 +196,8 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 - **`speed`** — none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web
   Web form: no control; the form resends the schedule's own · Phone: not decoded, not sent
 
-- **`precheck`** — phone half: decode and offer it, or name it deliberately Mac-only
-  Web form: create + edit, repeating non-command only · Phone: not decoded, not sent; an edit leaves it out and the engine keeps it
+- **`precheck`** — none
+  Web form: create + edit, repeating non-command only · Phone: create + edit (repeating, non-command, one plain row as on the web; edit sends it only when changed and `null` clears it, and turning a repeat into a one-off clears it) (item 3516)
 
 - **`command` (`command`, `cwd`, `timeout_s`)** — phone half or deliberately Mac-only: the engine accepts it from a phone key today, so this is a screen and safety decision, not an engine refusal
   Web form: edit of a command schedule (a new one is a goal's) · Phone: edit shows it read-only with its last result; an edit leaves it out and the engine keeps it
