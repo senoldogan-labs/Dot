@@ -40,15 +40,62 @@ struct LeadingFractionLayout: Layout {
     }
 }
 
+/// The shape of Dot's answer bubble (item 3506): a pill when its words stand on one line, the owner's rounded
+/// rectangle when they take more.
+enum AnswerBubbleForm: Equatable, Sendable {
+    case pill
+    case roundedRectangle
+}
+
+/// The answer bubble's pure geometry (item 3506): as wide as its words plus padding, no wider than its share of the
+/// row, and tall enough for its lines. Shared by the view and its test.
+enum AnswerBubbleGeometry {
+    static let horizontalPadding: CGFloat = Space.m - 1.75
+    static let verticalPadding: CGFloat = Space.s - 1.75
+
+    /// The bubble's width for content measured at `contentWidth` on one line in a row `rowWidth` wide: the words and
+    /// the bubble's padding, capped at `answerBubbleFraction` of the row. Pure.
+    static func width(contentWidth: CGFloat, rowWidth: CGFloat) -> CGFloat {
+        let cap: CGFloat = max(0, rowWidth) * Metric.answerBubbleFraction
+        return min(max(0, contentWidth) + horizontalPadding * 2, cap)
+    }
+
+    /// The tallest a one-line bubble stands: a line and a half of the body role (one line plus room for the next
+    /// line's leading), over the vertical padding. Two lines are always taller. Pure.
+    static func pillLimit(lineHeight: CGFloat) -> CGFloat {
+        lineHeight * 1.5 + verticalPadding * 2
+    }
+
+    /// The shape a bubble of `height` takes at `lineHeight`: a pill for one line, a rounded rectangle for more. Pure.
+    static func form(height: CGFloat, lineHeight: CGFloat) -> AnswerBubbleForm {
+        height <= pillLimit(lineHeight: lineHeight) + 0.5 ? .pill : .roundedRectangle
+    }
+}
+
+/// Draws Dot's answer bubble in the form its height calls for: a capsule on one line, `Radius.bubble`'s continuous
+/// rounded rectangle on more (item 3506).
+struct AnswerBubbleShape: Shape {
+    let lineHeight: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        if AnswerBubbleGeometry.form(height: rect.height, lineHeight: lineHeight) == .pill {
+            return Capsule().path(in: rect)
+        }
+        return rounded(Radius.bubble).path(in: rect)
+    }
+}
+
 /// What Dot says, in a quiet bubble of its own on the left (item 2122, the owner's ask of 2026-11-28 after another
-/// assistant's chat): the chat's grey fill (`Tone.chatCard`, item 2997), the owner's radius and padding, as wide as its words up to `answerBubbleFraction`
-/// of the row. Blank words (a reply whose first words have not come) draw no bubble. The web draws it the same way
+/// assistant's chat): the chat's grey fill (`Tone.chatCard`, item 2997), the owner's radius and padding, as wide as its
+/// words up to `answerBubbleFraction` of the row. A one-line answer draws a pill, a longer one a rounded rectangle
+/// (item 3506). Blank words (a reply whose first words have not come) draw no bubble. The web draws it the same way
 /// (`app.css`, `.answer > .prose`). Settings › Appearance › Dot's messages › Plain (item 2283) draws the words alone,
 /// at the column's full width, as before item 2122.
 struct DotBubble<Content: View>: View {
     let blank: Bool
     @ViewBuilder let content: Content
     @AppStorage(PrefKey.dotMessageStyle) private var styleRaw: String = DotMessageStyle.bubble.rawValue
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
         switch DotMessageStyle.chosen(styleRaw) {
@@ -57,9 +104,12 @@ struct DotBubble<Content: View>: View {
         case .bubble:
             LeadingFractionLayout(fraction: Metric.answerBubbleFraction) {
                 content
-                    .padding(.horizontal, blank ? 0 : Space.m - 1.75)
-                    .padding(.vertical, blank ? 0 : Space.s - 1.75)
-                    .background(blank ? Color.clear : Tone.chatCard, in: rounded(Radius.bubble))
+                    .environment(\.answerHugsWords, true)
+                    .padding(.horizontal, blank ? 0 : AnswerBubbleGeometry.horizontalPadding)
+                    .padding(.vertical, blank ? 0 : AnswerBubbleGeometry.verticalPadding)
+                    .background(
+                        blank ? Color.clear : Tone.chatCard,
+                        in: AnswerBubbleShape(lineHeight: TypeRole.body.scaled(at: dynamicTypeSize).lineHeight))
             }
         }
     }
@@ -178,6 +228,7 @@ struct CodeBlock: View {
                 ScrollView(.horizontal) { codeText.fixedSize(horizontal: true, vertical: false) }.scrollIndicators(.hidden)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tone.nested, in: rounded(Radius.inner))
         .task(id: copied) {
             guard copied > 0 else { return }
