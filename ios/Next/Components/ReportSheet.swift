@@ -40,15 +40,16 @@ struct ReportSheet: View {
     }
 
     private var words: some View {
-        GroupedSection(header: String(localized: "What happened?", comment: "Problem report: header above the owner's words (item 3138)"), footer: nil) {
+        GroupedSection(header: nil, footer: nil) {
             TextField(
-                String(localized: "Describe what went wrong", comment: "Problem report: placeholder of the words (item 3138)"),
+                String(localized: "What happened?", comment: "Problem report: the prompt in the owner's words box, and its VoiceOver label (item 3138)"),
                 text: Binding(get: { draft.text }, set: { draft.text = $0 }), axis: .vertical
             )
             .lineLimit(4...10)
             .focused($writing)
             .textRole(.body)
             .padding(Space.groupedGutter)
+            .accessibilityLabel(String(localized: "What happened?", comment: "Problem report: the prompt in the owner's words box, and its VoiceOver label (item 3138)"))
             .accessibilityIdentifier("report.text")
         }
     }
@@ -107,7 +108,7 @@ struct ReportSheet: View {
         VStack(spacing: Space.s) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(Tone.live)
             Text(String(localized: "Sent", comment: "Problem report: the report was kept on the Mac (item 3138)")).textRole(.headline)
-            Text(String(localized: "Report \(sent.id) is kept on your Mac. Thank you.", comment: "Problem report: the kept report's id (item 3138)"))
+            Text(String(localized: "Report \(sent.id) saved on your Mac.", comment: "Problem report: the kept report's id (item 3138)"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                 .textSelection(.enabled)
         }

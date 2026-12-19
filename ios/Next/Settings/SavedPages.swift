@@ -62,7 +62,7 @@ struct SavedPage: View {
                 } else if outputs.isEmpty {
                     SearchEmptyState(query: savedQuery(search)).fillsScrollPage()
                 } else {
-                    GroupedSection(header: nil, footer: String(localized: "When Dot shows a saved page again in its chat, the new page becomes a new revision. Open one to look at an earlier revision or to restore it.", comment: "Saved: what the list is")) {
+                    GroupedSection(header: nil, footer: String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is")) {
                         ForEach(outputs) { output in row(output) }
                     }
                 }
