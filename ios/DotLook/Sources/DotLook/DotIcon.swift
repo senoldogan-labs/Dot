@@ -1,19 +1,16 @@
 import OSLog
 import SwiftUI
 
-/// Dot's outline icons (item 3066): the 65 template assets item 3056 shipped in `Icons.xcassets`, one case each, the
-/// raw value the asset's name. Every asset is a 24 pt vector drawn with a 1.75 pt stroke and round caps, marked as a
-/// template in the catalogue, so the foreground style a view sets is the colour it draws in, in light and dark alike.
-/// The licence ships beside them (`LICENSE-lucide.txt` in the bundle; the tests hold it there).
-///
-/// Nothing draws these yet: the apps still use system symbols, and the integration items swap them over. The mapping
-/// from every system symbol the apps use today to a case here (or to keeping the symbol, with the reason) is in
-/// `roadmap/3066.md`.
+/// Dot's own monochrome icons (items 3066 and 3341): the 69 template assets in `Icons.xcassets`, one case each, the
+/// raw value the asset's name. Most are solid shapes with at most one lighter tone; simple glyphs are 2.4 pt strokes,
+/// and some of those keep the earlier outline set's shapes, so its licence ships beside them (`LICENSE-lucide.txt`).
+/// The system-symbol mapping is in `roadmap/3066.md`.
 public enum DotIcon: String, CaseIterable, Sendable {
     case alarmClock = "alarm-clock"
     case appWindow = "app-window"
     case arrowUp = "arrow-up"
     case bell
+    case bill
     case brush
     case building2 = "building-2"
     case calendar
@@ -32,6 +29,7 @@ public enum DotIcon: String, CaseIterable, Sendable {
     case ellipsisVertical = "ellipsis-vertical"
     case fileText = "file-text"
     case fingerprintPattern = "fingerprint-pattern"
+    case gift
     case globe
     case hand
     case heart
@@ -50,10 +48,12 @@ public enum DotIcon: String, CaseIterable, Sendable {
     case mic
     case monitor
     case moon
+    case morningBrief = "morning-brief"
     case newspaper
     case palette
     case panelRight = "panel-right"
     case pencil
+    case plane
     case plug
     case plus
     case refreshCw = "refresh-cw"
@@ -78,10 +78,6 @@ public enum DotIcon: String, CaseIterable, Sendable {
 
     /// The size every asset is drawn at, and the size `view(size:)` is asked for unless a context says otherwise.
     public static let standardSize: CGFloat = 24
-
-    /// The stroke the assets are drawn with, in points at `standardSize`. It is baked into the vectors; a view that
-    /// draws an icon larger gets a proportionally heavier stroke, as a scaled symbol would.
-    public static let strokeWidth: CGFloat = 1.75
 
     /// The icon as a template image at its natural 24 pt, tinted by the foreground style where it is drawn. A bundle
     /// that cannot be found is logged once and draws nothing, as the mascot's still does, rather than stopping the app

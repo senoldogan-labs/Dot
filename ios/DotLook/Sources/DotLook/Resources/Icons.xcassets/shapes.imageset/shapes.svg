@@ -1,2 +1,1 @@
-<!-- Lucide shapes. ISC licence, see LICENSE-lucide.txt. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z" /><rect x="3" y="14" width="7" height="7" rx="1" /><circle cx="17.5" cy="17.5" r="3.5" /></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8 3.2 7.5a.9.9 0 0 0 0 1.6L12 13.8l8.8-4.7a.9.9 0 0 0 0-1.6L12 2.8z"/><path d="M3.6 12.6 12 17l8.4-4.4a.9.9 0 0 1 .9 1.6l-8.8 4.6a1 1 0 0 1-1 0l-8.8-4.6a.9.9 0 0 1 .9-1.6z" opacity="0.45"/></svg>

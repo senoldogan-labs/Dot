@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// Dot's own face, in the look Dot wears (item 2983): its shape and its colour as the owner set them in Settings, or the
@@ -139,7 +140,7 @@ struct SymbolSampleSheet: View {
                         .padding(Space.groupedGutter)
                     }
                 }
-                GroupedSection(header: String(localized: "Lucide", comment: "Component gallery (debug builds): the Lucide icon set heading"), footer: nil) {
+                GroupedSection(header: String(localized: "Dot icons", comment: "Component gallery (debug builds): the icon set heading"), footer: nil) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: Space.xs)], spacing: Space.s) {
                         ForEach(DotIcon.allCases, id: \.self) { icon in
                             icon.view(size: 24)

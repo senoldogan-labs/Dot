@@ -2974,8 +2974,8 @@ TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sü
 
 TR["Unknown"] = "Bilinmiyor"
 
-# Item 3269: the Lucide icon set heading in Gallery › Symbols.
-TR["Lucide"] = "Lucide"
+# Item 3341: the Dot icon set heading in Gallery › Symbols.
+TR["Dot icons"] = "Dot ikonları"
 
 TR["No chats need you."] = "Sizi bekleyen sohbet yok."
 TR["No chats are working."] = "Çalışan sohbet yok."
