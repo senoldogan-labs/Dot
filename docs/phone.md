@@ -705,6 +705,11 @@ read keeps it from starting, and says so: a fault is never taken for no phones, 
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
+The declaration is one of: public (no phone credential), signed by a hook's own secret, paired, Mac-only at the
+guard, Mac-only in the handler (so its own words answer after the request is read), or conditional. A conditional
+route carries the condition its handler enforces (item 3467): the narrowing half of a switch, a rule that asks, a
+skill rather than a connected app, free mode on only with `confirmed`. The extra checker is paired, not
+conditional: a phone may switch it on or off (the owner's decision, item 3191).
 Every such refusal, at the guard or in a handler, answers 403 in one shape (item 3288): `detail` and `message` carry
 the same sentence, `code` is `mac_only`, and `where` names the place on the Mac it is done (`your Mac` where no
 narrower place is known); `context` carries `phone`, `code` and `where` as well, as older clients read it.
