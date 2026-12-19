@@ -405,7 +405,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    its rows and shows when each message was written in a column at the right, springing back as the finger lifts; the
    scroll, the swipe to the right that quotes and the edge swipe back stay theirs. Live Activity taps and task
    notifications open the linked run's chat. Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
-   it also finds other chats. Bots and groups show what they do when a role or purpose is available.
+   it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
+   bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
+   purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
    the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
