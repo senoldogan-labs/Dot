@@ -24,6 +24,7 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from mcp.client.auth.oauth2 import OAuthClientProvider
 from mcp.types import GetPromptResult
 from pydantic import JsonValue, ValidationError
 from starlette.types import Scope
@@ -48,6 +49,7 @@ from dotagent.mcp.signin import (
     CALLBACK_PATH,
     SIGN_IN_NEEDED,
     SIGN_IN_WAIT_S,
+    SignInAtOnce,
     SignIns,
     forget_sign_in,
     kept_sign_in,
@@ -165,6 +167,14 @@ def service_of(config: McpServerConfig) -> str | None:
             if package and package == given[: len(package)]:
                 return service.id
     return None
+
+
+def known_to_sign_in(config: McpServerConfig) -> bool:
+    """Whether ``config`` is a server that signs in, as a try that has not signed in yet knows it: one that did before,
+    or a service of the catalogue that does (item 3490). A server added by its address is not known to, and is signed
+    in to when it asks."""
+    service_id: str | None = service_of(config)
+    return config.oauth or any(one.signs_in for one in MCP_SERVICES if one.id == service_id)
 
 
 def _host_of(url: str) -> str:
@@ -656,7 +666,8 @@ async def _keep(
             await _try_owner_client(hub, sign_ins, config, origin, show)
         else:
             waiting: McpServerConfig = config.model_copy(update={"startup_timeout_s": SIGN_IN_WAIT_S + _TRY_MARGIN_S})
-            await hub.attempt(waiting, sign_ins.flow(config, origin, show))
+            flow: OAuthClientProvider = sign_ins.flow(config, origin, show)
+            await hub.attempt(waiting, SignInAtOnce(flow) if known_to_sign_in(config) else flow)
         signs: bool = config.oauth or await asyncio.to_thread(signed_in, sign_in_path(config.name))
         kept: McpServerConfig = config.model_copy(update={"oauth": signs})
         if attempt.origin == "connected":

@@ -174,7 +174,7 @@ struct ScheduleCreateSheet: View {
     @State private var approvals: String?
     @State private var goalMode: Bool = false
     @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
-    @State private var scheduleDefaults: ScheduleRunChoices?
+    @State private var scheduleStatus: Loadable<StatusView> = .loading
     @State private var saving: Bool = false
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
@@ -208,7 +208,7 @@ struct ScheduleCreateSheet: View {
                         systemImage: nil, title: String(localized: "Goal mode", comment: "Schedule edit: keep working until the goal is met"),
                         description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
                 }
-                ScheduleRunChoicesSection(choices: $runChoices, defaults: scheduleDefaults, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
+                ScheduleRunChoicesSection(choices: $runChoices, status: scheduleStatus, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -227,8 +227,7 @@ struct ScheduleCreateSheet: View {
         .presentationDetents([.large])
         .interactiveDismissDisabled(dirty || saving)
         .task {
-            let status: StatusView? = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }.value
-            scheduleDefaults = status?.scheduleDefaults
+            scheduleStatus = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }
         }
     }
 

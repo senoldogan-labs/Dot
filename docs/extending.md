@@ -366,9 +366,12 @@ The ways a service connects:
   your sign-in**, and its page has **Open the sign-in page**, the service's own page, which sends you back to Dot's
   `/oauth/callback` on the address you added it from (the Mac's, or your phone's through `[server] reach`), to a page
   that names the service and its mark and says Dot is finishing the sign-in, because the service's code is traded for
-  its tokens after that page; then the tile turns **Ready**. A tile's button says **Connect**, **Connecting…** while Dot
-  adds or tries the server, and **Authorize** once the server's sign-in ran out and it was left out (item 2460), as the
-  phone's sheet does.
+  its tokens after that page; then the tile turns **Ready**. A service of the list that signs in gets its sign-in even
+  when its server answers the first request without a token and asks for one only when a tool is called, as Clerk's
+  does (item 3490: the answer is taken as the 401 the MCP library signs in on; a server added by its address is signed in
+  to when it asks), and Heroku's sign-in page is sent without the `prompt=consent` it refuses. A tile's button says
+  **Connect**, **Connecting…** while Dot adds or tries the server, and **Authorize** once the server's sign-in ran out
+  and it was left out (item 2460), as the phone's sheet does.
 
   From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
   yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,

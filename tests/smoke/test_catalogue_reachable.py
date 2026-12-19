@@ -33,6 +33,10 @@ _RESOURCE_METADATA: re.Pattern[str] = re.compile(r'resource_metadata="([^"]+)"')
 # Miro and Heroku in item 413 (each said ``none`` back on 2026-10-29 too). Supabase's registers a client with a secret
 # and names no way of sending it, which Dot sends since item 816 (:func:`dotagent.mcp.signin.usable_client`).
 _NONE_UNLISTED: frozenset[str] = frozenset({"supabase", "gitlab", "miro", "heroku"})
+# Those that answer an initialize without a token and ask for one only when a tool is called: Clerk's lists its tools to
+# anyone. Dot signs in to a service of the catalogue at once, not on a 401 (:class:`dotagent.mcp.signin.SignInAtOnce`,
+# item 3490).
+_ANSWERS_WITHOUT_A_TOKEN: frozenset[str] = frozenset({"clerk"})
 
 
 def _origin_and_path(url: str) -> tuple[str, str]:
@@ -97,8 +101,10 @@ def test_a_service_at_an_address_answers_as_its_entry_says(client: httpx.Client,
     assert service.url is not None
     answer: httpx.Response = client.post(service.url, json=_INITIALIZE, headers=_POST_HEADERS)
     if service.signs_in:
-        # Dot's client signs in on a 401, and only then; another answer leaves it with no way in.
-        assert answer.status_code == 401, (service.id, answer.status_code, answer.text[:200])
+        # Dot's client signs in on a 401, and at once for the services that answer without a token; another answer
+        # leaves it with no way in.
+        expected: int = 200 if service.id in _ANSWERS_WITHOUT_A_TOKEN else 401
+        assert answer.status_code == expected, (service.id, answer.status_code, answer.text[:200])
         issuer: str = _authorization_server(client, service.url, answer.headers.get("www-authenticate", ""))
         metadata: dict[str, object] = _authorization_metadata(client, issuer)
         methods: object = metadata.get("token_endpoint_auth_methods_supported")

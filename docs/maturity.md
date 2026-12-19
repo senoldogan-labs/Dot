@@ -18,12 +18,13 @@ Proven by a real run on the owner's Mac, each with its date and evidence in the 
 web UI, schedules, watcher checks, the watchers of mail and calendar, Dot's own initiative, helpers
 and teams of agents, the pre-push review, runs on the Claude plan, OpenCode Go, the Anthropic API and Antigravity, shell
 and files, terminal sessions, Dot's Chrome and its vault logins, web search, mail and calendar, memory, the Mac's
-desktop, `code_run`, `watch_video`, notices over iMessage, the morning brief, the evening check-in,
-dollar estimates, and the iPhone's calendar read through Dot Next.
+desktop, `code_run`, `watch_video`, notices over iMessage, dollar estimates, and the iPhone's calendar read through Dot
+Next.
 
 **Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
 app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
-every row below that says unproven: proof checks, custom providers, the Cua background driver,
+every row below that says unproven: proof checks, custom providers, the morning brief and the evening check-in (last
+proven in November, switched off by the owner since), the Cua background driver,
 command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
 pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
 and pages shown in chat.

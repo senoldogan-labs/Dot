@@ -70,13 +70,16 @@ sign-in page, from this Mac's address and from the tailnet address a phone reach
 Mac's alone. Every service here that signs in with Dot's client was tried the same way that day from the tailnet
 address: those whose authorization server refuses it are ``mac_callback_only`` (Canva, Semrush, New Relic, Vercel,
 Stytch, Dropbox and Shortcut). Heroku's sent the browser straight back with an error and Clerk's failed before its page,
-from either address. Left out on 2026-12-02: Gamma (it refuses both addresses), Semgrep and Replicate (the slash, as
-above), Figma's own server (its registration answers 403), ElevenLabs (no registration: it takes client id metadata
-documents, which Dot does not publish), Slack, Asana, Box, HubSpot's own server, Zoom, Render, PagerDuty's and
-Microsoft's (no registration), Square (as above), Firecrawl's hosted sign-in (no metadata at its address) and
-TubeAlfred (its server answered with an error). Item 2929 later normalized root trailing slashes on PRM discovery in
-``DotOAuthClientProvider`` and added optional ``client_metadata_url`` (CIMD) support on ``[[mcp]]`` servers; Semgrep
-and Replicate still await live verification in Settings › Connect apps before joining the catalogue."""
+from either address; item 3490 found why and mended both (Heroku's page refuses the ``prompt=consent`` the MCP
+library adds, Clerk's server answers the ``initialize`` without a token, so no sign-in started), and each opened its
+sign-in page to Dot's client on 2026-12-19. Left out on 2026-12-02: Gamma (it refuses both addresses), Semgrep and
+Replicate (the slash, as above), Figma's own server (its registration answers 403), ElevenLabs (no registration: it
+takes client id metadata documents, which Dot does not publish), Slack, Asana, Box, HubSpot's own server, Zoom,
+Render, PagerDuty's and Microsoft's (no registration), Square (as above), Firecrawl's hosted sign-in (no metadata at
+its address) and TubeAlfred (its server answered with an error). Item 2929 later normalized root trailing slashes on
+PRM discovery in ``DotOAuthClientProvider`` and added optional ``client_metadata_url`` (CIMD) support on ``[[mcp]]``
+servers; Semgrep and Replicate still await live verification in Settings › Connect apps before joining the
+catalogue."""
 
 import re
 from typing import Literal, Self

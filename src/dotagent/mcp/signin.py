@@ -28,7 +28,7 @@ import threading
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode, urlparse
+from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlparse, urlunparse
 
 import httpx
 import httpx2
@@ -87,6 +87,10 @@ _HTTP_OK: int = 200
 _HTTP_SERVER_ERROR: int = 500
 # How much of an authorization server's refusal an error carries: its error code and description, never a token.
 _REFUSAL_CHARS: int = 300
+# The authorization servers whose page answers ``invalid_request`` ("unsupported prompt value requested") to the
+# ``prompt=consent`` the MCP library adds when a sign-in asks for ``offline_access``: Heroku's, as read on 2026-12-19.
+# Its page signs in without the parameter.
+_NO_PROMPT_HOSTS: frozenset[str] = frozenset({"mcp.heroku.com"})
 
 
 class StoredSignIn(FrozenModel):
@@ -320,6 +324,36 @@ class RequiredSignIn(httpx2.Auth):
                 if outgoing is request and "authorization" not in request.headers:
                     raise McpError(SIGN_IN_AGAIN, {"server": self._server, SIGN_IN_NEEDED: True})
                 response: httpx2.Response = yield outgoing
+                outgoing = await flow.asend(response)
+        except StopAsyncIteration:
+            return
+        finally:
+            await flow.aclose()
+
+
+class SignInAtOnce(httpx2.Auth):
+    """A new sign-in for a server that signs in but answers without a token: the library signs in on a 401 alone, and
+    Clerk's server answers the ``initialize`` and lists its tools to anyone, asking for a token only when one is
+    called, so a try ended with its tool list and no sign-in, though a tool that needs an account answers 401 when
+    called. When the first request goes out with no token and is answered, the answer is told to the library as the 401
+    it would have been; it then signs in as for any other server and sends the request again with the token. An answer
+    of 401, or a token kept, goes the library's way."""
+
+    requires_response_body: bool = True
+
+    def __init__(self, inner: OAuthClientProvider) -> None:
+        self._inner: OAuthClientProvider = inner
+
+    async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        flow: AsyncGenerator[httpx2.Request, httpx2.Response] = self._inner.async_auth_flow(request)
+        try:
+            outgoing: httpx2.Request = await flow.__anext__()
+            without_token: bool = outgoing is request and "authorization" not in request.headers
+            while True:
+                response: httpx2.Response = yield outgoing
+                if without_token and response.is_success:
+                    response = httpx2.Response(httpx2.codes.UNAUTHORIZED, request=request)
+                without_token = False
                 outgoing = await flow.asend(response)
         except StopAsyncIteration:
             return
@@ -651,6 +685,19 @@ def checked_link(link: str) -> str:
     )
 
 
+def without_refused_prompt(link: str) -> str:
+    """``link``, the authorization server's page, without the ``prompt`` its server refuses (:data:`_NO_PROMPT_HOSTS`):
+    Heroku's sent the browser straight back with an error for it, so no one reached its sign-in. Any other link is
+    returned as it is."""
+    parts = urlparse(link)
+    if parts.hostname not in _NO_PROMPT_HOSTS:
+        return link
+    kept: list[tuple[str, str]] = [
+        (key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key != "prompt"
+    ]
+    return urlunparse(parts._replace(query=urlencode(kept)))
+
+
 def _state_of(link: str) -> str:
     states: list[str] = parse_qs(urlparse(link).query).get("state", [])
     if len(states) != 1 or states[0] == "":
@@ -679,6 +726,7 @@ class SignIns:
         pending: dict[str, str] = {}
 
         async def redirect(link: str) -> None:
+            link = without_refused_prompt(link)
             state: str = _state_of(checked_link(link))
             self._expect(state, config.name, link)
             pending["state"] = state

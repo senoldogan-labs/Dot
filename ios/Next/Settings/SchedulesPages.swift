@@ -449,11 +449,12 @@ func approvalWords(_ mode: String?) -> String {
 /// The four run choices a firing takes (items 3412 and 3436), shared by the edit and new-schedule sheets: earlier
 /// tasks it knows, its chat, notifications and switching off after failures. Every row starts where the sheet put it
 /// (a new schedule: Default); Default names the configured choice from `GET /api/status` and leaves the key out, or
-/// clears it on an edit. `saved` carries a custom count already on the schedule into the presets; `idPrefix` is
-/// `schedule` on the edit sheet and `scheduleNew` on the new one.
+/// clears it on an edit. While that read is under way Default says only that the Mac's setting is used; once it failed
+/// (or the Mac does not say a choice) it says the value is unavailable (item 3475). `saved` carries a custom count
+/// already on the schedule into the presets; `idPrefix` is `schedule` on the edit sheet and `scheduleNew` on the new one.
 struct ScheduleRunChoicesSection: View {
     @Binding var choices: ScheduleRunChoices
-    let defaults: ScheduleRunChoices?
+    let status: Loadable<StatusView>
     let saved: ScheduleRunChoices
     let idPrefix: String
 
@@ -461,7 +462,7 @@ struct ScheduleRunChoicesSection: View {
         GroupedSection(header: String(localized: "For each run", comment: "Schedule edit: the section for choices each firing uses"), footer: nil) {
             runChoice(
                 String(localized: "Earlier tasks it knows", comment: "Schedule edit: how many earlier tasks each firing knows"), id: "\(idPrefix).historyRuns",
-                selection: $choices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: saved.historyRuns), fallback: defaults?.historyRuns
+                selection: $choices.historyRuns, values: runCounts([0, 1, 3, 5, 10], saved: saved.historyRuns), fallback: status.value?.scheduleDefaults.historyRuns
             ) { count in
                 switch count {
                 case 0: String(localized: "None", comment: "Schedule edit: carries no earlier task history into a firing")
@@ -471,14 +472,14 @@ struct ScheduleRunChoicesSection: View {
             }
             runChoice(
                 String(localized: "Chat", comment: "Settings row: chat preferences"), id: "\(idPrefix).sameChat",
-                selection: $choices.sameChat, values: [false, true], fallback: defaults?.sameChat
+                selection: $choices.sameChat, values: [false, true], fallback: status.value?.scheduleDefaults.sameChat
             ) { same in
                 same ? String(localized: "The same chat", comment: "Schedule edit: continues in the same chat")
                     : String(localized: "A new chat each time", comment: "Schedule edit: starts in a fresh chat for every firing")
             }
             runChoice(
                 String(localized: "Notifications", comment: "Settings row"), id: "\(idPrefix).notify",
-                selection: $choices.notify, values: ["always", "problems", "never"], fallback: defaults?.notify
+                selection: $choices.notify, values: ["always", "problems", "never"], fallback: status.value?.scheduleDefaults.notify
             ) { level in
                 switch level {
                 case "always": String(localized: "Always notify", comment: "Schedule edit: tells the owner how every firing ended")
@@ -489,7 +490,7 @@ struct ScheduleRunChoicesSection: View {
             }
             runChoice(
                 String(localized: "Switch off after", comment: "Schedule edit: the threshold of consecutive failures"), id: "\(idPrefix).stopAfterFailures",
-                selection: $choices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: saved.stopAfterFailures), fallback: defaults?.stopAfterFailures
+                selection: $choices.stopAfterFailures, values: runCounts([0, 3, 5, 10, 20], saved: saved.stopAfterFailures), fallback: status.value?.scheduleDefaults.stopAfterFailures
             ) { count in
                 count == 0 ? String(localized: "Never switch off", comment: "Schedule edit: failures do not switch the schedule off")
                     : String(localized: "\(count) failures in a row", comment: "Schedule edit: number of consecutive failures that switch a repeating schedule off")
@@ -505,17 +506,26 @@ struct ScheduleRunChoicesSection: View {
     private func runChoice<Value: Hashable>(
         _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
     ) -> some View {
-        let defaultLabel: String = if let fallback {
-            String(localized: "Default (\(label(fallback)))", comment: "Schedule edit: use the configured choice; the argument is that choice")
-        } else {
-            String(localized: "Use Mac setting (value unavailable)", comment: "Schedule edit: inherit the Mac's setting without claiming to know its value")
-        }
+        let defaultLabel: String = scheduleDefaultWords(fallback.map(label), status: status)
         return Picker(title, selection: selection) {
             Text(defaultLabel).tag(nil as Value?)
             ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
         }
         .pickerRow()
         .accessibilityIdentifier(id)
+    }
+}
+
+/// The words of a run choice's Default row (items 3412 and 3475): the configured choice once `GET /api/status` named it,
+/// only "Use Mac setting" while that read is under way, and "value unavailable" once it failed or the Mac names none.
+func scheduleDefaultWords(_ configured: String?, status: Loadable<StatusView>) -> String {
+    switch (configured, status) {
+    case (.some(let words), _):
+        String(localized: "Default (\(words))", comment: "Schedule edit: use the configured choice; the argument is that choice")
+    case (.none, .loading):
+        String(localized: "Use Mac setting", comment: "Schedule edit: inherit the Mac's setting while its value is still being read")
+    case (.none, _):
+        String(localized: "Use Mac setting (value unavailable)", comment: "Schedule edit: inherit the Mac's setting without claiming to know its value")
     }
 }
 
@@ -599,7 +609,7 @@ struct ScheduleEditSheet: View {
                 }
                 if editable {
                     ScheduleRunChoicesSection(
-                        choices: $runChoices, defaults: scheduleStatus.value?.scheduleDefaults, saved: schedule.record.options.runChoices, idPrefix: "schedule")
+                        choices: $runChoices, status: scheduleStatus, saved: schedule.record.options.runChoices, idPrefix: "schedule")
                 }
                 if let results {
                     GroupedSection(
