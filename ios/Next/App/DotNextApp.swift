@@ -198,7 +198,7 @@ struct RootView: View {
             Button(String(localized: "Pair again", comment: "Settings: forgets the refused key and opens pairing")) { model.pairAgain() }
             Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) { model.pairingStartWaiting = nil }
         } message: {
-            Text(String(localized: "This phone forgets its key for the Mac it is paired with; then one tap pairs it with the Mac of the link.", comment: "Alert: what pairing again does"))
+            Text(String(localized: "This iPhone will forget its current Mac key. You'll confirm the new Mac next.", comment: "Alert: what pairing again does"))
         }
         .task {
             #if DEBUG
