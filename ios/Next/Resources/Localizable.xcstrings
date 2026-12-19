@@ -24564,17 +24564,6 @@
         }
       }
     },
-    "Unread chats": {
-      "comment": "Home: the title of the list narrowed to the bots and group chats with something unread",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Okunmamış sohbetler"
-          }
-        }
-      }
-    },
     "Unscheduled": {
       "comment": "Settings row and page: what Dot keeps for the owner that no time or event starts",
       "localizations": {

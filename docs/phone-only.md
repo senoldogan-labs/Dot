@@ -222,7 +222,7 @@ Web and Next columns are relative to W and N unless otherwise indicated.
   Web: sidebar.js:2047–2108; shortcuts.js:24–57 · Next: App/Home.swift:669–679; Settings/PreferencePages.swift:193–201 · Remaining: touch controls, no matching key map here.
 
 - **All / needs you / working / unread; sole unread jump vs list** — E
-  Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: attention includes asks, separate from ordinary unread.
+  Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: none on the phone — the one Unread list includes asks with ordinary unread (item 3127); the web chip is ordinary-only.
 
 - **Write to Dot; bots picker, per-bot counts, open main or empty** — P
   Web: sidebar.js:690–704,778–788,809–824 · Next: App/Home.swift:452–477,500,521,537; E/Sync/HomeRow.swift:45–49 · Remaining: phone opens ask or unread before main; no equivalent direct focus or count picker.
