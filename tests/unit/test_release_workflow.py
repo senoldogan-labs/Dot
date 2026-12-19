@@ -49,8 +49,8 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
     assert '-m "browser' not in (_WORKFLOWS / "gate.yml").read_text(encoding="utf-8")
     changes_if = str(gate_jobs["changes"].get("if", ""))
     assert (
-        "(github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main')"
-        in changes_if
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group' "
+        "|| github.event_name == 'push' && github.ref == 'refs/heads/main')" in changes_if
     )
     release_triggers = _workflow("release.yml")[True]
     assert isinstance(release_triggers, dict)

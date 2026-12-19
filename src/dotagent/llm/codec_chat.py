@@ -79,7 +79,9 @@ def _assistant_message(message: Message, options: ChatOptions, origin: str) -> J
     else:
         entry["content"] = non_blank(message.content, "(no text)")
     if options.replay_reasoning:
-        entry["reasoning_content"] = message.thinking or ""
+        # The field stays, as the route asks it beside tool calls; the words go back only to the model that wrote
+        # them (item 3463), as the reasoning details and a call's extra state below already do.
+        entry["reasoning_content"] = (message.thinking or "") if message.thinking_origin == origin else ""
     if options.replay_details and message.raw and message.raw_origin == origin:
         entry["reasoning_details"] = list(message.raw)
     if message.tool_calls:

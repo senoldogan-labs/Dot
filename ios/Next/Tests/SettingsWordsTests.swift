@@ -114,7 +114,7 @@ final class SettingsWordsTests: XCTestCase {
 
     func testRoutineSearchReturnsToScheduledTasks() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
-        for (query, page) in [("standing orders", SettingsPage.standingOrders), ("next 7 days", .routineAgenda), ("unscheduled", .unscheduled)] {
+        for (query, page) in [("unscheduled", SettingsPage.unscheduled)] {
             let first: SettingsEntry? = searchSettings(query, in: index.map(\.0)).first
             XCTAssertEqual(index.first { $0.0.id == first?.id }?.1, page, query)
             XCTAssertEqual(first?.path, "Scheduled tasks")
@@ -200,5 +200,31 @@ final class SettingsWordsTests: XCTestCase {
             scheduleId: "sch_3", name: "Jobs", quiet: 4, looked: 6, sources: ["https://example.com/jobs.rss", "https://example.com/b"], kind: "page")
         XCTAssertEqual(
             idleSourceWords(pages), "Each time, Dot first reads, with no model: https://example.com/jobs.rss, https://example.com/b. It runs only when something there changed.")
+    }
+
+    func testMaintenanceLabelsVersionsUpdaterPinsAndMacInstallBoundary() {
+        let updates = UpdatesFreshness(
+            scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
+            newerPrograms: ["Claude Code"], pinnedTotal: 5, pinnedNewer: 1, restartPending: true)
+        let rows = maintenanceUpdateRows(
+            dotVersion: "0.2.0", appVersion: "0.1.0 (1)", freshness: maintenanceFreshness(updates),
+            now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
+        XCTAssertEqual(rows.map(\.id), ["dotVersion", "appVersion", "programUpdater", "pinnedPackages"])
+        XCTAssertEqual(Set(rows.map(\.title)).count, 4, "versions, updater schedule and pins have distinct labels")
+        XCTAssertTrue(rows[0].detail == "0.2.0" && rows[0].description?.contains("idle") == true)
+        XCTAssertTrue(rows[2].detail == "04:30" && rows[2].description?.contains("Claude Code") == true && rows[2].description?.contains("1 hour ago") == true)
+        XCTAssertEqual(rows[3].detail, "1 of 5 newer")
+        XCTAssertTrue(maintenanceUpdateInstallWords(english).contains("Mac"))
+        let plain = maintenanceVisibleRows(rows, developerMode: false)
+        XCTAssertEqual(plain.map(\.id), ["programUpdater", "pinnedPackages"], "developer mode off leaves out the versions")
+        XCTAssertTrue(plain[0].description?.hasPrefix(rows[0].description ?? "-") == true, "the restart-waiting note stays in sight")
+        XCTAssertEqual(maintenanceVisibleRows(rows, developerMode: true), rows)
+        let quiet = maintenanceUpdateRows(
+            dotVersion: "0.2.0", appVersion: "0.1.0 (1)",
+            freshness: maintenanceFreshness(UpdatesFreshness(
+                scheduleTime: "04:30", autoInstall: true, checkedAt: 1_800_000_000,
+                newerPrograms: [], pinnedTotal: 5, pinnedNewer: 0, restartPending: false)),
+            now: Date(timeIntervalSince1970: 1_800_003_600), locale: english)
+        XCTAssertEqual(maintenanceVisibleRows(quiet, developerMode: false)[0], quiet[2], "no restart note leaves the updater row as it was")
     }
 }

@@ -87,4 +87,51 @@ final class ContractSchemaTests: XCTestCase {
         XCTAssertTrue(comment.contains("thread_changed") && comment.contains("synchronized"))
         XCTAssertTrue(comment.contains("keepalive every 5 s"), "the 12 s silence limit is built on it")
     }
+
+    private func scheduleExample(_ name: String) throws -> Data {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/Schedules/schedule-\(name).json")
+        return try Data(contentsOf: file)
+    }
+
+    func testSchedulesDecodeFromTheDaemonsMinimalAndFullWireExamples() throws {
+        let minimal = try JSONDecoder().decode(ScheduleView.self, from: scheduleExample("minimal"))
+        XCTAssertEqual(minimal.zone, "UTC")
+        XCTAssertNil(minimal.record.options.historyRuns)
+        XCTAssertNil(minimal.record.options.sameChat)
+        XCTAssertEqual(minimal.nextLocal, "2023-11-15 09:00")
+        XCTAssertEqual(minimal.record.cron, "0 9 * * *")
+        XCTAssertNil(minimal.agent)
+
+        let full = try JSONDecoder().decode(ScheduleView.self, from: scheduleExample("full"))
+        XCTAssertEqual(full.zone, "Europe/Helsinki")
+        XCTAssertEqual(full.record.options.historyRuns, 0)
+        XCTAssertEqual(full.record.options.sameChat, false)
+        XCTAssertEqual(full.record.options.stopAfterFailures, 0)
+        XCTAssertEqual(full.record.options.goalMode, false)
+        XCTAssertEqual(full.record.options.notify, "never")
+        XCTAssertEqual(full.record.options.watch, ["mail"])
+        XCTAssertEqual(full.runAtInput, "2023-11-15T00:13")
+        XCTAssertEqual(full.agent?.id, "reader")
+        XCTAssertEqual(full.record.threadId, "check-chat")
+        XCTAssertEqual(full.record.options.command?.timeoutS, 4)
+        XCTAssertEqual(full.lastResult, "done")
+    }
+
+    func testScheduleRefusesAMissingOrWronglyTypedRequiredZone() throws {
+        var row = try XCTUnwrap(JSONSerialization.jsonObject(with: scheduleExample("minimal")) as? Object)
+        row.removeValue(forKey: "zone")
+        let missing = try JSONSerialization.data(withJSONObject: row)
+        XCTAssertThrowsError(try JSONDecoder().decode(ScheduleView.self, from: missing)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing zone: \(error)") }
+            XCTAssertEqual(key.stringValue, "zone")
+        }
+
+        row["zone"] = 42
+        let wrongType = try JSONSerialization.data(withJSONObject: row)
+        XCTAssertThrowsError(try JSONDecoder().decode(ScheduleView.self, from: wrongType)) { error in
+            guard case DecodingError.typeMismatch(_, let context) = error else { return XCTFail("Expected a zone type mismatch: \(error)") }
+            XCTAssertEqual(context.codingPath.last?.stringValue, "zone")
+        }
+    }
 }

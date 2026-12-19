@@ -23,6 +23,7 @@ func uptimeWords(_ seconds: Double, locale: Locale) -> String {
 struct SystemPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<SystemPicture> = .loading
+    @State private var restartRead = 0
     @Environment(\.locale) private var locale: Locale
 
     var body: some View {
@@ -46,7 +47,7 @@ struct SystemPage: View {
                         ListRow(systemImage: "checkmark.shield", title: String(localized: "Approval mode", comment: "Inspector row: the run's approval mode"), description: nil, accessory: .detail(approvalWords(status.approvals)))
                     }
                 }
-                SystemRestartRow(reconnected: load)
+                SystemRestartRow(refresh: restartRead, reconnected: refreshSystem)
                 GroupedSection(
                     header: String(localized: "This app", comment: "System section: DotNext itself"),
                     footer: String(localized: "Updating Dot is done on the Mac: Settings › System.", comment: "System: updating Dot is done on the Mac")
@@ -56,7 +57,12 @@ struct SystemPage: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .refreshable { await refreshSystem() }
+    }
+
+    private func refreshSystem() async {
+        await load()
+        restartRead += 1
     }
 
     private func load() async {

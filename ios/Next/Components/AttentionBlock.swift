@@ -10,13 +10,21 @@ struct AttentionBlock<Actions: View>: View {
     let symbol: String
     let title: String
     let words: String?
+    let titleIdentifier: String?
     private let actions: Actions
 
-    init(symbol: String, title: String, words: String?, @ViewBuilder actions: () -> Actions) {
+    init(symbol: String, title: String, words: String?, titleIdentifier: String? = nil, @ViewBuilder actions: () -> Actions) {
         self.symbol = symbol
         self.title = title
         self.words = words
+        self.titleIdentifier = titleIdentifier
         self.actions = actions()
+    }
+
+    private var heading: some View {
+        Text(verbatim: title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     var body: some View {
@@ -25,9 +33,7 @@ struct AttentionBlock<Actions: View>: View {
                 Symbol(name: symbol, context: .tool).foregroundStyle(Tone.warn)
                     .frame(width: Metric.iconSlot)
                     .accessibilityHidden(true)
-                Text(title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                if let titleIdentifier { heading.accessibilityIdentifier(titleIdentifier) } else { heading }
             }
             if let words, !words.isEmpty {
                 // The whole ask stands, wrapped to the width the block has, selectable (a code to copy).
