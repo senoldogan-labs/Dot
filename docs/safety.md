@@ -1458,7 +1458,9 @@ checks hold for such a run, and neither asks you:
   the sandbox cannot reach or install on a phone through either, Xcode's or `devicectl`'s among them): WebDriverAgent
   asks for no password, and only
   the phone tools, with their handover and rules, drove the phone; they are off while `[phone]` is ignored (item 3331)
-  ([Dot and your iPhone](phone-control.md)). These
+  ([Dot and your iPhone](phone-control.md)). Nor can it reach any address at the daemon's own port (`[server] port`,
+  item 3514): a command that came by a phone key would otherwise call the phone and hold routes as that phone, around
+  the run it is part of; this holds in free mode too. These
   rules are best-effort, as the guard's are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
