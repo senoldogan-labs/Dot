@@ -61,7 +61,6 @@ struct ChoiceCard: View {
             .padding(.trailing, Space.xs)
             .padding(.bottom, Space.xs)
             .background(Tone.chatCard, in: rounded(Radius.bubble))
-            .overlay(rounded(Radius.bubble).strokeBorder(Tone.separator, lineWidth: Space.hair))
             if ask != nil {
                 Text(String(localized: "Or answer in the chat below", comment: "Choice card: under Dot's question, the owner may write an answer of their own instead"))
                     .textRole(.caption).foregroundStyle(Tone.tertiary).padding(.horizontal, Space.m)
@@ -180,8 +179,7 @@ private struct LetterBox: View {
         Text(letter).textRole(.caption).fontWeight(.semibold)
             .foregroundStyle(filled ? Tone.ground : Tone.secondary)
             .frame(width: 26, height: 26)
-            .background(filled ? Tone.text : Color.clear, in: rounded(6))
-            .overlay(rounded(6).strokeBorder(filled ? Tone.text : Tone.separator, lineWidth: Space.hair))
+            .background(filled ? Tone.text : Tone.nested, in: rounded(6))
             .accessibilityHidden(true)
     }
 }

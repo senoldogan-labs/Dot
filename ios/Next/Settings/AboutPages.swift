@@ -100,7 +100,6 @@ struct DailySections: View {
             GroupedSection(header: dailyGroupWords(group), footer: nil) {
                 ForEach(dailyLines.filter { $0.group == group }) { line in
                     DailyLineRow(line: line, series: dailySeries(view, line))
-                    if line.id != dailyLines.last(where: { $0.group == group })?.id { Divider().padding(.leading, Space.m) }
                 }
             }
         }

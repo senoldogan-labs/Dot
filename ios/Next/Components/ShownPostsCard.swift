@@ -95,7 +95,6 @@ private struct PostCard: View {
         .padding(Space.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Tone.chatCard, in: rounded(Radius.section - 4))
-        .overlay(rounded(Radius.section - 4).strokeBorder(Tone.separator, lineWidth: Space.hair))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("postCard")
     }

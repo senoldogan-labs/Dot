@@ -162,7 +162,9 @@ the DotNext scheme runs them on the simulator too. The tests never sleep: `Manua
   measures every ink on every surface), `Tokens` (the palette as SwiftUI colours, `Tone.*`; `Space`, `Radius`, `Metric`),
   `Typography` (type roles on the system font with Dynamic Type, body 16/23, in the face of the area a view is in; `ProseColumn`, the measured reading
   column), `TextAreas` (the chat, the chat list and the details each take a face, `TextFace`, and a size in steps over the text size, `TextAreaSize`; item 2779), `Motion` (120/200/150 ms, Reduce Motion; haptics; the stream-tick gate), `Glass` (glass on floating chrome
-  only, opaque under Reduce Transparency), `Symbols` (SF Symbols, one weight per context).
+  only, opaque under Reduce Transparency). The home search and call controls share material groups. The ask dock uses
+  floating chrome over chat and a solid card in a sheet; passive badges and content cards are solid, with no decorative
+  hairlines. Chart grids and selection marks still communicate data and state. `Symbols` (SF Symbols, one weight per context).
 - `Components/`: rows and grouped sections, radio and switch rows (`InkSwitchStyle`), buttons, chips, the status word,
   empty and loading states, notices, the toast with Undo, sheets (inspector: ✕ only; edit: ✕ and ✓), the composer shell,
   the floating working capsule with the scroll-to-bottom circle, the transcript pieces (bubble, answer, code block, tool

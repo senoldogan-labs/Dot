@@ -95,7 +95,6 @@ struct NeedBox: View {
                 .accessibilityIdentifier("templates.need")
                 // The web's box caps the sentence at the length the daemon reads; a long paste is cut, not refused.
                 .onChange(of: need) { _, typed in if typed.count > needChars { need = String(typed.prefix(needChars)) } }
-                Divider().padding(.leading, Space.groupedGutter)
                 Button { Task { await find() } } label: {
                     HStack(spacing: Space.xs) {
                         if looking { ProgressView() } else { Image(systemName: "sparkles") }

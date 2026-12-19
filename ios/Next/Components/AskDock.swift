@@ -19,6 +19,18 @@ struct AskDockActions {
     let stop: (() -> Void)?
 }
 
+/// The same ask is floating chrome in chat but ordinary content in the viewer sheet.
+enum AskDockPlacement: ViewModifier {
+    case floating, sheet
+
+    @ViewBuilder func body(content: Content) -> some View {
+        switch self {
+        case .floating: content.composerGlass(in: rounded(Radius.composer))
+        case .sheet: content.background(Tone.chatCard, in: rounded(Radius.composer))
+        }
+    }
+}
+
 /// The ask dock (plan §13 B1, §20): one bounded, collapsible panel in the composer's place with every ask waiting, a
 /// count, a stable order and Previous/Next; approvals, questions, hand-offs and secrets share it. Stop stays in it
 /// while the run can be stopped. The composer's draft lives on beneath it, untouched.
@@ -28,6 +40,7 @@ struct AskDock: View {
     let actor: String
     let actions: AskDockActions
     @Binding var folded: Bool
+    let placement: AskDockPlacement
     @State private var current: String?
     /// What was picked and written for each question, kept while the owner pages between them (§21: one Submit).
     @State private var drafts: [String: QuestionDraft] = [:]
@@ -100,7 +113,7 @@ struct AskDock: View {
             }
         }
         .padding(Space.m)
-        .background(Tone.chatCard, in: rounded(Radius.composer))
+        .modifier(placement)
         .overlay(alignment: .top) { Capsule().fill(Tone.warn).frame(width: 36, height: 3).padding(.top, 5).accessibilityHidden(true) }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: folded)
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: index)

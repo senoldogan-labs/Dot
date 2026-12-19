@@ -153,7 +153,7 @@ struct RouteToastView: View {
         .padding(.trailing, open == nil && move == nil ? Space.m : Space.xxs)
         .padding(.vertical, Space.xxs)
         .frame(minHeight: Metric.hit + Space.xs)
-        .floatingGlass(in: AnyShape(rounded(Radius.bubble)))
+        .background(Tone.glassFallback, in: AnyShape(rounded(Radius.bubble)))
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, dismiss)
         .accessibilityIdentifier("route.toast")

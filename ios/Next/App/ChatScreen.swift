@@ -938,7 +938,7 @@ struct ChatScreen: View {
                     entries: entries,
                     actor: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                     actions: askActions,
-                    folded: $dockFolded)
+                    folded: $dockFolded, placement: .floating)
             }
             if entries.isEmpty || dockFolded {
                 ChatComposerBar(
