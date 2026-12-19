@@ -63,6 +63,16 @@ public enum DaemonRequestError: Error, CustomStringConvertible, Equatable {
         else { return false }
         return answer.context?.phone == true
     }
+
+    /// Tries left on the pairing code a refusal spent (`context.tries_left` of `POST /api/phone/pair`); `nil` when
+    /// the answer carries none. Zero means the code is gone: used up, used or out of date, which the daemon does
+    /// not tell apart.
+    public var pairingTriesLeft: Int? {
+        guard case .status(_, _, let body) = self, let data: Data = body.data(using: .utf8),
+            let answer: ErrorBody = try? JSONDecoder().decode(ErrorBody.self, from: data)
+        else { return nil }
+        return answer.context?.triesLeft
+    }
 }
 
 private struct ErrorBody: Decodable {
@@ -73,4 +83,10 @@ private struct ErrorBody: Decodable {
 
 private struct ErrorContext: Decodable {
     let phone: Bool?
+    let triesLeft: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case phone
+        case triesLeft = "tries_left"
+    }
 }

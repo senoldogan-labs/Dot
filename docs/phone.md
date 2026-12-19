@@ -694,7 +694,12 @@ and tears the page down when a later proof fails. The daemon is not proven befor
 nothing that cannot be a code: a token pasted into the code's field stays on the phone. A
 code is as good as a key while it lasts: whoever reads it and reaches the port first is let in, so it is asked for when
 the phone is at hand, and a phone that the code then refuses means that someone else used it. `POST /api/phone/pairing`
-gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. Twenty phones at most hold a key;
+gives a code, `GET /api/phone` the addresses. Neither the code nor a key is logged. When pairing fails, Dot Next
+says which way it failed (item 3123): a wrong code with the tries left on it (the refusal's `tries_left`), a code
+that no longer works (used, used up by wrong tries or out of date — the daemon answers all three the same, so the
+phone cannot tell them apart), too many tries, no network on this iPhone, a fault in Dot on the Mac, a Mac that
+cannot be reached, or a Dot too old for the app. A phone that is already paired is not refused: pairing again
+gives it a new key. Twenty phones at most hold a key;
 the twenty-first pairing is refused until one is removed, and its code stays good. A `phones.json` the daemon cannot
 read keeps it from starting, and says so: a fault is never taken for no phones, which would pass for a removal; deleting
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
@@ -759,8 +764,10 @@ the name out of `[server] reach`, then restarting the daemon, stops it answering
 
 In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
-**Disconnect this iPhone** asks first, then forgets the pairing on that iPhone; to revoke its key on the server, use
-**Remove** on the Mac. The old web Phone address opens the same Devices page.
+**Disconnect this iPhone** asks first — the question says the Mac still lists this phone until it is removed in
+Settings › Devices on the Mac — then forgets the address and key on that iPhone and returns to pairing; it does
+not ask the daemon to unpair, so to revoke its key on the server, use **Remove** on the Mac. The old web Phone
+address opens the same Devices page.
 
 In Dot Next, every banner that says the Mac refused the phone's key (the home, Settings, Settings › Devices) has **Pair
 again**, which forgets the key, the address and the saved chats and opens the pairing screen at once, whether or not the
