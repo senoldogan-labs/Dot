@@ -1889,6 +1889,9 @@ TR.update(
         "New mail": "Yeni e-posta",
         "Next %@": "Sonraki %@",
         "No watchers": "İzleyici yok",
+        # Item 3443: the watcher form reuses the words the removed Standing orders page carried.
+        "Watcher": "İzleyici",
+        "Tells you": "Size bildirir",
         # Item 3443: a watcher is added, changed and deleted on the phone.
         "New watcher": "Yeni izleyici",
         "Account": "Hesap",

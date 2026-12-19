@@ -21874,6 +21874,17 @@
         }
       }
     },
+    "Tells you": {
+      "comment": "Standing orders: it tells the owner",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size bildirir"
+          }
+        }
+      }
+    },
     "Templates": {
       "comment": "New bot: the bots to start from",
       "localizations": {
@@ -25095,6 +25106,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'i izle"
+          }
+        }
+      }
+    },
+    "Watcher": {
+      "comment": "Standing orders: the kind of a watcher",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleyici"
           }
         }
       }
