@@ -182,11 +182,10 @@ final class ShowDot {
     }
 
     private func start() async {
+        guard !Task.isCancelled, machine.phase == .previewing else { return }
         let opened: Bool = await camera.start()
-        guard !Task.isCancelled, machine.phase == .previewing else {
-            camera.stop()
-            return
-        }
+        // Closing the preview already queued a stop. A late start must not stop a newer preview.
+        guard !Task.isCancelled, machine.phase == .previewing else { return }
         guard opened else {
             logger.error("show dot could not open the rear camera")
             notice = String(localized: "The camera could not be opened. Try again.", comment: "Call screen: Show Dot could not open the camera")

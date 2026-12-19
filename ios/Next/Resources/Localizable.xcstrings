@@ -2060,6 +2060,17 @@
         }
       }
     },
+    "A picture from Photos could not be read.": {
+      "comment": "Problem report: a picked picture is unreadable (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraflar'dan bir resim okunamadı."
+          }
+        }
+      }
+    },
     "A row with no glyph": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -2479,6 +2490,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac’inde uygulama ekle"
+          }
+        }
+      }
+    },
+    "Add from Photos": {
+      "comment": "Problem report: adds pictures from the photo library (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraflar'dan ekle"
           }
         }
       }
@@ -4818,7 +4840,7 @@
       }
     },
     "Close": {
-      "comment": "Sheet toolbar: closes an inspector sheet\nSheet toolbar: closes the sheet\nVoiceOver: closes the full-screen photo\nVoiceOver: closes the full-screen video",
+      "comment": "Problem report: closes the sheet and keeps the draft (item 3138)\nSheet toolbar: closes an inspector sheet\nSheet toolbar: closes the sheet\nVoiceOver: closes the full-screen photo\nVoiceOver: closes the full-screen video",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5522,6 +5544,17 @@
         }
       }
     },
+    "Could not send: %@": {
+      "comment": "Problem report: the send failed, with the reason (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilemedi: %@"
+          }
+        }
+      }
+    },
     "Count this bot's unread chats and what waits for you on the home. Push alerts follow Settings › Notifications.": {
       "comment": "Bot profile: what the Notifications switch does",
       "localizations": {
@@ -6068,6 +6101,17 @@
         }
       }
     },
+    "Describe what went wrong": {
+      "comment": "Problem report: placeholder of the words (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neyin ters gittiğini yaz"
+          }
+        }
+      }
+    },
     "Describe what you need": {
       "comment": "Templates: the box at the head of the ready-made bots, which takes a sentence (item 2688)",
       "localizations": {
@@ -6311,7 +6355,7 @@
       }
     },
     "Discard": {
-      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away\nOutbox: discards only this local copy",
+      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away\nOutbox: discards only this local copy\nProblem report: throws the draft away (item 3138)",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15870,6 +15914,17 @@
         }
       }
     },
+    "Pictures": {
+      "comment": "Problem report: header above the screen pictures (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resimler"
+          }
+        }
+      }
+    },
     "Pictures Dot made": {
       "comment": "VoiceOver: the strip of the pictures a run made, under its answer",
       "localizations": {
@@ -16262,6 +16317,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Özel görev önizlemeleri"
+          }
+        }
+      }
+    },
+    "Problems": {
+      "comment": "General section: reporting a problem (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorunlar"
           }
         }
       }
@@ -17224,6 +17290,17 @@
         }
       }
     },
+    "Remove picture": {
+      "comment": "Problem report: removes one picture (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resmi kaldır"
+          }
+        }
+      }
+    },
     "Remove reaction: %@": {
       "comment": "VoiceOver: takes a reaction off; the argument is its meaning",
       "localizations": {
@@ -17407,6 +17484,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld kaydedilmiş adım %2$@ sn'de yeniden oynatıldı"
+          }
+        }
+      }
+    },
+    "Report %@ is kept on your Mac. Thank you.": {
+      "comment": "Problem report: the kept report's id (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ numaralı rapor Mac'ine kaydedildi. Teşekkürler."
+          }
+        }
+      }
+    },
+    "Report a problem": {
+      "comment": "Problem report sheet: its title (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorun bildir"
           }
         }
       }
@@ -18512,7 +18611,7 @@
       }
     },
     "Send": {
-      "comment": "Draft: sends it\nShare sheet: sends the message\nVoiceOver: the composer's send button",
+      "comment": "Draft: sends it\nProblem report: sends the report to the Mac (item 3138)\nShare sheet: sends the message\nVoiceOver: the composer's send button",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18732,7 +18831,7 @@
       }
     },
     "Sent": {
-      "comment": "Draft card state: it went out\nUnder an owner's message: the Mac took it",
+      "comment": "Draft card state: it went out\nProblem report: the report was kept on the Mac (item 3138)\nUnder an owner's message: the Mac took it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -19189,6 +19288,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaldırılanlar"
+          }
+        }
+      }
+    },
+    "Shake the iPhone on another screen to add a picture of it. The report and its pictures are kept on your Mac.": {
+      "comment": "Problem report: how to add screens, and where the report goes (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir ekranın resmini eklemek için o ekranda iPhone'u salla. Rapor ve resimleri Mac'inde saklanır."
+          }
+        }
+      }
+    },
+    "Shake to report a problem": {
+      "comment": "General: shaking opens a problem report (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sallayınca sorun bildir"
+          }
+        }
+      }
+    },
+    "Shaking the iPhone opens a report with a picture of the screen.": {
+      "comment": "General: what shake to report does (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone'u sallamak, ekranın resmiyle bir rapor açar."
           }
         }
       }
@@ -24487,6 +24619,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her tepki ne yapar"
+          }
+        }
+      }
+    },
+    "What happened?": {
+      "comment": "Problem report: header above the owner's words (item 3138)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne oldu?"
           }
         }
       }
