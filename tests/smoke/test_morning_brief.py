@@ -1153,3 +1153,64 @@ async def test_the_check_in_says_so_when_its_schedule_runs_at_times_its_card_can
     assert changed.status_code == 200, changed.text
     view: JsonObject = (await client.get("/api/checkin")).json()
     assert (view["custom"], view["cron"]) == (True, "30 19 * * 0")
+
+
+async def test_switching_a_custom_brief_or_check_in_off_and_on_keeps_its_schedule(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 3411: a custom cron behind the brief or the check-in was silently replaced by the card's shown time and
+    days when the owner only flipped the switch, which sends those shown values back unchanged."""
+    await _no_schedules(runtime)
+    await runtime.store.kv_set("proactive.checkin", '{"schedule_id":null,"time":"18:00","days":"every"}')
+    brief: httpx.Response = await _set(client, {"enabled": True, "time": "08:00", "days": "every", "lines": []})
+    assert brief.status_code == 200, brief.text
+    elsewhere: JsonObject = {
+        "name": BRIEF_NAME,
+        "goal": BRIEF_LISTED_GOAL,
+        "cron": "15 8 * * 0",
+        "at": None,
+        "mode": "research",
+        "model": None,
+        "effort": None,
+        "approvals": None,
+        "goal_mode": None,
+        "timezone": None,
+        "enabled": True,
+    }
+    changed: httpx.Response = await client.patch(f"/api/schedules/{brief.json()['schedule_id']}", json=elsewhere)
+    assert changed.status_code == 200, changed.text
+    shown: JsonObject = (await client.get("/api/brief")).json()
+    assert (shown["custom"], shown["cron"], shown["time"], shown["days"]) == (True, "15 8 * * 0", "08:00", "every")
+    for enabled in (False, True):
+        toggled: httpx.Response = await _set(
+            client, {"enabled": enabled, "time": shown["time"], "days": shown["days"], "lines": []}
+        )
+        assert toggled.status_code == 200, toggled.text
+        assert (toggled.json()["enabled"], toggled.json()["custom"], toggled.json()["cron"]) == (
+            enabled,
+            True,
+            "15 8 * * 0",
+        )
+    # A real time change still replaces the custom schedule with the card's.
+    moved: httpx.Response = await _set(client, {"enabled": True, "time": "09:00", "days": "weekdays", "lines": []})
+    assert (moved.json()["custom"], moved.json()["cron"]) == (False, "0 9 * * 1-5")
+
+    checkin: httpx.Response = await client.put("/api/checkin", json={"enabled": True, "time": "18:00", "days": "every"})
+    assert checkin.status_code == 200, checkin.text
+    elsewhere = {**elsewhere, "name": CHECKIN_NAME, "goal": CHECKIN_LISTED_GOAL, "cron": "30 19 * * 0"}
+    changed = await client.patch(f"/api/schedules/{checkin.json()['schedule_id']}", json=elsewhere)
+    assert changed.status_code == 200, changed.text
+    shown = (await client.get("/api/checkin")).json()
+    assert (shown["custom"], shown["cron"], shown["time"], shown["days"]) == (True, "30 19 * * 0", "18:00", "every")
+    for enabled in (False, True):
+        toggled = await client.put(
+            "/api/checkin", json={"enabled": enabled, "time": shown["time"], "days": shown["days"]}
+        )
+        assert toggled.status_code == 200, toggled.text
+        assert (toggled.json()["enabled"], toggled.json()["custom"], toggled.json()["cron"]) == (
+            enabled,
+            True,
+            "30 19 * * 0",
+        )
+    moved = await client.put("/api/checkin", json={"enabled": True, "time": "20:00", "days": "every"})
+    assert (moved.json()["custom"], moved.json()["cron"]) == (False, "0 20 * * *")
