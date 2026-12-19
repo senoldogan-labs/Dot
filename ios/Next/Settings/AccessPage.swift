@@ -16,9 +16,6 @@ struct AccessPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)")) {
-            Text(String(localized: "What Dot can reach on your Mac and iPhone", comment: "Access: the line under its title"))
-                .textRole(.footnote).foregroundStyle(Tone.secondary)
-                .padding(.horizontal, Space.xs)
             if case .failed(let failure) = view {
                 FailureBanner(failure: failure, macPlace: String(localized: "Settings › Access", comment: "Where on the Mac: the Access page"), retry: { Task { await load() } })
             }
