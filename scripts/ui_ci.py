@@ -75,9 +75,7 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     # No class of `controls` or `settings-detail` opens these pages.
     "BrowserSettingsPage.swift": _SETTINGS_PAGE,
     "InstalledPluginsPage.swift": _SETTINGS_PAGE,
-    "RoutineAgendaPage.swift": _SETTINGS_PAGE,
     "SavedPages.swift": _SETTINGS_PAGE,
-    "StandingOrdersPage.swift": _SETTINGS_PAGE,
     "UnscheduledPage.swift": _SETTINGS_PAGE,
     "VaultPages.swift": _SETTINGS_PAGE,
     "VoicePage.swift": _SETTINGS_PAGE,

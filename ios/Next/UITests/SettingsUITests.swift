@@ -435,7 +435,7 @@ final class SettingsUITests: XCTestCase {
         let schedules: XCUIElement = app.buttons["Scheduled tasks"]
         XCTAssertTrue(schedules.waitForExistence(timeout: 10))
         for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
-        let views: [String] = ["Standing orders", "Next 7 days", "Unscheduled"]
+        let views: [String] = ["Unscheduled"]
         for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
         schedules.tap()
         for title in views {

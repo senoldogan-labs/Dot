@@ -2285,17 +2285,6 @@
         }
       }
     },
-    "A watcher is changed on your Mac: Settings › Scheduled tasks.": {
-      "comment": "Standing orders: where a watcher is changed",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İzleyici Mac'inizde değiştirilir: Ayarlar › Zamanlanmış görevler."
-          }
-        }
-      }
-    },
     "AI programs": {
       "comment": "Maintenance section: claude and opencode on the Mac",
       "localizations": {
@@ -3806,17 +3795,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arka plan işi"
-          }
-        }
-      }
-    },
-    "Before an event": {
-      "comment": "Standing orders: it starts before a calendar event",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Etkinlikten önce"
           }
         }
       }
@@ -7039,17 +7017,6 @@
         }
       }
     },
-    "Dot is set not to keep the Mac awake. A run due while it sleeps starts late when it wakes, within %@, or not at all.": {
-      "comment": "Next 7 days: what a sleeping Mac does to a run; the argument is how late it may still start",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un Mac'i uyanık tutmaması ayarlı. Mac uykudayken gelen çalışma, uyanınca %@ içinde geç başlar ya da hiç başlamaz."
-          }
-        }
-      }
-    },
     "Dot is waiting for you": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -7081,17 +7048,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot onu Mac'inde, yalnızca senin okuyabildiğin bir dosyada tutar. Bu telefon ondan hiçbir şey saklamaz."
-          }
-        }
-      }
-    },
-    "Dot keeps the Mac awake around its work, but a Mac that is already asleep, or has its lid closed, stays asleep: a run due then starts late when it wakes, within %@, or not at all.": {
-      "comment": "Next 7 days: what a sleeping Mac does to a run while Dot holds it awake; the argument is how late it may still start",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot, işi sırasında Mac'i uyanık tutar ama zaten uykudaki ya da kapağı kapalı bir Mac uykuda kalır: o sırada gelen çalışma Mac uyanınca %@ içinde geç başlar ya da hiç başlamaz."
           }
         }
       }
@@ -8880,17 +8836,6 @@
         }
       }
     },
-    "Fired %@": {
-      "comment": "Standing orders: when it fired last (relative)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ çalıştı"
-          }
-        }
-      }
-    },
     "First word of an answer": {
       "comment": "Speed: the time to a model's first token",
       "localizations": {
@@ -9631,17 +9576,6 @@
         }
       }
     },
-    "Has not fired yet": {
-      "comment": "Standing orders: it never fired",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Henüz çalışmadı"
-          }
-        }
-      }
-    },
     "Has not looked yet": {
       "comment": "Watcher: it never looked",
       "localizations": {
@@ -10001,17 +9935,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ev"
-          }
-        }
-      }
-    },
-    "Hook": {
-      "comment": "Standing orders: the kind of a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanca"
           }
         }
       }
@@ -11961,39 +11884,6 @@
         }
       }
     },
-    "May not start: Mac asleep": {
-      "comment": "Next 7 days: a run due while the Mac sleeps starts late or not at all",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: Mac uykuda"
-          }
-        }
-      }
-    },
-    "May not start: watched sources": {
-      "comment": "Next 7 days: the schedule looks at its watched sources first and may start no run",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: izlenen kaynaklar"
-          }
-        }
-      }
-    },
-    "May not start: your check": {
-      "comment": "Next 7 days: the schedule runs the owner's check first, which may say not to start a run",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başlamayabilir: denetiminiz"
-          }
-        }
-      }
-    },
     "Measured with Dot": {
       "comment": "Maintenance: Dot was measured on this version",
       "localizations": {
@@ -12364,17 +12254,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu gönderi için diğer seçenekler"
-          }
-        }
-      }
-    },
-    "More runs of %@ are not listed: it fires very often.": {
-      "comment": "Next 7 days: a schedule that fires very often has more runs than are listed; the argument names the schedules",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ için daha fazla çalışma listelenmedi: çok sık çalışıyor."
           }
         }
       }
@@ -13013,17 +12892,6 @@
         }
       }
     },
-    "Next 7 days": {
-      "comment": "Settings row and page: the coming week's runs of the schedules",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 gün"
-          }
-        }
-      }
-    },
     "Next ask": {
       "comment": "Ask dock: shows the ask after",
       "localizations": {
@@ -13442,17 +13310,6 @@
         }
       }
     },
-    "No run in the next 7 days": {
-      "comment": "Next 7 days: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 günde çalışma yok"
-          }
-        }
-      }
-    },
     "No saved items yet": {
       "comment": "Saved: empty",
       "localizations": {
@@ -13464,17 +13321,6 @@
         }
       }
     },
-    "No schedule is switched on to run in the next 7 days.": {
-      "comment": "Next 7 days: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önümüzdeki 7 günde çalışacak açık bir zamanlama yok."
-          }
-        }
-      }
-    },
     "No scheduled tasks": {
       "comment": "Schedules: empty",
       "localizations": {
@@ -13482,17 +13328,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlanmış görev yok"
-          }
-        }
-      }
-    },
-    "No standing orders": {
-      "comment": "Standing orders: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalıcı talimat yok"
           }
         }
       }
@@ -14146,17 +13981,6 @@
         }
       }
     },
-    "Nothing is set up to run later or when something happens.": {
-      "comment": "Standing orders: empty",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sonra ya da bir şey olduğunda çalışacak hiçbir şey kurulmamış."
-          }
-        }
-      }
-    },
     "Nothing measured": {
       "comment": "Speed: no runs in the window",
       "localizations": {
@@ -14564,17 +14388,6 @@
         }
       }
     },
-    "On GitHub news": {
-      "comment": "Standing orders: it starts on a GitHub notification",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub'da haber olunca"
-          }
-        }
-      }
-    },
     "On a plan": {
       "comment": "Inspector: the run ran on a subscription, no dollars",
       "localizations": {
@@ -14582,17 +14395,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir planda"
-          }
-        }
-      }
-    },
-    "On a time": {
-      "comment": "Standing orders: it starts at a time",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanı gelince"
           }
         }
       }
@@ -15467,17 +15269,6 @@
         }
       }
     },
-    "Overlaps %@": {
-      "comment": "Next 7 days: runs of other schedules fall within a few minutes of this one; the argument names them",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ ile çakışıyor"
-          }
-        }
-      }
-    },
     "Overloaded": {
       "comment": "VoiceOver: a bot that carries too much",
       "localizations": {
@@ -15778,17 +15569,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desen"
-          }
-        }
-      }
-    },
-    "Pause %@": {
-      "comment": "VoiceOver: a standing order's switch; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ öğesini duraklat"
           }
         }
       }
@@ -17719,17 +17499,6 @@
         }
       }
     },
-    "Resume %@": {
-      "comment": "VoiceOver: a standing order's switch while paused; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ öğesini sürdür"
-          }
-        }
-      }
-    },
     "Resume bot": {
       "comment": "Bot profile menu: its routines start again",
       "localizations": {
@@ -18364,28 +18133,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki kodu tara"
-          }
-        }
-      }
-    },
-    "Schedule": {
-      "comment": "Standing orders: the kind of a schedule",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlama"
-          }
-        }
-      }
-    },
-    "Scheduled": {
-      "comment": "Next 7 days: a run that has not started, only a time",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlandı"
           }
         }
       }
@@ -20208,17 +19955,6 @@
         }
       }
     },
-    "Standing orders": {
-      "comment": "Settings row and page: everything Dot does later or when something happens",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalıcı talimatlar"
-          }
-        }
-      }
-    },
     "Start again on the Mac": {
       "comment": "Connect apps detail: takes the Mac's step once more",
       "localizations": {
@@ -20337,17 +20073,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir iş başlatır"
-          }
-        }
-      }
-    },
-    "Starts a task as %@": {
-      "comment": "Standing orders: it starts a task as a bot; the argument is the bot's name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ olarak bir iş başlatır"
           }
         }
       }
@@ -21372,17 +21097,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Şu durumlarda haber ver"
-          }
-        }
-      }
-    },
-    "Tells you": {
-      "comment": "Standing orders: it tells the owner",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Size bildirir"
           }
         }
       }
@@ -24502,17 +24216,6 @@
         }
       }
     },
-    "Watcher": {
-      "comment": "Standing orders: the kind of a watcher",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İzleyici"
-          }
-        }
-      }
-    },
     "Watchers": {
       "comment": "Activity: what Dot keeps an eye on for the owner",
       "localizations": {
@@ -24663,17 +24366,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un yapacağı"
-          }
-        }
-      }
-    },
-    "What Dot does later or when something happens. Pause one here.": {
-      "comment": "Standing orders: what the list is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un sonra ya da bir şey olduğunda yaptıkları. Burada duraklatabilirsiniz."
           }
         }
       }
@@ -24993,61 +24685,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışırken"
-          }
-        }
-      }
-    },
-    "When a page changes": {
-      "comment": "Standing orders: it starts when a watched page changes",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir sayfa değişince"
-          }
-        }
-      }
-    },
-    "When a service calls": {
-      "comment": "Standing orders: it starts when a service calls a hook",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir hizmet çağırınca"
-          }
-        }
-      }
-    },
-    "When called": {
-      "comment": "Standing orders: a hook fires when it is called",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çağrıldığında"
-          }
-        }
-      }
-    },
-    "When mail comes": {
-      "comment": "Standing orders: it starts on new mail",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posta gelince"
-          }
-        }
-      }
-    },
-    "When your check says so": {
-      "comment": "Standing orders: it starts when the owner's check script says to wake",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Denetiminiz isteyince"
           }
         }
       }
@@ -26132,17 +25769,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sade"
-          }
-        }
-      }
-    },
-    "as %@": {
-      "comment": "Next 7 days: the bot a run runs as; the argument is its name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ olarak"
           }
         }
       }
