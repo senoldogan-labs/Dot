@@ -339,13 +339,17 @@ func composerCommands(_ words: [ComposerWord] = ComposerWord.allCases) -> [Picke
 
 func botPickerItems(_ agents: [AgentSummary]) -> [PickerItem] {
     agents.map { bot in
-        PickerItem(kind: .agent, token: mentionToken(bot.record.name), name: bot.record.name, detail: shownRole(bot.record))
+        PickerItem(
+            kind: .agent, token: mentionToken(bot.record.name), name: bot.record.name, detail: shownRole(bot.record),
+            owner: .bot(id: bot.record.id))
     }
 }
 
 func groupPickerItems(_ teams: [TeamSummary]) -> [PickerItem] {
     teams.map { team in
-        PickerItem(kind: .team, token: mentionToken(team.record.name), name: team.record.name, detail: team.record.purpose ?? "")
+        PickerItem(
+            kind: .team, token: mentionToken(team.record.name), name: team.record.name, detail: team.record.purpose ?? "",
+            owner: .group(id: team.record.id))
     }
 }
 

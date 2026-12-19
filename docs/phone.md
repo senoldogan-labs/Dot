@@ -302,8 +302,8 @@ check from the simulator with no Google key. The same by hand:
    chips under the header that item 2241 drew): it is there when the bot has another chat, shows the number of its other
    chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
    same page): the chat list of the app (`ChatListView`: Pinned, Needs you, Working, Recent, Dot's own work and Hidden, a search, a
-   swipe and a menu per chat) with every chat of the bot, the open one included; **Select** in its bar turns the rows into
-   checks, with **Select all**, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
+   swipe and a menu per chat) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
+   sheet's ✕ stands alone on the leading one (item 3518), turns the rows into checks, with **Select all** beside the ✓, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
    for them, which the Mac refuses whole while one of them has a run under way), and **Show more chats** at its end reads the
    next hundred older ones from the Mac (`GET /api/threads/view?limit=`, up to its 500). A tap shows that chat in place, as a chip did.
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
@@ -411,7 +411,9 @@ its chats are behind its Chats row. Technical settings are under **Advanced** on
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
    and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
    Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
-   it also finds other chats. Bots and groups show what they do when a role or purpose is available.
+   it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
+   bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
+   purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
    the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read

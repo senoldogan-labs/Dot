@@ -67,7 +67,7 @@ struct VoicePage: View {
             } header: {
                 header(String(localized: "Preferred order", comment: "Settings › Voice section: the order the microphones are taken in"))
             } footer: {
-                footer(String(localized: "Voice input uses the first connected microphone in this list; hold and drag to reorder. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.", comment: "Settings › Voice: how the preferred order works"))
+                footer(String(localized: "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.", comment: "Settings › Voice: how the preferred order works"))
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Tone.card)
@@ -102,7 +102,7 @@ struct VoicePage: View {
     }
 
     private func micRow(_ slot: MicSlot) -> some View {
-        let (symbol, title, detail): (String, String, String) =
+        let (symbol, title, detail): (String, String, String?) =
             switch slot {
             case .named(_, let name, let kind):
                 (
@@ -122,10 +122,7 @@ struct VoicePage: View {
                     String(localized: "AirPods, headsets and cars not listed here", comment: "Settings › Voice: what Other Bluetooth covers")
                 )
             case .builtIn:
-                (
-                    "iphone", String(localized: "Built-in microphone", comment: "Settings › Voice: the phone's own microphone"),
-                    String(localized: "The microphone on this device", comment: "Settings › Voice: what the built-in microphone is")
-                )
+                ("iphone", String(localized: "Built-in microphone", comment: "Settings › Voice: the phone's own microphone"), nil)
             case .carPlay:
                 ("car", String(localized: "CarPlay", comment: "Settings › Voice: the car's microphone through CarPlay"), String(localized: "The car's microphone", comment: "Settings › Voice: what CarPlay's microphone is"))
             }

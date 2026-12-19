@@ -97,10 +97,10 @@ struct PageSurface<Overlay: View>: View {
         Group {
             if load == .failed {
                 VStack(spacing: Space.xxs) {
-                    Text(String(localized: "The page could not be shown.", comment: "A page in the chat failed to load"))
+                    Text(String(localized: "Page couldn't load.", comment: "A page in the chat failed to load"))
                         .textRole(.footnote)
                         .foregroundStyle(Tone.secondary)
-                    Button(String(localized: "Show it again", comment: "Retries loading a page shown in the chat")) {
+                    Button(String(localized: "Retry", comment: "Retries loading a page shown in the chat")) {
                         load = .loading
                         attempt += 1
                     }

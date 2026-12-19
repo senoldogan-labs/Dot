@@ -102,8 +102,8 @@ struct GeneralPage: View {
             GroupedSection(
                 header: String(localized: "Language", comment: "General section: the app's language"),
                 footer: appLanguage.isSpoken(running: Bundle.main.preferredLocalizations.first ?? "")
-                    ? String(localized: "Dot Next speaks this language whatever the iPhone's, as the web's own choice does.", comment: "General: footer under the language")
-                    : String(localized: "Dot Next opens in it the next time it starts.", comment: "General: footer once another language is chosen")
+                    ? String(localized: "Applies only to Dot Next.", comment: "General: footer under the language")
+                    : String(localized: "Applies only to Dot Next. Dot Next opens in it the next time it starts.", comment: "General: footer once another language is chosen")
             ) {
                 ForEach(AppLanguage.allCases, id: \.self) { language in
                     RadioRow(title: language.title, description: nil, isSelected: appLanguage == language) {
@@ -573,16 +573,16 @@ struct ChatSettingsPage: View {
             }
             GroupedSection(
                 header: String(localized: "Messages", comment: "Chat settings section: what a chat shows"),
-                footer: String(localized: "Each chat's This chat sheet can show or hide them for that chat alone.", comment: "Chat settings: footer of Show steps (item 1915)")
+                footer: String(localized: "Override Show steps in This chat.", comment: "Chat settings: footer of Show steps (item 1915)")
             ) {
                 ToggleRow(
                     systemImage: "list.bullet.indent", title: String(localized: "Show steps", comment: "Settings switch: a chat shows its runs' tool calls and thoughts (item 1915)"),
-                    description: String(localized: "Off: only the messages, and one line that says what Dot is doing. No step shows, while a task works or once it ended.", comment: "Description of the Show steps switch (item 1915)"),
+                    description: String(localized: "Off: hide steps during and after tasks. Messages and status stay visible.", comment: "Description of the Show steps switch (item 1915)"),
                     isOn: $showSteps)
                 .accessibilityIdentifier("settings.showSteps")
                 ToggleRow(
                     systemImage: "face.smiling", title: String(localized: "Show Dot in chats", comment: "Settings switch: Dot's mascot in the header of a chat with Dot (item 3009)"),
-                    description: String(localized: "Dot at the top of a chat with Dot, with a word of what it is doing: it thinks, works, listens while you write, waits for you and is glad when it is done.", comment: "Description of the Show Dot in chats switch (item 3009)"),
+                    description: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"),
                     isOn: $showMascot)
                 .accessibilityIdentifier("settings.showMascot")
             }

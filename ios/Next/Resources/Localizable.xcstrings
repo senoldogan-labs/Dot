@@ -3283,6 +3283,28 @@
         }
       }
     },
+    "Applies only to Dot Next.": {
+      "comment": "General: footer under the language",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca Dot Next için geçerlidir."
+          }
+        }
+      }
+    },
+    "Applies only to Dot Next. Dot Next opens in it the next time it starts.": {
+      "comment": "General: footer once another language is chosen",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca Dot Next için geçerlidir. Dot Next bir sonraki açılışta bu dille açılır."
+          }
+        }
+      }
+    },
     "Approval mode": {
       "comment": "Inspector row: the run's approval mode\nRules: the mode tasks start in",
       "localizations": {
@@ -5379,6 +5401,17 @@
         }
       }
     },
+    "Connect with Tailscale. On your Mac, open Dot › Settings › Devices for a code.": {
+      "comment": "Pairing screen: the one line under the title",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale ile bağlan. Mac'inde bir kod için Dot › Ayarlar › Cihazlar'ı aç."
+          }
+        }
+      }
+    },
     "Connected": {
       "comment": "Access state: iOS lets Dot Next reach it\nBot profile: the Mac is reachable and the bot is idle\nConnect apps: the pill of a connected service\nSettings: the Mac answers",
       "localizations": {
@@ -6399,17 +6432,6 @@
         }
       }
     },
-    "Describe what went wrong": {
-      "comment": "Problem report: placeholder of the words (item 3138)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neyin ters gittiğini yaz"
-          }
-        }
-      }
-    },
     "Describe what you need": {
       "comment": "Templates: the box at the head of the ready-made bots, which takes a sentence (item 2688)",
       "localizations": {
@@ -6949,39 +6971,6 @@
         }
       }
     },
-    "Dot Next opens in it the next time it starts.": {
-      "comment": "General: footer once another language is chosen",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot Next bir sonraki açılışta bu dille açılır."
-          }
-        }
-      }
-    },
-    "Dot Next speaks this language whatever the iPhone's, as the web's own choice does.": {
-      "comment": "General: footer under the language",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot Next, iPhone'un dili ne olursa olsun bu dili konuşur; web'deki kendi seçimi gibi."
-          }
-        }
-      }
-    },
-    "Dot Next talks to Dot on your Mac over Tailscale. On the Mac, open Dot › Settings › Devices and show a code.": {
-      "comment": "Pairing screen: the one line under the title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot Next, Mac'indeki Dot ile Tailscale üzerinden konuşur. Mac'te Dot › Ayarlar › Cihazlar'ı aç ve bir kod göster."
-          }
-        }
-      }
-    },
     "Dot Next version": {
       "comment": "System: the app's version",
       "localizations": {
@@ -7156,17 +7145,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot, grup sohbetlerinde işi role göre dağıtır."
-          }
-        }
-      }
-    },
-    "Dot at the top of a chat with Dot, with a word of what it is doing: it thinks, works, listens while you write, waits for you and is glad when it is done.": {
-      "comment": "Description of the Show Dot in chats switch (item 3009)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot ile bir sohbetin en üstünde Dot, ne yaptığını söyleyen bir kelimeyle: düşünür, çalışır, sen yazarken dinler, seni bekler ve iş bitince sevinir."
           }
         }
       }
@@ -7749,6 +7727,17 @@
         }
       }
     },
+    "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.": {
+      "comment": "Settings › Voice: how the preferred order works",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, bağlı ilk mikrofonu kullanır. Sırayı değiştirmek için basılı tutup sürükle. Kablolu ve Bluetooth mikrofonlar, onlarla ilk kez dikte edene kadar Diğer altında görünür. Adı olan bir mikrofonu unutmak için sola kaydır."
+          }
+        }
+      }
+    },
     "Dot uses these names in chats, on the Mac and in messages it sends for you.": {
       "comment": "Profile: footer under the names",
       "localizations": {
@@ -8181,17 +8170,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her alan, kendi boyutunu değiştirene kadar yukarıdaki metin boyutunu izler. Yalnızca iPhone'un kendi yazı tipleri sunulur."
-          }
-        }
-      }
-    },
-    "Each chat's This chat sheet can show or hide them for that chat alone.": {
-      "comment": "Chat settings: footer of Show steps (item 1915)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Her sohbetin Bu sohbet sayfası bunları yalnızca o sohbet için gösterebilir ya da gizleyebilir."
           }
         }
       }
@@ -15026,13 +15004,13 @@
         }
       }
     },
-    "Off: only the messages, and one line that says what Dot is doing. No step shows, while a task works or once it ended.": {
+    "Off: hide steps during and after tasks. Messages and status stay visible.": {
       "comment": "Description of the Show steps switch (item 1915)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapalı: yalnızca mesajlar ve Dot'un ne yaptığını söyleyen tek bir satır. Görev çalışırken de bittikten sonra da hiçbir adım görünmez."
+            "value": "Kapalı: görevler sırasında ve sonrasında adımları gizler. Mesajlar ve durum görünür kalır."
           }
         }
       }
@@ -16039,6 +16017,17 @@
         }
       }
     },
+    "Override Show steps in This chat.": {
+      "comment": "Chat settings: footer of Show steps (item 1915)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbette Adımları göster ayarını geçersiz kılar."
+          }
+        }
+      }
+    },
     "Own Chrome": {
       "comment": "Browser: Dot's own Chrome",
       "localizations": {
@@ -16057,6 +16046,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un Chrome'u, sizinkinden ayrı bir profildir. Benim Chrome'um seçeneği, sizin oturumunuzla Chrome'unuzda sekmeler açar."
+          }
+        }
+      }
+    },
+    "Page couldn't load.": {
+      "comment": "A page in the chat failed to load",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfa yüklenemedi."
           }
         }
       }
@@ -18193,13 +18193,13 @@
         }
       }
     },
-    "Report %@ is kept on your Mac. Thank you.": {
+    "Report %@ saved on your Mac.": {
       "comment": "Problem report: the kept report's id (item 3138)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ numaralı rapor Mac'ine kaydedildi. Teşekkürler."
+            "value": "%@ numaralı rapor Mac'ine kaydedildi."
           }
         }
       }
@@ -18459,7 +18459,7 @@
       }
     },
     "Retry": {
-      "comment": "Run end card: takes the chat back to before the message and sends it again\nToast action: tries again to open the run that could not be reached",
+      "comment": "Retries loading a page shown in the chat\nRun end card: takes the chat back to before the message and sends it again\nToast action: tries again to open the run that could not be reached",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20497,17 +20497,6 @@
         }
       }
     },
-    "Show it again": {
-      "comment": "Retries loading a page shown in the chat",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tekrar göster"
-          }
-        }
-      }
-    },
     "Show less": {
       "comment": "Under a long owner's message: folds it again",
       "localizations": {
@@ -20614,6 +20603,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde Finder'da gösterildi."
+          }
+        }
+      }
+    },
+    "Shows Dot and its status at the top of chats with Dot.": {
+      "comment": "Description of the Show Dot in chats switch (item 3009)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'u ve durumunu, Dot ile sohbetlerin üstünde gösterir."
           }
         }
       }
@@ -22996,17 +22996,6 @@
         }
       }
     },
-    "The microphone on this device": {
-      "comment": "Settings › Voice: what the built-in microphone is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu cihazdaki mikrofon"
-          }
-        }
-      }
-    },
     "The microphone went away; what was heard is in the box.": {
       "comment": "Composer: the microphone was disconnected while recording",
       "localizations": {
@@ -23069,17 +23058,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Birkaçı birden geçerliyse sıra önceliği gösterir."
-          }
-        }
-      }
-    },
-    "The page could not be shown.": {
-      "comment": "A page in the chat failed to load",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sayfa gösterilemedi."
           }
         }
       }
@@ -23766,6 +23744,17 @@
         }
       }
     },
+    "This iPhone will forget its current Mac key. You'll confirm the new Mac next.": {
+      "comment": "Alert: what pairing again does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone, geçerli Mac anahtarını unutacak. Yeni Mac'i sonra onaylayacaksın."
+          }
+        }
+      }
+    },
     "This iPhone's network": {
       "comment": "Diagnosis hop: the phone's own Wi-Fi or cellular link",
       "localizations": {
@@ -23872,17 +23861,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu telefon gönderilmeyen öğelerini okuyamadı. Bu mesajları yeniden göndermen gerekebilir."
-          }
-        }
-      }
-    },
-    "This phone forgets its key for the Mac it is paired with; then one tap pairs it with the Mac of the link.": {
-      "comment": "Alert: what pairing again does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu telefon eşleştiği Mac'in anahtarını unutur; sonra tek dokunuş onu bağlantıdaki Mac ile eşleştirir."
           }
         }
       }
@@ -25180,17 +25158,6 @@
         }
       }
     },
-    "Voice input uses the first connected microphone in this list; hold and drag to reorder. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.": {
-      "comment": "Settings › Voice: how the preferred order works",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sesli giriş bu listedeki ilk bağlı mikrofonu kullanır; sırayı değiştirmek için basılı tutup sürükle. Kablolu ya da Bluetooth bir mikrofon, bağlıyken ilk kez dikte ettiğinde adıyla eklenir; o zamana dek Diğer altında sayılır. Adı olan bir mikrofonu unutmak için sola kaydır."
-          }
-        }
-      }
-    },
     "Voice settings": {
       "comment": "Call settings: the title of the sheet the call screen's gear opens, and the gear's VoiceOver label",
       "localizations": {
@@ -25782,7 +25749,7 @@
       }
     },
     "What happened?": {
-      "comment": "Problem report: header above the owner's words (item 3138)",
+      "comment": "Problem report: the prompt in the owner's words box, and its VoiceOver label (item 3138)",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25968,17 +25935,6 @@
         }
       }
     },
-    "When Dot shows a saved page again in its chat, the new page becomes a new revision. Open one to look at an earlier revision or to restore it.": {
-      "comment": "Saved: what the list is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot kaydedilmiş bir sayfayı sohbetinde yeniden gösterdiğinde yeni sayfa yeni bir sürüm olur. Önceki bir sürüme bakmak ya da onu geri yüklemek için birini açın."
-          }
-        }
-      }
-    },
     "When Dot wants to": {
       "comment": "Rules: introduces the action that triggers the rule",
       "localizations": {
@@ -26019,6 +25975,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışırken"
+          }
+        }
+      }
+    },
+    "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.": {
+      "comment": "Saved: what the list is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydedilmiş bir sayfa sohbetinde yeniden göründüğünde Dot yeni bir sürüm kaydeder. Önceki sürümleri görmek ya da geri yüklemek için sayfayı aç."
           }
         }
       }
