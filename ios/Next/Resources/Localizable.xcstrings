@@ -3370,13 +3370,13 @@
         }
       }
     },
-    "Ask Dot for a big job and it hands parts to them. New agents are made on your Mac.": {
-      "comment": "Agents: what agents are for",
+    "Ask Dot for a big job and it hands parts to them. On this iPhone, open Bots, tap + and choose New bot.": {
+      "comment": "Agents: what agents are for and how to create a bot from the Bots home on iPhone",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'a büyük bir iş ver, parçalarını onlara dağıtsın. Yeni ajanlar Mac'inde oluşturulur."
+            "value": "Dot’a büyük bir iş ver; işin parçalarını onlara dağıtır. Bu iPhone’da Botlar’ı aç, + düğmesine dokun ve Yeni bot’u seç."
           }
         }
       }
@@ -3982,6 +3982,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarayıcı"
+          }
+        }
+      }
+    },
+    "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.": {
+      "comment": "Takeover refused: where the iPhone can change the browser control setting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarayıcı denetimi kapalı. Dot Next’te Ayarlar › Erişim › Tarayıcı’yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç."
           }
         }
       }
@@ -6475,13 +6486,13 @@
         }
       }
     },
-    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it. Taking the browser over from the phone comes in a later version.": {
-      "comment": "Ask dock: what a hand-off asks of the owner",
+    "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.": {
+      "comment": "Ask dock: finish this hand-off on the Mac, then acknowledge it here",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu adımı Mac'inde kendin yap (Dot'un penceresi öne gelir ve Dot bekler), sonra Yaptım'a dokun. Tarayıcıyı telefondan devralmak sonraki bir sürümde gelecek."
+            "value": "Bu adımı Mac’inde kendin yap (Dot’un penceresi öne gelir ve Dot bekler), sonra Yaptım’a dokun."
           }
         }
       }
@@ -7240,13 +7251,13 @@
         }
       }
     },
-    "Dot reads and sends mail from the accounts signed in on your Mac. Add or remove them on the Mac, in Settings › Connect apps.": {
-      "comment": "Access: the note of Mail with accounts",
+    "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Settings › Connect apps on your Mac.": {
+      "comment": "Access: Mail can be disconnected on this phone, but account sign-in is done on the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, Mac'inizde oturum açılmış hesaplardan e-posta okur ve gönderir. Hesapları Mac'te, Ayarlar › Uygulamaları bağla'da ekleyin veya kaldırın."
+            "value": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Ayarlar › Uygulamaları bağla’yı kullan."
           }
         }
       }
@@ -7317,13 +7328,13 @@
         }
       }
     },
-    "Dot tells you on your phone and in the chat Watchers. Their choices are changed on your Mac.": {
-      "comment": "Watchers: how Dot tells, and where they are changed",
+    "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.": {
+      "comment": "Watchers: where notifications appear, where to switch watchers, and where to edit their rules",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sana telefonunda ve Watchers sohbetinde haber verir. Seçenekleri Mac'inde değiştirilir."
+            "value": "Dot sana telefonunda ve Watchers sohbetinde haber verir. İzleyicileri burada açıp kapat. Kurallarını düzenlemek için Mac’inde Ayarlar › Zamanlanmış görevler › İzleyiciler’i aç."
           }
         }
       }
@@ -22366,17 +22377,6 @@
         }
       }
     },
-    "Their times and choices are set on your Mac.": {
-      "comment": "Activity: where the brief's time and the watchers' choices are set",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saatleri ve seçenekleri Mac'inde ayarlanır."
-          }
-        }
-      }
-    },
     "Theme": {
       "comment": "Appearance section: the app's colour theme",
       "localizations": {
@@ -23714,6 +23714,17 @@
         }
       }
     },
+    "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": {
+      "comment": "Activity: the brief and check-in switches are here; their timing is edited on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç."
+          }
+        }
+      }
+    },
     "Use this draft": {
       "comment": "Post card menu: puts the draft's words in the composer",
       "localizations": {
@@ -23754,17 +23765,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kullanıcı adı ya da e-posta (isteğe bağlı)"
-          }
-        }
-      }
-    },
-    "Using the page from the phone is off on your Mac: Settings › Browser › Use the page from the screen while I hold the task.": {
-      "comment": "Takeover refused: [browser] remote_input is off on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sayfayı telefondan kullanmak Mac'inde kapalı: Ayarlar › Tarayıcı › Görevi tutarken sayfayı ekrandan kullan."
           }
         }
       }
@@ -25894,13 +25894,13 @@
         }
       }
     },
-    "by you on the Mac or the web": {
-      "comment": "Transcript anchor: who answered",
+    "by you elsewhere": {
+      "comment": "Transcript anchor: the owner answered, but not through this phone’s recorded answer",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "· Mac'te ya da web'de sen"
+            "value": "· başka bir ekranda sen"
           }
         }
       }
