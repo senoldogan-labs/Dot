@@ -10438,17 +10438,6 @@
         }
       }
     },
-    "How Dot works": {
-      "comment": "Chat settings section: the mode, goal mode and plan first",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot nasıl çalışır"
-          }
-        }
-      }
-    },
     "How its tasks run": {
       "comment": "New schedule: the agent, mode and model its runs take",
       "localizations": {

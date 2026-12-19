@@ -1,14 +1,7 @@
 import DotEngine
 import SwiftUI
 
-/// The app's one model catalog (PLAN §22/§24, owner-refs/ref-model-picker-1/2.png), used by every model picker (the
-/// chat's settings, the schedules' and the agents' models): the chosen and recent models on top, then the caller's options, then the
-/// providers as groups with their mark that fold (a count when folded; all but the chosen model's start folded, so
-/// hundreds of models are no long scroll), each model once in its group with its provider's mark, "Default" under the
-/// daemon's main, a ✓ on the chosen one and a quiet ★ on a favourite (a long press stars it; favourites float up in their
-/// group), or an eye while hidden models are managed. The search and the filter
-/// are the caller's (`ModelSearchBar`); the favourites and hidden models are kept on the phone (`ModelMarks`) at once,
-/// whatever the caller then keeps or drops of its own picks.
+/// Shared catalog rules and rows. Settings uses folding groups; the composer browses providers in a rail.
 struct ModelCatalog<Options: View>: View {
     let providers: [ProviderModels]
     /// Which models the picker offers: those that call tools, or for a chat any model that chats (`RunModels`).
@@ -24,6 +17,7 @@ struct ModelCatalog<Options: View>: View {
     /// to read them again; a model pulled into the Mac's Ollama reads them again with it too.
     let problem: String?
     let retry: () -> Void
+    var composerLane: Binding<ComposerModelLane?>? = nil
     @ViewBuilder let options: () -> Options
     /// The groups the owner opened or folded by hand.
     @State private var opened: Set<String> = []
@@ -48,17 +42,30 @@ struct ModelCatalog<Options: View>: View {
                 .padding(.horizontal, Space.groupedGutter)
             } else if providers.isEmpty {
                 LoadingState(message: String(localized: "Reading the models…", comment: "Chat settings: the daemon's models are being read")).frame(minHeight: 160)
-            } else if groups.isEmpty {
+            } else if groups.isEmpty, composerLane == nil {
                 Text(String(localized: "No model matches.", comment: "Chat settings: the search or filter left no model"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary).padding(.horizontal, Space.groupedGutter)
             }
-            if query.isEmpty, filter == .all, !recentModels.isEmpty {
-                InsetSection(header: String(localized: "Recently used", comment: "Model picker section: the chosen model and the ones picked last")) {
-                    ForEach(recentModels) { row in modelRow(row) }
+            if let composerLane {
+                if problem == nil, !providers.isEmpty {
+                    let available = query.isEmpty && filter == .all ? groups : modelGroups(
+                        providers, use: use, marks: marks, defaultRef: defaultRef, chosenRef: chosenRef,
+                        showsHidden: managesHidden, query: "", filter: .all)
+                    ComposerModelBrowser(available: available, matches: groups, recent: recentModels, chosenRef: chosenRef,
+                                         query: query, lane: composerLane) { row, provider in
+                        modelRow(row, provider: provider)
+                    }
                 }
+                options()
+            } else {
+                if query.isEmpty, filter == .all, !recentModels.isEmpty {
+                    InsetSection(header: String(localized: "Recently used", comment: "Model picker section: the chosen model and the ones picked last")) {
+                        ForEach(recentModels) { row in modelRow(row) }
+                    }
+                }
+                options()
+                ForEach(groups) { group in providerSection(group) }
             }
-            options()
-            ForEach(groups) { group in providerSection(group) }
             // The Ollama on the Mac, whenever its server answered: what it lacks, and its Pull (item 2203).
             if query.isEmpty, filter == .all, let section = ollamaPullSection(providers) {
                 OllamaPullCard(section: section, pulled: retry)
@@ -123,14 +130,15 @@ struct ModelCatalog<Options: View>: View {
         recentRows(providers, use: use, recent: recent, chosenRef: chosenRef, defaultRef: defaultRef, marks: marks, showsHidden: managesHidden, limit: 4)
     }
 
-    /// A model: its provider's mark, its name with a quiet ★ when starred and "Default" under it for the daemon's main,
-    /// a ✓ on the chosen one. A long press (or VoiceOver's actions) stars it; while hidden models are managed, an eye
-    /// hides or shows it. No column of empty stars and no badge: the owner's report of 2026-11-27.
+    /// A model offered only in chat mode must not look like a model that supports actions.
     private var chatOnlyWords: String {
         String(localized: "Chat only, no actions", comment: "Model picker: a model without tools, offered to a chat alone")
     }
 
-    private func modelRow(_ row: ModelRow) -> some View {
+    private func modelRow(_ row: ModelRow, provider: String? = nil) -> some View {
+        let route = provider ?? providerOfModel(row.option.ref, in: providers)
+        let showStar = composerLane != nil
+        let name = showStar ? modelNameWithoutProvider(row.option.label, provider: route) : row.option.label
         let isChosen: Bool = row.option.ref == chosenRef
         let favourite: String =
             row.isFavourite
@@ -141,20 +149,28 @@ struct ModelCatalog<Options: View>: View {
                 pick(row.option)
             } label: {
                 HStack(spacing: Space.s) {
-                    Image(providerMarkAsset(providerOfModel(row.option.ref, in: providers))).resizable().renderingMode(.template).scaledToFit()
+                    Image(providerMarkAsset(route)).resizable().renderingMode(.template).scaledToFit()
                         .frame(width: markSize, height: markSize).foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text)
                         .frame(minWidth: Metric.iconSlot)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         HStack(spacing: Space.xxs + 2) {
-                            Text(row.option.label).textRole(.body).foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text).lineLimit(2)
-                            if row.isFavourite {
+                            Text(name).textRole(.body).foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text).lineLimit(2)
+                            if row.isFavourite, !showStar {
                                 Image(systemName: "star.fill").font(.system(.caption2)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
                             }
                         }
                         if row.isDefault {
-                            Text(String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model"))
+                            let label = Text(String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model"))
                                 .textRole(.footnote).foregroundStyle(Tone.secondary)
+                            if showStar {
+                                label.padding(.horizontal, Space.xs).background(Tone.sheet, in: Capsule())
+                            } else {
+                                label
+                            }
+                        }
+                        if showStar, !route.isEmpty {
+                            Text(verbatim: providerTitle(route)).textRole(.footnote).foregroundStyle(Tone.secondary)
                         }
                         // Offered to a chat alone (item 2204), marked as the web marks it (`ollamapull.chatOnly`).
                         if row.option.tools == false {
@@ -171,8 +187,8 @@ struct ModelCatalog<Options: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
-                [row.option.label, row.isDefault ? String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model") : nil,
-                 row.option.tools == false ? chatOnlyWords : nil,
+                [name, row.isDefault ? String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model") : nil,
+                 showStar && !route.isEmpty ? providerTitle(route) : nil, row.option.tools == false ? chatOnlyWords : nil,
                  row.isFavourite ? String(localized: "Favourite", comment: "VoiceOver: a starred model") : nil].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(isChosen ? [.isSelected] : [])
             .accessibilityAction(named: favourite) { marks = marks.togglingFavourite(row.option.ref) }
@@ -180,6 +196,15 @@ struct ModelCatalog<Options: View>: View {
             .contextMenu {
                 Button { marks = marks.togglingFavourite(row.option.ref) } label: { AppMenuLabel(favourite, systemImage: row.isFavourite ? "star.slash" : "star") }
                     .accessibilityIdentifier("modelCatalog.star")
+            }
+            if showStar, !managesHidden {
+                Button { marks = marks.togglingFavourite(row.option.ref) } label: {
+                    Image(systemName: row.isFavourite ? "star.fill" : "star").foregroundStyle(Tone.secondary)
+                        .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(favourite)
+                .accessibilityIdentifier("modelCatalog.star")
             }
             if managesHidden {
                 Button { marks = marks.togglingHidden(row.option.ref) } label: {
@@ -194,7 +219,7 @@ struct ModelCatalog<Options: View>: View {
             }
         }
         .padding(.leading, Space.groupedGutter)
-        .padding(.trailing, managesHidden ? Space.xxs : Space.groupedGutter)
+        .padding(.trailing, (showStar || managesHidden) ? Space.xxs : Space.groupedGutter)
         .haptic(.selection, trigger: isChosen)
         .haptic(.selection, trigger: row.isFavourite)
     }
@@ -203,20 +228,38 @@ struct ModelCatalog<Options: View>: View {
 /// The floating search of a model picker: the filter (all, favourites, free) and "Find a model".
 struct ModelSearchBar: View {
     @Binding var query: String
-    @Binding var filter: ModelFilter
+    enum Scope {
+        case groups(Binding<ModelFilter>)
+        case composer(Binding<ComposerModelLane?>)
+
+        var filter: ModelFilter {
+            switch self {
+            case .groups(let binding): binding.wrappedValue
+            case .composer(let binding): binding.wrappedValue?.filter ?? .all
+            }
+        }
+    }
+    let scope: Scope
 
     var body: some View {
         HStack(spacing: Space.xs) {
             Menu {
-                Picker(selection: $filter) {
-                    Text(String(localized: "All models", comment: "Chat settings filter: every model")).tag(ModelFilter.all)
-                    Text(String(localized: "Favourites", comment: "Chat settings filter: the starred models")).tag(ModelFilter.favourites)
-                    Text(String(localized: "Free", comment: "Chat settings filter: the models served at no cost")).tag(ModelFilter.free)
-                } label: {
-                    EmptyView()
+                switch scope {
+                case let .composer(lane):
+                    Button(String(localized: "All models", comment: "Chat settings filter: every model")) { lane.wrappedValue = .all }
+                    Button(String(localized: "Recently used", comment: "Model picker section: the chosen model and the ones picked last")) { lane.wrappedValue = .recent }
+                    Button(String(localized: "Free", comment: "Chat settings filter: the models served at no cost")) { lane.wrappedValue = .free }
+                case let .groups(filter):
+                    Picker(selection: filter) {
+                        Text(String(localized: "All models", comment: "Chat settings filter: every model")).tag(ModelFilter.all)
+                        Text(String(localized: "Favourites", comment: "Chat settings filter: the starred models")).tag(ModelFilter.favourites)
+                        Text(String(localized: "Free", comment: "Chat settings filter: the models served at no cost")).tag(ModelFilter.free)
+                    } label: {
+                        EmptyView()
+                    }
                 }
             } label: {
-                Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                Image(systemName: scope.filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     .font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
                     .frame(width: 48, height: 48).contentShape(Circle())
             }

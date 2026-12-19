@@ -24,44 +24,44 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertTrue(chip.waitForExistence(timeout: 5), "the chip shows with the composer")
         chip.tap()
         XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Claude Code"].exists, "providers by the web's names")
-        let models: XCUIElementQuery = any(app, "modelCatalog.model")
-        XCTAssertTrue(
-            models.matching(NSPredicate(format: "label CONTAINS %@", ", Default")).firstMatch.exists,
-            "the daemon's main model says Default under its name")
-        XCTAssertTrue(app.buttons["Approvals"].exists || any(app, "chatSettings.approvals").firstMatch.exists)
-        XCTAssertFalse(app.buttons["Add Sonnet 5.5 to favourites"].exists, "no column of empty stars")
-
-        // The chat's model (Opus) is on top among the recent ones, and its provider's group is open; a long press stars a
-        // model, and the star is kept.
-        XCTAssertTrue(models.element(boundBy: 0).label.hasPrefix("Opus 5.5"), "the current model first: \(models.element(boundBy: 0).label)")
-        let sonnet: XCUIElement = models.matching(NSPredicate(format: "label BEGINSWITH %@", "Sonnet 5.5")).firstMatch
-        sonnet.press(forDuration: 1.0)
-        let star: XCUIElement = app.buttons["Add Sonnet 5.5 to favourites"].firstMatch
-        XCTAssertTrue(star.waitForExistence(timeout: 3), "the long press offers the star")
+        let provider = any(app, "modelCatalog.provider")
+        let claude = provider.matching(NSPredicate(format: "label == %@", "Claude Code")).firstMatch
+        XCTAssertTrue(claude.isSelected, "the current model's route starts selected")
+        let models = any(app, "modelCatalog.model")
+        let opus = models.matching(NSPredicate(format: "label BEGINSWITH %@", "Opus 5.5")).firstMatch
+        XCTAssertTrue(opus.isSelected)
+        XCTAssertFalse(opus.label.contains(", Default"))
+        let sonnet = models.matching(NSPredicate(format: "label BEGINSWITH %@", "Sonnet 5.5")).firstMatch
+        XCTAssertTrue(sonnet.label.contains(", Default"), "the fixture's main model is Sonnet, not the current Opus")
+        let star = any(app, "modelCatalog.star").matching(NSPredicate(format: "label == %@", "Add Sonnet 5.5 to favourites")).firstMatch
+        XCTAssertTrue(star.isHittable)
         star.tap()
-        XCTAssertTrue(
-            models.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Sonnet 5.5", "Favourite")).firstMatch.waitForExistence(timeout: 3))
-
-        // The other providers start folded with their count, and open with a tap.
-        XCTAssertTrue(app.staticTexts["2"].exists, "folded, Ollama says how many models it holds")
-        // Counted by the catalog's rows, whatever the fixture names the models.
-        let folded: Int = models.count
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ollama")).firstMatch.tap()
-        let opened: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", folded + 2), object: models)
-        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 3), .completed, "opened, Ollama's two models show")
+        XCTAssertTrue(opus.isSelected, "starring another row must not choose its model")
+        app.buttons["modelCatalog.favourites"].tap()
+        XCTAssertEqual(models.count, 1)
+        XCTAssertTrue(sonnet.label.contains("Favourite"))
+        let ollama = provider.matching(NSPredicate(format: "label == %@", "Ollama")).firstMatch
+        let rail = app.scrollViews["modelCatalog.rail"]
+        for _ in 0..<3 where !ollama.isHittable { rail.swipeUp() }
+        ollama.tap()
+        XCTAssertEqual(models.count, 2, "picking a provider replaces the right-hand list")
+        XCTAssertFalse(sonnet.exists)
 
         // The search narrows the list.
         let search: XCUIElement = app.textFields["modelCatalog.search"]
         search.tap()
         search.typeText("flash")
-        XCTAssertEqual(models.count, 1, "the recent ones and the folds give way to the search")
-        XCTAssertTrue(models.element(boundBy: 0).label.hasPrefix("DeepSeek V4.1 Flash"))
+        XCTAssertEqual(models.count, 1, "search finds models outside the browsing route")
+        let flash = models.element(boundBy: 0)
+        XCTAssertTrue(flash.label.hasPrefix("DeepSeek V4.1 Flash"))
+        XCTAssertTrue(flash.label.contains("OpenCode Go"), "a matched model retains its actual route")
+        flash.tap()
         app.buttons["Clear the search"].tap()
 
         // Cancel keeps nothing of the picks.
         app.buttons["chatSettings.cancel"].tap()
         XCTAssertFalse(app.navigationBars["Chat settings"].waitForExistence(timeout: 2))
+        XCTAssertTrue(chip.label.contains("Opus 5.5"), "Cancel discards the new model choice")
     }
 
     /// The composer is one capsule (item 1924): + | field | the model chip | microphone | send, on one centre line, each target
@@ -187,8 +187,7 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["How Dot works"].exists)
     }
 
-    /// How Dot works on top of the chat's settings (item 2204): the mode is a menu of the four, each with what it does in
-    /// the web's words; goal mode and plan first are switches, and a chat has neither. 44 pt rows; shots light and dark.
+    /// Mode remains a four-choice menu in Options; a chat has neither goal mode nor plan first.
     func testTheModeAndGoalModeArePickedAtTheTopOfTheChatsSettings() {
         for scheme in ["light", "dark"] {
             let app: XCUIApplication = XCUIApplication()
@@ -196,7 +195,8 @@ final class ChatSettingsUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10), scheme)
             let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
-            XCTAssertTrue(mode.waitForExistence(timeout: 3), "\(scheme): the mode's row is on top")
+            for _ in 0..<4 where !mode.isHittable { app.swipeUp() }
+            XCTAssertTrue(mode.waitForExistence(timeout: 3), "\(scheme): the mode's row is in Options")
             XCTAssertEqual(mode.value as? String, "Auto", "a new chat's words settle its mode")
             XCTAssertGreaterThanOrEqual(mode.frame.height, 44)
             let goal: XCUIElement = app.switches["chatSettings.goalMode"]
@@ -246,6 +246,7 @@ final class ChatSettingsUITests: XCTestCase {
         ]
         app.launch()
         let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
+        for _ in 0..<6 where !mode.isHittable { app.swipeUp() }
         XCTAssertTrue(mode.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(mode.frame.height, 44)
         XCTAssertLessThanOrEqual(mode.frame.maxX, app.windows.firstMatch.frame.maxX, "nothing pushed off the edge")
@@ -267,7 +268,7 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertFalse(fast.waitForExistence(timeout: 2), "Sonnet has no fast mode: the row is not there")
         XCTAssertFalse(app.staticTexts["This model has no fast mode."].exists)
         app.buttons.matching(NSPredicate(format: "identifier == 'modelCatalog.model' AND label BEGINSWITH %@", "Opus 5.5")).firstMatch.tap()
-        for _ in 0..<4 where !fast.exists { app.swipeDown() }
+        for _ in 0..<4 where !fast.isHittable { app.swipeUp() }
         XCTAssertTrue(fast.waitForExistence(timeout: 3), "Opus has it")
         XCTAssertTrue(fast.isEnabled)
 
@@ -281,7 +282,7 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertEqual(reasoning.value as? String, "High", "the row says the level picked")
 
         let approvals: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Approvals")).firstMatch
-        for _ in 0..<3 where !approvals.isHittable { app.swipeDown() }
+        for _ in 0..<3 where !approvals.isHittable { app.swipeUp() }
         approvals.tap()
         any(app, "chatSettings.approval.yolo").firstMatch.tap()
         app.navigationBars["Approvals"].buttons.element(boundBy: 0).tap()
@@ -351,28 +352,36 @@ final class ChatSettingsUITests: XCTestCase {
         }
     }
 
-    /// The design bar (SETTINGS-NATIVE.md): rows of one kind are identical, the sheet's cards keep equal left and right
-    /// insets, every tap target is 44 pt or more. Measured from the elements' frames; a difference over 1 pt fails. The
-    /// numbers go to the log for the report.
+    /// The rail and model targets do not overlap; the search stays at the foot and row controls remain 44 pt.
     func testTheSheetMeasuresToTheDesignBar() {
         let app: XCUIApplication = launch("n2-model")
         XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10))
         let window: CGRect = app.windows.firstMatch.frame
-        let rows: [XCUIElement] = any(app, "modelCatalog.model").allElementsBoundByIndex.filter { $0.isHittable && !$0.label.contains(", Default") }
-        XCTAssertGreaterThanOrEqual(rows.count, 2)
-        let heights: [CGFloat] = rows.map { $0.frame.height }
-        print("design-bar model rows: heights \(heights) minX \(rows.map { $0.frame.minX }) maxX \(rows.map { $0.frame.maxX })")
-        XCTAssertLessThanOrEqual((heights.max() ?? 0) - (heights.min() ?? 0), 1, "rows of one kind are identical")
-        XCTAssertGreaterThanOrEqual(heights.min() ?? 0, 44)
-        let left: CGFloat = (rows.map { $0.frame.minX }.min() ?? 0) - window.minX
-        let right: CGFloat = window.maxX - (rows.map { $0.frame.maxX }.max() ?? 0)
-        print("design-bar sheet insets: left \(left) right \(right)")
-        XCTAssertLessThanOrEqual(abs(left - right), 1, "equal insets left and right")
+        let route = any(app, "modelCatalog.provider").matching(NSPredicate(format: "label == %@", "OpenCode Go")).firstMatch
+        XCTAssertTrue(route.waitForExistence(timeout: 3))
+        route.tap()
+        let rows = any(app, "modelCatalog.model").allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertEqual(rows.count, 2, "two ordinary rows in the fixture's route")
+        let heights = rows.map { $0.frame.height }
+        XCTAssertLessThanOrEqual((heights.max() ?? 0) - (heights.min() ?? 0), 1)
+        let rail = app.buttons["modelCatalog.favourites"]
+        XCTAssertGreaterThanOrEqual(rail.frame.width, 44)
+        let panel = app.scrollViews["modelCatalog.results"]
+        XCTAssertLessThanOrEqual(abs((rail.frame.minX - window.minX) - (window.maxX - panel.frame.maxX)), 1, "equal outer insets")
+        for row in rows {
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+            XCTAssertLessThanOrEqual(rail.frame.maxX, row.frame.minX)
+            XCTAssertLessThanOrEqual(row.frame.maxX, window.maxX)
+        }
+        let stars = any(app, "modelCatalog.star").allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertEqual(stars.count, rows.count)
+        XCTAssertTrue(stars.allSatisfy { $0.frame.width >= 44 && $0.frame.height >= 44 })
         let search: XCUIElement = app.textFields["modelCatalog.search"]
         let filter: XCUIElement = app.buttons["modelCatalog.filter"]
         print("design-bar search: \(search.frame) filter \(filter.frame)")
         XCTAssertLessThanOrEqual(abs(search.frame.midY - filter.frame.midY), 1, "the filter and the search field share a centre line")
         XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        XCTAssertGreaterThan(search.frame.midY, rows.map { $0.frame.midY }.max() ?? 0)
     }
 
     func testTheVoicePageOffersWhereToTranscribeAndTheMicrophonesInOrder() {

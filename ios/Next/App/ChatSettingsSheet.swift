@@ -1,15 +1,8 @@
 import DotEngine
 import SwiftUI
 
-/// The chat's settings (PLAN §24, owner-refs/ref-model-picker-1/2.png), opened from the composer's model chip and
-/// before a new chat's first message, as inset groups the way iOS draws its settings (the owner's report of
-/// 2026-11-27): How Dot works on top (the mode as a menu with what each does, goal mode and plan first, which a chat
-/// has neither of; item 2204; developer mode's, item 3020), the recent models, Options (reasoning level as a menu, a choice for this message only
-/// when the model offers one, fast mode only for a model that has it, approval mode), the providers as groups that fold (their mark, a count when folded), each model a row with its
-/// provider's mark, "Default" under the daemon's main, a ✓ on the chosen one and a quiet ★ on a favourite (a long press
-/// stars it; favourites float up); a floating "Find a model" search with a filter button; the switch to manage hidden
-/// models. ✕ leaves the chat's picks as they were; ✓ keeps them (the stars and hidden models are the phone's, kept
-/// at once).
+/// The composer's model catalog and per-chat options. Selection is a draft until Done; model favourites and
+/// hidden rows are phone preferences and are saved immediately.
 struct ChatSettingsSheet: View {
     /// Off, developer mode (item 3020) leaves out How Dot works (the mode, goal mode, plan first) and the reasoning level,
     /// the choice for one message and fast mode: the sheet keeps the models and the approvals.
@@ -26,7 +19,7 @@ struct ChatSettingsSheet: View {
     @State private var draft: ChatSettingsDraft
     @State private var marks: ModelMarks = ModelMarks.read(.standard)
     @State private var query: String = ""
-    @State private var filter: ModelFilter = .all
+    @State private var lane: ComposerModelLane?
     @State private var managesHidden: Bool = false
 
     init(
@@ -50,17 +43,15 @@ struct ChatSettingsSheet: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.xl) {
-                    // The mode, goal mode and plan first need no model: on top, at once, whatever the models' read does.
-                    if query.isEmpty, app.developerMode { howDotWorks }
                     ModelCatalog(
                         providers: providers, use: RunModels.of(draft.choices), defaultRef: defaults?.model, chosenRef: chosenRef, query: query,
-                        filter: filter, managesHidden: managesHidden, marks: $marks,
+                        filter: lane?.filter ?? .all, managesHidden: managesHidden, marks: $marks,
                         pick: { option in
                             draft.choices = picking(option, in: draft.choices)
                             draft.once = fittingOnce(draft.once, efforts: option.efforts)
-                        }, problem: problem, retry: retry
+                        }, problem: problem, retry: retry, composerLane: $lane
                     ) {
-                        // The approvals do not wait on the models.
+                        // The options remain available if the model list cannot be loaded.
                         if query.isEmpty { options }
                     }
                     if query.isEmpty { catalog }
@@ -72,7 +63,7 @@ struct ChatSettingsSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Tone.sheet)
-            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, filter: $filter) }
+            .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .composer($lane)) }
             .navigationTitle(String(localized: "Chat settings", comment: "Title of the chat's settings sheet: model, reasoning, approvals"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -102,10 +93,9 @@ struct ChatSettingsSheet: View {
 
     private var mode: ChatModeChoice { ChatModeChoice.of(draft.choices) }
 
-    /// How Dot works (the web's group of that name, item 2204): the mode as a menu of the four with what each does (the
-    /// web's words), then, for any mode but a chat, goal mode and plan first as switches with what they do under them.
+    /// Changing the mode also controls whether a goal and a plan can be chosen.
     @ViewBuilder private var howDotWorks: some View {
-        InsetSection(header: String(localized: "How Dot works", comment: "Chat settings section: the mode, goal mode and plan first")) {
+        Group {
             ChoiceMenuRow(
                 title: String(localized: "Mode", comment: "Chat settings row: the chat's mode (Auto, Task, Chat, Research)"),
                 choices: ChatModeChoice.allCases.map { ChoiceMenuItem(value: $0, title: $0.title, hint: $0.hint, systemImage: $0.systemImage) },
@@ -144,7 +134,10 @@ struct ChatSettingsSheet: View {
     /// only for a model that has it; the approvals open their page.
     @ViewBuilder private var options: some View {
         InsetSection(header: String(localized: "Options", comment: "Chat settings section: reasoning, fast mode, approvals, plan first")) {
-            if app.developerMode { modelOptions }
+            if app.developerMode {
+                modelOptions
+                howDotWorks
+            }
             NavigationLink {
                 approvalsPage
             } label: {
