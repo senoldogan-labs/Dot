@@ -70,6 +70,35 @@ final class ChatListTests: XCTestCase {
         XCTAssertNil(homeFilteredChats(.all, bots: built, groups: [], muted: []))
     }
 
+    /// Item 3519 slice 2: the home's filter words carry their counts. A narrower word counts the chats its list
+    /// holds (the same list a tap opens, so the Unread word and the "N unread" pill agree); All lists bots and
+    /// group chats, not chats, so it carries no count, and a count of none is not written.
+    func testTheHomeFilterWordsCountTheChatsTheirListsHold() throws {
+        func chat(_ id: String, status: String, asks: Int, unread: Bool) throws -> ThreadRow {
+            let json: String = """
+                {"summary":{"id":"\(id)","title":"\(id)","source":"phone","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_\(id)","latest_status":"\(status)","latest_created_at":1,"unread":\(unread),
+                "actor_id":null,"last_message":"","last_role":"assistant"},"revision":1,"asks":\(asks)}
+                """
+            return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        }
+        let dot: AgentRecord = AgentRecord(
+            id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let built: [Bot] = DotEngine.bots(
+            agents: [],
+            rows: [try chat("asking", status: "blocked", asks: 1, unread: false), try chat("working", status: "running", asks: 0, unread: false),
+                   try chat("unread", status: "done", asks: 0, unread: true), try chat("quiet", status: "done", asks: 0, unread: false)],
+            pinned: [], fallbackDot: dot, gone: [], teams: [])
+        XCTAssertNil(homeFilterCount(.all, bots: built, groups: [], muted: []))
+        XCTAssertEqual(homeFilterCount(.needsYou, bots: built, groups: [], muted: []), 1)
+        XCTAssertEqual(homeFilterCount(.working, bots: built, groups: [], muted: []), 1)
+        XCTAssertEqual(homeFilterCount(.unread, bots: built, groups: [], muted: []), 2, "needs-you and unread together, as the pill counts")
+        XCTAssertEqual(homeFilterLabel(title: "Needs you", count: 2), "Needs you 2")
+        XCTAssertEqual(homeFilterLabel(title: "Working", count: 0), "Working", "none is not written")
+        XCTAssertEqual(homeFilterLabel(title: "All", count: nil), "All")
+    }
+
     /// Item 2096: a chat whose newest run ended not verified says so in amber, not Failed in red; any other failure is
     /// still Failed.
     func testAChatWhoseRunEndedNotVerifiedSaysSo() throws {

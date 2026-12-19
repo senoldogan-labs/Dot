@@ -277,7 +277,7 @@ check from the simulator with no Google key. The same by hand:
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
    row points at no unread chat; an ask still does. The **N unread** pill over the list narrows the home to the unread
-   chats (below) and no longer scrolls; it and the **Unread** chip open the one unread list, the chats that need
+   chats (below) and no longer scrolls; it and the **Unread** word open the one unread list, the chats that need
    you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
    unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
    one stay keeps the filter.
@@ -309,7 +309,7 @@ check from the simulator with no Google key. The same by hand:
    handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
    between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
-   **Unread** list, the **All** chip bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
+   **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
    capsule's tasks segment counts that task with the unread dot and its Tasks sheet marks it, until the task is opened
    (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
@@ -370,7 +370,9 @@ check from the simulator with no Google key. The same by hand:
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
    item 1966. The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
-On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, **Working**, or **Unread**.
+On the iPhone's home the filters are plain words, **All**, **Needs you**, **Working** and **Unread** (item 3519):
+no capsules, the chosen word in bold ink with a short underline, the others grey, and each narrower word's count
+beside it when there is one (**All** lists bots and groups, so it carries none). The web sidebar keeps its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.

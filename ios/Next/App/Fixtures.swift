@@ -99,6 +99,9 @@
         /// list, faces and all, and (`n2-chat-rows-bot`) a bot's own list, whose rows wear no face.
         case rows = "n2-chat-rows"
         case rowsBot = "n2-chat-rows-bot"
+        /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
+        /// working and unread all stand above none — and the "N unread" pill under them.
+        case homeFilters = "n2-home-filters"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -442,7 +445,7 @@
         }
 
         private func rowsJSON(now: Double) -> String {
-            if self == .rows || self == .rowsBot { return Self.chatRowsJSON(now: now) }
+            if self == .rows || self == .rowsBot || self == .homeFilters { return Self.chatRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
