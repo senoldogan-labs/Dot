@@ -92,10 +92,19 @@ public struct PhoneKeyStore: Sendable {
 public enum PairingFailure: Error, Equatable, Sendable {
     /// The code is not 8 letters and digits.
     case malformedCode
-    /// The daemon refused the code (wrong, used or out of date).
-    case codeRefused
+    /// The code was wrong and the daemon says how many tries are left on it (403 with `tries_left` above zero).
+    case codeRefused(triesLeft: Int)
+    /// The code no longer works (403 with `tries_left` zero, or no count): used up by wrong tries, already used, or
+    /// out of date. The daemon answers all three the same, so the phone cannot tell them apart.
+    case codeGone
     /// The Mac holds keys for as many phones as it takes (422 from `check_room`): one is removed on the Mac first.
     case tooManyPhones
+    /// Too many tries for now (429). The daemon's pair route does not answer it today; a proxy in front of it could.
+    case tooManyTries
+    /// This phone has no network to try on (no connection, data not allowed, roaming off).
+    case networkFailed(detail: String)
+    /// Dot on the Mac answered with a fault of its own (5xx), or words the app cannot read.
+    case daemonFault(detail: String)
     /// The daemon is from before the sync calls: "Update Dot on your Mac".
     case daemonTooOld
     /// What answers at the address did not prove it holds the new key, so the key was not sent to it (item 2957).
@@ -111,6 +120,34 @@ public func normalizedPairingCode(_ typed: String) -> String? {
     return kept.count == 8 ? kept : nil
 }
 
+/// What a failed `POST /api/phone/pair` means, from what the daemon answers today (`routes_phone.py`): 403 with
+/// `context.tries_left` for a code that did not match, 422 when the Mac holds as many phones as it takes (the code
+/// stays good), 404 from a Dot too old to have the route. Anything else keeps its own sentence: 429 too many tries,
+/// a 5xx or unreadable answer a fault on the Mac, no network on this phone, and the rest unreachable (the caller
+/// probes which hop failed). Pure.
+public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
+    switch error {
+    case .status(_, 403, _):
+        if let triesLeft: Int = error.pairingTriesLeft, triesLeft > 0 { return .codeRefused(triesLeft: triesLeft) }
+        return .codeGone
+    case .status(_, 422, _): return .tooManyPhones
+    case .status(_, 429, _): return .tooManyTries
+    case .status(_, 404, _): return .daemonTooOld
+    case .status(_, let code, _) where code >= 500: return .daemonFault(detail: error.description)
+    case .status: return .daemonFault(detail: error.description)
+    case .transport(_, let underlying):
+        switch underlying.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            return .networkFailed(detail: error.description)
+        default: return .unreachable(detail: error.description)
+        }
+    case .undecodable: return .daemonFault(detail: error.description)
+    case .unproven: return .notYourDot
+    case .daemonTooOld: return .daemonTooOld
+    case .proofUnanswered: return .unreachable(detail: error.description)
+    }
+}
+
 /// Pairs with the typed 8-character code (`POST /api/phone/pair`, the existing route), checks that the daemon knows the
 /// sync calls (an older one answers `/api/threads/view` 404), then keeps the key and the address.
 public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys: PhoneKeyStore, hosts: HostStore) async throws(PairingFailure) -> String {
@@ -119,9 +156,7 @@ public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys:
     do {
         key = try await DaemonAPI.pair(code: code, host: host, session: session)
     } catch {
-        if error.statusCode == 422 { throw .tooManyPhones }
-        if let status: Int = error.statusCode, (400..<500).contains(status), status != 404 { throw .codeRefused }
-        throw .unreachable(detail: error.description)
+        throw pairingFailure(error)
     }
     let api: DaemonAPI = DaemonAPI(host: host, key: key, session: session, streamSession: session)
     do {
@@ -130,6 +165,8 @@ public func pair(host: DaemonHost, typedCode: String, session: URLSession, keys:
         if case .unproven = error { throw .notYourDot }
         if case .daemonTooOld = error { throw .daemonTooOld }
         if error.statusCode == 404 { throw .daemonTooOld }
+        if case .networkFailed = pairingFailure(error) { throw pairingFailure(error) }
+        if case .daemonFault = pairingFailure(error) { throw pairingFailure(error) }
         throw .unreachable(detail: error.description)
     }
     do {

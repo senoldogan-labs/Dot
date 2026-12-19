@@ -4585,9 +4585,10 @@ class Store:
         return [_run(row) for row in rows]
 
     async def list_runs(self, limit: int, thread_id: str | None, before: float | None = None) -> list[RunRecord]:
-        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first; the runs a rewind
-        took out of their chat (item 282) are left out. With ``before`` only the runs that began before that time
-        (item 1360): the page after the one whose oldest run began then."""
+        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first, the later made of
+        runs begun at the same instant first (item 3458); the runs a rewind took out of their chat (item 282) are
+        left out. With ``before`` only the runs that began before that time (item 1360): the page after the one
+        whose oldest run began then."""
         clauses: list[str] = ["rewound_at IS NULL"]
         params: list[object] = []
         if thread_id is not None:
@@ -4597,7 +4598,8 @@ class Store:
             clauses.append("created_at < ?")
             params.append(before)
         rows = await self._all(
-            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?", (*params, limit)
+            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (*params, limit),
         )
         return [_run(row) for row in rows]
 
