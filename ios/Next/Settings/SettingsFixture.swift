@@ -315,8 +315,11 @@
             case ("GET", "/api/policy/free"): return (200, #"{"free":false}"#)
             case ("GET", "/api/shell/sandbox"): return (200, #"{"sandbox":false}"#)
             case ("PUT", "/api/shell/sandbox"): return (200, #"{"sandbox":true}"#)
-            case ("GET", "/api/judge"): return (200, #"{"provider":"none","key_name":"TYPESAFE_API_KEY","key_set":true}"#)
-            case ("PUT", "/api/judge"): return (200, #"{"provider":"typesafe","key_name":"TYPESAFE_API_KEY","key_set":true}"#)
+            case ("GET", "/api/judge"): return (200, #"{"provider":"none","key_name":"GOOGLE_API_KEY","key_set":true}"#)
+            case ("PUT", "/api/judge"):
+                // The write answers with what it kept, as the daemon's does: on is `gemini`, off is `none`.
+                let fields: [String: JSONValue] = (try? JSONDecoder().decode([String: JSONValue].self, from: sentBody() ?? Data())) ?? [:]
+                return (200, #"{"provider":"\#(fields["provider"]?.string ?? "none")","key_name":"GOOGLE_API_KEY","key_set":true}"#)
             case ("GET", "/api/channels"), ("POST", "/api/channels/imessage/poll"):
                 return (200, #"{"imessage":{"on":true,"handles":["+358401234567"],"problem":null,"chat_run_id":null},"progress":true}"#)
             case ("POST", "/api/channels/progress"):

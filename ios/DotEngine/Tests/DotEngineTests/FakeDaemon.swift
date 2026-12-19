@@ -647,9 +647,9 @@ final class FakeDaemon: @unchecked Sendable {
         case ("PUT", ["api", "shell", "sandbox"]):
             return ok(#"{"sandbox":\#(fields["sandbox"]?.bool ?? false)}"#)
         case ("GET", ["api", "judge"]):
-            return ok(#"{"provider":"none","key_name":"TYPESAFE_API_KEY","key_set":true}"#)
+            return ok(#"{"provider":"none","key_name":"GOOGLE_API_KEY","key_set":true}"#)
         case ("PUT", ["api", "judge"]):
-            return ok(#"{"provider":"\#(fields["provider"]?.string ?? "")","key_name":"TYPESAFE_API_KEY","key_set":true}"#)
+            return ok(#"{"provider":"\#(fields["provider"]?.string ?? "")","key_name":"GOOGLE_API_KEY","key_set":true}"#)
         case ("GET", ["api", "desktop-app"]):
             return ok(#"{"start_at_login":true,"language":"en"}"#)
         case ("PUT", ["api", "desktop-app"]):
