@@ -25,10 +25,15 @@ extension DaemonAPI {
 
     public func judge() async throws(DaemonRequestError) -> JudgeView { try await get("/api/judge", query: []) }
 
-    /// `PUT /api/judge` on (TypeSafe), from the next judgment on; refused while its key is not set, and off is refused
-    /// to a phone's key.
+    /// `PUT /api/judge` on (Gemini), from the next judgment on; refused while its key is not set.
     public func switchJudgeOn() async throws(DaemonRequestError) -> JudgeView {
-        try await send("PUT", "/api/judge", body: Self.json(JudgeBody(provider: "typesafe")))
+        try await send("PUT", "/api/judge", body: Self.json(JudgeBody(provider: "gemini")))
+    }
+
+    /// `PUT /api/judge` off (`none`), from the next judgment on: the owner's decision (item 3191) lets a phone's key
+    /// switch the extra checker off as well as on; the sandbox's off stays refused.
+    public func switchJudgeOff() async throws(DaemonRequestError) -> JudgeView {
+        try await send("PUT", "/api/judge", body: Self.json(JudgeBody(provider: "none")))
     }
 
     public func desktopApp() async throws(DaemonRequestError) -> DesktopAppView { try await get("/api/desktop-app", query: []) }

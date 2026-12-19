@@ -30,14 +30,16 @@ struct RulesPicture: Sendable {
 }
 
 /// Settings › Agents › Rules: the approval mode Dot's tasks start in, with what asks in it, free mode, the safety
-/// switches of the Mac's Settings › Rules and Settings › AI services (item 2205), and the owner's rules. A safety switch
-/// is switched on here and off on the Mac alone: the daemon refuses a phone's off (item 678), so a lost phone cannot
-/// loosen what guards the Mac.
+/// switches of the Mac's Settings › Rules and Settings › AI services (item 2205), and the owner's rules. The sandbox is
+/// switched on here and off on the Mac alone: the daemon refuses a phone's off (item 678), so a lost phone cannot loosen
+/// what guards the Mac. The extra checker switches both ways here (the owner's decision, item 3191), and switching it
+/// off asks once, in plain words, what stops happening (item 3195).
 struct RulesPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<RulesPicture> = .loading
     @State private var problem: SettingsFailure?
     @State private var confirmingFree: Bool = false
+    @State private var confirmingJudgeOff: Bool = false
     @State private var busy: Bool = false
 
     private var macPlace: String { String(localized: "Settings › Rules", comment: "Where on the Mac: the Rules page") }
@@ -85,6 +87,18 @@ struct RulesPage: View {
         }
         .task { await load() }
         .refreshable { await load() }
+        .confirmationDialog(
+            String(localized: "Switch the extra checker off?", comment: "Rules: asks before the extra checker goes off"),
+            isPresented: $confirmingJudgeOff, titleVisibility: .visible
+        ) {
+            Button(String(localized: "Switch off", comment: "Rules: switches the extra checker off"), role: .destructive) {
+                Task { await switchJudgeOff() }
+            }
+        } message: {
+            Text(String(
+                localized: "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.",
+                comment: "Rules: what stops happening when the extra checker goes off"))
+        }
         .sheet(isPresented: $confirmingFree) {
             FreeModeSheet(macPlace: macPlace) { free in
                 problem = nil
@@ -93,15 +107,15 @@ struct RulesPage: View {
         }
     }
 
-    /// The sandbox of Dot's commands and the extra checker: on is one tap here, off is on the Mac (the switch stands
-    /// greyed while on); the checker needs its service's key before it can be switched on.
+    /// The sandbox of Dot's commands and the extra checker: the sandbox goes on here and off on the Mac (its switch
+    /// stands greyed while on); the checker switches both ways here and needs the Google key before it can go on.
     @ViewBuilder private func safety(_ picture: RulesPicture) -> some View {
         if picture.sandbox != nil || picture.judge != nil {
             GroupedSection(
                 header: String(localized: "Safety", comment: "Rules section: the sandbox of Dot's commands and the extra checker"),
                 footer: String(
-                    localized: "Switch these on here. Switching one off is done on your Mac, so a lost phone cannot loosen them.",
-                    comment: "Rules: why a safety switch goes off only on the Mac")
+                    localized: "Switch the safe box on here; switching it off is done on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.",
+                    comment: "Rules: the safe box goes off only on the Mac, the extra checker both ways here")
             ) {
                 if let sandbox = picture.sandbox {
                     ToggleRow(
@@ -114,13 +128,14 @@ struct RulesPage: View {
                 }
                 if let judge = picture.judge {
                     ToggleRow(
-                        systemImage: "checkmark.shield", title: String(localized: "Extra checker", comment: "Rules: the switch of the typed judge (TypeSafe)"),
+                        systemImage: "checkmark.shield", title: String(localized: "Extra checker", comment: "Rules: the switch of the typed judge (Gemini)"),
                         description: judge.keySet || judge.on
-                            ? String(localized: "TypeSafe checks the clicks and steps no rule knows.", comment: "Rules: what the extra checker does")
-                            : String(localized: "Needs the TypeSafe key first: Settings › AI services.", comment: "Rules: the extra checker cannot be switched on without its key"),
-                        isOn: Binding(get: { judge.on }, set: { on in if on { Task { await switchJudgeOn() } } })
+                            ? String(localized: "Gemini checks the clicks and steps no rule knows.", comment: "Rules: what the extra checker does")
+                            : String(localized: "Needs the Google key first: Settings › AI services.", comment: "Rules: the extra checker cannot be switched on without its key"),
+                        // On is one tap; off asks once what stops happening before it is sent.
+                        isOn: Binding(get: { judge.on }, set: { on in if on { Task { await switchJudgeOn() } } else { confirmingJudgeOff = true } })
                     )
-                    .disabled(busy || judge.on || !judge.keySet)
+                    .disabled(busy || (!judge.on && !judge.keySet))
                     .accessibilityIdentifier("rules.judge")
                 }
             }
@@ -185,6 +200,17 @@ struct RulesPage: View {
     private func switchJudgeOn() async {
         busy = true
         switch await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOn() }) {
+        case .success(let judge):
+            problem = nil
+            if let picture = state.value { state = .loaded(picture.with(judge: judge)) }
+        case .failure(let box): problem = box.failure
+        }
+        busy = false
+    }
+
+    private func switchJudgeOff() async {
+        busy = true
+        switch await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOff() }) {
         case .success(let judge):
             problem = nil
             if let picture = state.value { state = .loaded(picture.with(judge: judge)) }
