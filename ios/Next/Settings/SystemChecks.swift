@@ -68,6 +68,7 @@ private enum RestartProgress: Equatable {
 struct SystemRestartRow: View {
     let refresh: Int
     let reconnected: () async -> Void
+    let serviceChanged: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var permissions = MacPermissionsReading()
     @State private var confirming: Bool = false
@@ -92,7 +93,7 @@ struct SystemRestartRow: View {
                     }
                     .buttonStyle(RowPressStyle())
                     .disabled(progress.busy || sendingDeferred)
-                    SystemDeferredRestart(immediateBusy: progress.busy, refresh: refresh, sending: $sendingDeferred)
+                    SystemDeferredRestart(immediateBusy: progress.busy, refresh: refresh, sending: $sendingDeferred, serviceChanged: serviceChanged)
                 } else if let problem = permissions.serviceProblem {
                     FailureBanner(failure: .other(problem), macPlace: systemPlace, retry: { Task { await load() } })
                 }

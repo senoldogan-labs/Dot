@@ -255,6 +255,16 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(restarted.waitForExistence(timeout: 5), "a confirmed restart says it reconnects, then that Dot is back")
     }
 
+    func testHealthAndVersionShowsTheMacServiceReading() {
+        let app = launch("settings-system")
+        let rows = app.descendants(matching: .any)
+        let first = rows["system.service.managed"].firstMatch
+        for _ in 0..<4 where !first.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for id in ["system.service.managed", "system.service.job", "system.service.watchdog", "system.service.noRestart"] {
+            XCTAssertTrue(rows[id].firstMatch.waitForExistence(timeout: 10), id)
+        }
+    }
+
     func testRestartWhenIdleConfirmsAndShowsWaitingWithoutRestartingNow() {
         let app = launch("settings-system")
         let request = app.buttons["system.restartWhenIdle"]

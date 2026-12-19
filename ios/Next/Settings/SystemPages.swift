@@ -23,6 +23,8 @@ func uptimeWords(_ seconds: Double, locale: Locale) -> String {
 struct SystemPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<SystemPicture> = .loading
+    @State private var service: Loadable<ServiceStatusView?> = .loading
+    @State private var serviceReadID = 0
     @State private var restartRead = 0
     @Environment(\.locale) private var locale: Locale
 
@@ -47,7 +49,15 @@ struct SystemPage: View {
                         ListRow(systemImage: "checkmark.shield", title: String(localized: "Approval mode", comment: "Inspector row: the run's approval mode"), description: nil, accessory: .detail(approvalWords(status.approvals)))
                     }
                 }
-                SystemRestartRow(refresh: restartRead, reconnected: refreshSystem)
+                SystemRestartRow(refresh: restartRead, reconnected: refreshSystem, serviceChanged: loadService)
+                switch service {
+                case .loaded(let status?):
+                    SystemServiceSection(status: status)
+                case .failed(let failure):
+                    FailureBanner(failure: failure, macPlace: systemPlace, retry: { Task { await loadService() } })
+                        .accessibilityIdentifier("system.service.failed")
+                default: EmptyView()
+                }
                 GroupedSection(
                     header: String(localized: "This app", comment: "System section: DotNext itself"),
                     footer: String(localized: "Updating Dot is done on the Mac: Settings › System.", comment: "System: updating Dot is done on the Mac")
@@ -57,12 +67,29 @@ struct SystemPage: View {
             }
         }
         .task { await load() }
+        .task { await loadService() }
         .refreshable { await refreshSystem() }
     }
 
     private func refreshSystem() async {
         await load()
         restartRead += 1
+        await loadService()
+    }
+
+    private func loadService() async {
+        serviceReadID += 1
+        let id = serviceReadID
+        guard let api = model.settingsAPI else { service = .failed(.unreachable); return }
+        let next: Loadable<ServiceStatusView?>
+        do throws(DaemonRequestError) {
+            next = .loaded(try await api.macServiceStatus())
+        } catch {
+            // Do not pass an HTTP response body through AppModel.read's public diagnostic.
+            next = .failed(settingsFailure(error))
+        }
+        guard !Task.isCancelled, id == serviceReadID else { return }
+        service = next
     }
 
     private func load() async {

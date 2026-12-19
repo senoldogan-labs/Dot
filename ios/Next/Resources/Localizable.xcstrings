@@ -7177,6 +7177,17 @@
         }
       }
     },
+    "Dot could not read the Mac service.": {
+      "comment": "System: the Mac could not read launchd",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, Mac servisinin durumunu okuyamadı."
+          }
+        }
+      }
+    },
     "Dot could not turn off private previews. Try again, or set Show Previews to Never in iPhone Settings.": {
       "comment": "Notifications: unable to remove the private preview key",
       "localizations": {
@@ -11401,6 +11412,17 @@
         }
       }
     },
+    "Last exit: %@": {
+      "comment": "System: launchd's last exit for the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son çıkış: %@"
+          }
+        }
+      }
+    },
     "Last result": {
       "comment": "Schedule edit: how a command's newest run ended",
       "localizations": {
@@ -12137,6 +12159,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac’teki program"
+          }
+        }
+      }
+    },
+    "Mac service": {
+      "comment": "System: the Mac background service section",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac servisi"
           }
         }
       }
@@ -13942,6 +13975,17 @@
         }
       }
     },
+    "No restart is waiting.": {
+      "comment": "System: the Mac has no pending restart",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekleyen yeniden başlatma yok."
+          }
+        }
+      }
+    },
     "No results for “%@”": {
       "comment": "Search: nothing matches the words; the argument is what was searched",
       "localizations": {
@@ -14228,6 +14272,17 @@
         }
       }
     },
+    "Not loaded": {
+      "comment": "System: launchd has not loaded this job",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüklü değil"
+          }
+        }
+      }
+    },
     "Not measured": {
       "comment": "Maintenance: Dot keeps no measure of this version",
       "localizations": {
@@ -14334,6 +14389,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bildirilmedi"
+          }
+        }
+      }
+    },
+    "Not running": {
+      "comment": "System: launchd has loaded the job but it is not running",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışmıyor"
           }
         }
       }
@@ -18226,6 +18292,17 @@
         }
       }
     },
+    "Restart status is unknown.": {
+      "comment": "System: the Mac could not say whether a restart waits",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden başlatma durumu bilinmiyor."
+          }
+        }
+      }
+    },
     "Restart waiting until Dot is idle": {
       "comment": "Maintenance: a deferred restart of Dot waits on the Mac",
       "localizations": {
@@ -19712,6 +19789,17 @@
         }
       }
     },
+    "Service job: %@": {
+      "comment": "System: the service job's state",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servis işlemi: %@"
+          }
+        }
+      }
+    },
     "Set up Dot to start automatically on your Mac first.": {
       "comment": "System: the Mac refused a deferred restart without a managed Dot service",
       "localizations": {
@@ -19747,6 +19835,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Grubu ayarla"
+          }
+        }
+      }
+    },
+    "Set up the service on your Mac with dotx service install.": {
+      "comment": "System: installation and repair are Mac-only; keep the command unchanged",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servisi Mac’inde dotx service install komutuyla kur."
           }
         }
       }
@@ -22369,6 +22468,28 @@
         }
       }
     },
+    "The Mac service is not installed.": {
+      "comment": "System: no service installed on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac servisi kurulu değil."
+          }
+        }
+      }
+    },
+    "The Mac service is running this Dot.": {
+      "comment": "System: launchd owns the responding process",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Dot, Mac servisi tarafından çalıştırılıyor."
+          }
+        }
+      }
+    },
     "The Mac stopped sending its screen.": {
       "comment": "Watch: the live screen's stream ended (web watch.ended)",
       "localizations": {
@@ -23381,6 +23502,17 @@
         }
       }
     },
+    "This Dot is running outside the Mac service.": {
+      "comment": "System: service installed but does not own this process",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Dot, Mac servisinden bağımsız çalışıyor."
+          }
+        }
+      }
+    },
     "This Mac": {
       "comment": "Component gallery (debug builds): a heading or sample text\nSettings row: the paired Mac",
       "localizations": {
@@ -24389,7 +24521,7 @@
       }
     },
     "Unknown": {
-      "comment": "Devices: the phone count is not available",
+      "comment": "Devices: the phone count is not available\nSystem: launchd could not report a job state",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25348,6 +25480,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'i izle"
+          }
+        }
+      }
+    },
+    "Watchdog: %@": {
+      "comment": "System: state of the job that watches Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gözetim işlemi: %@"
           }
         }
       }

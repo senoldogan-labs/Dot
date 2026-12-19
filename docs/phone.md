@@ -137,7 +137,9 @@ and a bar a day.
 **Health and version** (Developer mode) shows the Mac’s **Health checks**. When Dot runs as a Mac service,
 **Restart Dot** confirms and shows its connection status as it starts again. **Restart when idle** asks first, then waits
 for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
-A waiting request is not confirmation of a restart.
+A waiting request is not confirmation of a restart. **Mac service** reads the service owner, job, last exit, watchdog
+and pending restart on open and pull to refresh. An unknown reading shows the Mac’s reason; older versions without
+the route omit this section. Install or fix the service on the Mac with `dotx service install`.
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
 counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
