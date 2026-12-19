@@ -4421,6 +4421,17 @@
         }
       }
     },
+    "Changes vs. current files": {
+      "comment": "Inspector history: these diffs compare files tracked through this run with the files on the Mac now",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel dosyalarla karşılaştırma"
+          }
+        }
+      }
+    },
     "Channels": {
       "comment": "Settings row: the owner's messaging apps as ways to reach Dot",
       "localizations": {
@@ -12181,6 +12192,17 @@
         }
       }
     },
+    "Model for this task": {
+      "comment": "Inspector history section: the model recorded on this earlier run",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu görevin modeli"
+          }
+        }
+      }
+    },
     "Model name": {
       "comment": "Pull sheet: the field of the model's name",
       "localizations": {
@@ -12204,7 +12226,7 @@
       }
     },
     "Model used": {
-      "comment": "Inspector row: the model the newest run worked on",
+      "comment": "Inspector row: the model recorded on the selected run",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20242,6 +20264,17 @@
         }
       }
     },
+    "Status unknown": {
+      "comment": "Inspector: the selected run has an unrecognized status",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durum bilinmiyor"
+          }
+        }
+      }
+    },
     "Status words": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -21042,6 +21075,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev tamamlandı."
+          }
+        }
+      }
+    },
+    "Task history": {
+      "comment": "Inspector: opens the picker of this chat’s own runs",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev geçmişi"
           }
         }
       }
@@ -22808,6 +22852,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu zamanlama son %2$lld görevinde %1$lld kez yeni bir şey bulmadı; yalnızca bir şey değişince çalışsın mı?"
+          }
+        }
+      }
+    },
+    "This task is no longer in the loaded history.": {
+      "comment": "Inspector: the selected run is not in the chat’s currently loaded records",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu görev artık yüklenen geçmişte yer almıyor."
           }
         }
       }
