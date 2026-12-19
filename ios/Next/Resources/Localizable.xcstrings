@@ -3448,17 +3448,6 @@
         }
       }
     },
-    "Ask Dot for a big job and it hands parts to them. On this iPhone, open Bots, tap + and choose New bot.": {
-      "comment": "Agents: what agents are for and how to create a bot from the Bots home on iPhone",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot’a büyük bir iş ver; işin parçalarını onlara dağıtır. Bu iPhone’da Botlar’ı aç, + düğmesine dokun ve Yeni bot’u seç."
-          }
-        }
-      }
-    },
     "Ask Dot for anything: a task, a lesson, an errand on the Mac.": {
       "comment": "Dot's empty chat (and the component gallery): what to ask Dot",
       "localizations": {
@@ -3789,13 +3778,13 @@
         }
       }
     },
-    "Automatic quality": {
+    "Automatic": {
       "comment": "Live viewer menu: the link decides HD or light",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otomatik kalite"
+            "value": "Otomatik"
           }
         }
       }
@@ -4928,6 +4917,17 @@
         }
       }
     },
+    "Choose run": {
+      "comment": "Live viewer: the menu of the runs of the chat to follow",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalıştırmayı seç"
+          }
+        }
+      }
+    },
     "Chrome read %lld saved cookies.": {
       "comment": "Browser: number of readable cookies in a profile check",
       "localizations": {
@@ -5860,6 +5860,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Oluştur"
+          }
+        }
+      }
+    },
+    "Create a bot first.": {
+      "comment": "New group chat: the owner has no bot yet, and no ready team is offered",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce bir bot oluştur."
+          }
+        }
+      }
+    },
+    "Create a bot or choose a ready team below.": {
+      "comment": "New group chat: the owner has no bot yet, and ready teams are offered below",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir bot oluştur ya da aşağıdaki hazır takımlardan birini seç."
           }
         }
       }
@@ -7116,6 +7138,17 @@
         }
       }
     },
+    "Dot assigns work by role in group chats.": {
+      "comment": "Group profile: what the group's bots do",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, grup sohbetlerinde işi role göre dağıtır."
+          }
+        }
+      }
+    },
     "Dot at the top of a chat with Dot, with a word of what it is doing: it thinks, works, listens while you write, waits for you and is glad when it is done.": {
       "comment": "Description of the Show Dot in chats switch (item 3009)",
       "localizations": {
@@ -7244,6 +7277,17 @@
         }
       }
     },
+    "Dot delegates work to bots. To add one, open Bots › + › New bot.": {
+      "comment": "Agents: what agents are for and how to create a bot from the Bots home on iPhone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot işi botlara devreder. Bir bot eklemek için Botlar › + › Yeni bot'u aç."
+          }
+        }
+      }
+    },
     "Dot deletes the saved key from your Mac. The key itself stays valid at %@ until you cancel it there.": {
       "comment": "AI services: what Remove key does; the argument is the provider's site",
       "localizations": {
@@ -7324,6 +7368,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot başladığından beri %@ saniyeden uzun süre yanıtsız kalmadı."
+          }
+        }
+      }
+    },
+    "Dot icons": {
+      "comment": "Component gallery (debug builds): the icon set heading",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ikonları"
           }
         }
       }
@@ -7425,17 +7480,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Takımı Dot yönetir: her bota kendi payını verir ve cevaplarını birleştirir."
-          }
-        }
-      }
-    },
-    "Dot leads them in the group's chats and hands each the part its role fits.": {
-      "comment": "Group profile: what the group's bots do",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot grubun sohbetlerinde onları yönetir ve her birine rolüne uyan parçayı verir."
           }
         }
       }
@@ -8726,6 +8770,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kanıtlar"
+          }
+        }
+      }
+    },
+    "Existing bots with matching names join unchanged. Missing bots are created.": {
+      "comment": "New group chat: what a ready team's Use does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aynı addaki mevcut botlar değişmeden katılır. Eksik botlar oluşturulur."
           }
         }
       }
@@ -10972,28 +11027,6 @@
         }
       }
     },
-    "Its bots are made where you have none of the name; the ones you have join as they are.": {
-      "comment": "New group chat: what a ready team's Use does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu adda botun yoksa oluşturulur; olanlar oldukları gibi katılır."
-          }
-        }
-      }
-    },
-    "Its browser's page is shown here only while a task is going on.": {
-      "comment": "Live picture: why an ended run shows no page (web computer.js)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tarayıcısının sayfası burada yalnızca bir görev sürerken gösterilir."
-          }
-        }
-      }
-    },
     "Its chats stay, as Dot's. Its face, role and instructions go, and its schedules are switched off.": {
       "comment": "Confirmation of deleting a bot: what happens",
       "localizations": {
@@ -12052,28 +12085,6 @@
         }
       }
     },
-    "Low data (weak connection)": {
-      "comment": "Live viewer menu: the phone-sized quality",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Az veri (zayıf bağlantı)"
-          }
-        }
-      }
-    },
-    "Dot icons": {
-      "comment": "Component gallery (debug builds): the icon set heading",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot ikonları"
-          }
-        }
-      }
-    },
     "MM/YY": {
       "comment": "Vault form: the expiry's placeholder",
       "localizations": {
@@ -12231,17 +12242,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bakım"
-          }
-        }
-      }
-    },
-    "Make a bot first, or start from a ready team below.": {
-      "comment": "New group chat: the owner has no bot yet",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önce bir bot oluştur ya da aşağıdaki hazır takımlardan biriyle başla."
           }
         }
       }
@@ -13595,13 +13595,13 @@
         }
       }
     },
-    "No bot is left in this group: Edit to put one in.": {
+    "No bots in this group. Tap Edit to add one.": {
       "comment": "Group profile: a team whose bots were all deleted or taken out",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu grupta hiç bot kalmadı: birini eklemek için Düzenle'ye dokun."
+            "value": "Bu grupta bot yok. Eklemek için Düzenle'ye dokun."
           }
         }
       }
@@ -21973,6 +21973,17 @@
         }
       }
     },
+    "Task ended.": {
+      "comment": "Live picture: the run is over, so there is no page to show",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev bitti."
+          }
+        }
+      }
+    },
     "Task finished.": {
       "comment": "Private notification: a task completed",
       "localizations": {
@@ -23322,17 +23333,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev başarısız oldu."
-          }
-        }
-      }
-    },
-    "The task has ended": {
-      "comment": "Live picture status: the run is over, its browser has no page to show (web computer.js)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görev bitti"
           }
         }
       }
@@ -26591,6 +26591,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Face ID ile onaylarsınız. Dot yalnızca bu düğmeye bir kez basar; sonraki ödeme yine sorar."
+          }
+        }
+      }
+    },
+    "You control this page.": {
+      "comment": "VoiceOver hint: the owner holds the run's page and touches go to it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sayfayı sen kontrol ediyorsun."
           }
         }
       }

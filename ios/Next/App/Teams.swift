@@ -81,7 +81,7 @@ struct GroupProfile: View {
         if team.members.isEmpty {
             Notice(
                 tone: .warn,
-                message: String(localized: "No bot is left in this group: Edit to put one in.", comment: "Group profile: a team whose bots were all deleted or taken out"),
+                message: String(localized: "No bots in this group. Tap Edit to add one.", comment: "Group profile: a team whose bots were all deleted or taken out"),
                 dismiss: nil
             )
             .accessibilityIdentifier("profile.noBots")
@@ -120,7 +120,7 @@ struct TeamBotsPage: View {
         SettingsScroll(title: String(localized: "Bots", comment: "Group chat: the bots of the team")) {
             GroupedSection(
                 header: nil,
-                footer: String(localized: "Dot leads them in the group's chats and hands each the part its role fits.", comment: "Group profile: what the group's bots do")
+                footer: String(localized: "Dot assigns work by role in group chats.", comment: "Group profile: what the group's bots do")
             ) {
                 ForEach(team.members) { agent in
                     NavigationLink {
@@ -285,7 +285,11 @@ struct NewTeamSheet: View {
                 }
                 GroupedSection(
                     header: String(localized: "Bots", comment: "Group chat: the bots of the team"),
-                    footer: bots.isEmpty ? String(localized: "Make a bot first, or start from a ready team below.", comment: "New group chat: the owner has no bot yet") : nil
+                    footer: bots.isEmpty
+                        ? (readyTeamsShown
+                            ? String(localized: "Create a bot or choose a ready team below.", comment: "New group chat: the owner has no bot yet, and ready teams are offered below")
+                            : String(localized: "Create a bot first.", comment: "New group chat: the owner has no bot yet, and no ready team is offered"))
+                        : nil
                 ) {
                     ForEach(bots) { bot in
                         ToggleRow(systemImage: nil, title: bot.name, description: bot.role.isEmpty ? nil : bot.role, isOn: member(bot.id))
@@ -314,11 +318,16 @@ struct NewTeamSheet: View {
         .interactiveDismissDisabled(making)
     }
 
+    /// Whether the ready teams are on screen, so the zero-bots footer only points below when there is something below.
+    private var readyTeamsShown: Bool {
+        if case .loaded(let teams) = ready { !teams.isEmpty } else { false }
+    }
+
     @ViewBuilder private var readyTeams: some View {
         if case .loaded(let teams) = ready, !teams.isEmpty {
             GroupedSection(
                 header: String(localized: "Ready teams", comment: "New group chat: the teams to start from"),
-                footer: String(localized: "Its bots are made where you have none of the name; the ones you have join as they are.", comment: "New group chat: what a ready team's Use does")
+                footer: String(localized: "Existing bots with matching names join unchanged. Missing bots are created.", comment: "New group chat: what a ready team's Use does")
             ) {
                 ForEach(teams) { team in
                     Button { use(team) } label: {
