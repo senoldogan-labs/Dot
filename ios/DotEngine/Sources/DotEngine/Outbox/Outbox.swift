@@ -836,11 +836,27 @@ public actor Outbox {
 
     /// A kept image or attachment record, and the media file its record names.
     private func removeImage(named name: String) {
-        try? FileManager.default.removeItem(at: imageFolder.appending(path: name))
-        if name.hasSuffix(Self.recordSuffix) { try? FileManager.default.removeItem(at: imageFolder.appending(path: Self.mediaName(of: name))) }
+        let record: URL = imageFolder.appending(path: name)
+        let kept: String? = name.hasSuffix(Self.recordSuffix) ? Self.keptMediaName(in: record) : nil
+        try? FileManager.default.removeItem(at: record)
+        if let kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: kept)) }
+        if name.hasSuffix(Self.recordSuffix) {
+            let derived: String = Self.mediaName(of: name)
+            if derived != kept { try? FileManager.default.removeItem(at: imageFolder.appending(path: derived)) }
+        }
     }
 
     private static let recordSuffix: String = ".attachment"
+
+    /// The media basename an attachment record names (`.kept`), or `nil` for inline bytes or an unreadable record.
+    private static func keptMediaName(in record: URL) -> String? {
+        guard let data: Data = try? Data(contentsOf: record),
+            let stored: OutgoingAttachment = try? PropertyListDecoder().decode(OutgoingAttachment.self, from: data),
+            case .kept(let kept) = stored.content,
+            !kept.isEmpty, kept != ".", kept != "..", !kept.contains(where: { $0 == "/" || $0 == "\\" })
+        else { return nil }
+        return kept
+    }
 
     /// The name of the media file a record ``<id>-<n>.attachment`` names.
     private static func mediaName(of record: String) -> String { String(record.dropLast(recordSuffix.count)) + ".media" }

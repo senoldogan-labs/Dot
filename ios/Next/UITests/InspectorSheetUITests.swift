@@ -264,4 +264,20 @@ final class InspectorSheetUITests: XCTestCase {
         usleep(2_500_000)
         shot(app, "inspector-tr-dark")
     }
+
+    func testOwnRunPickerDefaultsToNewestAndOpensAnEarlierTask() {
+        let app = launch(dark: false, language: "en", locale: "en_US")
+        let picker = app.buttons["inspector.runPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        header(app, "Task").tap()
+        let newest = app.descendants(matching: .any)["inspector.taskState.run_b"].firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        picker.tap()
+        let earlier = app.buttons["inspector.runChoice.run_a"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["inspector.runChoice.run_b"].exists)
+        earlier.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["inspector.taskState.run_a"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(newest.exists)
+    }
 }

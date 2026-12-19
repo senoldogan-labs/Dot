@@ -86,29 +86,40 @@ func lineSpacing(roleSize: CGFloat, roleLineHeight: CGFloat, scaledSize: CGFloat
     return max(0, roleLineHeight * scale - naturalLineHeight)
 }
 
-/// Applies a role: font, weight, design (the face of the area the view is in) and line height, all following Dynamic Type.
-struct TypeRoleModifier: ViewModifier {
-    let role: TypeRole
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
-    /// The face of the area this view is in (item 2779); the code role stays monospaced in every face.
-    @Environment(\.textFace) private var face: TextFace
+/// Font and leading for the current text size and face. One table of plain cells can share this value while each
+/// cell still applies it inside its own header weight, colour and selection modifiers.
+@MainActor
+struct ResolvedTypeRole {
+    let font: Font
+    let leading: CGFloat
 
-    func body(content: Content) -> some View {
+    init(_ role: TypeRole, size dynamicTypeSize: DynamicTypeSize, face: TextFace) {
         let size: CGFloat = role.scaled(at: dynamicTypeSize).size
         let uiFont: UIFont =
             role == .code
             ? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
             : face.uiFont(size: size, weight: role.weight.uiWeight)
-        return content
-            .font(.system(size: size, weight: role.weight, design: role == .code ? role.design : face.design))
-            .lineSpacing(
-                lineSpacing(
-                    roleSize: role.points.size, roleLineHeight: role.points.lineHeight, scaledSize: size,
-                    naturalLineHeight: uiFont.lineHeight))
+        font = .system(size: size, weight: role.weight, design: role == .code ? role.design : face.design)
+        leading = lineSpacing(
+            roleSize: role.points.size, roleLineHeight: role.points.lineHeight, scaledSize: size,
+            naturalLineHeight: uiFont.lineHeight)
+    }
+}
+
+/// Applies a role: font, weight, design (the face of the area the view is in) and line height, all following Dynamic Type.
+struct TypeRoleModifier: ViewModifier {
+    let role: TypeRole
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.textFace) private var face: TextFace
+
+    func body(content: Content) -> some View {
+        content.resolvedTextRole(ResolvedTypeRole(role, size: dynamicTypeSize, face: face))
     }
 }
 
 extension View {
+    func resolvedTextRole(_ style: ResolvedTypeRole) -> some View { font(style.font).lineSpacing(style.leading) }
+
     func textRole(_ role: TypeRole) -> some View { modifier(TypeRoleModifier(role: role)) }
 
     /// Clocks and counts: digits of one width, so a ticking time does not jitter.

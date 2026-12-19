@@ -9,6 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
 import pytest
 import pytest_asyncio
 
@@ -22,12 +23,17 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.health.deploy import CANARY_FOLDER, CODE_KEY, TITLE, DeployCheck, Doctor, check_after_deploy
-from dotagent.health.night import CHAT_KEY, REPORT_AT_KEY, nightly_report
+from dotagent.health.night import CHAT_KEY, REPORT_AT_KEY, nightly_report, report_of
 from dotagent.health.report import TITLE as REPORT_TITLE
 from dotagent.health.report import HealthReport
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.scheduler.plans import UNSET_OPTIONS
+from dotagent.server import routes_about
+from dotagent.server.app import create_app
+from dotagent.server.context import ServerContext
+from dotagent.store.db import Store
 from dotagent.store.health import WindowFacts, read_health
 from dotagent.store.models import EventRecord, RunRecord
 
@@ -251,3 +257,52 @@ async def test_checks_that_could_not_run_are_told_as_a_failed_check(
     assert check.canary is not None and check.canary.passed
     await _settled(told)
     assert "doktor çalışmadı" in str(told.owner[0]["text"])
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_phone_health_counts_all_findings_and_never_exposes_store_details(
+    runtime: Runtime, manager: RunManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "health.sqlite3"
+    store = await Store.open(db, tmp_path / "images")
+    try:
+        # Four costly runs out of twelve: a cheap median, five failed schedules, seven enabled ones currently skipping.
+        for n in range(11):
+            thread = await store.create_thread("health", "schedule")
+            sch = await store.add_schedule(
+                f"routine-{n:02}", None, None, "health", "task", None, UNSET_OPTIONS, None, n != 7
+            )
+            await store.link_schedule_thread(thread.id, sch.id)
+            if n < 8:
+                await store.count_schedule_skip(sch.id, "busy")
+            for attempt in range(2 if n == 0 else 1):
+                goal = f"private-goal-{n}"
+                run = await store.create_run(
+                    thread.id, goal, "task", OPUS, None, "schedule", "low", "standard", None, "ask", False, None, None
+                )
+                await store.add_run_tokens(run.id, 400_000 - n if n < 4 and attempt == 0 else 20, 0)
+                await store.finish_run(run.id, "failed" if n < 5 else "done", "")
+    finally:
+        await store.close()
+    monkeypatch.setattr(routes_about, "db_path", lambda: db)
+    monkeypatch.setattr(routes_about, "log_dir", lambda: tmp_path)
+    ctx = ServerContext(runtime, manager, None, "health-token", "127.0.0.1", 8765, time.time(), asyncio.Event())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(ctx)),
+        base_url="http://127.0.0.1:8765",
+        headers={"Authorization": "Bearer health-token"},
+    ) as client:
+        route = "/api/diagnostics/health"
+        response = await client.get(route)
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["skipping_schedules"], body["schedule_failures"], body["outliers"]) == (7, 6, 4)
+        assert body["started"] == 12 and body["read_at"] > 0
+        assert "private-goal" not in response.text and str(tmp_path) not in response.text
+        report = report_of(db, tmp_path / "dotx.log", body["read_at"], runtime.schedule_zone)
+        assert "routine-02" in report.text() and "routine-03" not in report.text()
+        assert "private-goal-2" in report.text() and "private-goal-3" not in report.text()
+        monkeypatch.setattr(routes_about, "db_path", lambda: tmp_path / "unavailable")
+        error = await client.get(route)
+        assert error.status_code == 500
+        assert error.json() == {"message": "The health summary could not be read.", "context": {"source": "store"}}

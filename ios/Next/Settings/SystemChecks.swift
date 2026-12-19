@@ -6,6 +6,7 @@ private var systemPlace: String {
 }
 
 struct SystemChecksPage: View {
+    let permissions: MacPermissionsReading
     @Environment(AppModel.self) private var model: AppModel
     @State private var checks: Loadable<[SystemCheck]> = .loading
 
@@ -26,9 +27,10 @@ struct SystemChecksPage: View {
                     }
                 }
             }
+            MacGrantsSection(reading: permissions)
         }
         .task { await load() }
-        .refreshable { await load() }
+        .refreshable { await load(); await permissions.refresh(model) }
     }
 
     private func checkWords(_ check: SystemCheck) -> String {
@@ -58,7 +60,7 @@ struct SystemRestartRow: View {
     let refresh: Int
     let reconnected: () async -> Void
     @Environment(AppModel.self) private var model: AppModel
-    @State private var availability: Loadable<RestartAvailability> = .loading
+    @State private var permissions = MacPermissionsReading()
     @State private var confirming: Bool = false
     @State private var progress: RestartProgress = .idle
     @State private var sendingDeferred = false
@@ -71,8 +73,9 @@ struct SystemRestartRow: View {
         GroupedSection(header: nil, footer: nil) {
             NavigationRow(systemImage: "stethoscope",
                           title: String(localized: "Health checks", comment: "System: the Mac's diagnostic checklist"),
-                          description: nil, detail: nil) { SystemChecksPage() }
-            switch availability {
+                          description: nil, detail: nil) { SystemChecksPage(permissions: permissions) }
+                .accessibilityIdentifier("system.checks")
+            switch permissions.state {
             case .loaded(let permissions):
                 if permissions.service {
                     Button { confirming = true } label: {
@@ -123,7 +126,7 @@ struct SystemRestartRow: View {
     }
 
     private func load() async {
-        availability = await model.read { api throws(DaemonRequestError) in try await api.restartAvailability() }
+        await permissions.refresh(model)
     }
 
     private func restart() async {

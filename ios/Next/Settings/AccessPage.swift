@@ -268,7 +268,7 @@ enum AccessNote: Equatable {
         case .mail:
             mailAccounts == 0
                 ? String(localized: "Mail accounts are signed in on your Mac, in Settings › Connect apps. iPhones let no app read the Mail app.", comment: "Access: the note of Mail with no account")
-                : String(localized: "Dot reads and sends mail from the accounts signed in on your Mac. Add or remove them on the Mac, in Settings › Connect apps.", comment: "Access: the note of Mail with accounts")
+                : String(localized: "Dot reads and sends mail from the accounts signed in on your Mac. Open Connect apps here to disconnect an account. Add accounts in Settings › Connect apps on your Mac.", comment: "Access: Mail can be disconnected on this phone, but account sign-in is done on the Mac")
         case .restricted:
             String(localized: "This iPhone's restrictions (Screen Time or a profile) keep Dot Next from it. Only whoever set them can change that.", comment: "Access: the note of a restricted permission")
         case .given(let thing, let permission):

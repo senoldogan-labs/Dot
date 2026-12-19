@@ -12,13 +12,17 @@ presentation, a CSV or TSV table, or text. A file of any other kind is ``other``
 
 A path that is neither absolute nor under ``~/`` is a file of the workspace, as an agent names one it made in a message
 (``README.md``, ``site/index.html``): the workspace's own, else the newest file in it whose path ends so (item 1077).
+When the chat it was named in is known, a bare or relative name is first matched against the paths that chat's own runs
+wrote or read (``named``, newest first), so a file made outside the workspace opens by its bare name too; every match
+still passes the same place rules, and with no chat the workspace search is all there is (item 3307).
 
 Only documents open in their application (``OPENED_SUFFIXES``): a script, a page or an application would run.
 """
 
 import os
+import shlex
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -234,10 +238,68 @@ def _within(path: Path, root: Path) -> tuple[str, ...] | None:
     return path.parts[count:]
 
 
-def located_file(raw: str, home: Path, workspace: Path) -> Path:
+def command_paths(command: str) -> tuple[str, ...]:
+    """The absolute and ``~/`` paths a shell command names, as its words give them (a redirect's ``>`` or an
+    assignment's ``name=`` before one aside): where a run's shell wrote or read, for item 3307's matching. A
+    redacted word (``***``) names nothing. Pure."""
+    try:
+        words: list[str] = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    found: list[str] = []
+    for word in words:
+        cleaned: str = word.lstrip("><|&;()")
+        name, sign, value = cleaned.partition("=")
+        if sign and name.replace("_", "").isalnum() and (value.startswith("/") or value.startswith("~/")):
+            cleaned = value
+        if (cleaned.startswith("/") or cleaned.startswith("~/")) and "***" not in cleaned and "\0" not in cleaned:
+            found.append(cleaned.rstrip(";,)"))
+    return tuple(found)
+
+
+def _from_named(raw: str, home: Path, workspace: Path, named: Iterable[str]) -> Path | InvalidValueError | None:
+    """The newest of ``named`` (the paths a chat's runs wrote or read, newest first) whose path ends with the
+    relative ``raw``'s parts, its case aside, when the panel shows it; the refusal when the newest match is in a
+    place it does not show; ``None`` when none matches or every match is gone."""
+    wanted: tuple[str, ...] = tuple(part.casefold() for part in Path(raw).parts)
+    if not wanted or ".." in wanted:
+        return None
+    refusal: InvalidValueError | None = None
+    for candidate in named:
+        if not candidate or "***" in candidate or "\0" in candidate:
+            continue
+        parts: tuple[str, ...] = Path(candidate.removeprefix("~/")).parts
+        if tuple(part.casefold() for part in parts[-len(wanted) :]) != wanted:
+            continue
+        try:
+            return located_file(candidate, home, workspace)
+        except NotFoundError:
+            continue
+        except InvalidValueError as error:
+            refusal = refusal or error
+    return refusal
+
+
+def located_file(raw: str, home: Path, workspace: Path, named: Iterable[str] = ()) -> Path:
     """The file ``raw`` names (``~/`` standing for ``home``, a relative path a file of ``workspace``), its links
-    followed, when it is in a place the panel shows files of. ``NotFoundError`` when there is no such file;
-    ``InvalidValueError`` when it is no file, is elsewhere (and where), or its path cannot be followed."""
+    followed, when it is in a place the panel shows files of. A relative ``raw`` first matches ``named`` (item
+    3307, module docstring), then the workspace as before; a match in a place the panel does not show is refused
+    with its reason when the workspace holds no file of that name either. ``NotFoundError`` when there is no such
+    file; ``InvalidValueError`` when it is no file, is elsewhere (and where), or its path cannot be followed."""
+    if not raw.startswith("~/") and not Path(raw).is_absolute():
+        matched: Path | InvalidValueError | None = _from_named(raw, home, workspace, named)
+        if isinstance(matched, Path):
+            return matched
+        try:
+            return _located(raw, home, workspace)
+        except NotFoundError:
+            if matched is not None:
+                raise matched from None
+            raise
+    return _located(raw, home, workspace)
+
+
+def _located(raw: str, home: Path, workspace: Path) -> Path:
     try:
         path: Path = _named(raw, home, workspace).resolve(strict=True)
     except (FileNotFoundError, NotADirectoryError) as error:
