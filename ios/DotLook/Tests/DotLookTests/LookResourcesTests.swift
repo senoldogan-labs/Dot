@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import DotLook
 
-/// The bundle holds every clip and the still, within the size the apps can carry.
+/// The bundle holds every clip, the still and the icons' licence, within the size the apps can carry.
 struct LookResourcesTests {
     @Test func everyClipAndTheStillAreInTheBundle() throws {
         for clip in MascotClip.allCases {
@@ -10,6 +10,14 @@ struct LookResourcesTests {
             #expect(FileManager.default.fileExists(atPath: url.path), "\(clip.rawValue)")
         }
         _ = try LookResources.file(MascotClip.stillPath)
+    }
+
+    @Test func theIconLicenceShips() throws {
+        let text = try String(contentsOf: LookResources.file("LICENSE-lucide.txt"), encoding: .utf8)
+        #expect(text.contains("ISC License"))
+        // Some icons derive from an MIT-licensed set; its notice ships too.
+        #expect(text.contains("The MIT License"))
+        #expect(text.contains("Cole Bemis"))
     }
 
     /// A re-encoded clip must not grow the apps unseen: each clip stays under 3 MB, all under 20 MB.

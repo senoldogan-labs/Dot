@@ -432,8 +432,10 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
 
    **Icons** (items 3269 and 3341): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
-   names every icon. Each is a 24 pt `currentColor` solid shape with rounded corners and at most one lighter tone,
-   taking the ink of its control. Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
+   names every icon. Each is a 24 pt `currentColor` template taking the ink of its control: most are solid shapes
+   with rounded corners and at most one lighter tone; simple glyphs (the chevrons, check, plus, x, search, share and a
+   few more) are 2.4 pt strokes. Some of those keep the shapes of the earlier outline set, so its ISC licence ships in
+   DotLook's bundle (`LICENSE-lucide.txt`). Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
    match.
 
    **Its look** (items 2282 and 2283): by default one neutral graphite family taken from the web app's Graphite theme,
