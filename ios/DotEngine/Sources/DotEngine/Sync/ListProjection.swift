@@ -198,6 +198,22 @@ public enum ListReducer {
     }
 }
 
+/// The one mark the chat menu can change. A task's unseen end contributes to its chat's dot.
+public enum ChatReadMark: Equatable, Sendable {
+    case read([String])
+    case unread(String)
+}
+
+public func chatReadMark(_ chat: ThreadSummary) -> ChatReadMark? {
+    if chat.hasUnread {
+        return .read((chat.unreadTasks ?? []) + (chat.unread ? [chat.id] : []))
+    }
+    switch chat.latestStatus {
+    case "done", "cancelled", "failed": return .unread(chat.id)
+    default: return nil // The Mac only calls a chat unread when its latest run has ended.
+    }
+}
+
 /// The chats to mark seen on the Mac (item 1905): those open on the phone whose row says unread, each once per revision
 /// of its row (`sent` holds the revision each was last marked at), as the web's sidebar marks its open chat (pure).
 public func chatsToMarkSeen(rows: [ThreadRow], open: Set<String>, sent: [String: Int]) -> [ThreadRow] {
