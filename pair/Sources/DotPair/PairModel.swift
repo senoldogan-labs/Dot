@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import PairCore
 
+/// The last local stop request, not the current state of a stop someone could release elsewhere.
+enum LocalStopStatus: Equatable {
+    case idle, confirming, sending, confirmed
+    case failed(String)
+}
+
 /// What the window shows, kept current by polling the engine every few seconds while the app runs.
 @MainActor
 @Observable
@@ -18,6 +24,7 @@ final class PairModel {
     private(set) var problem: String?
     private(set) var busy: Bool = false
     private(set) var now: Date = Date()
+    private(set) var stop: LocalStopStatus = .idle
 
     private var polling: Task<Void, Never>?
     private var refreshing: Bool = false
@@ -107,6 +114,26 @@ final class PairModel {
         } catch {
             code = nil
             problem = "\(words.failed): \(error)"
+        }
+    }
+
+    func requestStop() {
+        guard stop != .sending else { return }
+        stop = .confirming
+    }
+
+    func cancelStop() {
+        guard stop == .confirming else { return }
+        stop = .idle
+    }
+
+    func confirmStop() async {
+        guard stop == .confirming else { return }
+        stop = .sending
+        do {
+            stop = try await client.stopAll() ? .confirmed : .failed(words.stopUnconfirmed)
+        } catch {
+            stop = .failed("\(words.stopUnconfirmed): \(error)")
         }
     }
 

@@ -13,9 +13,10 @@ struct PairPanel: View {
     var body: some View {
         VStack(spacing: 18) {
             header
+            stopControl
             center
-            if let pane: String = firstMissingPane(model.grants), model.engine == .up {
-                grantRow(pane: pane)
+            if let grants = model.grants, let pane = firstMissingPane(grants), model.engine == .up {
+                grantRow(pane: pane, count: grants.missingCount)
             }
             if model.engine == .up {
                 phoneList
@@ -100,6 +101,33 @@ struct PairPanel: View {
             .accessibilityLabel(words.close)
             .accessibilityIdentifier("pair.close")
         }
+    }
+
+    /// Always reachable from this Mac, even if pairing or the phone's connection is unavailable.
+    @ViewBuilder private var stopControl: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch model.stop {
+            case .confirming:
+                Text(words.stopAsk).font(.callout)
+                HStack {
+                    Button(words.cancel) { model.cancelStop() }
+                    Button(words.stopAll, role: .destructive) { Task { await model.confirmStop() } }
+                        .accessibilityIdentifier("pair.confirmStop")
+                }
+            case .sending:
+                ProgressView(words.stopping)
+            case .idle, .confirmed, .failed:
+                Button(words.stopAll) { model.requestStop() }
+                    .accessibilityIdentifier("pair.stopAll")
+                if model.stop == .confirmed {
+                    Text(words.stopConfirmed).font(.caption)
+                } else if case .failed(let reason) = model.stop {
+                    Text(reason).font(.callout).textSelection(.enabled)
+                        .accessibilityIdentifier("pair.stopError")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Center
@@ -238,10 +266,11 @@ struct PairPanel: View {
 
     // MARK: Grants and phones
 
-    private func grantRow(pane: String) -> some View {
+    private func grantRow(pane: String, count: Int) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "rectangle.dashed.badge.record").foregroundStyle(.orange)
-            Text(words.grantsMissing).font(.callout)
+            Text(count == 1 ? words.oneMissingGrant : words.missingGrants.replacingOccurrences(of: "%d", with: String(count)))
+                .font(.callout)
             Spacer(minLength: 0)
             Button(words.grant) {
                 model.act { try await $0.askGrant(pane: pane) }
