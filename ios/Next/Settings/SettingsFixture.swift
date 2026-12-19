@@ -400,6 +400,8 @@
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
+            case ("GET", "/api/diagnostics/health"):
+                return (200, #"{"read_at":\#(now),"started":14,"done":14,"failed":0,"tool_calls":88,"tool_errors":1,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)
             case ("GET", "/api/diagnostics/logs"):
                 return (200, #"{"folder":"/tmp/logs","files":[{"name":"dotx.log","bytes":48,"modified_at":1}]}"#)
             case ("GET", "/api/diagnostics/logs/dotx.log"):
