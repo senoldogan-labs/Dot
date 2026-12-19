@@ -169,6 +169,28 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(seen.contains { $0.hasPrefix("From other AI apps") }, "the rows were read: \(seen.sorted())")
     }
 
+    func testMacPermissionsRecheckReadsTheGrantAgain() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"]
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let rows = app.descendants(matching: .any)
+        let input = rows["system.grant.input_events"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.label, "Posting input events, Missing")
+        XCTAssertEqual(rows["system.grant.accessibility"].firstMatch.label, "Accessibility, Granted")
+        XCTAssertEqual(rows["system.grant.screen_recording"].firstMatch.label, "Screen Recording, Granted")
+
+        let recheck = app.buttons["system.grants.recheck"]
+        for _ in 0..<4 where !recheck.isHittable { app.swipeUp() }
+        XCTAssertTrue(recheck.isHittable)
+        recheck.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Posting input events, Granted"), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    }
+
     func testDevicesOpensStraightFromSettings() {
         let app: XCUIApplication = launch("settings-home")
         let devices: XCUIElement = app.buttons["settings.devices"]
@@ -183,7 +205,7 @@ final class SettingsUITests: XCTestCase {
 
     func testSystemShowsHealthChecksAndConfirmsARestart() {
         let app: XCUIApplication = launch("settings-system")
-        let checks: XCUIElement = app.buttons["Health checks"].firstMatch
+        let checks: XCUIElement = app.buttons["system.checks"].firstMatch
         XCTAssertTrue(checks.waitForExistence(timeout: 10))
         checks.tap()
         let chrome: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Google Chrome")).firstMatch
@@ -434,6 +456,26 @@ final class SettingsUITests: XCTestCase {
         let finish: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Finish on your Mac")).firstMatch
         XCTAssertTrue(finish.exists)
         XCTAssertTrue(app.buttons["Copy instructions"].exists)
+    }
+
+    func testRoutineViewsOpenInsideScheduledTasks() {
+        let app: XCUIApplication = launch("settings-home")
+        let schedules: XCUIElement = app.buttons["Scheduled tasks"]
+        XCTAssertTrue(schedules.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !schedules.isHittable { app.swipeUp() }
+        let views: [String] = ["Standing orders", "Next 7 days", "Unscheduled"]
+        for title in views { XCTAssertFalse(app.buttons[title].exists, title) }
+        schedules.tap()
+        for title in views {
+            XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
+            let row: XCUIElement = app.buttons[title]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            let bar: XCUIElement = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), title)
+            bar.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(app.navigationBars["Scheduled tasks"].waitForExistence(timeout: 5))
     }
 
     func testAScheduleIsPausedWithItsSwitch() {

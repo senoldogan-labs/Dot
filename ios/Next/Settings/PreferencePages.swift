@@ -91,6 +91,7 @@ struct GeneralPage: View {
     @State private var switchingDeveloper: Bool = false
     @AppStorage(PrefKey.timestampFormat) private var timestampRaw: String = TimestampFormat.system.rawValue
     @AppStorage(PrefKey.confirmDelete) private var confirmDelete: Bool = true
+    @AppStorage(PrefKey.shakeToReport) private var shakeToReport: Bool = true
     @AppStorage(PrefKey.dictationLanguage) private var dictationRaw: String = DictationLanguage.app.rawValue
     @State private var appLanguage: AppLanguage = AppLanguage.chosen(.standard)
     @Environment(\.locale) private var locale: Locale
@@ -118,6 +119,14 @@ struct GeneralPage: View {
             }
             GroupedSection(header: String(localized: "Confirmations", comment: "General section: which actions ask first"), footer: nil) {
                 ToggleRow(systemImage: "trash", title: String(localized: "Ask before deleting a chat", comment: "General: confirm deleting a chat"), description: nil, isOn: $confirmDelete)
+            }
+            GroupedSection(header: String(localized: "Problems", comment: "General section: reporting a problem (item 3138)"), footer: nil) {
+                ToggleRow(
+                    systemImage: "iphone.radiowaves.left.and.right",
+                    title: String(localized: "Shake to report a problem", comment: "General: shaking opens a problem report (item 3138)"),
+                    description: String(localized: "Shaking the iPhone opens a report with a picture of the screen.", comment: "General: what shake to report does (item 3138)"),
+                    isOn: $shakeToReport)
+                    .accessibilityIdentifier("general.shakeToReport")
             }
             GroupedSection(
                 header: String(localized: "Voice", comment: "General section: dictation"),

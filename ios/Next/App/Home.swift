@@ -438,7 +438,7 @@ struct HomeList: View {
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
                 Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
-                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots)).padding(.horizontal, Space.gutter)
+                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
                 .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
@@ -458,13 +458,9 @@ struct HomeList: View {
         }
         // A new chat still in the outbox (not yet taken by the Mac) shows at once, with where it stands.
         ForEach(model.pendingChats) { pending in
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
-                Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: Metric.rowWithDescription, alignment: .leading)
-            .padding(.horizontal, Space.gutter)
-            .accessibilityElement(children: .combine)
+            PendingChatRow(pending: pending, retry: model.retry, dismiss: model.release)
+                .frame(maxWidth: .infinity, minHeight: Metric.rowWithDescription, alignment: .leading)
+                .padding(.horizontal, Space.gutter)
         }
         LazyVStack(spacing: 0) {
             ForEach(model.chatList) { item in

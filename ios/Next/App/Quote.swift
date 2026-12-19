@@ -101,34 +101,42 @@ struct SwipeToQuote: ViewModifier {
 
 /// The swipe as a UIKit pan on the message's own view, so that it sees the touches that begin on the message's text or its
 /// menu (a SwiftUI drag on a parent does not), and begins only for a pull to the right that is more across than down, from
-/// away from the screen's edge. iOS 26's navigation pulls a chat back from anywhere in it (the content pop gesture), which a
-/// swipe to the right on a message is too: the pull-back waits for this pan to fail, and this pan fails at once for a start
-/// at the edge, so the edge swipe still goes back while a swipe on a message quotes it (item 2030).
+/// away from the screen's edge. The row declines the edge touch itself, before either pan needs to begin. A swipe on
+/// the row still has priority over iOS 26's content pull-back, but never delays the native screen-edge gesture.
 struct SwipePan: UIGestureRecognizerRepresentable {
     let follow: (CGFloat) -> Void
     let release: (CGFloat) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var startX: CGFloat = 0
+        private(set) var startX: CGFloat = 0
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer.numberOfTouches == 0, let window = touch.window else { return false }
+            let x = touch.location(in: window).x
+            startX = x - window.bounds.minX
+            // The quote is a rightward drag; reserve the system's leading edge in right-to-left layouts as well.
+            return startX >= swipeEdge && (window.effectiveUserInterfaceLayoutDirection != .rightToLeft || window.bounds.maxX - x >= swipeEdge)
+        }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity: CGPoint = pan.velocity(in: pan.view)
-            let moved: CGPoint = pan.translation(in: pan.view)
-            startX = pan.location(in: nil).x - moved.x
-            return startX >= swipeEdge && velocity.x > 0 && velocity.x > abs(velocity.y) * 1.5
+            // If the main thread receives moves together, instantaneous velocity can be zero or point along the
+            // last segment. The movement from touch-down is what the release also judges.
+            let moved: CGPoint = pan.translation(in: nil)
+            let direction: CGPoint = moved == .zero ? pan.velocity(in: nil) : moved
+            return swipePull(startX: startX, width: direction.x, height: direction.y) > 0
         }
 
-        /// The scroll of the chat beside it, yes; the navigation's pull-back, never: both would run, and the chat would go
-        /// back while the message was quoted.
+        /// A nested scroller may recognize alongside the row, but not a navigation gesture.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             !isPullBack(other, near: gestureRecognizer.view)
         }
 
-        /// The navigation's pull-back (the edge's and iOS 26's from anywhere) waits for this pan to fail.
+        /// Ask only the content pull-back to wait; do not make the system's screen-edge recognizer wait for the row.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            isPullBack(other, near: gestureRecognizer.view)
+            guard let navigation = enclosingNavigation(of: gestureRecognizer.view) else { return false }
+            return other === navigation.interactiveContentPopGestureRecognizer && other !== navigation.interactivePopGestureRecognizer
         }
     }
 
@@ -141,7 +149,7 @@ struct SwipePan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        let moved: CGPoint = pan.translation(in: pan.view)
+        let moved: CGPoint = pan.translation(in: nil)
         let pull: CGFloat = swipePull(startX: context.coordinator.startX, width: moved.x, height: moved.y)
         switch pan.state {
         case .changed: follow(pull)
@@ -152,17 +160,22 @@ struct SwipePan: UIGestureRecognizerRepresentable {
     }
 }
 
-/// Whether `other` is a pull-back of the navigation controller that holds `view` (the edge's and iOS 26's from anywhere).
+/// Both message pans keep navigation exclusive: the quote goes right and the time reveal goes left.
 @MainActor
 func isPullBack(_ other: UIGestureRecognizer, near view: UIView?) -> Bool {
+    guard let navigation = enclosingNavigation(of: view) else { return false }
+    return other === navigation.interactivePopGestureRecognizer || other === navigation.interactiveContentPopGestureRecognizer
+}
+
+/// The navigation controller whose content and edge pull-backs compete with a message swipe.
+@MainActor
+private func enclosingNavigation(of view: UIView?) -> UINavigationController? {
     var responder: UIResponder? = view
     while let current = responder {
-        if let navigation = current as? UINavigationController {
-            return other === navigation.interactivePopGestureRecognizer || other === navigation.interactiveContentPopGestureRecognizer
-        }
+        if let navigation = current as? UINavigationController { return navigation }
         responder = current.next
     }
-    return false
+    return nil
 }
 
 extension View {

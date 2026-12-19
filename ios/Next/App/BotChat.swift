@@ -210,7 +210,7 @@ struct BotChatScreen: View {
                 .environment(
                     \.chatSwitch,
                     ChatSwitch(
-                        open: thread, scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id), chats: botChatRows(bot.chats, open: thread),
+                        open: thread, scope: .botChats(bot: bot.id, agent: bot.isDot ? nil : bot.id), chats: botChatRows(bot.chats, open: thread, group: false, muted: model.mutedBots.contains(bot.id)),
                         select: { chosen = $0 }))
                 .onAppear { if chosen == nil, route.thread == nil, held != thread { held = thread } }
         } else {
