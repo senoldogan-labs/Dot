@@ -628,9 +628,10 @@ the task keeps what it showed while it worked, its words and its answer; Show al
 under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character in its
-own round glass circle, with the bot's name under it. The header itself has no background colour; the back button,
-the mascot and the ⋯ menu each sit in their own glass over the chat. In an empty chat with Dot, the mascot appears
+In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
+than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).
+The header itself has no background colour or material, scrolled or unscrolled, in light and dark alike; only the
+back button and the ⋯ menu sit in their own glass over the chat, and the mascot stands on the chat itself. In an empty chat with Dot, the mascot appears
 above the composer instead, and after the first message it moves to the header. Tap the header to open Dot's
 profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
 live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
