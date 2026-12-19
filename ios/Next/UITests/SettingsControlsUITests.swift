@@ -12,6 +12,7 @@ final class SettingsControlsUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-developerMode", "YES", "-DotNextScene", "settings-home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments.append("-DotFastUITests")
         app.launch()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 15))
     }
@@ -20,6 +21,7 @@ final class SettingsControlsUITests: XCTestCase {
     /// scrolled through once and back to its top. One snapshot of the tree per screenful (querying each element is slow).
     private func controls(skipping: Set<String>) -> [String] {
         var seen: [String] = []
+        var swipes: Int = 0
         let window: CGRect = app.windows.firstMatch.frame
         for _ in 0..<8 {
             let before: Int = seen.count
@@ -33,14 +35,18 @@ final class SettingsControlsUITests: XCTestCase {
             }
             if seen.count == before { break }
             app.scrollViews.firstMatch.swipeUp()
+            swipes += 1
         }
-        for _ in 0..<8 { app.scrollViews.firstMatch.swipeDown() }
+        for _ in 0..<swipes { app.scrollViews.firstMatch.swipeDown() }
         return seen
     }
 
     private func element(_ label: String) -> XCUIElement {
         let found: XCUIElement = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-        for _ in 0..<8 where !(found.exists && found.isHittable) { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<8 {
+            if found.exists && found.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         return found
     }
 
@@ -50,10 +56,14 @@ final class SettingsControlsUITests: XCTestCase {
     /// that name stands on this screen, however far it is scrolled.
     private func tap(row label: String) -> Bool {
         let row: XCUIElement = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
-        for _ in 0..<8 where !(row.exists && row.isHittable) { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<8 {
+            if row.exists && row.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         guard row.exists, row.isHittable else { return false }
+        let previous = title
         row.tap()
-        sleep(1)
+        _ = app.navigationBars[previous].waitForNonExistence(timeout: 1)
         return true
     }
 
@@ -122,7 +132,7 @@ final class SettingsControlsUITests: XCTestCase {
         for row in rows {
             let target: XCUIElement = element(row)
             target.tap()
-            sleep(1)
+            _ = app.navigationBars["Settings"].waitForNonExistence(timeout: 1)
             XCTAssertNotEqual(title, "Settings", "the row \(row) opened nothing")
             restore(to: "Settings")
             XCTAssertEqual(title, "Settings", "back from \(row)")

@@ -53,7 +53,6 @@ from dotagent.core.types import JsonObject
 from dotagent.evals.results import EvalReport
 from dotagent.help.added import AddedServers
 from dotagent.help.elsewhere import SkillCopy
-from dotagent.hooks.model import HookFile
 from dotagent.llm.pricing import PriceBook
 from dotagent.mcp.connected import ConnectedServers
 from dotagent.mcp.signin import StoredSignIn
@@ -219,7 +218,6 @@ STORED: tuple[Stored, ...] = (
         SkillCopy,
     ),
     Stored("payment_keys", "KeysFile", "the `payment_keys.json` file in Dot's home", KeysFile),
-    Stored("hooks_file", "HookFile", "the `hooks.json` file in Dot's home", HookFile),
     Stored("connected_servers", "ConnectedServers", "the connected-servers record in Dot's home", ConnectedServers),
     Stored("stored_sign_in", "StoredSignIn", "the MCP sign-in files under Dot's home", StoredSignIn),
     Stored("updates_state", "UpdatesState", "the `updates/state.json` file in Dot's home", UpdatesState),

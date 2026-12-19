@@ -1,6 +1,6 @@
 // Developer mode (item 3020): one setting of the daemon (`[assistant] developer_mode`, GET and PUT /api/assistant), off
 // by default, which the web and Dot Next both read. Off, the page leaves out the technical controls: Settings' Problems,
-// Diagnostics, Speed and Hooks and the System page's health and version details, the run panel's Lineage, Automations,
+// Diagnostics and Speed and the System page's health and version details, the run panel's Lineage, Automations,
 // Facts and cost and Mac at a glance, and the chat's Mode, Goal mode, Plan first, Reasoning and Fast mode. On, every one
 // shows as before the switch. assistant.js tells this module what the daemon said; this browser keeps a copy for a page
 // that opens on its copies while the daemon cannot be reached (item 1520).

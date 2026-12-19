@@ -41,7 +41,6 @@ _ROWS: list[str] = [
     "Connect apps",
     "AI services",
     "Channels",
-    "Hooks",
     "System",
     "Problems",
     "Diagnostics",

@@ -1,5 +1,5 @@
-"""The list of standing orders (item 2846): what each kind of row says, and that the list, whatever it holds, never
-carries a hook's secret nor the signatures it remembers, and holds no hook at all for a phone's key."""
+"""The list of standing orders (item 2846): what each kind of row says, and that the route answers the same rows
+to the owner and to a phone's key."""
 
 from collections.abc import AsyncIterator, MutableMapping
 from pathlib import Path
@@ -12,9 +12,6 @@ from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dotagent.config import load_default_config
-from dotagent.core.paths import hooks_path
-from dotagent.hooks.admin import MadeHook, add_hook
-from dotagent.hooks.model import Hook, HookCall, HookDraft, with_seen
 from dotagent.proactive.standing import StandingOrder, standing_orders
 from dotagent.proactive.watchers import WatcherRecord, WatcherRequest, add_watcher
 from dotagent.scheduler.loops import LOOP_PREFIX
@@ -69,7 +66,7 @@ async def test_each_kind_of_schedule_says_what_sets_it_off_and_what_it_does(stor
     rows: dict[str, StandingOrder] = {
         row.name: row
         for row in standing_orders(
-            [plain, loop, brief, checkin, pages, mail, check, run_as], [bot], brief.id, checkin.id, [], []
+            [plain, loop, brief, checkin, pages, mail, check, run_as], [bot], brief.id, checkin.id, []
         )
     }
     assert [(row.kind, row.trigger, row.action) for row in (rows["Digest"], rows["Morning brief"])] == [
@@ -88,8 +85,8 @@ async def test_a_paused_and_a_failing_schedule_say_so(store: Store) -> None:
     record: ScheduleRecord = await _schedule(store, "Digest")
     paused: ScheduleRecord = record.model_copy(update={"enabled": False, "last_status": "switched off after failures"})
     failing: ScheduleRecord = record.model_copy(update={"runs_failed_in_row": 2, "last_status": "failed"})
-    (off,) = standing_orders([paused], [], None, None, [], [])
-    (bad,) = standing_orders([failing], [], None, None, [], [])
+    (off,) = standing_orders([paused], [], None, None, [])
+    (bad,) = standing_orders([failing], [], None, None, [])
     assert (off.state, off.next_at, off.note) == ("paused", None, "switched off after failures")
     assert (bad.state, bad.note) == ("failing", "failed")
 
@@ -100,41 +97,11 @@ async def test_a_watcher_is_a_row_with_its_looks(store: Store) -> None:
         WatcherRequest(name="Landlord", kind="mail", account="me@example.com", words="the landlord", minutes=5),
         NOW,
     )
-    (row,) = standing_orders([], [], None, None, [made], [])
+    (row,) = standing_orders([], [], None, None, [made])
     assert (row.kind, row.trigger, row.action, row.minutes, row.state) == ("watcher", "mail", "tell", 5, "on")
     failed: WatcherRecord = made.model_copy(update={"state": made.state.model_copy(update={"error": "no token"})})
     off: WatcherRecord = made.model_copy(update={"enabled": False})
-    assert [r.state for r in standing_orders([], [], None, None, [failed, off], [])] == ["failing", "paused"]
-
-
-async def _hook(store: Store) -> MadeHook:
-    schedule: ScheduleRecord = await _schedule(store, "Build")
-    return await add_hook(
-        store,
-        hooks_path(),
-        HookDraft(name="CI", binding="schedule", target_id=schedule.id, template="", fields=(), per_minute=10),
-        NOW,
-    )
-
-
-async def test_the_list_never_carries_a_hook_secret(store: Store) -> None:
-    made: MadeHook = await _hook(store)
-    hook: Hook = with_seen(made.hook, "ab" * 32, NOW).model_copy(
-        update={"calls": (HookCall(at=NOW, status=401, reason="the signature does not match", run_id=None),)}
-    )
-    schedule: ScheduleRecord = await store.get_schedule(hook.schedule_id or "")
-    rows: tuple[StandingOrder, ...] = standing_orders([schedule], [], None, None, [], [hook])
-    text: str = "".join(row.model_dump_json() for row in rows)
-    assert made.secret and made.secret not in text
-    assert "ab" * 32 not in text
-    (row,) = (row for row in rows if row.kind == "hook")
-    assert (row.trigger, row.action, row.state, row.note) == (
-        "webhook",
-        "run",
-        "failing",
-        "the signature does not match",
-    )
-    assert set(row.model_dump()) == set(StandingOrder.model_fields)
+    assert [r.state for r in standing_orders([], [], None, None, [failed, off])] == ["failing", "paused"]
 
 
 class _AsPhone:
@@ -149,11 +116,8 @@ class _AsPhone:
         await self.app(scope, receive, send)
 
 
-async def test_the_route_answers_no_secret_and_no_hook_to_a_phone(
-    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    made: MadeHook = await _hook(store)
+async def test_the_route_answers_the_same_rows_to_a_phone(store: Store) -> None:
+    await _schedule(store, "Build")
     ctx: ServerContext = cast(ServerContext, _Context(store))
     mac: FastAPI = FastAPI()
     mac.include_router(standing_orders_router(ctx))
@@ -165,10 +129,8 @@ async def test_the_route_answers_no_secret_and_no_hook_to_a_phone(
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=phone), base_url="http://dot") as client:
         phones: httpx.Response = await client.get("/api/standing-orders")
     assert owners.status_code == phones.status_code == 200
-    assert [row["kind"] for row in owners.json()] == ["schedule", "hook"]
-    assert [row["kind"] for row in phones.json()] == ["schedule"]
-    assert made.secret not in owners.text and made.secret not in phones.text
-    assert "secret" not in owners.text and "seen" not in owners.text
+    assert [row["kind"] for row in owners.json()] == ["schedule"]
+    assert phones.json() == owners.json()
 
 
 class _Runtime:

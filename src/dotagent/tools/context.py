@@ -222,7 +222,7 @@ class ToolContext:
     owner_words: OwnerWords | None = None
     # How a tool waits off its own clock (item 1890): handed to the tool by the executor for the call.
     off_clock: OffClock = _on_the_clock
-    # Whether nobody started the run (item 2016): a schedule's, a watcher's, a hook's, Dot's own initiative's, or one
+    # Whether nobody started the run (item 2016): a schedule's, a watcher's, Dot's own initiative's, or one
     # that goes on from them, as Dot decided when the run started (``RunGate.unattended``), never a model. Its
     # processes start in the sandbox in every mode (:func:`run_sandbox`). ``False`` outside a run of the loop.
     unattended: bool = False

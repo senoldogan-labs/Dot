@@ -197,9 +197,9 @@ struct WorkToolRow: View {
             .buttonStyle(.plain)
             .haptic(.selection, trigger: open)
             .contextMenu {
-                Button(String(localized: "Copy", comment: "Context menu of a tool call: copies its line and detail"), systemImage: "doc.on.doc") {
+                Button {
                     UIPasteboard.general.string = [toolLine(entry), detail].filter { !$0.isEmpty }.joined(separator: "\n")
-                }
+                } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu of a tool call: copies its line and detail"), systemImage: "doc.on.doc") }
             }
             .modifier(ToggleMeter(open: open, kind: OutputBox.isLong(detail) ? "long" : "short"))
             .accessibilityLabel(accessibilityWords)
@@ -240,7 +240,7 @@ struct WorkToolRow: View {
                 ForEach(files, id: \.self) { path in
                     let name: String = (path as NSString).lastPathComponent
                     Button { shownFile = OpenedFile(path: path) } label: {
-                        Label(name, systemImage: fileSymbol(answerFileKind(path)))
+                        AppLabel(name, systemImage: fileSymbol(answerFileKind(path)), textStyle: .footnote)
                             .textRole(.label).foregroundStyle(Tone.secondary)
                             .lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, Space.s)
@@ -404,7 +404,7 @@ struct AskAnchorRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Image(systemName: glyph).font(.system(.footnote, weight: .medium)).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
+            Symbol(name: glyph, context: .tool).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
                 .frame(width: Metric.iconSlot).accessibilityHidden(true)
             Text(anchorWords(anchor)).textRole(.footnote).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.secondary).lineLimit(3)
         }

@@ -1,6 +1,6 @@
 {
-  "tools": 107,
-  "description_chars": 28705,
+  "tools": 104,
+  "description_chars": 27469,
   "target_tools": 60,
   "target_description_chars": 20000,
   "largest_tools": [
@@ -13,7 +13,7 @@
     "delegate",
     "update_plan",
     "finish",
-    "safari_act",
+    "ask_secret",
     "shell",
     "show_page"
   ],

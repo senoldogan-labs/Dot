@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // The agents of Dot, native (item 1774; the web's `#/agents`), within what a phone is for (PLAN §26): the list, an
@@ -25,6 +26,12 @@ struct AgentsHome: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Agents", comment: "Title of the agents list")) {
+            GroupedSection(header: nil, footer: nil) {
+                NavigationRow(systemImage: "arrow.left.arrow.right", title: HandoffsPage.title, description: nil, detail: nil) {
+                    HandoffsPage()
+                }
+                .accessibilityIdentifier("agents.handoffs")
+            }
             LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
@@ -225,7 +232,7 @@ struct AgentProfilePage: View {
                 let recent = bot?.chats.map(\.summary).filter { $0.hiddenAt == nil }.prefix(5) ?? []
                 VStack(spacing: Space.s) {
                     LivingBotFace(id: id, look: record.look, size: profileFaceSize, alive: bot.map { botState($0).isLive } ?? false)
-                    Text(record.name).textRole(.title).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+                    Text(record.name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
                     Text(record.role.isEmpty ? String(localized: "No role yet", comment: "Agents: an agent with no role") : record.role)
                         .textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
                     BotProfileStatusLabel(status: BotProfileStatus(connected: model.transport == .up, state: bot.map(botState) ?? .rest))
@@ -236,7 +243,7 @@ struct AgentProfilePage: View {
                     Notice(tone: .warn, message: String(localized: "Paused: its schedules start nothing by themselves.", comment: "Agents: a paused agent"), dismiss: nil)
                 }
                 Button { Task { await openChat(detail) } } label: {
-                    Label(String(localized: "Chat with \(record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"), systemImage: "bubble.left.and.bubble.right")
+                    AppLabel(String(localized: "Chat with \(record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"), systemImage: "bubble.left.and.bubble.right", textStyle: .body)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())

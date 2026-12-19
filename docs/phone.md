@@ -87,9 +87,12 @@ item 2483) is added and signed in to on the phone, in the system's sign-in sheet
 whose code comes back to the Mac's daemon, which keeps the sign-in, and is authorized again there once its sign-in ran
 out (item 2459); its row's pill says Connect, Connecting, Connected or Authorize, and the search lists apps, skills and
 installed plugins (items 2460 and 2473), as the web's Connect apps page does. A service connected there is offered to the
-next task without a restart of Dot. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
-your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows Dot's version and
-the provider programs' (Claude Code, OpenCode) against the versions Dot was measured on, and **Continue after restart**,
+next task without a restart of Dot. Its **Built in** section switches **Web research** (`PUT /api/mcp/servers/{name}/switch`, item 3397), which writes `[builtin_mcp] web_research`: turning it off stops `web-research` at once, removes its page-reading and site-crawling tools from tasks that start after, and skips its search rung in `web_search`. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
+your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows, with developer mode on,
+Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
+moves to the updater row. It always shows the daily **Program updater** schedule and last
+check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
+a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
@@ -100,13 +103,16 @@ on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a
 as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
 as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
+**Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
+and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
+read the folder, the page says so rather than showing an empty list.
 **Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into
 Dot, which the Mac's own token alone opens (item 670), so the phone shows them read only. **This Mac** (Access ›
 Devices) switches **Keep
-the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a pairing code, removing a phone and the
-hooks stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
+the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a pairing code and removing a phone
+stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
 are off; an engine's menu moves it, turns it on or off and tries one search, and a search API's key is saved or
 removed, write-only as AI services' keys are.
 **Memory** starts with the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
@@ -114,16 +120,23 @@ the night rewrites, read only, and your own lines, added (**Tell Dot something a
 kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
 "Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
-**From other AI apps** (item 2212, `PUT /api/skills/elsewhere`) adds or takes back a skill of the Mac's other
-agents; their connected apps are listed, and one is added on the Mac alone (Dot runs its command outside the sandbox,
+**Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
+of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
+Their connected apps are listed below, and one is added on the Mac alone (Dot runs its command outside the sandbox,
 item 678), though one added can be taken back here. **Maintenance › Snapshots** switches
 the Mac's window captures and their capture and feedback settings (`POST /api/snapshots/settings`). **Maintenance ›
 Speed** and **Open source licences** (item 2214) show the Mac's Speed table for the last day or week and the licences of
 what Dot uses, read only; Speed's **Day by day** (item 2305) shows each day's numbers of the last 14 days as the web's
 does (`GET /api/diagnostics/daily`): a section a group, a row a number with today's value, its change since yesterday
 and a bar a day.
-**Health and version** shows the Mac's **Health checks** and offers **Restart Dot** when Dot runs as a Mac service. The app asks you to confirm and shows its connection status while Dot starts again.
-The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
+**Health and version** (Developer mode) shows the Mac’s **Health checks**. When Dot runs as a Mac service,
+**Restart Dot** confirms and shows its connection status as it starts again. **Restart when idle** asks first, then waits
+for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
+A waiting request is not confirmation of a restart.
+In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
+With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
+counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
+If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
@@ -325,7 +338,8 @@ check from the simulator with no Google key. The same by hand:
    `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
    run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
    chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
-   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`).
+   Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
+   the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering and a small live mark for its time while a run works,
@@ -516,7 +530,7 @@ On a phone the settings open on one sheet (item 995, the owner's ask of 2026-11-
 of seven sections, items 330 and 845), which Settings at the foot of the sidebar leads to (item 1328; before, your initials at the top of the home): Access
 (item 2623), General, Appearance and Snapshots, then the groups Agents (Agents, Web search, Scheduled tasks;
 the sidebar has no Schedules icon, so its page is a row here), Connections (Connect apps,
-AI services, Channels, Hooks), Maintenance (System, Problems, Diagnostics, Speed; the web sheet only, the app has no Problems page since item 3001) and About (Open source licences), and under them the first
+AI services, Channels), Maintenance (System, Problems, Diagnostics, Speed) and About (Open source licences), and under them the first
 steps while one is left (item 996: over the rows they came late and pushed a row from under a finger). The pages Access
 holds (Rules, Memory, Vault, Plugins, Phone and Browser, item 2649) are opened from Access's rows; the sheet's search
 shows each as a row while it matches, and a phone's Back from one opened by its address leads to Access.
@@ -602,15 +616,22 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task).
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
-under that line, drawn open when one failed. If the task itself fails, its end line still says so.
+under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
+sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): a round picture
-of the plush character with the bot's name under it and, while a task works, a word of what it does ("🔎 Searching",
-"✍️ Writing"); it thinks, works, listens while you write, waits for you and is done as the task is, and a tap opens
-Dot's profile as the pill did. When the live line says what the task is doing, Dot Next leaves out the typing bubble
-and the header's “Thinking” caption (item 3139). The picture still moves and a screen reader still gets the status.
-Opening the steps can replace the live line with **Hide steps**; then the dots can show again. Settings › Chat ›
-**Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back, and leaves the live line in place.
+In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character in its
+own round glass circle, with the bot's name under it. The header itself has no background colour; the back button,
+the mascot and the ⋯ menu each sit in their own glass over the chat. In an empty chat with Dot, the mascot appears
+above the composer instead, and after the first message it moves to the header. Tap the header to open Dot's
+profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
+live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
+finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its
+history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
+name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
+"✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
+“Thinking” caption (item 3139). Opening the steps can replace the live line with **Hide steps**; then the dots can
+show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
+and leaves the live line in place.
 
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
@@ -684,8 +705,8 @@ the code is for pairing a phone, which it takes too): Settings ›
 Phone, on the Mac or in Safari where Dot is open with the Mac's own key, shows one with **Show code**, eight characters
 in two groups (Crockford's base32, typed in any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before, and five wrong tries use a code up. The app trades it for a key of the
-phone's own (`POST /api/phone/pair`, one of the routes that take no token, beside the health check, the proof and a signed
-call to a [hook](hooks.md); the Host and Origin checks hold for it as for any other; item 670): `phone.<id>.<secret>`, which the daemon keeps nowhere: it
+phone's own (`POST /api/phone/pair`, one of the routes that take no token, beside the health check and the proof;
+the Host and Origin checks hold for it as for any other; item 670): `phone.<id>.<secret>`, which the daemon keeps nowhere: it
 keeps the key's SHA-256, the phone's name (iPhone, iPad, Android phone, read from its browser), and when it was paired
 and last used, in `<home>/phones.json`, readable by you only. The phone proves the daemon with its key as with any token
 (the proof is keyed with the key's hash, the one thing the daemon holds of it): before the first request of a connection
@@ -718,7 +739,7 @@ read keeps it from starting, and says so: a fault is never taken for no phones, 
 the file unpairs every phone. The phone reaches Dot while the Mac is on and awake.
 
 Each daemon route expressly declares whether a paired phone can use it; an undeclared route refuses the phone's key.
-The declaration is one of: public (no phone credential), signed by a hook's own secret, paired, Mac-only at the
+The declaration is one of: public (no phone credential), paired, Mac-only at the
 guard, Mac-only in the handler (so its own words answer after the request is read), or conditional. A conditional
 route carries the condition its handler enforces (item 3467): the narrowing half of a switch, a rule that asks, a
 skill rather than a connected app, free mode on only with `confirmed`. The extra checker is paired, not
@@ -780,7 +801,9 @@ daemon makes a new token, every browser and phone signs in or pairs again (`dotx
 the desktop app reads the new one from the file. `tailscale serve reset` stops presenting Dot on the tailnet, and taking
 the name out of `[server] reach`, then restarting the daemon, stops it answering to that name.
 
-In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection and the number of paired
+In Dot Next, open **Settings › Devices** to see this iPhone, the Mac's connection, **Setup checks** (any failing or
+warning rows from `GET /api/doctor`, when they were checked, and **Recheck**, or an all-pass or unreachable state;
+these quick checks do not launch the browser) and the number of paired
 phones when the count is available. The list of other phones and revoking their access remain Mac-only.
 **Disconnect this iPhone** asks first — the question says the Mac still lists this phone until it is removed in
 Settings › Devices on the Mac — then forgets the address and key on that iPhone and returns to pairing; it does
@@ -1487,7 +1510,8 @@ first visit from any device marks it and shows nothing, so the card never pours 
 ### The Activity tab of Dot Next (item 1826)
 
 The iPhone app's Activity tab shows what the owner needs away from the Mac to watch, answer or direct Dot's own work;
-the setup of it (the brief's time, a watcher's choices, the model that looks for work) stays on the Mac. The tab shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
+the setup of it (the brief's time, the model that looks for work) stays on the Mac; a watcher is added and changed in
+Activity › Watchers (item 3443). The tab shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
 limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that agent's runs and rows alone (by the
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower

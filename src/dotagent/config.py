@@ -106,12 +106,6 @@ type BrowserProfileName = Annotated[str, AfterValidator(_profile_name)]
 type PageAppearance = Literal["system", "light", "dark"]
 
 
-# A Host header's value: a DNS name, with a port or none.
-_HOST_HEADER: re.Pattern[str] = re.compile(
-    r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]{1,5})?"
-)
-
-
 class ServerConfig(FrozenModel):
     """``host`` and ``port`` are where the daemon listens, a loopback address only. ``reach`` names the hosts a reverse
     proxy on the owner's own network presents the daemon as (``tailscale serve`` gives ``<mac>.<tailnet>.ts.net``); a
@@ -120,20 +114,8 @@ class ServerConfig(FrozenModel):
     host: str
     port: int = Field(ge=1, le=65535)
     reach: list[str]
-    # The hosts a call to a hook may come in under besides those (``docs/hooks.md``): a name a tunnel open to the
-    # internet presents the daemon as, which reaches ``POST /api/hooks/<id>`` and nothing else. Empty: none.
-    hook_hosts: list[str]
     # Whether the daemon keeps the Mac awake while it charges (item 271), for a phone that reaches it from away.
     keep_awake: bool
-
-    @field_validator("hook_hosts")
-    @classmethod
-    def _hook_hosts_are_hosts(cls, hosts: list[str]) -> list[str]:
-        # Each is compared with a request's Host header as it stands: a name, with its port when it is not 443.
-        bad: list[str] = [host for host in hosts if _HOST_HEADER.fullmatch(host) is None]
-        if bad:
-            raise ValueError(f"[server] hook_hosts takes host names such as mac.tailnet.ts.net:8443, not {bad}")
-        return hosts
 
 
 class DaemonConfig(FrozenModel):
@@ -1787,6 +1769,8 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
     ("memory", "owner_chars"),
     ("memory", "merge_similarity"),
     ("memory", "merges_per_night"),
+    # Webhook routines are gone (item 3260): the hosts that reached a hook alone.
+    ("server", "hook_hosts"),
 )
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and

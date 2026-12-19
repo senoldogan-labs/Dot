@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 // Dot's welcome on an empty Dot (item 2185, the phone's side of item 2184): in Dot's new chat while there is no chat

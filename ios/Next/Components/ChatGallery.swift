@@ -78,7 +78,7 @@ struct ChatGallery: View {
                 if loading {
                     ProgressView().padding(Space.s)
                 } else if failure == nil && listing?.nextBefore != nil {
-                    Button(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis") { Task { await load() } }
+                    Button { Task { await load() } } label: { AppLabel(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis", textStyle: .body) }
                         .buttonStyle(SecondaryButtonStyle())
                 }
             }
@@ -268,8 +268,7 @@ struct GalleryFileActions: View {
     var body: some View {
         Menu {
             if let thread, let item {
-                Button(saved ? String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")
-                    : String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") {
+                Button {
                     saving = true
                     Task {
                         defer { saving = false }
@@ -278,15 +277,16 @@ struct GalleryFileActions: View {
                         case .failure(let why): problem = failureWords(why.failure, macPlace: galleryTitle)
                         }
                     }
-                }
+                } label: { AppMenuLabel(saved ? String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac")
+                    : String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") }
                 .disabled(saved)
             }
             if transfer != nil {
-                Button(image ? String(localized: "Save to Photos", comment: "Gallery: writes a copy to the iPhone photo library")
-                    : String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up") { copying = true }
+                Button { copying = true } label: { AppMenuLabel(image ? String(localized: "Save to Photos", comment: "Gallery: writes a copy to the iPhone photo library")
+                    : String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up") }
             }
             if let show {
-                Button(String(localized: "Show in chat", comment: "Gallery: jumps to the message with this file"), systemImage: "bubble.left", action: show)
+                Button(action: show) { AppMenuLabel(String(localized: "Show in chat", comment: "Gallery: jumps to the message with this file"), systemImage: "bubble.left") }
             }
         } label: {
             Image(systemName: saved ? "bookmark.fill" : "ellipsis").frame(width: Metric.hit, height: Metric.hit)
@@ -425,9 +425,9 @@ struct GalleryBubbleMenu: ViewModifier {
     func body(content: Content) -> some View {
         if let save {
             content.contextMenu {
-                Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") {
+                Button {
                     save(source, ref, run)
-                }
+                } label: { AppMenuLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") }
             }
         } else { content }
     }

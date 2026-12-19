@@ -51,6 +51,27 @@ final class ScheduleCreateTests: XCTestCase {
         XCTAssertEqual(full["goal_mode"] as? Bool, true)
     }
 
+    /// Item 3436: the four run choices ride only when the owner picked one; false and 0 are picks, Default is left out.
+    func testTheBodyCarriesOnlyTheRunChoicesPicked() throws {
+        func body(_ choices: ScheduleRunChoices) throws -> [String: Any] {
+            try object(
+                ScheduleCreate(
+                    name: "Brief", goal: "Read my mail", rhythm: .daily(hour: 8, minute: 0), zone: .gmt, mode: "task", model: nil, effort: nil, approvals: nil,
+                    goalMode: nil, agentId: nil, runChoices: choices))
+        }
+        let untouched: [String: Any] = try body(ScheduleRunChoices())
+        for key in ["history_runs", "same_chat", "stop_after_failures", "notify"] {
+            XCTAssertNil(untouched[key], "\(key) left on Default is left out, so the configured choice applies")
+        }
+        let picked: [String: Any] = try body(ScheduleRunChoices(historyRuns: 0, sameChat: false, stopAfterFailures: 0, notify: "never"))
+        XCTAssertEqual(picked["history_runs"] as? Int, 0)
+        XCTAssertEqual(picked["same_chat"] as? Bool, false)
+        XCTAssertEqual(picked["stop_after_failures"] as? Int, 0)
+        XCTAssertEqual(picked["notify"] as? String, "never")
+        let one: [String: Any] = try body(ScheduleRunChoices(notify: "problems"))
+        XCTAssertEqual(Set(one.keys), ["name", "goal", "cron", "mode", "notify"], "only the picked choice is sent")
+    }
+
     func testACommandScheduleDecodesWithItsCommandAndLastResult() throws {
         let json: String = """
             [{"record":{"id":"s1","name":"Games","cron":"0 9 * * *","run_at":null,"goal":"Run the command","mode":"task","enabled":true,

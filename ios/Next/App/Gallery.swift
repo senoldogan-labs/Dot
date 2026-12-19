@@ -1,5 +1,6 @@
 import DotEngine
 #if DEBUG
+import DotLook
 import SwiftUI
 
 /// The gallery's pages; `-DotNextGallery <page>` opens one at launch (debug builds) for screenshots without taps.
@@ -124,6 +125,17 @@ private struct TokensGallery: View {
                     Text(verbatim: "\(role.rawValue) \(Int(role.points.size))/\(Int(role.points.lineHeight)) · 12:04")
                         .textRole(role)
                         .tabularNumbers()
+                        .foregroundStyle(Tone.text)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.groupedGutter)
+        }
+        GroupedSection(header: String(localized: "DotType roles", comment: "Component gallery (debug builds): a heading or sample text"), footer: String(localized: "Named by meaning; today's points, body 16/23.", comment: "Component gallery (debug builds): a heading or sample text")) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(DotType.allCases, id: \.self) { role in
+                    Text(verbatim: "\(role.rawValue) \(Int(role.points.size))/\(Int(role.points.lineHeight))")
+                        .dotRole(role)
                         .foregroundStyle(Tone.text)
                 }
             }
@@ -385,17 +397,11 @@ struct SampleChatScreen: View {
         .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button(
-                    String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"),
-                    systemImage: "folder"
-                ) { panel = .files }
-                Button(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2") {
+                Button { panel = .files } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
+                Button {
                     panel = .agents
-                }
-                Button(
-                    String(localized: "The Mac's screen", comment: "Chat header quick panel: the Mac's live screen"),
-                    systemImage: "desktopcomputer"
-                ) { panel = .screen }
+                } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
+                Button { panel = .screen } label: { AppLabel(String(localized: "The Mac's screen", comment: "Chat header quick panel: the Mac's live screen"), systemImage: "desktopcomputer", textStyle: .body) }
             }
         }
         .sheet(item: $panel) { panel in

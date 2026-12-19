@@ -1,3 +1,4 @@
+import DotLook
 import SwiftUI
 
 /// What stands at a row's trailing edge.
@@ -85,14 +86,21 @@ struct GroupedSection<Content: View>: View {
     /// Whether the section offers a feature `docs/maturity.md` lists as experimental (item 2492): its header then wears
     /// the Experimental badge, as the web's section title does.
     var experimental: Bool = false
+    #if DEBUG
+        /// An opt-in measurement at the actual header, not at an enclosing eager section or an accessibility snapshot.
+        var debugHeaderProbe: AnyView? = nil
+    #endif
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             if let header {
                 HStack(spacing: Space.xs) {
-                    Text(header).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                    Text(header).dotRole(.sectionHeader).foregroundStyle(Tone.secondary)
                         .accessibilityAddTraits(.isHeader)
+                        #if DEBUG
+                            .background { debugHeaderProbe }
+                        #endif
                     if experimental { ExperimentalBadge() }
                 }
                 .padding(.horizontal, Space.xs)
@@ -104,6 +112,25 @@ struct GroupedSection<Content: View>: View {
                 Text(footer).textRole(.footnote).foregroundStyle(Tone.tertiary)
                     .padding(.horizontal, Space.groupedGutter)
             }
+        }
+    }
+}
+
+/// A row that folds its details away until tapped (item 3271): each skill of Settings › Skills. Closed by default;
+/// the label is the row itself, its detail the one fact worth seeing closed.
+struct DetailFold<Content: View>: View {
+    let systemImage: String?
+    let title: String
+    let detail: String?
+    @ViewBuilder let content: () -> Content
+    @State private var open: Bool = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            content()
+        } label: {
+            ListRow(systemImage: systemImage, title: title, description: nil,
+                    accessory: detail.map { RowAccessory.detail($0) } ?? .none)
         }
     }
 }

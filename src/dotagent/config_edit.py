@@ -281,6 +281,13 @@ def with_browser_setting(text: str, key: BrowserSetting, value: SettingValue) ->
     return with_setting(text, "browser", key, value)
 
 
+def with_memory_setting(text: str, key: MemorySetting, value: bool) -> str:
+    """``text`` with ``[memory] key`` set to ``value``; nothing else changes."""
+    if not isinstance(value, bool):
+        raise ConfigError("memory setting must be a boolean", {"key": key})
+    return with_setting(text, "memory", key, value)
+
+
 def _without(settings: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     """``settings`` with the one value at ``keys`` (its tables, then its key) left out, and each of its tables that this
     leaves empty too (a file without the table and a file with an empty one are the same settings), to compare a file
@@ -341,10 +348,17 @@ def set_search_order(path: Path, order: list[str]) -> None:
     set_setting(path, "web", "search_order", order)
 
 
+def set_memory_setting(path: Path, key: MemorySetting, value: bool) -> None:
+    """Write ``[memory] key = value`` into the config file at ``path`` (see :func:`set_setting`)."""
+    if not isinstance(value, bool):
+        raise ConfigError("memory setting must be a boolean", {"path": str(path), "key": key})
+    set_setting(path, "memory", key, value)
+
+
 def set_embeddings(path: Path, on: bool) -> None:
     """Write ``[memory] embed_enabled``, whether the notes are found by meaning as well as by their words (item 558),
     into the config file at ``path`` (see :func:`set_setting`)."""
-    set_setting(path, "memory", "embed_enabled", on)
+    set_memory_setting(path, "embed_enabled", on)
 
 
 def set_resume(path: Path, mode: ResumeMode) -> None:

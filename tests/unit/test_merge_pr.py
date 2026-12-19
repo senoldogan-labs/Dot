@@ -413,12 +413,10 @@ def test_the_docstring_says_the_rule() -> None:
             [
                 merge_pr.NativeJob("select", "completed", "success", 151030448480),
                 merge_pr.NativeJob("build", "completed", "success", 151030448481),
-                merge_pr.NativeJob("tests (chat1)", "completed", "success", 151030448482),
-                merge_pr.NativeJob("tests (chat2)", "completed", "skipped", 151030448483),
-                merge_pr.NativeJob("tests (chat-detail)", "completed", "success", 151030448484),
             ],
             "",
-            ("tests (chat3) (missing)", "tests (chat2) (skipped)"),
+            # Item 3485: pull requests are compile-only on ios.yml (UI parts run at night and on demand).
+            (),
         ),
         ("ios.yml", ["ios/Next/scripts/check_strings.sh"], [], "", ("build (missing)",)),
         (
@@ -508,6 +506,57 @@ def test_the_docstring_says_the_rule() -> None:
             [merge_pr.NativeJob("select", "completed", "success", 151030448485)],
             "a draft or a fork's pull request runs no smoke test on macOS",
             ("smoke (missing)",),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 3 files change; compile False, parts []",
+            (),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/App/ChatScreen.swift", "ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "success", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            (),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile True, parts ['rows']",
+            ("build (skipped)",),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts ['not-a-part']",
+            ("build (skipped)",),
+        ),
+        (
+            "ios.yml",
+            ["ios/Next/Settings/SavedPages.swift"],
+            [
+                merge_pr.NativeJob("select", "completed", "success", 151030448486),
+                merge_pr.NativeJob("build", "completed", "skipped", 151030448487),
+            ],
+            "2026-12-18T10:00:00.0000000Z 1 files change; compile False, parts []\n"
+            "2026-12-18T10:00:01.0000000Z 1 files change; compile True, parts ['rows']",
+            ("build (skipped)",),
         ),
     ],
 )

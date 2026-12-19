@@ -197,7 +197,6 @@
  "tests/smoke/test_run_outside_journal.py": 6.5,
  "tests/smoke/test_run_recap_page.py": 4.7,
  "tests/smoke/test_run_stop.py": 18.2,
- "tests/smoke/test_safari_page_script.py": 1.7,
  "tests/smoke/test_sandbox_switch.py": 12.5,
  "tests/smoke/test_schedule_agent.py": 24.3,
  "tests/smoke/test_schedule_line.py": 4.8,

@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 
 private struct InspectorReadKey: Equatable {
@@ -126,7 +127,7 @@ struct RunInspector: View {
                         .accessibilityValue(inspectorRunLabel(selection, locale: locale))
                         .accessibilityIdentifier("inspector.runPicker")
                 }
-                Button(InspectorPart.listTitle, systemImage: "slider.horizontal.3") { customizing = true }
+                Button { customizing = true } label: { AppLabel(InspectorPart.listTitle, systemImage: "slider.horizontal.3", textStyle: .body) }
                     .accessibilityIdentifier("inspector.customize")
             }
         }
@@ -364,7 +365,7 @@ struct RunInspector: View {
                 ForEach(commands) { command in
                     HStack(spacing: Space.s) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(command.command).textRole(.code).foregroundStyle(Tone.text).lineLimit(1).truncationMode(.tail)
+                            Text(command.command).dotRole(.code).foregroundStyle(Tone.text).lineLimit(1).truncationMode(.tail)
                             Text(sinceWords(command.startedAt)).textRole(.footnote).foregroundStyle(Tone.secondary)
                         }
                         Spacer(minLength: Space.s)

@@ -90,4 +90,25 @@ final class MemoryNotesTests: XCTestCase {
         let newer: MemoryList = try JSONDecoder().decode(MemoryList.self, from: Data(#"{"total":0,"items":[],"resting":[],"to_check":2}"#.utf8))
         XCTAssertEqual(newer.toCheck, 2)
     }
+
+    func testMemoryEmbeddingsReadAndSwitchWithRestartState() async throws {
+        ActivityDaemon.answer("GET /api/memories/embeddings", 200, #"{"embed_enabled":true,"active":true,"restart_needed":false}"#)
+        let current: MemoryEmbeddingsView = try await api().memoryEmbeddings()
+        XCTAssertTrue(current.embedEnabled)
+        XCTAssertTrue(current.active)
+        XCTAssertFalse(current.restartNeeded)
+
+        ActivityDaemon.answer("PUT /api/memories/embeddings", 200, #"{"embed_enabled":false,"active":true,"restart_needed":true}"#)
+        let off: MemoryEmbeddingsView = try await api().setMemoryEmbeddings(false)
+        XCTAssertFalse(off.embedEnabled)
+        XCTAssertTrue(off.active)
+        XCTAssertTrue(off.restartNeeded)
+        XCTAssertEqual(try body("PUT /api/memories/embeddings")["embed_enabled"] as? Bool, false)
+
+        ActivityDaemon.answer("PUT /api/memories/embeddings", 200, #"{"embed_enabled":true,"active":true,"restart_needed":false}"#)
+        let backOn: MemoryEmbeddingsView = try await api().setMemoryEmbeddings(true)
+        XCTAssertTrue(backOn.embedEnabled)
+        XCTAssertFalse(backOn.restartNeeded)
+        XCTAssertEqual(try body("PUT /api/memories/embeddings")["embed_enabled"] as? Bool, true)
+    }
 }

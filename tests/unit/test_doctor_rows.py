@@ -9,6 +9,7 @@ from dotagent import doctor
 from dotagent.codemode.sandbox import Probe
 from dotagent.config import AntigravityConfig, load_default_config
 from dotagent.doctor import Served, _antigravity_login_row, _openai_api_row
+from dotagent.policy.sandbox import SandboxExecProbe
 
 
 def test_a_models_row_is_named_for_its_own_provider() -> None:
@@ -61,3 +62,30 @@ async def test_the_code_mode_row_says_whether_the_sandbox_holds_and_what_it_is_w
         config.model_copy(update={"code": config.code.model_copy(update={"enabled": False})})
     )
     assert (off.ok, off.detail) == (True, "off ([code] enabled = false)")
+
+
+async def test_the_sandbox_exec_row_is_named_and_required_while_a_sandbox_switch_is_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 3472: its own row, required exactly while the daemon would stop without sandbox-exec."""
+    config = load_default_config()
+    answers: list[SandboxExecProbe] = [
+        SandboxExecProbe(ok=True, why="/usr/bin/sandbox-exec starts and applies a trivial profile"),
+        SandboxExecProbe(ok=False, why="/usr/bin/sandbox-exec cannot start: gone"),
+        SandboxExecProbe(ok=False, why="/usr/bin/sandbox-exec cannot start: gone"),
+    ]
+
+    async def probe() -> SandboxExecProbe:
+        return answers.pop(0)
+
+    monkeypatch.setattr(doctor, "probe_sandbox_exec", probe)
+    holds = await doctor._sandbox_exec_row(config)
+    assert (holds.name, holds.ok, holds.required) == ("sandbox-exec", True, True)
+    broken = await doctor._sandbox_exec_row(config)
+    assert (broken.ok, broken.required) == (False, True)
+    assert "daemon stops" in broken.detail and "code_run runs nothing" in broken.detail
+    off = config.model_copy(
+        update={"shell": config.shell.model_copy(update={"sandbox": False, "sandbox_unattended": False})}
+    )
+    warned = await doctor._sandbox_exec_row(off)
+    assert (warned.ok, warned.required) == (False, False)

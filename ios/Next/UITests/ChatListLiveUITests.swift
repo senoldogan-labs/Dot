@@ -22,8 +22,37 @@ final class ChatListLiveUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier)
     }
 
-    private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'chats.row' AND label BEGINSWITH %@", title)).firstMatch
+    /// A chat's row by its thread id, which the script passes in the launch environment (item 3310): the daemon
+    /// renames a chat after its first message, so its row never keeps the goal's words as its label.
+    private func row(_ app: XCUIApplication, _ thread: String) -> XCUIElement {
+        any(app, "chats.row." + thread).firstMatch
+    }
+
+    /// The rows checked in select mode: a checked row carries the selected trait (`chats.row.<thread_id>`).
+    private func picked(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND selected == true"))
+    }
+
+    private func listThread(_ name: String) throws -> String {
+        try XCTUnwrap(ProcessInfo.processInfo.environment[name], "scripts/e2e_chats.sh names the seeded chats")
+    }
+
+    /// A new empty chat the way the owner reaches one today (item 3310): Dot's row on the home opens its chat, and
+    /// Start fresh in its ⋯ menu leaves that chat for an empty one (`botNewChat`); a Dot with no chat to leave is
+    /// already on the empty chat. Identifiers only, never visible words.
+    private func openNewChat(_ app: XCUIApplication) {
+        let dot: XCUIElement = app.buttons["home.bot.dot"]
+        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
+        dot.tap()
+        let empty: XCUIElement = any(app, "botNewChat").firstMatch
+        let menu: XCUIElement = app.buttons["botChat.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), "the chat's ⋯ menu")
+        if empty.waitForExistence(timeout: 5) { return }
+        menu.tap()
+        let fresh: XCUIElement = app.buttons["botChat.startFresh"]
+        XCTAssertTrue(fresh.waitForExistence(timeout: 5), "Start fresh in the menu")
+        fresh.tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 15), "the empty chat")
     }
 
     /// A new chat with a model, level and approval mode picked before its first message: the run starts on them (the
@@ -31,8 +60,7 @@ final class ChatListLiveUITests: XCTestCase {
     func testANewChatRunsOnTheSettingsPickedBeforeItsFirstMessage() throws {
         let app: XCUIApplication = try launch()
         let label: String = ProcessInfo.processInfo.environment["DOTNEXT_E2E_MODEL"] ?? ""
-        XCTAssertTrue(app.buttons["chats.new"].waitForExistence(timeout: 20))
-        app.buttons["chats.new"].tap()
+        openNewChat(app)
         let chip: XCUIElement = app.buttons["composer.model"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
         chip.tap()
@@ -67,18 +95,22 @@ final class ChatListLiveUITests: XCTestCase {
         field.tap()
         field.typeText("[test] Reply with the single word pong.")
         app.buttons["composer.send"].tap()
-        XCTAssertTrue(row(app, "[test] Reply").waitForExistence(timeout: 30), "the chat is in the list")
+        // The first message opens the chat in place (item 2609): its transcript takes the empty chat's place, and
+        // the script reads the run it started on the daemon's side.
+        XCTAssertTrue(any(app, "chat.transcript").firstMatch.waitForExistence(timeout: 30), "the chat the first message opened")
     }
 
     /// A chat keeps the mode and goal mode picked in its settings (item 2204): Research and goal mode off, kept by the
     /// daemon for its next follow-up (the script reads the chat's choices on the daemon's side).
     func testAChatKeepsTheModeAndGoalModePickedInItsSettings() throws {
         let app: XCUIApplication = try launch()
-        // Dot on the home opens Dot's newest chat: the script makes "[test] choices" last.
-        let dot: XCUIElement = app.buttons["home.bot.dot"]
-        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
-        dot.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '[test] choices'")).firstMatch.waitForExistence(timeout: 30), "the chat opens")
+        // The task's chat is found by its thread id in Dot's chats list (item 3310): the daemon renames a chat after
+        // its first message, so no visible title keeps the "[test] choices" words.
+        let choices: String = try listThread("DOTNEXT_E2E_CHOICES")
+        openChatsList(app)
+        let chat: XCUIElement = row(app, choices)
+        XCTAssertTrue(chat.waitForExistence(timeout: 20), "the task's chat row, by thread id")
+        chat.tap()
         let chip: XCUIElement = app.buttons["composer.model"]
         XCTAssertTrue(chip.waitForExistence(timeout: 15))
         chip.tap()
@@ -102,24 +134,50 @@ final class ChatListLiveUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [named], timeout: 15), .completed, "the chip names the mode: \(chip.label)")
     }
 
-    /// Select mode: two chats pinned at once go to Pinned on top; then all of them deleted after one confirmation.
+    /// Dot's chats list the way the owner reaches it today (item 3310): Dot's row on the home opens its chat, its
+    /// header pill opens its profile, and the profile's Chats row (`profile.chats`) opens the list. Identifiers only.
+    private func openChatsList(_ app: XCUIApplication) {
+        let dot: XCUIElement = app.buttons["home.bot.dot"]
+        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
+        dot.tap()
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 20), "Dot's header pill")
+        let chats: XCUIElement = any(app, "profile.chats").firstMatch
+        // A tap while the chat is still being pushed is lost: tapped again until the profile shows.
+        for _ in 0..<4 where !chats.exists {
+            pill.tap()
+            _ = chats.waitForExistence(timeout: 8)
+        }
+        XCTAssertTrue(chats.exists, "the profile's Chats row")
+        chats.tap()
+    }
+
+    /// Select mode: two chats pinned at once go to Pinned on top; then both deleted after one confirmation. The two
+    /// are picked again for the delete, not Select all: the script's "[test] choices" chat is in the same list and
+    /// its test still needs it.
     func testSeveralChatsArePinnedAndDeletedTogether() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(row(app, "[test] list one").waitForExistence(timeout: 20))
+        let one: String = try listThread("DOTNEXT_E2E_LIST_ONE")
+        let two: String = try listThread("DOTNEXT_E2E_LIST_TWO")
+        openChatsList(app)
+        XCTAssertTrue(row(app, one).waitForExistence(timeout: 20), "the first seeded chat's row, by thread id")
+        XCTAssertTrue(row(app, two).waitForExistence(timeout: 20), "the second seeded chat's row, by thread id")
         app.buttons["chats.select"].tap()
-        row(app, "[test] list one").tap()
-        row(app, "[test] list two").tap()
-        XCTAssertEqual(app.staticTexts["chats.pickedCount"].label, "2 selected")
+        row(app, one).tap()
+        row(app, two).tap()
+        XCTAssertEqual(picked(app).count, 2, "two chats checked")
         app.buttons["chats.pinPicked"].tap()
-        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 15), "the pinned chats have their section")
+        XCTAssertTrue(any(app, "chats.section.pinned").firstMatch.waitForExistence(timeout: 15), "the pinned chats have their section")
 
         app.buttons["chats.select"].tap()
-        app.buttons["chats.selectAll"].tap()
+        row(app, one).tap()
+        row(app, two).tap()
+        XCTAssertEqual(picked(app).count, 2, "two chats checked")
         app.buttons["chats.deletePicked"].tap()
         let confirm: XCUIElement = app.buttons["chats.confirmDelete"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: row(app, "[test] list one"))
+        let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: row(app, one))
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, "the chats left the list")
     }
 
@@ -127,8 +185,7 @@ final class ChatListLiveUITests: XCTestCase {
     /// the field back with nothing written.
     func testTheMicrophoneTurnsTheComposerIntoARecorder() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["chats.new"].waitForExistence(timeout: 20))
-        app.buttons["chats.new"].tap()
+        openNewChat(app)
         let mic: XCUIElement = app.buttons["composer.mic"]
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         mic.tap()

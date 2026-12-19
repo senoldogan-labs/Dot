@@ -42,12 +42,6 @@ def problem_reports_dir() -> Path:
     return dot_home() / "problem-reports"
 
 
-def hooks_path() -> Path:
-    """The hooks that start work when called (:mod:`dotagent.hooks`): each one's binding, template, secret and last
-    calls, readable by the owner only."""
-    return dot_home() / "hooks.json"
-
-
 def payment_keys_path() -> Path:
     """The public keys that prove a payment's yes (item 2339): each paired phone's Face ID key and the passkeys a phone
     confirmed. A row written there would answer payments, so the agent neither reads nor writes it."""

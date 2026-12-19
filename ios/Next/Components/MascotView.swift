@@ -1,54 +1,171 @@
 import DotEngine
+import DotLook
+import Foundation
 import SwiftUI
 
-// Dot's mascot (item 3009, the owner's asks of 2026-12-08 and 2026-12-09): the plush character the owner chose, in the
-// middle of a chat's header, as a messaging app's contact: a round avatar, Dot's name under it, and under the name a
-// small status word with its emoji ("🔎 Searching", "🎨 Drawing"; none while Dot rests), as the web's `mascot.js`. The
-// avatar is one of six pictures of the owner's (`Mascot-<state>` in the asset catalogue): idle, thinking, working,
-// listening (the owner writes to it), waiting for the owner, and done. The live line takes the place of the typing bubble
-// and the visual Thinking caption when it says the work (item 3139).
+// Dot's mascot on the iPhone (item 3067, on item 3009's placement): DotLook's clip player, driven by the engine's
+// mascot state (item 3064). One live player at a time: the chat header's small one, or the large one an empty chat,
+// Dot's profile and the call screen show instead, never two. The status word under Dot's name and the typing bubble
+// are item 3009's; the live line takes the place of the typing bubble and the visible Thinking word when it says
+// the work (item 3139), and the header's player sits alone in a round glass circle (item 3273). Reduce Motion and Low Power show DotLook's still, and Settings › Chat › Show Dot in
+// chats hides the mascot; there is no other motion switch.
 
-/// The mascot's states, each one picture of the owner's.
-enum MascotState: String, CaseIterable, Sendable {
-    case idle
-    case thinking
-    case working
-    case listening
-    case waiting
-    case done
+/// What a surface feeds the mascot: everything the engine's signal needs but the reaction, which the session owns,
+/// and the run ends and memory calls reactions are observed from, as the chat already holds them (no new stream, no
+/// extra reads). A surface with no chat (the profile, the call) feeds only the signal's own fields.
+struct MascotFeed: Equatable {
+    /// One run's end as the chat holds it: its status and why it ended.
+    struct RunEnd: Equatable {
+        let runId: String
+        let status: String
+        let endReason: String?
+    }
 
-    var imageName: String { "Mascot-\(rawValue)" }
-}
+    /// One memory call as the transcript holds it, by its event's id.
+    struct MemoryCall: Equatable {
+        let eventId: Int
+        let runId: String
+        let action: String?
+    }
 
-/// What the mascot shows while a run works (pure), from what the live line says it does (the web's `mascotState`): its
-/// model's turn is thinking, a wait on the owner waiting, a Stop that has not landed idle, and the rest working.
-func mascotState(working now: WorkNow) -> MascotState {
-    switch now {
-    case .queued, .typing, .thinking: .thinking
-    case .tool, .handoff, .told, .writing: .working
-    case .waitingForYou, .waitingAway: .waiting
-    case .stopping: .idle
+    /// Whether the thread behind the feed has loaded. Until it has, the run ends and memory calls are not history
+    /// yet but an empty stand-in for it, so the session must not seed from them (or the history, when it arrives,
+    /// would all look new and replay as reactions). A surface with no chat is always loaded.
+    var loaded: Bool = true
+    var connected: Bool = true
+    /// The microphone is really open: Talk is live and not muted. Never true for an owner who only types.
+    var voiceActive: Bool = false
+    var pendingApproval: Bool = false
+    var work: WorkNow?
+    var scheduledWork: WorkNow?
+    var hasScheduledRun: Bool = false
+    /// The length of the answer streaming now, for the engine's writing threshold.
+    var streamedCharacters: Int = 0
+    var runEnds: [RunEnd] = []
+    var memoryCalls: [MemoryCall] = []
+
+    /// The engine's signal for this feed and the session's next reaction.
+    func signal(reaction: MascotReaction?) -> MascotSignal {
+        MascotSignal(
+            isConnected: connected, isVoiceActive: voiceActive, hasPendingApproval: pendingApproval,
+            interactiveWork: work, hasScheduledRun: hasScheduledRun, scheduledWork: scheduledWork,
+            streamedCharacters: streamedCharacters, reaction: reaction)
     }
 }
 
-/// What the mascot shows once no run works (pure): the owner writing is listening; else a run that ended `done` is done,
-/// one that ended waiting on the owner's answer waiting, and the rest (failed, cancelled, no run yet) idle.
-func mascotState(endedAs status: String?, composing: Bool) -> MascotState {
-    if composing { return .listening }
-    switch status {
-    case "done": return .done
-    case "waiting": return .waiting
-    default: return .idle
+/// The clip for an engine state, by raw value: the two enums name the same fifteen states (held by
+/// `tests/unit/test_mascot_clip_names.py`), so the fallback is only for a state a newer engine adds first.
+func mascotClip(for state: DotEngine.MascotState) -> MascotClip {
+    MascotClip(rawValue: state.rawValue) ?? .idle
+}
+
+/// One mascot session: the reactions it has seen, what it shows now and since when, and the dwell between states.
+/// A value the surface owns (`@State`), handed to whichever one player is on screen, so the play keeps its identity
+/// as the mascot moves from the empty chat's hero to the header. Old history is seeded on the first loaded feed,
+/// never fed as new events: opening a chat whose last run ended done does not replay its reaction, however long
+/// the thread takes to load.
+@MainActor
+@Observable
+final class MascotSession {
+    private(set) var state: DotEngine.MascotState = .idle
+    private(set) var playId: String = DotEngine.MascotState.idle.rawValue
+    /// When the dwell lets the target show, while it holds the current play; `nil` when nothing waits.
+    private(set) var holdUntil: Date?
+
+    @ObservationIgnored private var reactions: MascotReactions = MascotReactions()
+    @ObservationIgnored private var shownSince: Date = .distantPast
+    @ObservationIgnored private var feed: MascotFeed = MascotFeed()
+    @ObservationIgnored private var seeded: Bool = false
+    @ObservationIgnored private var seenEnds: [String: String] = [:]
+    @ObservationIgnored private var seenCalls: Set<Int> = []
+
+    /// Takes a feed: observes its new run ends and memory calls as reactions, then shows what the engine's state
+    /// and the dwell say. `now` is the caller's clock, so the tests hold the dwell without waiting.
+    func apply(_ feed: MascotFeed, now: Date) {
+        self.feed = feed
+        observe(feed)
+        show(now: now)
+    }
+
+    /// The dwell's deadline came: show the target the feed already names.
+    func wake(now: Date) {
+        show(now: now)
+    }
+
+    /// A reaction clip ended (or its still was held): hand the play back to the engine and show what follows.
+    func clipEnded(_ endedPlayId: String, now: Date) {
+        reactions.clipEnded(endedPlayId)
+        show(now: now)
+    }
+
+    private func observe(_ feed: MascotFeed) {
+        // Not loaded yet: nothing to seed from and nothing new to observe. The first loaded feed seeds.
+        guard feed.loaded else { return }
+        if !seeded {
+            seeded = true
+            for end in feed.runEnds { seenEnds[end.runId] = end.status }
+            seenCalls = Set(feed.memoryCalls.map(\.eventId))
+            return
+        }
+        // A run the session never saw before the newest one it knows is older history ("Load earlier" put it in
+        // front): it is seeded, not replayed. A new run after the newest known one is live.
+        let before: [String: String] = seenEnds
+        let newestKnown: Int = feed.runEnds.lastIndex { before[$0.runId] != nil } ?? -1
+        for (index, end) in feed.runEnds.enumerated() where seenEnds[end.runId] != end.status {
+            seenEnds[end.runId] = end.status
+            guard before[end.runId] != nil || index > newestKnown else { continue }
+            reactions.observeRunEnd(status: end.status, endReason: end.endReason, runID: end.runId)
+        }
+        // A memory call of a run already over when the session first saw it is history whose events came late.
+        for call in feed.memoryCalls where !seenCalls.contains(call.eventId) {
+            seenCalls.insert(call.eventId)
+            guard !(before[call.runId].map(mascotRunIsOver) ?? false) else { continue }
+            reactions.observeToolCall(tool: "memory", action: call.action, runID: call.runId)
+        }
+    }
+
+    private func show(now: Date) {
+        let reaction: MascotReaction? = reactions.next
+        let target: DotEngine.MascotState = mascotState(for: feed.signal(reaction: reaction))
+        let targetPlayId: String = mascotPlayID(state: target, reaction: reaction)
+        switch MascotDwell.next(
+            displayedPlayID: playId, shownSince: shownSince, target: target, targetPlayID: targetPlayId, now: now)
+        {
+        case .show(let shown):
+            holdUntil = nil
+            guard targetPlayId != playId else { return }
+            state = shown
+            playId = targetPlayId
+            shownSince = now
+            reactions.clipShown(targetPlayId)
+        case .holdUntil(let deadline):
+            holdUntil = deadline
+        }
     }
 }
 
-/// Whether the mascot breathes in `state` (pure): only while Dot is busy. A state that may last hours with the chat on
-/// screen (idle, waiting, done) is still after one small move, as the live line is (item 1932: a line that moved forever
-/// held the phone at 100 % CPU).
-func mascotBreathes(_ state: MascotState) -> Bool {
-    switch state {
-    case .thinking, .working, .listening: true
-    case .idle, .waiting, .done: false
+/// The mascot itself, `size` points square: DotLook's player for the session's state and play. The clip's frame
+/// overhangs the square and is never clipped, so a jump or a sparkle draws past it; the surfaces leave it room.
+struct DotMascot: View {
+    let session: MascotSession
+    let feed: MascotFeed
+    let size: CGFloat
+
+    var body: some View {
+        DotLook.MascotView(state: mascotClip(for: session.state), playID: session.playId, size: size) { ended in
+            // The player's end callback carries no isolation; the session is the main actor's.
+            Task { @MainActor in session.clipEnded(ended, now: Date()) }
+        }
+        .onChange(of: feed, initial: true) { _, next in session.apply(next, now: Date()) }
+        .task(id: session.holdUntil) {
+            guard let deadline = session.holdUntil else { return }
+            let wait: TimeInterval = deadline.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
+            session.wake(now: Date())
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -84,6 +201,35 @@ func mascotToolWords(_ tool: String) -> String {
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
 }
 
+/// Whether a run's status says it is over (pure), as the engine reads an end: its memory calls are then history. A
+/// blocked run waits on the owner and is not over.
+func mascotRunIsOver(_ status: String) -> Bool {
+    ["done", "failed", "cancelled"].contains(status)
+}
+
+/// What VoiceOver hears of the mascot's state (pure): one plain word per engine state, so a hero that shows the
+/// clip says what Dot is doing and not only its name. The visible status word above keeps its emoji; these are
+/// spoken, so they carry none.
+func mascotStateWords(_ state: DotEngine.MascotState) -> String {
+    switch state {
+    case .idle: String(localized: "Idle", comment: "VoiceOver, the mascot's state: Dot is at rest")
+    case .thinking: String(localized: "Thinking", comment: "VoiceOver, the mascot's state: Dot's model is thinking")
+    case .searching: String(localized: "Searching", comment: "VoiceOver, the mascot's state: Dot searches or reads")
+    case .browserUse: String(localized: "Browsing", comment: "VoiceOver, the mascot's state: Dot works in the browser")
+    case .desktopAct: String(localized: "Using the Mac", comment: "VoiceOver, the mascot's state: Dot works on the Mac's screen")
+    case .writing: String(localized: "Writing", comment: "VoiceOver, the mascot's state: Dot writes a message or a file")
+    case .creating: String(localized: "Creating", comment: "VoiceOver, the mascot's state: Dot makes a picture or a file")
+    case .voiceLive: String(localized: "Listening", comment: "VoiceOver, the mascot's state: Talk is live and the microphone is open")
+    case .askRisky: String(localized: "Waiting for your approval", comment: "VoiceOver, the mascot's state: an approval ask waits on the owner")
+    case .scheduleRun: String(localized: "Running a scheduled task", comment: "VoiceOver, the mascot's state: a scheduled task runs")
+    case .sleeping: String(localized: "Asleep", comment: "VoiceOver, the mascot's state: the Mac is not reachable")
+    case .memorySaving: String(localized: "Remembering", comment: "VoiceOver, the mascot's state: Dot works on its notes")
+    case .completed: String(localized: "Done", comment: "VoiceOver, the mascot's state: a run just finished")
+    case .goalAchieved: String(localized: "Goal achieved", comment: "VoiceOver, the mascot's state: a goal was reached")
+    case .blocked: String(localized: "Blocked", comment: "VoiceOver, the mascot's state: a run ended blocked")
+    }
+}
+
 /// The mascot's dots never repeat a live status line for the same run (item 3139).
 func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool {
     guard showsMascot, line != .live else { return false }
@@ -93,40 +239,44 @@ func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool 
     }
 }
 
-/// What the header says of Dot while a run works: the mascot's state and its status word; `nil` when no run works.
+/// What the header says of Dot while a run works: its status word, and whether to show it; `nil` when no run works.
+/// The clip itself follows the engine's state (`MascotSession`), not this.
 struct MascotAtWork: Equatable, Sendable {
-    let state: MascotState
     let words: String
     let showsWords: Bool
 
     init(_ now: WorkNow, line: ChatWorkLine) {
-        state = mascotState(working: now)
         words = mascotStatusWords(now)
-        // The live line is more precise than Thinking. Keep the animated state and the header's VoiceOver value.
-        showsWords = state != .thinking || line != .live
+        // The live line is more precise than Thinking: the word stands down while it shows; VoiceOver keeps the state.
+        let thinking: Bool = switch now {
+        case .queued, .typing, .thinking: true
+        default: false
+        }
+        showsWords = !thinking || line != .live
     }
 }
 
-/// Dot in the middle of a chat's header (item 3009): the avatar on its round ground, the name under it and the status
-/// word under the name. `atWork` is what Dot does while a run works (`nil` when none does), `ended` the status of the
-/// chat's newest run, and `composing` says whether the owner's words wait in the composer: it is read in this view's body
-/// alone, so that a key the owner types draws the header and never the chat screen (item 2633), and only while no run
-/// works. VoiceOver reads it as one element: the name, its value the word.
+/// Dot in the middle of a chat's header (item 3009): the mascot alone in a round glass circle (item 3273), the name
+/// under it and the status word under the name while a run works (`atWork`, `nil` when none does). While the empty
+/// chat's hero shows the large mascot, the header keeps the name and the word alone (`showsPlayer` false): one live
+/// player, and no second character in a pill beside it. VoiceOver reads it as one element: the name, its value the
+/// mascot's state.
 struct MascotHead: View {
     let name: String
     let atWork: MascotAtWork?
-    let ended: String?
-    let composing: @MainActor () -> Bool
+    let session: MascotSession
+    let feed: MascotFeed
+    var showsPlayer: Bool = true
 
-    static let side: CGFloat = 30
+    static let side: CGFloat = Metric.headerMascot
 
     var body: some View {
         VStack(spacing: 0) {
-            MascotView(
-                state: atWork?.state ?? mascotState(endedAs: ended, composing: composing()),
-                side: Self.side
-            )
-            .background(Tone.card, in: Circle())
+            if showsPlayer {
+                DotMascot(session: session, feed: feed, size: Self.side)
+                    .padding(Space.xs)
+                    .interactiveGlass(in: Circle())
+            }
             Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
             if let atWork, atWork.showsWords {
                 Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
@@ -136,7 +286,7 @@ struct MascotHead: View {
         .animation(.easeInOut(duration: 0.25), value: atWork)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(atWork?.words ?? "")
+        .accessibilityValue(mascotStateWords(session.state))
     }
 }
 
@@ -155,102 +305,5 @@ struct TypingBubble: View {
             .accessibilityLabel(mascotStatusWords(.typing))
             .accessibilityIdentifier("chat.typing")
             .accessibilityHidden(!LaunchOptions.read(.standard).drawsFixture)
-    }
-}
-
-/// The mascot, `side` points square: the state's picture cross-fades in over 0.36 s; while Dot is busy it breathes (a slow scale from
-/// its foot, a lift of a point or two), done hops once and waiting nudges once, each then at rest. Transforms alone,
-/// with no timer of its own: SwiftUI's animation runs while the row is on screen, and a lazy stack drops the row off it.
-/// With Reduce Motion the picture changes at once and never moves.
-struct MascotView: View {
-    let state: MascotState
-    let side: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-
-    var body: some View {
-        ZStack {
-            Image(state.imageName)
-                .resizable()
-                .interpolation(.high)
-                .id(state)
-                .transition(.opacity)
-        }
-        .frame(width: side, height: side)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.36), value: state)
-        .keyframeAnimator(initialValue: MascotPose.rest, repeating: !reduceMotion && mascotBreathes(state)) { content, pose in
-            content.modifier(MascotPoseEffect(pose: pose))
-        } keyframes: { _ in
-            // The loop while Dot is busy: a bob while it works, a slow breath while it thinks or listens.
-            KeyframeTrack(\.lift) {
-                CubicKeyframe(breath.lift, duration: breath.period / 2)
-                CubicKeyframe(0, duration: breath.period / 2)
-            }
-            KeyframeTrack(\.stretch) {
-                CubicKeyframe(breath.stretch, duration: breath.period / 2)
-                CubicKeyframe(0, duration: breath.period / 2)
-            }
-        }
-        .keyframeAnimator(initialValue: MascotPose.rest, trigger: state) { content, pose in
-            content.modifier(MascotPoseEffect(pose: pose))
-        } keyframes: { _ in
-            // The one move a still state makes as it comes: done hops, waiting nudges; the others none.
-            KeyframeTrack(\.lift) {
-                CubicKeyframe(arrival.hop, duration: 0.21)
-                CubicKeyframe(0, duration: 0.49)
-            }
-            KeyframeTrack(\.stretch) {
-                CubicKeyframe(arrival.hop == 0 ? 0 : 0.03, duration: 0.21)
-                CubicKeyframe(arrival.hop == 0 ? 0 : -0.03, duration: 0.21)
-                CubicKeyframe(0, duration: 0.28)
-            }
-            KeyframeTrack(\.tilt) {
-                CubicKeyframe(-arrival.nudge, duration: 0.22)
-                CubicKeyframe(arrival.nudge * 0.75, duration: 0.32)
-                CubicKeyframe(0, duration: 0.36)
-            }
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-
-    /// The loop of a busy state: how high it lifts (points), how much taller it stretches, and how long one breath is.
-    private var breath: (lift: Double, stretch: Double, period: Double) {
-        switch state {
-        case .working: (-3, 0, 1.6)
-        case .thinking: (-1, 0.03, 3.2)
-        default: (-1, 0.03, 2.4)
-        }
-    }
-
-    /// The move a state makes as it comes: done's hop (points up) and waiting's nudge (degrees), none with Reduce Motion.
-    private var arrival: (hop: Double, nudge: Double) {
-        if reduceMotion { return (0, 0) }
-        switch state {
-        case .done: return (-6, 0)
-        case .waiting: return (0, 4)
-        default: return (0, 0)
-        }
-    }
-}
-
-/// Where the mascot stands in a frame of its move: lifted (points, up is negative), stretched tall (a fraction: 0.03
-/// is 3 % taller and 1 % narrower), and tilted (degrees).
-struct MascotPose: Sendable {
-    var lift: Double
-    var stretch: Double
-    var tilt: Double
-
-    static let rest: MascotPose = MascotPose(lift: 0, stretch: 0, tilt: 0)
-}
-
-/// A pose drawn with transforms alone, from the mascot's foot.
-private struct MascotPoseEffect: ViewModifier {
-    let pose: MascotPose
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(x: 1 - pose.stretch / 3, y: 1 + pose.stretch, anchor: .bottom)
-            .rotationEffect(.degrees(pose.tilt), anchor: .bottom)
-            .offset(y: pose.lift)
     }
 }
