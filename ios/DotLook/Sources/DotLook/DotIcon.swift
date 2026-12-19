@@ -2,9 +2,8 @@ import OSLog
 import SwiftUI
 
 /// Dot's own monochrome icons (items 3066 and 3341): the 69 template assets in `Icons.xcassets`, one case each, the
-/// raw value the asset's name. Most are solid shapes with at most one lighter tone; simple glyphs are 2.4 pt strokes,
-/// and some of those keep the earlier outline set's shapes, so its licence ships beside them (`LICENSE-lucide.txt`).
-/// The system-symbol mapping is in `roadmap/3066.md`.
+/// raw value the asset's name. Most are solid shapes with at most one lighter tone; simple glyphs are 2.4 pt strokes.
+/// The glyphs are Dot's own and carry no third-party licence (item 3500). The system-symbol mapping is in `roadmap/3066.md`.
 public enum DotIcon: String, CaseIterable, Sendable {
     case alarmClock = "alarm-clock"
     case appWindow = "app-window"
