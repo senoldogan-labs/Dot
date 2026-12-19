@@ -194,7 +194,6 @@ TR: dict[str, str] = {
     "That step would now send, post or change something.": "O adım artık bir şey gönderir, paylaşır ya da değiştirirdi.",
     "That step failed.": "O adım başarısız oldu.",
     # Item 2731: the unread chats opened from the number beside a chat's back button.
-    "Unread chats": "Okunmamış sohbetler",
     "No unread chats": "Okunmamış sohbet yok",
     # Item 2727: Settings › Problems, Dot's book of what goes wrong again and again (it only detects; it no longer repairs).
     "Seen": "Görüldü",

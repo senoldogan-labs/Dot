@@ -275,8 +275,10 @@ check from the simulator with no Google key. The same by hand:
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
    row points at no unread chat; an ask still does. The **N unread** pill over the list narrows the home to the unread
-   chats (below) and no longer scrolls; the list goes back to every chat when nothing is unread any more and when the app
-   returns to the foreground.
+   chats (below) and no longer scrolls; it and the **Unread** chip open the one unread list, the chats that need
+   you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
+   unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
+   one stay keeps the filter.
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
    bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time or the live
    mark and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
@@ -305,8 +307,8 @@ check from the simulator with no Google key. The same by hand:
    are the capsule's Agents. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
    between sister helpers in place; the chats with something unread or waiting on you are reached from the home
-   narrowed to them, a chat's row each with its face, title, last line and time (items 2731 and 2756: **Unread chats**,
-   with **Show all** to bring every bot back; a home row whose newest chat ended done and is unread says **Done** in the
+   narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
+   **Unread** list, the **All** chip bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
    capsule's tasks segment counts that task with the unread dot and its Tasks sheet marks it, until the task is opened
    (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
