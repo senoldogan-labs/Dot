@@ -1599,7 +1599,7 @@ export const TR_APP = {
   "vaultforms.savedNotesStayAsThey": "Kayıtlı notlar olduğu gibi kalır: değiştirmek için onları gösterin",
   "vaultforms.newLogin": "Yeni oturum bilgisi",
   "vaultforms.editLogin": "Oturum bilgisini düzenle",
-  "vaultforms.aSiteAndTheAccount": "Bir site ve oturum açtığınız hesap. {dotName} onu yalnızca o sitede, siz istediğinizde sizin için yazar.",
+  "vaultforms.aSiteAndTheAccount": "Bir site ve oturum açtığınız hesap. {dotName} onu siz istediğinizde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde sizin için yazar.",
   "vaultforms.website": "Web sitesi",
   "vaultforms.usernameOrEmailOptional": "Kullanıcı adı ya da e-posta (isteğe bağlı)",
   "vaultforms.password": "Parola",

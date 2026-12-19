@@ -2115,13 +2115,13 @@
         }
       }
     },
-    "A site and the account you sign in with. Dot types it for you where you ask, only on that site.": {
+    "A site and the account you sign in with. Dot types it for you where you ask, on that site, a page under it, or where that site signs you in.": {
       "comment": "Vault: what a login is",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir site ve oturum açtığınız hesap. Dot onu yalnızca o sitede, siz istediğinizde sizin için yazar."
+            "value": "Bir site ve oturum açtığınız hesap. Dot onu siz istediğinizde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde sizin için yazar."
           }
         }
       }

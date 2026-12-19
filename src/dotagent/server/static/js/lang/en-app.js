@@ -1598,7 +1598,7 @@ export const EN_APP = {
   "vaultforms.savedNotesStayAsThey": "Saved notes stay as they are: show them to change them",
   "vaultforms.newLogin": "New login",
   "vaultforms.editLogin": "Edit login",
-  "vaultforms.aSiteAndTheAccount": "A site and the account you sign in with. {dotName} types it for you where you ask, only on that site.",
+  "vaultforms.aSiteAndTheAccount": "A site and the account you sign in with. {dotName} types it for you where you ask, on that site, a page under it, or where that site signs you in.",
   "vaultforms.website": "Website",
   "vaultforms.usernameOrEmailOptional": "Username or email (optional)",
   "vaultforms.password": "Password",
