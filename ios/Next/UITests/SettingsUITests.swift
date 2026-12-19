@@ -175,6 +175,30 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    func testFullCheckOnlyRunsAfterConfirmation() {
+        let app = launch("settings-system")
+        let checks = app.buttons["system.checks"].firstMatch
+        XCTAssertTrue(checks.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !checks.isHittable { app.swipeUp() }
+        XCTAssertTrue(checks.isHittable)
+        checks.tap()
+        let run = app.buttons["system.fullCheck"].firstMatch, confirm = app.buttons["system.fullCheck.confirm"].firstMatch
+        let result = app.staticTexts["system.fullCheck.result"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !run.isHittable { app.swipeUp() }
+        XCTAssertTrue(run.isHittable)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        dismissConfirmation(app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(result.exists)
+        run.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+    }
+
     func testSystemShowsHealthChecksAndConfirmsARestart() {
         let app: XCUIApplication = launch("settings-system")
         let checks: XCUIElement = app.buttons["system.checks"].firstMatch

@@ -2909,6 +2909,14 @@ TR["Can use Dot when connected. Only the Mac manages paired phones."] = "Bağlı
 TR["Disconnect this iPhone"] = "Bu iPhone’un bağlantısını kes"
 
 
+TR["Run full check"] = "Kapsamlı denetimi çalıştır"
+TR["Checking your Mac…"] = "Mac’iniz denetleniyor…"
+TR["A full check was already running."] = "Kapsamlı bir denetim zaten çalışıyordu."
+TR["The request was not confirmed. No second check was started."] = "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
+TR["Last completed check: %@"] = "Son tamamlanan denetim: %@"
+TR["No full check since Dot started."] = "Dot başladığından beri kapsamlı denetim yapılmadı."
+TR["This takes a while and opens a browser on your Mac."] = "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
+
 TR["Unknown"] = "Bilinmiyor"
 
 # Item 3269: the Lucide icon set heading in Gallery › Symbols.

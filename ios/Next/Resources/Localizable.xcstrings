@@ -1884,6 +1884,17 @@
         }
       }
     },
+    "A full check was already running.": {
+      "comment": "Health checks: the Mac refused a second run",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapsamlı bir denetim zaten çalışıyordu."
+          }
+        }
+      }
+    },
     "A group chat's routines are made in its chats: ask Dot for one there.": {
       "comment": "Schedules: where a group chat's routines are made",
       "localizations": {
@@ -4587,7 +4598,7 @@
       }
     },
     "Check again": {
-      "comment": "This Mac: runs the diagnosis again",
+      "comment": "Health checks: read the latest result without starting a check\nThis Mac: runs the diagnosis again",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4670,6 +4681,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notlarına bakıyor"
+          }
+        }
+      }
+    },
+    "Checking your Mac…": {
+      "comment": "Health checks: the full check is running",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’iniz denetleniyor…"
           }
         }
       }
@@ -10913,6 +10935,17 @@
         }
       }
     },
+    "Last completed check: %@": {
+      "comment": "Health checks: date and time of the last finished check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son tamamlanan denetim: %@"
+          }
+        }
+      }
+    },
     "Last connected": {
       "comment": "Devices: last successful connection to the Mac",
       "localizations": {
@@ -13130,6 +13163,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosya seçilmedi"
+          }
+        }
+      }
+    },
+    "No full check since Dot started.": {
+      "comment": "Health checks: there is no stored result",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot başladığından beri kapsamlı denetim yapılmadı."
           }
         }
       }
@@ -17818,6 +17862,17 @@
         }
       }
     },
+    "Run full check": {
+      "comment": "Health checks: start the Mac's full check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapsamlı denetimi çalıştır"
+          }
+        }
+      }
+    },
     "Run now": {
       "comment": "Schedule menu: runs it at once",
       "localizations": {
@@ -22102,6 +22157,17 @@
         }
       }
     },
+    "The request was not confirmed. No second check was started.": {
+      "comment": "Health checks: a readback does not confirm the requested run",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstek doğrulanmadı. İkinci bir denetim başlatılmadı."
+          }
+        }
+      }
+    },
     "The result could not be verified.": {
       "comment": "Private notification: a task outcome was not verified",
       "localizations": {
@@ -22775,6 +22841,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu zamanlama son %2$lld görevinde %1$lld kez yeni bir şey bulmadı; yalnızca bir şey değişince çalışsın mı?"
+          }
+        }
+      }
+    },
+    "This takes a while and opens a browser on your Mac.": {
+      "comment": "Health checks: what the owner confirms before a full check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
           }
         }
       }
