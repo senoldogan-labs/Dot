@@ -430,14 +430,17 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again.
 
-   **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite and Neutral, a chat is drawn on
-   white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in light, the ground's in
-   dark), with the owner's message in a solid bubble of the ink itself and the ground's colour for words
-   (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey the pages stand on in
-   light, the card's tone in dark) and the cards of a chat (an ask, a choice, a shown card, the picker) on the same grey.
-   At the top of a chat with one speaker its face is centred, round, with its name under it (`ChatHero`); a group chat
-   has none. The toolbar's and composer's symbols are semibold. The other themes keep their ground and bubbles
-   (`AppTheme.hasChatLook`). The web draws the same in its default theme (`docs/dot-ui.md`).
+   **The chat look** (items 2997 and 3506, the owner's asks of 2026-12-09 and 2026-12-19): in Graphite and Neutral, a
+   chat is drawn on white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in
+   light, the ground's in dark), with the owner's message in a solid bubble of the ink itself and the ground's
+   colour for words (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey
+   the pages stand on in light, the card's tone in dark) and the cards of a chat (an ask, a choice, a shown card,
+   the picker) on the same grey. Dot's answer bubble hugs its words up to `answerBubbleFraction` (92 % of the
+   row): a one-line reply is a pill, a longer reply a rounded rectangle, and the height follows the text; code
+   blocks, tables and pictures may keep the full width. At the top of a chat with one speaker its face is
+   centred, round, with its name under it (`ChatHero`); a group chat has none. The toolbar's and composer's
+   symbols are semibold. The other themes keep their ground and bubbles (`AppTheme.hasChatLook`). The web draws
+   the same in its default theme (`docs/dot-ui.md`).
 
    **Icons** (items 3269 and 3341): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
