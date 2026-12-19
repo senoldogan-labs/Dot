@@ -1,7 +1,8 @@
 """The queue of a chat (item 148): a message sent while a run works waits, and starts as the chat's next run, with the
-choices it was sent with, once that run has ended done, one message after the other; a stopped or failed run holds the
-queue until the owner resumes it, as the start of the daemon does when a run works on the chat or a crash cut it; a
-queue whose run the daemon's stop cut goes on once that run, continued, ends done (item 161); a queued message steered
+choices it was sent with, once that run has ended done or failed, one message after the other; a stopped run, a
+model refusal or a limit holds the queue until the owner resumes it (item 3129), as the start of the daemon does
+when a run works on the chat or a crash cut it; a queue whose run the daemon's stop cut goes on once that run,
+continued, ends done (item 161); a queued message steered
 reaches the run at work and leaves the queue; the queue keeps the order and the text the owner gives it; the thread of
 a delegated run takes no queue, as it is no chat (item 170). A message is claimed in the store before its run starts,
 so a removal or an edit in that moment is refused; it starts after the run at work on the chat in any process, two
@@ -15,8 +16,12 @@ task, one that reached a run too late (item 2737).
 No network and no model service is used: the scripted model ends each run with its first reply, which the test lets go.
 """
 
+# Test-change: Item 3129: a failed run starts its chat's next queued message; only a stop, a model refusal, a
+# limit and a stall hold the queue for the owner, so the failed-run test now expects the message to start and the
+# refusal and limit ends hold it; the held-end helper of the item 2737 tests now ends its run as a model refusal, so
+# those tests still see a queue held after an end that is not done.
 # Test-change: Item 3251: a run a passing error of the model service ended is tried once more on its own, so the model
-# of the failed-run tests refuses with a lasting error (a 403), which still leaves the run failed and holds its queue.
+# of the failed-run tests refuses with a lasting error (a 403), which still leaves the run failed.
 # Test-change: The owner's decision of 2026-12-07 (item 2772): a message sent while a run works is always a steer, so
 # the composer's Queue choice, its menu of both ways and the setting are gone, and the tests that queued a message by
 # sending it now put it in the queue as the server does for what cannot steer.
@@ -67,7 +72,13 @@ from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
 from dotagent.store.db import Store
-from dotagent.store.endings import RESULT_NOT_STARTED, RESULT_RESTARTED, RESULT_SHUTDOWN
+from dotagent.store.endings import (
+    PREFIX_LIMIT,
+    PREFIX_MODEL_REFUSED,
+    RESULT_NOT_STARTED,
+    RESULT_RESTARTED,
+    RESULT_SHUTDOWN,
+)
 from dotagent.store.models import (
     NO_PICKS,
     SPOKEN_EVENT,
@@ -110,12 +121,13 @@ _TURNS: int = 16
 
 @dataclass
 class _Reply:
-    """A reply the model was asked for: it goes when ``go`` is set, as a lasting refusal of the model service if
-    ``fails`` (a passing error is tried once more on its own, item 3251, so it would not leave the run failed); ``live``
-    is false once its run stopped waiting."""
+    """A reply the model was asked for: it goes when ``go`` is set, as a lasting error of the model service saying
+    ``failure`` when that is given (a passing error is tried once more on its own, item 3251, so it would not leave
+    the run failed; the words are the end the run is stored with, so a refusal's or a limit's words end it as one);
+    ``live`` is false once its run stopped waiting."""
 
     go: asyncio.Event
-    fails: bool
+    failure: str | None
     live: bool
 
 
@@ -128,14 +140,14 @@ class _GatedModel(ScriptedProvider):
         self._asked: asyncio.Queue[_Reply] = asyncio.Queue()
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        reply: _Reply = _Reply(go=asyncio.Event(), fails=False, live=True)
+        reply: _Reply = _Reply(go=asyncio.Event(), failure=None, live=True)
         self._asked.put_nowait(reply)
         try:
             await reply.go.wait()
         finally:
             reply.live = False
-        if reply.fails:
-            raise ProviderAccessError("the scripted model service refused the key", 403, {"provider": _PROVIDER})
+        if reply.failure is not None:
+            raise ProviderAccessError(reply.failure, 403, {"provider": _PROVIDER})
         return await super().complete(request, sink)
 
     async def asked(self) -> _Reply:
@@ -150,10 +162,10 @@ class _GatedModel(ScriptedProvider):
         """Let the next reply a run waits for go."""
         (await self.asked()).go.set()
 
-    async def fail(self) -> None:
-        """Let the next reply a run waits for go as a lasting refusal of the model service."""
+    async def fail(self, failure: str = "the scripted model service refused the key") -> None:
+        """Let the next reply a run waits for go as a lasting error of the model service saying ``failure``."""
         reply: _Reply = await self.asked()
-        reply.fails = True
+        reply.failure = failure
         reply.go.set()
 
 
@@ -317,7 +329,10 @@ def _hold_end_check(monkeypatch: pytest.MonkeyPatch) -> _EndCheck:
             ended: RunOutcome = await harness(agent)
             if not held.fails:
                 return ended
-            return ended.model_copy(update={"status": "failed", "result": "The check failed."})
+            # A model refusal, one of the ends that still hold the queue for the owner (item 3129): a plain failure
+            # would start the next queued message on its own.
+            refused: str = f"{PREFIX_MODEL_REFUSED} (scripted). Its words:\n\nThe check failed."
+            return ended.model_copy(update={"status": "failed", "result": refused})
 
         return run
 
@@ -400,12 +415,39 @@ async def test_a_stopped_run_holds_its_chats_queue_until_the_owner_resumes_it(lo
         assert (await _ended(manager, second.id)).status == "done"
 
 
-async def test_a_failed_run_holds_its_chats_queue_too(login_env: dict[str, str]) -> None:
+async def test_a_failed_run_starts_its_chats_next_queued_message(login_env: dict[str, str]) -> None:
+    """Item 3129: a failure is not the owner's to resume past; the next queued message starts on its own."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager), _changes(runtime) as changes:
+        first: RunRecord = await _start(manager)
+        await _queue(manager, first, SUMMARY, "yolo")
+        await model.fail()
+        assert (await _ended(manager, first.id)).status == "failed"
+        second: RunRecord = await _started(changes, runtime, first)
+        assert second.goal == SUMMARY
+        assert not await runtime.store.queue_held(first.thread_id)
+        assert await _queued(runtime, first) == []
+        await model.release()
+        assert (await _ended(manager, second.id)).status == "done"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        f"{PREFIX_MODEL_REFUSED} (scripted). Its words:\n\nI can't help with that.",
+        f"{PREFIX_LIMIT} (61.2 of 60 minutes) and did not finish when it was told to.",
+    ],
+    ids=["model_refused", "limit"],
+)
+async def test_a_refusal_or_a_limit_holds_its_chats_queue_for_the_owner(
+    login_env: dict[str, str], failure: str
+) -> None:
+    """Item 3129: the ends that still wait for the owner, as a stop does (the test above)."""
     model: _GatedModel = _GatedModel()
     async with _session(login_env, model) as (runtime, manager), _changes(runtime) as changes:
         first: RunRecord = await _start(manager)
         summary: QueuedMessage = await _queue(manager, first, SUMMARY, "yolo")
-        await model.fail()
+        await model.fail(failure)
         assert (await _ended(manager, first.id)).status == "failed"
         await _held(changes, runtime, first)
         assert len(await runtime.store.list_runs(10, first.thread_id)) == 1

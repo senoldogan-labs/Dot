@@ -222,6 +222,35 @@ CHECK_TROUBLE: frozenset[Ending] = frozenset(
     {"goal_check_unavailable", "unavailable", "provider_refusal", "malformed_verdict"}
 )
 
+# The ends that hold a chat's queue for the owner instead of starting its next queued message (item 3129): the
+# owner's stop and the emergency stop, the model declining the task, a limit of minutes or tokens, a stall, and a
+# run cut off (the daemon or its command stopped or died), whose queue the resume machinery already holds until the
+# run that goes on from it ends. ``active`` has not ended, so it starts nothing either. Every other end, a failure
+# included, lets the queue move on: the next message is the owner's, and a failure of the run before it is no reason
+# to make them resume their own queue by hand.
+HOLDS_QUEUE: frozenset[Ending] = frozenset(
+    {
+        "active",
+        "stalled",
+        "limit",
+        "model_refused",
+        "daemon_restarted",
+        "stopped",
+        "daemon_shutdown",
+        "process_ended",
+        "process_died",
+        "emergency_stop",
+    }
+)
+
+
+def queue_moves_on(ending: Ending, failure_kind: str | None = None) -> bool:
+    """Whether a run that ended as ``ending`` starts its chat's next queued message on its own (item 3129,
+    :data:`HOLDS_QUEUE`). ``failure_kind`` is the kind of the error that ended it, as its ``run_finished`` event
+    holds it: a run the Claude plan's usage limit stopped ends ``failed``, and is a limit all the same, so it holds
+    the queue until the owner resumes it, as a limit of minutes or tokens does."""
+    return ending not in HOLDS_QUEUE and failure_kind != "plan_limit"
+
 
 def _done_ending(result: str) -> Ending:
     """How a run that ended done ended: waiting for the owner when the goal check's last note says the goal waits on

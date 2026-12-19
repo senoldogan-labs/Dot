@@ -651,9 +651,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   written, sent, paid, posted or deleted, no work handed to a helper, no question asked) and left no call without
   a result, so nothing it already did is done twice; the try is not tried again, a run that did any of those waits
   for you, and so does every other end (a lasting error, the plan's limit, a stall, a limit, the goal check's no).
-  `[agent] resume = "off"` leaves that run to you too (item 3251). A queue held because the daemon crashed stays held while that
-  resumed run works, and opens when the resumed run ends done; a queue held because a run failed stays held until you
-  resume it. So does the queue of a chat whose cut run the daemon did not resume when it started (a run of a messaging
+  `[agent] resume = "off"` leaves that run to you too (item 3251). The chat's next queued message is not held by
+  that failure, though: it starts on its own after a failed run, as after a done one, unless the model declined the
+  task, a limit (of minutes, tokens or the plan) or a stall ended it, which hold the queue until you resume it, as
+  your stop and the emergency stop do (item 3129). A queue held because the daemon crashed stays held while the
+  resumed run works, and opens when that run ends done or fails in a way that moves the queue. The queue of a chat
+  whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
   end it done, so the daemon holds the queue as it starts and the page shows Resume (item 2716). A resumed run keeps the ledger and the progress ladder of the run it goes on from when those were stored, and one the daemon resumes on its own keeps the goal check's rounds and the plan's reminders too, while a run you resume by hand starts them again (item 3070: one that failed with "the goal is still not reached after 4 rounds" failed again at its first finish),
   and its note says so; when they were not, the note says they start again (see
@@ -767,8 +770,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   fails or 12 seconds without a verdict queues it where it was sent. A task that would start while the chat has
   `chat_tasks` at work, by any of these ways or where it was sent, waits in that thread's queue, held for a free
   task, and starts when one of the chat's tasks
-  ends; a Stop of the chat turns that hold into the owner's, and so does a run of that task that ends other than
-  done (an answer's continuation that failed), as after any such end. The queue's answer says where the message went
+  ends; a Stop of the chat turns that hold into the owner's, and so does a run of that task that ends in a way
+  that holds its queue (a refusal, a limit, a stall: item 3129), while a plain failure lets the message start
+  once a task is free. The queue's answer says where the message went
   (`routed`), and says it again when the same message is sent again with its key (an answer that was lost, item
   2615). The phone draws the message in the task it went to, not in the chat it was sent to, which never shows it: a
   message that started a task of its own no longer waits there under *Starting…*, and leaves its task's view once
@@ -790,8 +794,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   doubt, a model that fails or 12 seconds without a verdict, a chat that is not routed) goes into the run at work there
   instead of its queue, as a steer did before (`steered_run_id` in the answer); with no run at work any more it is
   queued and starts as the chat's next run. One that reached the run as its end was checked, too late for it to read,
-  waits there as the message it was: it starts once the run has ended done, waits in the held queue after any other end,
-  keeps the source it was sent from (a spoken one still waits for your tap) and, for a reaction's queued follow-up,
+  waits there as the message it was: it starts once the run has ended done or failed, and waits in the held queue
+  after an end that holds it (item 3129), keeps the source it was sent from (a spoken one still waits for your tap) and, for a reaction's queued follow-up,
   the context it follows up (item 2737). So a steer waits on the same one call of the main model a queued message
   does, and on none where nothing is routed: measured on 2026-11-28 with a scripted router that answers in 0.8 s, 808
   ms for a steer and 811 ms for a queued message (the median of 8 sends each), against 9 ms for a steer straight to
@@ -832,10 +836,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   report is, and in an earlier turn too, never as the owner's message.
 - A message that cannot steer the run at work (a run a Terminal command drives, a free task of a chat with several,
   one that reached the run too late) waits in the chat's queue: it starts as the chat's next
-  run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended done,
-  one message after the other. A stop, a failed run or a crash of the daemon holds the queue until you resume it; a
-  shutdown of the daemon does not, and once the run it cut off is resumed and the new run ends done, the queue goes on
-  (a run the daemon does not resume on its own leaves its queue held for you, as after a crash). Whatever fails
+  run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended
+  done or failed, one message after the other (item 3129). Your stop, the emergency stop, the model declining the
+  task, a limit (of minutes, tokens or the plan), a stall or a crash of the daemon holds the queue until you resume
+  it; a shutdown of the daemon does not, and once the run it cut off is resumed and the new run ends done or
+  fails, the queue goes on (a run the daemon does not resume on its own leaves its queue held for you, as after a
+  crash). Whatever fails
   in the steps after a run's end (the tabs, the front of the Mac) is logged and the queue moves on all the same.
   The daemon keeps the queue, so it goes on with no page open. A message whose run could not start (the database
   refused a write of its start) stays first in the held queue, and that run never works (item 2523). **Send now** on a queued message (item 2106,

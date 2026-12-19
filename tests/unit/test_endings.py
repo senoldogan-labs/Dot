@@ -21,6 +21,7 @@ from dotagent.store.endings import (
     Ending,
     classify_ending,
     failure_reason,
+    queue_moves_on,
 )
 from dotagent.store.models import RunRecord, RunStatus
 
@@ -182,3 +183,44 @@ def test_the_run_a_page_reads_carries_its_failure_reason() -> None:
     assert RunRecord.model_validate(older).failure_reason == "The file does not exist."
     older["failure_reason"] = "words a sender made up"
     assert RunRecord.model_validate(older).failure_reason == "The file does not exist."
+
+
+# Item 3129: which ends start a chat's next queued message, and which hold the queue for the owner. Every ending
+# is named, so a new one cannot slip in undecided.
+_QUEUE_MOVES_ON: dict[Ending, bool] = {
+    "active": False,
+    "finished": True,
+    "owner_wait": True,
+    "handed_back": True,
+    "failed": True,
+    "goal_check_refused": True,
+    "goal_check_unavailable": True,
+    "unmet_evidence": True,
+    "provider_refusal": True,
+    "malformed_verdict": True,
+    "unavailable": True,
+    "unverified": True,
+    "partial": True,
+    "stalled": False,
+    "limit": False,
+    "empty_replies": True,
+    "cut_short": True,
+    "model_refused": False,
+    "internal_error": True,
+    "daemon_restarted": False,
+    "stopped": False,
+    "daemon_shutdown": False,
+    "process_ended": False,
+    "process_died": False,
+    "emergency_stop": False,
+}
+
+
+def test_every_ending_says_whether_it_starts_the_next_queued_message() -> None:
+    assert set(_QUEUE_MOVES_ON) == set(ENDING_LABELS)
+    for ending, moves in _QUEUE_MOVES_ON.items():
+        assert queue_moves_on(ending) is moves, ending
+    # A run the Claude plan's usage limit stopped ends ``failed``, and holds the queue as a limit does.
+    assert queue_moves_on("failed", "plan_limit") is False
+    assert queue_moves_on("failed", "passing") is True
+    assert queue_moves_on("failed", "lasting") is True
