@@ -60,18 +60,18 @@ final class ChatSwitcherTests: XCTestCase {
             listed("work", updated: 5, unread: true, source: "schedule"),
         ]
         XCTAssertEqual(
-            botChatRows(rows, open: "open").map(\.id), ["blocked", "ask", "unread", "open"],
+            botChatRows(rows, open: "open", group: false, muted: false).map(\.id), ["blocked", "ask", "unread", "open"],
             "a blocked work chat is listed; a work chat only unread is not a bot's conversation")
-        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open")), 3)
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: false)), 3)
         XCTAssertEqual(
-            botChatRows(rows, open: "open", muted: true).map(\.stand), [.needsYou, .needsYou, .rest, .rest],
+            botChatRows(rows, open: "open", group: false, muted: true).map(\.stand), [.needsYou, .needsYou, .rest, .rest],
             "muted: the unread chat stands at rest, the asks still wait")
-        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", muted: true)), 2, "muted: only the asks count")
+        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: true)), 2, "muted: only the asks count")
         XCTAssertEqual(
-            botChatRows(rows, open: "open", group: true).map(\.id), ["blocked", "ask", "work", "unread", "open"],
+            botChatRows(rows, open: "open", group: true, muted: false).map(\.id), ["blocked", "ask", "work", "unread", "open"],
             "a group's chats all count, a work source's among them")
         XCTAssertEqual(
-            botChatRows(rows, open: "open", group: true).map(\.stand), [.needsYou, .needsYou, .unread, .unread, .rest])
+            botChatRows(rows, open: "open", group: true, muted: false).map(\.stand), [.needsYou, .needsYou, .unread, .unread, .rest])
         XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: true, muted: true)), 2)
     }
 
