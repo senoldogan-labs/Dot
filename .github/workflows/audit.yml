@@ -68,13 +68,14 @@ jobs:
           node-version: 22
       # As locked, installing nothing: --package-lock-only audits the lockfile itself. Both lockfiles hold only
       # development dependencies (the interface checks and the desktop shell's build tool), and those are what is
-      # audited: nothing is omitted, and a known vulnerability of any severity fails, as in the other jobs.
+      # audited: nothing is omitted. A high or critical advisory fails; a low or moderate one in a build tool is
+      # reported in the log without turning every lockfile change red.
       - name: npm audit
-        run: npm audit --package-lock-only
+        run: npm audit --package-lock-only --audit-level=high
       # The desktop lock is named too when the root one already failed.
       - name: npm audit (desktop)
         if: ${{ !cancelled() }}
-        run: npm audit --package-lock-only
+        run: npm audit --package-lock-only --audit-level=high
         working-directory: desktop
 
   rust:

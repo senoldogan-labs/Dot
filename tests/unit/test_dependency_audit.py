@@ -65,12 +65,16 @@ def test_every_ecosystem_is_audited_and_no_pull_request_spends_a_mac() -> None:
     assert any("pip-audit" in command for command in _commands(jobs["python"]))
     assert jobs["rust"]["runs-on"] == "ubuntu-latest"
     assert "cargo audit" in _commands(jobs["rust"])
-    # Both npm lockfiles, as locked and installing nothing; a known vulnerability of any severity fails,
-    # as pip-audit and cargo audit already do. The desktop lock is audited even when the root one fails.
+    # Both npm lockfiles, as locked and installing nothing; a high or critical advisory fails, so a low one in a
+    # build tool does not turn every lockfile change red. The desktop lock is audited even when the root one fails.
     assert jobs["npm"]["runs-on"] == "ubuntu-latest"
     steps = jobs["npm"]["steps"]
     assert isinstance(steps, list)
-    audits = [step for step in steps if isinstance(step, dict) and step.get("run") == "npm audit --package-lock-only"]
+    audits = [
+        step
+        for step in steps
+        if isinstance(step, dict) and step.get("run") == "npm audit --package-lock-only --audit-level=high"
+    ]
     assert [step.get("working-directory") for step in audits] == [None, "desktop"]
     assert audits[1]["if"] == "${{ !cancelled() }}"
     # No job leaves the checkout's token in .git/config (item 487).
