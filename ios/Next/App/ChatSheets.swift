@@ -45,13 +45,13 @@ struct QueueSheet: View {
             if messages.isEmpty {
                 EmptyState(
                     title: String(localized: "Nothing queued", comment: "Queue sheet empty state"), systemImage: "list.number",
-                    detail: String(localized: "A message written while Dot works waits here and starts after the task.", comment: "Queue sheet empty state detail"),
+                    detail: String(localized: "Messages sent while Dot is busy wait here.", comment: "Queue sheet empty state detail"),
                     actionTitle: nil, action: {})
             } else {
                 List {
                     if queue?.held == true {
                         HStack(spacing: Space.s) {
-                            Text(String(localized: "The queue is held: nothing starts until you resume it.", comment: "Queue sheet: the queue is held"))
+                            Text(String(localized: "Queue paused.", comment: "Queue sheet: the queue is held"))
                                 .textRole(.footnote).foregroundStyle(Tone.secondary)
                             Spacer(minLength: 0)
                             Button(String(localized: "Resume queue", comment: "Queue sheet: lets a held queue go on")) { model.perform(.resumeQueue(thread: thread)) }
@@ -155,7 +155,7 @@ struct QueueSheet: View {
                 if problem == nil { leaving.insert(message.id) }
             }
         } label: {
-            Label(String(localized: "Send into the current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"), systemImage: "arrow.turn.down.right")
+            Label(String(localized: "Add to current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"), systemImage: "arrow.turn.down.right")
                 .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action)
                 .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }
@@ -167,7 +167,7 @@ struct QueueSheet: View {
     /// **Run separately** (item 2131): under the message's words, quiet, as a link is; the ink pill stays Send now's.
     private func apartButton(_ message: QueuedMessageView) -> some View {
         Button { runApart(message) } label: {
-            AppLabel(String(localized: "Start as a separate task", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), systemImage: "arrow.triangle.branch", textStyle: .footnote)
+            AppLabel(String(localized: "Run separately", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), systemImage: "arrow.triangle.branch", textStyle: .footnote)
                 .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action)
                 .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }

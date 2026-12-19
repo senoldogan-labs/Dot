@@ -222,7 +222,7 @@ Web and Next columns are relative to W and N unless otherwise indicated.
   Web: sidebar.js:2047–2108; shortcuts.js:24–57 · Next: App/Home.swift:669–679; Settings/PreferencePages.swift:193–201 · Remaining: touch controls, no matching key map here.
 
 - **All / needs you / working / unread; sole unread jump vs list** — E
-  Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: attention includes asks, separate from ordinary unread.
+  Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: none on the phone — the one Unread list includes asks with ordinary unread (item 3127); the web chip is ordinary-only.
 
 - **Write to Dot; bots picker, per-bot counts, open main or empty** — P
   Web: sidebar.js:690–704,778–788,809–824 · Next: App/Home.swift:452–477,500,521,537; E/Sync/HomeRow.swift:45–49 · Remaining: phone opens ask or unread before main; no equivalent direct focus or count picker.
@@ -378,7 +378,7 @@ An unprefixed filename in a cell is relative to the preceding file’s directory
   Mac: SW/Views/Composer.swift:72–129,165–201; SW/Store/Files.swift:21–35, Workspace.swift:143–169 · Next: N/Components/Composer.swift:182–196,415–424; ComposerMedia.swift:277–317; N/App/ChatScreen.swift:956–994,1018–1028. Picker, share, camera, scan and paste replace Finder drag/drop.
 
 - **Resume/remove or steer an already queued message into current task**
-  Mac: SW/Views/ChatView.swift:151–170 · Next: N/App/ChatSheets.swift. While the chat is live and a task is working there, **Send into the current task** sends to the task at work when the Mac handles the request. The phone never saves this action for later or retries it. If the Mac refuses it because no task is at work, the message stays queued. **Stop task and send now** stops any task at work and starts the queued message next; resume and remove are still available.
+  Mac: SW/Views/ChatView.swift:151–170 · Next: N/App/ChatSheets.swift. While the chat is live and a task is working there, **Add to current task** sends to the task at work when the Mac handles the request. The phone never saves this action for later or retries it. If the Mac refuses it because no task is at work, the message stays queued. **Stop task and send now** stops any task at work and starts the queued message next; resume and remove are still available.
 
 - **Working line, steps, previous messages, latest jump**
   Mac: SW/Views/ChatView.swift:14–47,53–91,135–146 · Next: N/App/ChatScreen.swift:138,233–239,453–465,514–527,646–681; N/Components/WorkLineView.swift:123–178. Exists.

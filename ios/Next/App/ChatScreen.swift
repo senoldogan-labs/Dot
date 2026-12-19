@@ -483,8 +483,8 @@ struct ChatScreen: View {
         guard items.isEmpty else { return nil }
         if chat?.freshness == .deleted {
             return EmptyState(
-                title: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"), systemImage: "trash",
-                detail: String(localized: "It was deleted on your Mac or another device.", comment: "Empty state of a deleted chat"), actionTitle: nil, action: {})
+                title: String(localized: "This chat was deleted on another device.", comment: "Empty state of a chat deleted on a different device"), systemImage: "trash",
+                detail: nil, actionTitle: nil, action: {})
         } else if model.transport == .notYourDot {
             return EmptyState(
                 title: String(localized: "This address did not prove this phone's key", comment: "The saved address did not prove it holds this phone's key, so the key was not sent: moved, or this phone was removed on the Mac"),
@@ -499,7 +499,7 @@ struct ChatScreen: View {
                 systemImage: "wifi.slash",
                 detail: model.transport == .keyRefused
                     ? String(localized: "Pair this phone again in Settings.", comment: "Empty chat when the key was refused")
-                    : String(localized: "Nothing of this chat is saved on this phone yet. It loads once the phone reaches your Mac.", comment: "Empty chat when offline with nothing saved"),
+                    : String(localized: "No saved copy. This chat will load when your Mac reconnects.", comment: "Empty chat when offline with nothing saved"),
                 actionTitle: nil, action: {})
         }
         return nil

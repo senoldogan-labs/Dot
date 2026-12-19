@@ -570,7 +570,7 @@ final class BotsLiveUITests: XCTestCase {
         row.press(forDuration: 1.2)
         app.buttons["Remove…"].tap()
         XCTAssertTrue(
-            app.staticTexts["Only the team goes. Its bots stay yours, and so do its chats, which stay as chats with Dot."].waitForExistence(timeout: 10),
+            app.staticTexts["Only the group is removed. You keep its bots and chats with Dot."].waitForExistence(timeout: 10),
             "Remove… says what goes first")
         shot(app, "group-remove")
         // iOS 26 shows the confirmation as a popover with no Cancel button: a tap outside takes it away (SettingsUITests),

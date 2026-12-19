@@ -103,16 +103,16 @@ struct DraftCard: View {
             if let draft {
                 let shown: DraftWords = words(of: draft)
                 if let mailbox = draft.mailbox {
-                    field(String(localized: "Goes from", comment: "Draft card: the account of the owner's the email goes from"), "\(mailbox.account) (\(mailbox.name))")
+                    field(String(localized: "From", comment: "Draft card: the account of the owner's the email goes from"), "\(mailbox.account) (\(mailbox.name))")
                 } else if mail {
-                    field(String(localized: "Goes from", comment: "Draft card: the account of the owner's the email goes from"), String(localized: "Apple Mail's default account", comment: "Draft card: an email Mail on the Mac sends, from the account Mail sends from by default"))
+                    field(String(localized: "From", comment: "Draft card: the account of the owner's the email goes from"), String(localized: "Apple Mail's default account", comment: "Draft card: an email Mail on the Mac sends, from the account Mail sends from by default"))
                 }
                 field(String(localized: "To", comment: "Draft card: the recipients"), shown.to.joined(separator: ", "))
                 if !shown.cc.isEmpty { field(String(localized: "Cc", comment: "Draft card: the copied recipients"), shown.cc.joined(separator: ", ")) }
                 if !shown.subject.isEmpty { field(String(localized: "Subject", comment: "Draft card: the email's subject"), shown.subject) }
                 Text(shown.body).textRole(.body).foregroundStyle(Tone.text).lineLimit(8).textSelection(.enabled)
                 if edited != nil {
-                    Text(String(localized: "Edited on this phone: Send sends these words.", comment: "Draft card: the owner changed the words here"))
+                    Text(String(localized: "Edited here. Send uses this version.", comment: "Draft card: the owner changed the words here"))
                         .textRole(.label).foregroundStyle(Tone.tertiary)
                 }
                 if let error = draft.error, status == "failed" {

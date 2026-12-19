@@ -44,6 +44,32 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(needsOwnerChats(bots: built, groups: [], except: nil).map(\.id), ["asking"])
     }
 
+    /// Item 3127: one Unread list. The chip and the "N unread" pill open the same chats: the ones that need the
+    /// owner and the ordinarily unread together, each once. Before, the chip listed ordinary unread alone, so a
+    /// chat that only waited on the owner was in the pill's list and missing from the chip's, both titled Unread.
+    func testTheOneUnreadListHoldsNeedsYouAndUnreadTogether() throws {
+        func unreadRow(_ id: String, asks: Int, unread: Bool) throws -> ThreadRow {
+            let json: String = """
+                {"summary":{"id":"\(id)","title":"\(id)","source":"ui","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_\(id)","latest_status":"done","latest_created_at":1,"unread":\(unread),
+                "actor_id":null,"last_message":"","last_role":"assistant"},"revision":1,"asks":\(asks)}
+                """
+            return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        }
+        let dot: AgentRecord = AgentRecord(
+            id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let built: [Bot] = DotEngine.bots(
+            agents: [], rows: [try unreadRow("asking", asks: 1, unread: false), try unreadRow("unread", asks: 0, unread: true),
+                               try unreadRow("both", asks: 1, unread: true), try unreadRow("quiet", asks: 0, unread: false)],
+            pinned: [], fallbackDot: dot, gone: [], teams: [])
+        XCTAssertEqual(Set(homeFilteredChats(.unread, bots: built, groups: [], muted: [])?.map(\.id) ?? []), ["asking", "unread", "both"])
+        XCTAssertEqual(homeFilteredChats(.unread, bots: built, groups: [], muted: [])?.map(\.id),
+                       unreadChats(bots: built, groups: [], muted: [], except: nil).map(\.id),
+                       "the chip's list is the pill's list")
+        XCTAssertNil(homeFilteredChats(.all, bots: built, groups: [], muted: []))
+    }
+
     /// Item 2096: a chat whose newest run ended not verified says so in amber, not Failed in red; any other failure is
     /// still Failed.
     func testAChatWhoseRunEndedNotVerifiedSaysSo() throws {
