@@ -97,11 +97,12 @@ which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access �
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
 you can save it. Add rules that let Dot proceed without asking and manage existing rules in the Mac's **Settings › Rules**.
-Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and the extra
-checker (`PUT /api/judge`, which needs the Google key); the sandbox stands greyed once on, as switching it off is done
-on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a phone switch the extra checker off
-as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
-as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
+Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and switches
+the extra checker on and off (`PUT /api/judge`, which needs the Google key to go on); the sandbox stands greyed once
+on, as switching it off is done on the Mac (the daemon refuses a phone's off, item 678), while a phone may switch the
+extra checker off as well as on (the owner's decision, item 3191). Switching the checker off asks once, in plain
+words, what stops happening: the second look at the clicks and steps no rule knows and at what a task in goal mode
+claims, and that steps the checker would have asked about may go ahead without asking (item 3195). **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
 **Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
 and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
@@ -141,7 +142,7 @@ the version replaced by a revert to the Mac's Trash. Remove and Revert ask first
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
-use the browser. Sign in opens Chrome on the Mac. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
+use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
 **Ready-made bots** are below the list.

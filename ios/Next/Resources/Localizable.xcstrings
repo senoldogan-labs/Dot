@@ -2716,7 +2716,7 @@
       }
     },
     "Address": {
-      "comment": "This Mac: the Mac's tailnet address\nVault form: a street address",
+      "comment": "Sign-in: where to go\nThis Mac: the Mac's tailnet address\nVault form: a street address",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -3807,6 +3807,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avatar"
+          }
+        }
+      }
+    },
+    "Back": {
+      "comment": "Sign-in: the page before",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri"
           }
         }
       }
@@ -5028,7 +5039,7 @@
       }
     },
     "Close": {
-      "comment": "Problem report: closes the sheet and keeps the draft (item 3138)\nSheet toolbar: closes an inspector sheet\nSheet toolbar: closes the sheet\nVoiceOver: closes the full-screen photo\nVoiceOver: closes the full-screen video",
+      "comment": "Problem report: closes the sheet and keeps the draft (item 3138)\nSheet toolbar: closes an inspector sheet\nSheet toolbar: closes the sheet\nSign-in: leave the sheet\nVoiceOver: closes the full-screen photo\nVoiceOver: closes the full-screen video",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6807,7 +6818,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nShare sheet: closes it once the message is kept\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7635,6 +7646,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot, bu iPhone'un nerede olduğunu yalnızca Dot Next açıkken görür."
+          }
+        }
+      }
+    },
+    "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.": {
+      "comment": "Rules: what stops happening when the extra checker goes off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, hiçbir kuralın bilmediği tıklama ve adımlara ve hedef modundaki bir görevin iddiasına ikinci kez bakmayı bırakır. Denetçinin sana soracağı adımlar sormadan ilerleyebilir."
           }
         }
       }
@@ -8764,7 +8786,7 @@
       }
     },
     "Extra checker": {
-      "comment": "Rules: the switch of the typed judge (TypeSafe)",
+      "comment": "Rules: the switch of the typed judge (Gemini)",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -9182,7 +9204,7 @@
       }
     },
     "Finish on your Mac": {
-      "comment": "Browser: Chrome opened on the Mac to sign in\nConnect apps: the step of this service is answered on the Mac",
+      "comment": "Connect apps: the step of this service is answered on the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -9657,6 +9679,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Galeri"
+          }
+        }
+      }
+    },
+    "Gemini checks the clicks and steps no rule knows.": {
+      "comment": "Rules: what the extra checker does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini, hiçbir kuralın bilmediği tıklamaları ve adımları denetler."
           }
         }
       }
@@ -13038,13 +13071,13 @@
         }
       }
     },
-    "Needs the TypeSafe key first: Settings › AI services.": {
+    "Needs the Google key first: Settings › AI services.": {
       "comment": "Rules: the extra checker cannot be switched on without its key",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Önce TypeSafe anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri."
+            "value": "Önce Google anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri."
           }
         }
       }
@@ -15511,6 +15544,17 @@
         }
       }
     },
+    "Open it again": {
+      "comment": "Sign-in: open the window again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden aç"
+          }
+        }
+      }
+    },
     "Open its chat": {
       "comment": "Draft: opens the chat of the run that wrote it",
       "localizations": {
@@ -17760,6 +17804,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Durdurmayı kaldır"
+          }
+        }
+      }
+    },
+    "Reload": {
+      "comment": "Sign-in: load the page again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yenile"
           }
         }
       }
@@ -20531,7 +20586,7 @@
       }
     },
     "Sign in…": {
-      "comment": "Browser: opens Chrome on the Mac to sign in",
+      "comment": "Browser: sign in to sites from the phone",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21345,6 +21400,17 @@
         }
       }
     },
+    "Switch off": {
+      "comment": "Rules: switches the extra checker off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapat"
+          }
+        }
+      }
+    },
     "Switch off after": {
       "comment": "Schedule edit: the threshold of consecutive failures",
       "localizations": {
@@ -21400,6 +21466,17 @@
         }
       }
     },
+    "Switch the extra checker off?": {
+      "comment": "Rules: asks before the extra checker goes off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ek denetçi kapatılsın mı?"
+          }
+        }
+      }
+    },
     "Switch the model of this chat": {
       "comment": "Composer command: what /model does",
       "localizations": {
@@ -21411,13 +21488,13 @@
         }
       }
     },
-    "Switch these on here. Switching one off is done on your Mac, so a lost phone cannot loosen them.": {
-      "comment": "Rules: why a safety switch goes off only on the Mac",
+    "Switch the safe box on here; switching it off is done on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.": {
+      "comment": "Rules: the safe box goes off only on the Mac, the extra checker both ways here",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bunları buradan açabilirsin. Kapatmak yalnızca Mac'inde yapılır; böylece kaybolan bir telefon onları gevşetemez."
+            "value": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'inde yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır."
           }
         }
       }
@@ -23051,6 +23128,28 @@
         }
       }
     },
+    "The sign-in window closed.": {
+      "comment": "Sign-in: the window is gone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş penceresi kapandı."
+          }
+        }
+      }
+    },
+    "The sign-in window is open": {
+      "comment": "Browser: the sign-in window is open",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş penceresi açık"
+          }
+        }
+      }
+    },
     "The table stops at row %lld here; open it on the Mac for the rest.": {
       "comment": "File preview: a table too large was read only to a row; the argument is that row",
       "localizations": {
@@ -24125,7 +24224,7 @@
       }
     },
     "Type on the page": {
-      "comment": "Live viewer: shows the keyboard that types on the page",
+      "comment": "Live viewer: shows the keyboard that types on the page\nSign-in: show the keyboard for the page",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24164,17 +24263,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inin Tailscale ağındaki adresini yaz, örneğin mac.your-tailnet.ts.net."
-          }
-        }
-      }
-    },
-    "TypeSafe checks the clicks and steps no rule knows.": {
-      "comment": "Rules: what the extra checker does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TypeSafe, hiçbir kuralın bilmediği tıklamaları ve adımları denetler."
           }
         }
       }
@@ -26442,7 +26530,7 @@
       }
     },
     "Your Mac could not be reached.": {
-      "comment": "Settings: a read or write got no answer from the Mac",
+      "comment": "Settings: a read or write got no answer from the Mac\nSign-in: a request got no answer\nSign-in: the cast got no answer",
       "localizations": {
         "tr": {
           "stringUnit": {

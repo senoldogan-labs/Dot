@@ -17,6 +17,7 @@ struct BrowserSettingsPage: View {
     @State private var busy: Bool = false
     @State private var problem: SettingsFailure?
     @State private var notice: String?
+    @State private var signInSession: String?
 
     var body: some View {
         SettingsScroll(title: String(localized: "Browser", comment: "Settings: Dot's browser")) {
@@ -31,6 +32,9 @@ struct BrowserSettingsPage: View {
         .disabled(busy)
         .task { await load() }
         .refreshable { if !busy { await load() } }
+        .fullScreenCover(item: Binding(get: { signInSession.map(SignInSessionBox.init) }, set: { signInSession = $0?.id })) { box in
+            BrowserSignInSheet(session: box.id) { Task { await load() } }
+        }
         .alert(String(localized: "Add a profile", comment: "Browser: create a profile"), isPresented: $adding) {
             TextField(String(localized: "Name of the new profile", comment: "Browser: profile name"), text: $name)
             Button(String(localized: "Cancel", comment: "Browser: close the profile form"), role: .cancel) {}
@@ -104,18 +108,21 @@ struct BrowserSettingsPage: View {
             .buttonStyle(RowPressStyle())
             if !settings.profiles.contains(where: { $0.name == settings.profile && $0.kind == .incognito }) {
                 Button {
-                    Task {
-                        if await change({ api throws(DaemonRequestError) in try await api.openBrowserProfileForSignIn() }) == nil {
-                            notice = String(localized: "Finish on your Mac", comment: "Browser: Chrome opened on the Mac to sign in")
+                    if let open: String = settings.signInSessionId {
+                        signInSession = open
+                    } else {
+                        Task {
+                            if await change({ api throws(DaemonRequestError) in try await api.openBrowserProfileForSignIn() }) == nil {
+                                signInSession = state.value?.signInSessionId
+                            }
                         }
                     }
                 } label: {
-                    ListRow(systemImage: "desktopcomputer", title: String(localized: "Sign in…", comment: "Browser: opens Chrome on the Mac to sign in"),
-                            description: settings.signingIn ? String(localized: "Finish on your Mac", comment: "Browser: Chrome opened on the Mac to sign in") : nil,
+                    ListRow(systemImage: "person.crop.circle.badge.checkmark", title: String(localized: "Sign in…", comment: "Browser: sign in to sites from the phone"),
+                            description: settings.signingIn ? String(localized: "The sign-in window is open", comment: "Browser: the sign-in window is open") : nil,
                             accessory: .none)
                 }
                 .buttonStyle(RowPressStyle())
-                .disabled(settings.signingIn)
             }
         }
     }
@@ -316,3 +323,5 @@ private struct BrowserPortPage: View {
         if problem == nil { dismiss() }
     }
 }
+
+private struct SignInSessionBox: Identifiable { let id: String }

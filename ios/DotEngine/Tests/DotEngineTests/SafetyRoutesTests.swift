@@ -14,7 +14,7 @@ final class SafetyRoutesTests: XCTestCase {
         try JSONDecoder().decode([String: JSONValue].self, from: try XCTUnwrap(daemon.bodies(method, path).last))
     }
 
-    func testTheSandboxAndTheExtraCheckerAreReadAndSwitchedOn() async throws {
+    func testTheSandboxAndTheExtraCheckerAreReadAndTheCheckerSwitchesOnAndOff() async throws {
         let api: DaemonAPI = daemon.api()
         let sandbox: SandboxView = try await api.sandbox()
         XCTAssertFalse(sandbox.sandbox)
@@ -23,10 +23,13 @@ final class SafetyRoutesTests: XCTestCase {
         XCTAssertEqual(try sent("PUT", "/api/shell/sandbox")["sandbox"]?.bool, true)
         let judge: JudgeView = try await api.judge()
         XCTAssertFalse(judge.on)
-        XCTAssertEqual(judge.keyName, "TYPESAFE_API_KEY")
+        XCTAssertEqual(judge.keyName, "GOOGLE_API_KEY")
         let on: JudgeView = try await api.switchJudgeOn()
         XCTAssertTrue(on.on)
-        XCTAssertEqual(try sent("PUT", "/api/judge")["provider"]?.string, "typesafe")
+        XCTAssertEqual(try sent("PUT", "/api/judge")["provider"]?.string, "gemini")
+        let off: JudgeView = try await api.switchJudgeOff()
+        XCTAssertFalse(off.on)
+        XCTAssertEqual(try sent("PUT", "/api/judge")["provider"]?.string, "none")
     }
 
     func testDotAppsStartAtLoginAndLanguageAreWrittenOneAtATime() async throws {

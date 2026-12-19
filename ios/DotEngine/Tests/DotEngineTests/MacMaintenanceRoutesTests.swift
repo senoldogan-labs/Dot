@@ -45,4 +45,31 @@ final class MacMaintenanceRoutesTests: XCTestCase {
         XCTAssertEqual(diagnosticWorstFinding(sample(failed: 2, tools: 8, log: 4)), .failedTasks)
         XCTAssertEqual(diagnosticWorstFinding(sample(tools: 6, log: 2, worse: 1)), .errorsOrHighUse)
     }
+    func testSignInCastContract() async throws {
+        let daemon = FakeDaemon(version: "1")
+        let browser = #"{"mode":"own","enabled":true,"connected":true,"signing_in":true,"sign_in_session_id":"win_1","raise_window":false,"remote_input":false,"debug_port":0,"profile":"work","profiles":[],"look":{"fit_window":true,"viewport_width":1280,"viewport_height":720,"appearance":"system","zoom":100}}"#
+        daemon.failNext("POST", path: "/api/browser/sign-in", status: 200, body: browser)
+        daemon.failNext("POST", path: "/api/browser/sign-in/input", status: 200, body: #"{"accepted":3,"host":"example.com","width":1280,"height":720}"#)
+        daemon.failNext("POST", path: "/api/browser/sign-in/input", status: 200, body: #"{"accepted":1,"host":"example.com","width":1280,"height":720}"#)
+        daemon.failNext("POST", path: "/api/browser/sign-in/done", status: 200, body: browser)
+        let api: DaemonAPI = daemon.api()
+        let opened: BrowserSettingsView = try await api.openBrowserProfileForSignIn()
+        XCTAssertEqual(opened.signInSessionId, "win_1")
+        let taken: SignInResult = try await api.sendSignInInput(session: "win_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1))
+        XCTAssertEqual(taken, SignInResult(accepted: 3, host: "example.com", width: 1280, height: 720))
+        let inputBody: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(daemon.bodies("POST", "/api/browser/sign-in/input").first))
+        XCTAssertEqual(inputBody["session_id"]?.string, "win_1")
+        XCTAssertEqual(inputBody["events"]?.array?.count, 3)
+        _ = try await api.moveSignIn(session: "win_1", .address("example.com/login"))
+        let moveBody: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(daemon.bodies("POST", "/api/browser/sign-in/input").last))
+        XCTAssertEqual(moveBody["url"]?.string, "example.com/login")
+        XCTAssertEqual(moveBody["events"]?.array?.count, 0)
+        _ = try await api.finishSignIn(session: "win_1")
+        let doneBody: [String: String] = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(daemon.bodies("POST", "/api/browser/sign-in/done").last))
+        XCTAssertEqual(doneBody, ["session_id": "win_1"])
+        let jpeg: Data = Data([0xFF, 0xD8])
+        let frame: SSEMessage = SSEMessage(event: "frame", data: #"{"host":"example.com","jpeg_b64":""# + jpeg.base64EncodedString() + #""}"#, id: nil)
+        XCTAssertEqual(signInFrame(of: frame), SignInFrame(host: "example.com", jpeg: jpeg))
+        XCTAssertNil(signInFrame(of: SSEMessage(event: "keepalive", data: "{}", id: nil)))
+    }
 }

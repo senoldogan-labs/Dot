@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 from websockets.asyncio.server import Server, ServerConnection, serve
 
 from dotagent.browser.login import chrome_arguments
@@ -274,3 +275,19 @@ async def test_the_routes_refuse_a_stale_session_id_with_a_conflict() -> None:
         assert client.get("/api/browser/sign-in/screencast", params={"session_id": "stale"}).status_code == 409
         for path, body in [("/input", {"events": [{"kind": "key", "key": "Enter"}]}), ("/done", {})]:
             assert client.post(f"/api/browser/sign-in{path}", json={"session_id": "stale", **body}).status_code == 409
+
+
+async def test_typed_text_is_in_no_log_or_error(tmp_path: Path) -> None:
+    """Item 3496: what the owner types into the sign-in window reaches Chrome and nothing else: not Dot's log lines
+    (structlog, so captured with capture_logs) and not the error a refused insert raises, whose Chrome reply quotes
+    the text back."""
+    async with _session(tmp_path) as (session, chrome):
+        await session.prepare()
+        with capture_logs() as logs:
+            await session.input(SignInInput(session_id=session.id, events=[{"kind": "text", "text": SECRET}]))
+            chrome.fail_insert = True
+            with pytest.raises(BrowserError) as refused:
+                await session.input(SignInInput(session_id=session.id, events=[{"kind": "text", "text": SECRET}]))
+        assert [entry["event"] for entry in logs] == ["sign_in_input", "sign_in_input_failed"], logs
+        assert SECRET not in repr(logs)
+        assert SECRET not in str(refused.value) and SECRET not in repr(refused.value.context)
