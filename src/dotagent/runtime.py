@@ -360,9 +360,8 @@ def _tool_groups(config: AppConfig, judge_items: bool) -> tuple[tuple[Registered
     # frameworks are not, as on the Linux that runs a cloud agent's unit tests (item 1270).
     from dotagent.tools.apple import build_apple_tool
     from dotagent.tools.desktop import build_desktop_tools
-    from dotagent.tools.safari import build_safari_tools
 
-    return (*core, build_desktop_tools(), (build_apple_tool(),), build_safari_tools())
+    return (*core, build_desktop_tools(), (build_apple_tool(),))
 
 
 def _phone(config: AppConfig, bus: EventBus) -> PhoneDesk | None:

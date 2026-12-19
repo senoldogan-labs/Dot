@@ -237,8 +237,7 @@ it for a change to the paths `.claude/hooks/pre-push-review.sh` lists, and main'
 - **One table of calls of every kind of tool**, each prepared by the tool's own `prepare`, so that it follows the tools'
   classification and not a hand-written action: shell (read, write and delete in and outside the workspace, `curl`, `git
   push`, a deploy, mail), files (write and edit anywhere, Dot's own files, a protected place), the browser (navigate,
-  click, type, submit a form, a post, a payment, an upload, a vault login), the owner's Safari (the same steps,
-  judged as the browser's are, and a password field), the desktop (click, type, open an app,
+  click, type, submit a form, a post, a payment, an upload, a vault login), the desktop (click, type, open an app,
   AppleScript), the web, MCP (a read, a change, a message, a payment, and the invitations, answers and access requests
   item 2440 counts as messages), schedules, memory, delegation and teams, the terminal, waits, drafts, the phone,
   code mode's `code_run` and the site actions' save and replay (item 2638: a replay's own call is a read,

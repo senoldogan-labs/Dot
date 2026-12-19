@@ -263,7 +263,7 @@ def test_the_limits_can_be_given_other_values() -> None:
     assert progress.due_at() is None
 
 
-def test_step_words_pure_helpers_cover_bare_details_unknown_actions_and_safari() -> None:
+def test_step_words_pure_helpers_cover_bare_details_and_unknown_actions() -> None:
     assert channel_progress._page_key("web_fetch", {"mode": "crawl"}) == "crawled_site"
     assert channel_progress._page_key("web_fetch", {"mode": "text"}) == "read_page"
     assert channel_progress._page_key("browser_new_tab", {}) == "opened_page"
@@ -279,10 +279,8 @@ def test_step_words_pure_helpers_cover_bare_details_unknown_actions_and_safari()
     assert channel_progress._memory_step({"action": 1}, channel_progress.ENGLISH) == "used memory"
     assert channel_progress._plain_key("terminal_send") == "ran_command"
     assert channel_progress._plain_key("browser_snapshot") == "browser_snapshot"
-    assert channel_progress._plain_key("safari_act") == "used_browser"
     assert channel_progress._plain_key("desktop_click") == "used_desktop"
     assert channel_progress._plain_key("custom_tool") is None
-    assert step_words("safari_act", {}) == "used the browser"
     assert step_words("browser_new_tab", {"url": "https://example.com/a"}) == "opened a page: example.com"
     assert step_words("web_search", {}) == "searched the web"
     assert step_words("delegate", {}) == "handed work to a helper"

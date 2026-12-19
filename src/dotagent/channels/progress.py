@@ -187,7 +187,7 @@ def _plain_key(tool: str) -> str | None:
         return "ran_command"
     if tool in _PLAIN:
         return tool
-    if tool.startswith(("browser_", "safari_")):
+    if tool.startswith("browser_"):
         return "used_browser"
     if tool.startswith("desktop_"):
         return "used_desktop"
