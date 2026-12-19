@@ -20,7 +20,7 @@ struct SkillsElsewherePage: View {
                         : String(localized: "An added skill is copied into Dot's skills and offered to its tasks from their next look.", comment: "Skills elsewhere: what adding a skill does")
                 ) {
                     ForEach(found.skills) { skill in
-                        AbilityFold(
+                        DetailFold(
                             systemImage: nil, title: skill.name,
                             detail: skill.added || skill.used
                                 ? String(localized: "In Dot", comment: "Skills elsewhere: Dot has it already") : skill.agent

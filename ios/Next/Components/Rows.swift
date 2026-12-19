@@ -108,9 +108,9 @@ struct GroupedSection<Content: View>: View {
     }
 }
 
-/// A row that folds its details away until tapped (item 3271): the bot profile's abilities and each skill of
-/// Settings › Skills. Closed by default; the label is the row itself, its detail the one fact worth seeing closed.
-struct AbilityFold<Content: View>: View {
+/// A row that folds its details away until tapped (item 3271): each skill of Settings › Skills. Closed by default;
+/// the label is the row itself, its detail the one fact worth seeing closed.
+struct DetailFold<Content: View>: View {
     let systemImage: String?
     let title: String
     let detail: String?

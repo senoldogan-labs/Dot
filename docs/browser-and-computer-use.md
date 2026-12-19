@@ -62,8 +62,8 @@ in the profile and loads at every start of Dot's Chrome.
 
 A run no longer loads an unpacked extension into Dot's Chrome: the three tools that loaded, listed and removed one
 (item 2322) were removed with no real run behind them (item 3242), and a start of Dot's Chrome no longer loads one a run
-loaded before. Its copy and record stay in the profile (`dot-extensions/` and `dot-extensions.json`), unused; delete
-both by hand to free the space, until a later item deletes them with the extension code.
+loaded before, and the code behind them is deleted (item 3256). A copy and record a run made before stay in the
+profile (`dot-extensions/` and `dot-extensions.json`), unused; delete both by hand to free the space.
 
 **`attach`** works in new tabs of the Chrome you already have open, signed in as you are, and starts no Chrome of its
 own. It needs Chrome 144 or later and its switch "Allow remote debugging for this browser instance" at
@@ -522,7 +522,8 @@ Both modes share what follows.
   site and username alone. It fills only on the login's own site: the host the login names, a host under it, or a
   sign-in host of the same domain by the Public Suffix List (item 2318: a login of `appstoreconnect.apple.com` fills on
   `idmsa.apple.com` and `account.apple.com`, where Apple signs in; two sites of GitHub Pages or Heroku are two domains,
-  since anyone may have a name there). A sign-in host is one label right before the domain (`idmsa.apple.com`, never a
+  since anyone may have a name there). A website that is itself a public suffix (`github.io`, `co.uk`) names no
+  site of its own, so a host under it never fills (item 3465). A sign-in host is one label right before the domain (`idmsa.apple.com`, never a
   name under another host), and that label is `idmsa`, `appleid`, `account`, `accounts`, `login`, `signin`, `sign-in`,
   `auth` or `sso`, names a platform keeps for itself: the list misses some domains that host anyone's pages (a blog of
   `wordpress.com`, a Zendesk tenant, a Google Site), and those never get a login saved for the provider's own site. A
@@ -641,7 +642,8 @@ Both modes share what follows.
   debug_port` set (0, none, by default), a script of a run reaches Dot's Chrome over DevTools on this Mac, and what it
   makes Chrome load outside the pages Dot intercepts is judged by nothing of this: leave it at 0 while the phone is on.
   Code mode reaches no network at all. What else is not judged, as Chrome itself runs outside the sandbox of a run's
-  processes: an extension's service worker, which is why no extension loads while the phone is on (item 2363); the
+  processes: the service worker of an extension installed in the profile (a run loads none since item 3242, and
+  the code that loaded one is deleted, item 3256); the
   hops of a redirect a frame of another site starts by itself (above), which reach their server, a `307` keeping the
   method and body of a form's post; and a page's WebSocket, which Chrome opens with a `GET` whose answer the page
   cannot read unless the server speaks WebSocket, so it cannot drive WebDriverAgent.

@@ -35,30 +35,13 @@ struct BotProfileAbilities: View {
                 let skills = abilities.skills + ownSkills.filter { !abilities.skills.contains($0) }
                 AbilityFold(
                     systemImage: "square.grid.2x2", title: String(localized: "Connected apps", comment: "Bot profile: apps it can reach"),
-                    detail: abilities.apps.count.formatted()
-                ) {
-                    foldWords(words(abilities.apps))
-                }
+                    names: abilities.apps, identifier: "profile.apps")
                 AbilityFold(
                     systemImage: "sparkles", title: String(localized: "Skills", comment: "Bot profile: skills it can use"),
-                    detail: skills.count.formatted()
-                ) {
-                    foldWords(words(skills))
-                }
+                    names: skills, identifier: "profile.skills")
             }
         }
         .task(id: model.transport == .up) { await load() }
-    }
-
-    private func foldWords(_ text: String) -> some View {
-        Text(text).textRole(.footnote).foregroundStyle(Tone.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.groupedGutter)
-            .padding(.bottom, Space.s)
-    }
-
-    private func words(_ names: [String]) -> String {
-        names.isEmpty ? String(localized: "None yet", comment: "Bot profile: no apps or skills yet") : names.joined(separator: ", ")
     }
 
     private func load() async {
@@ -67,6 +50,39 @@ struct BotProfileAbilities: View {
             ownSkills = learned.activeNames
         } else if case .loaded(let detail) = await model.read({ api throws(DaemonRequestError) in try await api.agent(bot) }) {
             ownSkills = detail.learned?.activeNames ?? []
+        }
+    }
+}
+
+/// What a folded list of the profile's apps or skills says while it is closed (item 3268): how many there are, or that
+/// there are none yet. Pure, so the words are tested without a screen.
+func abilityFoldCount(_ names: [String]) -> String {
+    names.isEmpty ? String(localized: "None yet", comment: "Bot profile: no apps or skills yet") : "\(names.count)"
+}
+
+/// One of the profile's lists (its connected apps, its skills), folded to its title and count; a tap opens the names,
+/// one row each (item 3268: the comma-joined line grew past the screen with many apps or skills).
+struct AbilityFold: View {
+    let systemImage: String
+    let title: String
+    let names: [String]
+    let identifier: String
+    @State private var open: Bool = false
+
+    var body: some View {
+        if names.isEmpty {
+            ListRow(systemImage: systemImage, title: title, description: abilityFoldCount(names), accessory: .none)
+                .accessibilityIdentifier(identifier)
+        } else {
+            DisclosureGroup(isExpanded: $open) {
+                ForEach(names, id: \.self) { name in
+                    ListRow(systemImage: nil, title: name, description: nil, accessory: .none)
+                }
+            } label: {
+                ListRow(systemImage: systemImage, title: title, description: abilityFoldCount(names), accessory: .none)
+            }
+            .padding(.trailing, Space.groupedGutter)
+            .accessibilityIdentifier(identifier)
         }
     }
 }

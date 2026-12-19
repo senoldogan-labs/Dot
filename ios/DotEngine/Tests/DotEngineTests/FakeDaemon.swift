@@ -759,9 +759,18 @@ final class FakeDaemon: @unchecked Sendable {
 
     /// `POST /api/queue/{id}/steer`: the message leaves the queue and is a steer of the run at work.
     private func steerQueued(_ id: String) -> Reply {
-        guard let (thread, text) = takeQueued(id) else { return Self.refused(404, "no such queued message") }
-        guard let run: RunRecord = activeRun(of: thread) else { return Self.refused(409, "no run works on the chat to steer") }
-        say(run.id, "steer", ["text": .string(text), "files": .array([])])
+        let found: (thread: String, text: String, run: String?)? = lock.withLock {
+            for (thread, chat) in chats {
+                guard let message: QueuedMessageView = chat.queue.first(where: { $0.id == id }) else { continue }
+                let run: String? = runs.values.first { $0.threadId == thread && $0.parentRunId == nil && $0.isActive }?.id
+                if run != nil { chats[thread]?.queue.removeAll { $0.id == id } }
+                return (thread, message.text, run)
+            }
+            return nil
+        }
+        guard let (thread, text, run) = found else { return Self.refused(404, "no such queued message") }
+        guard let run else { return Self.refused(409, "no run works on the chat to steer") }
+        say(run, "steer", ["text": .string(text), "files": .array([])])
         bump(thread, tell: true)
         let view: QueueView = lock.withLock { QueueView(held: false, messages: chats[thread]?.queue ?? [], besideRunId: nil, besideThreadId: nil) }
         return Reply(status: 200, body: Self.json(view), stream: false, lost: false)

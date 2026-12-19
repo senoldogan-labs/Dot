@@ -247,7 +247,7 @@ func anchorWords(_ anchor: AskAnchor) -> String {
         who =
             switch anchor.decider {
             case .thisPhone: String(localized: "by you on this phone", comment: "Transcript anchor: who answered")
-            case .elsewhere: String(localized: "by you on the Mac or the web", comment: "Transcript anchor: who answered")
+            case .elsewhere: String(localized: "by you elsewhere", comment: "Transcript anchor: the owner answered, but not through this phone’s recorded answer")
             case .automatic(let name):
                 name.isEmpty
                     ? String(localized: "without asking", comment: "Transcript anchor: answered by the review model or a rule")

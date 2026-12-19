@@ -195,8 +195,8 @@ struct WatchersPage: View {
                     GroupedSection(
                         header: nil,
                         footer: String(
-                            localized: "Dot tells you on your phone and in the chat Watchers. Their choices are changed on your Mac.",
-                            comment: "Watchers: how Dot tells, and where they are changed")
+                            localized: "Dot tells you on your phone and in the Watchers chat. Turn watchers on or off here. Edit their rules in Settings › Scheduled tasks › Watchers on your Mac.",
+                            comment: "Watchers: where notifications appear, where to switch watchers, and where to edit their rules")
                     ) {
                         ForEach(watchers) { watcher in row(watcher) }
                     }

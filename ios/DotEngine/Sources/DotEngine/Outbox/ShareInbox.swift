@@ -26,6 +26,15 @@ public struct SharedSend: Codable, Sendable, Equatable, Identifiable {
     public let text: String
     public let createdAt: Double
     public let files: [SharedFile]
+    // The record's name is its durable handoff state. Old .json records were kept immediately before a send.
+    fileprivate var suffix: String = "ready"
+    private enum CodingKeys: String, CodingKey { case id, target, text, createdAt, files }
+
+    var firstAttemptAt: Double? {
+        if suffix == "json" { return createdAt }
+        guard suffix.hasSuffix(".attempt") else { return nil }
+        return Double(suffix.dropLast(".attempt".count)) ?? createdAt
+    }
 }
 
 /// The share sheet's messages that the app has not yet taken into its outbox (item 2143): one JSON file each, with its
@@ -50,7 +59,25 @@ public struct ShareInbox: Sendable {
         Engine.groupFolder().map { ShareInbox(folder: $0.appending(path: "share-inbox", directoryHint: .isDirectory)) }
     }
 
-    private func record(_ id: String) -> URL { folder.appending(path: "\(id).json") }
+    private func record(_ send: SharedSend) -> URL { folder.appending(path: "\(send.id).\(send.suffix)") }
+
+    /// The app and extension race only on the rename of a ready record, never on a read followed by a write.
+    /// If the app takes it first, the extension must not POST. After a crash the name alone still says who may send.
+    private func move(_ send: SharedSend, to suffix: String) throws -> SharedSend {
+        var next = send
+        next.suffix = suffix
+        try FileManager.default.moveItem(at: record(send), to: record(next))
+        return next
+    }
+
+    fileprivate func take(_ send: SharedSend) throws -> SharedSend? {
+        guard send.suffix == "ready" else { return send }
+        do {
+            return try move(send, to: "app")
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil // The sheet won the rename race; do not hide errors copying files after a successful claim.
+        }
+    }
 
     /// Keeps a message for `target`: its files first, then its record, so that a record never names a file the disk
     /// does not hold. `files` are each a name, a media type and the bytes.
@@ -64,7 +91,7 @@ public struct ShareInbox: Sendable {
                 kept.append(SharedFile(name: file.name, mediaType: file.mediaType, stored: stored, byteCount: file.data.count))
             }
             let send: SharedSend = SharedSend(id: id, target: target, text: text, createdAt: now, files: kept)
-            try JSONEncoder().encode(send).write(to: record(id), options: [.atomic])
+            try JSONEncoder().encode(send).write(to: record(send), options: [.atomic])
             return send
         } catch {
             for file in kept { try? FileManager.default.removeItem(at: folder.appending(path: file.stored)) }
@@ -77,14 +104,18 @@ public struct ShareInbox: Sendable {
     public func pending() -> [SharedSend] {
         guard let names: [URL] = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         var found: [SharedSend] = []
-        for file in names where file.pathExtension == "json" {
+        for file in names where ["ready", "app", "attempt", "json"].contains(file.pathExtension) {
             do {
-                let send: SharedSend = try JSONDecoder().decode(SharedSend.self, from: Data(contentsOf: file))
+                var send: SharedSend = try JSONDecoder().decode(SharedSend.self, from: Data(contentsOf: file))
+                guard file.lastPathComponent.hasPrefix(send.id + ".") else { throw CocoaError(.fileReadInvalidFileName) }
+                send.suffix = String(file.lastPathComponent.dropFirst(send.id.count + 1))
                 // A record names only files `keep` wrote, `<id>-<n>.file` in this folder; any other name is not read.
                 for (number, kept) in send.files.enumerated() where kept.stored != "\(send.id)-\(number).file" {
                     throw CocoaError(.fileReadInvalidFileName, userInfo: [NSFilePathErrorKey: kept.stored])
                 }
                 found.append(send)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                continue // The extension or app took the ready record after this directory listing.
             } catch {
                 Self.logger.error("a shared message could not be read: file=\(file.lastPathComponent, privacy: .public) error=\(String(describing: error), privacy: .public)")
                 try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
@@ -95,7 +126,8 @@ public struct ShareInbox: Sendable {
 
     /// Lets a message go: its record first (a file left behind is never sent), then its files.
     public func remove(_ send: SharedSend) {
-        try? FileManager.default.removeItem(at: record(send.id))
+        // The other process may already have taken this record and still need its files.
+        do { try FileManager.default.removeItem(at: record(send)) } catch { return }
         for file in send.files { try? FileManager.default.removeItem(at: folder.appending(path: file.stored)) }
     }
 
@@ -114,18 +146,64 @@ public func outboxAction(of send: SharedSend) -> OutboxItem.Action {
     }
 }
 
-/// Sends a shared message at once, as the outbox would: its files uploaded, then the chat started or the message
-/// queued, under the message's key. Thrown failures are the caller's to tell apart (``DaemonRequestError/isRetryable``).
-public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI) async throws(DaemonRequestError) {
-    var ids: [String] = []
-    for file in send.files {
-        ids.append(try await api.uploadAttachment(inbox.attachment(file), folder: inbox.folder) { _ in })
+/// Why a shared message was kept for Dot Next to send rather than sent.
+public enum ShareKeptReason: Sendable, Equatable {
+    /// The Mac did not answer, or answered with a failure that passes.
+    case noAnswer
+    /// The address did not prove it holds this phone's key, so nothing was sent (item 2957): the app sends it once it does.
+    case unproven
+    /// The Mac's Dot has no `/api/proof`: the app sends it once Dot on the Mac is updated.
+    case daemonTooOld
+}
+
+/// Whether a failed send is kept for Dot Next to send, and why (pure); `nil` for a refusal. Nothing went out when the
+/// proof stopped it (item 2957), so a moved address or an old Dot keeps the copy, as no answer does.
+public func keptForTheApp(_ error: DaemonRequestError) -> ShareKeptReason? {
+    switch error {
+    case .undecodable(let path, _) where path == "/api/runs" || path.hasSuffix("/queue"): .noAnswer
+    case .unproven: .unproven
+    case .daemonTooOld: .daemonTooOld
+    case .status(_, 409, _) where error.detail.range(of: "being sent already", options: .caseInsensitive) != nil: .noAnswer
+    default: error.isRetryable ? .noAnswer : nil
     }
-    switch send.target {
-    case .newChat(let agent):
-        _ = try await api.startChat(NewChatMessage(goal: send.text, key: send.id, attachments: ids, start: .daemons, agentId: agent))
-    case .chat(let thread):
-        _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil), thread: thread)
+}
+
+/// Sends only while the sheet still owns the share. A failed proof or upload never marks the key attempted.
+public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock: any EngineClock) async throws(DaemonRequestError) -> Bool {
+    var record = send
+    do throws(DaemonRequestError) {
+        try await api.proveDaemon()
+        var ids: [String] = []
+        for file in send.files {
+            ids.append(try await api.uploadAttachment(inbox.attachment(file), folder: inbox.folder) { _ in })
+        }
+        // Keep the correct record for cleanup; the rename records the earliest possible keyed POST.
+        guard let posting = inbox.beginPost(send, at: clock.now()) else { return false }
+        record = posting
+        switch send.target {
+        case .newChat(let agent):
+            _ = try await api.startChat(NewChatMessage(goal: send.text, key: send.id, attachments: ids, start: .daemons, agentId: agent))
+        case .chat(let thread):
+            _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil), thread: thread)
+        }
+    } catch {
+        if keptForTheApp(error) == nil { inbox.remove(record) }
+        throw error
+    }
+    inbox.remove(record)
+    return true
+}
+
+extension ShareInbox {
+    fileprivate func beginPost(_ send: SharedSend, at now: Double) -> SharedSend? {
+        guard send.suffix == "ready" else { return nil }
+        do {
+            // Whole seconds round the start down, never extending the safe retry window.
+            return try move(send, to: "\(Int64(now.rounded(.down))).attempt")
+        } catch {
+            Self.logger.notice("share left for the app instead of sending: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 }
 
@@ -144,17 +222,18 @@ extension Outbox {
     /// message taken leaves the inbox. One that cannot be kept stays there for the next time, and is logged.
     public func adopt(from inbox: ShareInbox) -> Int {
         var taken: Int = 0
-        for send in inbox.pending() {
+        for found in inbox.pending() {
             do {
+                guard let send = try inbox.take(found) else { continue }
                 // Taken already (the app ended before the inbox let it go): the outbox's own item stands.
-                if !current.contains(where: { $0.id == send.id }) {
-                    try enqueue(outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment))
+                if try !alreadyAdopted(send.id) {
+                    try enqueue(outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment), firstAttemptAt: send.firstAttemptAt)
                 }
                 inbox.remove(send)
                 taken += 1
             } catch {
                 Logger(subsystem: "dev.dotagent.phone.next", category: "share").error(
-                    "a shared message could not be taken into the outbox: id=\(send.id, privacy: .public) error=\(String(describing: error), privacy: .public)")
+                    "a shared message could not be taken into the outbox: id=\(found.id, privacy: .public) error=\(String(describing: error), privacy: .public)")
             }
         }
         return taken
