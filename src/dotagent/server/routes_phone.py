@@ -183,6 +183,7 @@ def _still_paired(phones: PairedPhones, phone_id: str) -> bool:
 async def _remove_phone(ctx: ServerContext, phones: PairedPhones, phone_id: str) -> Response:
     if not is_phone_id(phone_id) or not await phones.remove(phone_id):
         raise NotFoundError("that phone is not paired", {})
+    ctx.remote_hold.unpair(phone_id)
     ctx.preview_keys.forget(phone_id)
     await forget_opt_in(ctx.runtime.store, phone_id)
     await ctx.runtime.store.delete_apns_device(phone_id)

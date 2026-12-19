@@ -1166,6 +1166,11 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/mentions?limit=` | any token | 2755 | 200, the chats the composer's `@` offers, whose each is |
 | `POST /api/phone/metrics` | the phone's key | 1926 | 204, the phone's performance record kept |
 | `GET /api/phone/metrics` | the phone's key | 1926 | 200, its summary of the last seven days |
+| `POST /api/desktop/remote-input` | the phone's key; turning on also Face ID | 3501 | inert; see below |
+| `POST /api/desktop/hold/challenge` | the phone's key, once it turned control on | 3501 | a one-use hold challenge |
+| `POST /api/desktop/hold` | the phone's key + Face ID | 3501 | the inert hold lease |
+| `POST /api/desktop/hold/{hold_id}/input` | the phone's key, within its signed hold | 3501 | an inert receipt; nothing is posted |
+| `DELETE /api/desktop/hold/{hold_id}` | the phone's key | 3501 | the hold ended (stop) |
 
 What changed in calls and replies that were there before: **every alert push carries `aps.badge`**, how many things
 wait on you (item 1422; [below](#what-the-daemon-pushes-to-the-app)); `GET /api/away` lists more runs and says each run's
@@ -1671,6 +1676,16 @@ web uses:
   409 is said as the daemon means it: `remote_input` off (with where to switch it on), a step still going ("Dot is
   finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). A
   run held from the Mac or the web shows Hand back on the phone too.
+
+### Live Mac control routes (item 3501)
+
+The five `/api/desktop/…` routes in the table are inert: item 3499's guard checks and records, but nothing posts
+input yet. Each call needs the phone's own key; the main token is 403. Two take a Face ID signature from a registered
+key (a pending key or passkey is refused): turning control on and starting a hold. A challenge needs control turned
+on and input needs the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A
+refused target is 409. No source reads secure event input or a system permission prompt yet, so those two refusals
+cannot fire until input posting lands. The stop stays reachable while a run holds the phone;
+a lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
 
 ### GET /api/threads/search
 
