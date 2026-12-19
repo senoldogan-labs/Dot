@@ -450,7 +450,7 @@
             case ("GET", "/api/diagnostics/programs"):
                 return (
                     200,
-                    #"{"programs":[{"name":"Claude Code","command":"claude","path":"/opt/homebrew/bin/claude","version":"2.1.331","support":"supported","why":"measured with Dot (items 1580 to 1582)"},{"name":"OpenCode","command":"opencode","path":"/opt/homebrew/bin/opencode","version":"1.19.5","support":"unknown","why":"Dot keeps no list of the OpenCode versions it was measured on"}]}"#
+                    #"{"programs":[{"name":"Claude Code","command":"claude","path":"/opt/homebrew/bin/claude","version":"2.1.331","support":"supported","why":"measured with Dot (items 1580 to 1582)"},{"name":"OpenCode","command":"opencode","path":"/opt/homebrew/bin/opencode","version":"1.19.5","support":"unknown","why":"Dot keeps no list of the OpenCode versions it was measured on"}],"updates":{"schedule_time":"04:30","auto_install":true,"checked_at":\#(now - 3600),"newer_programs":[],"pinned_total":5,"pinned_newer":0,"restart_pending":false,"state_problem":null}}"#
                 )
             case ("PUT", "/api/agent/resume"): return (200, #"{"resume":"off","resume_within_s":3600}"#)
             case ("GET", "/api/phone/metrics"):
