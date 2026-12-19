@@ -29,7 +29,14 @@ from zoneinfo import ZoneInfo
 import aiosqlite
 from pydantic import TypeAdapter, ValidationError
 
-from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict, SavedOutputConflict, StoreError
+from dotagent.core.errors import (
+    InvalidValueError,
+    NotFoundError,
+    RestartingError,
+    RunConflict,
+    SavedOutputConflict,
+    StoreError,
+)
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object, parse_json_value
 from dotagent.core.logs import get_logger
@@ -48,7 +55,7 @@ from dotagent.notify.tells import (
 )
 from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
-from dotagent.restart_flag import FENCE_KEY
+from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
@@ -940,6 +947,28 @@ def _run(row: aiosqlite.Row) -> RunRecord:
         hops=int(row["hops"]),
         owner_words=() if row["source"] in UNTRUSTED_REPLAY_SOURCES else _OWNER_WORDS.validate_json(row["owner_words"]),
     )
+
+
+def _admission_refusal(parent_run_id: str | None, source: str, working: int) -> tuple[bool, str]:
+    """Whether a new run shares its chat with the attempt it returns to, and the refusal half of the admission
+    statement (:meth:`Store.create_run`): the restart fence (item 3439) first, so an admission and the fence
+    cannot pass each other, then the occupied-chat refusal of the run's kind. A helper and an agent's fresh job
+    work in a chat of their own; a return of an agent's work order goes on in the chat of the attempt it sends
+    back (item 2718), where another process's run at work refuses it too (the pre-push review)."""
+    shared: bool = parent_run_id is not None and source == TEAM_SOURCE
+    marks: str = ",".join("?" * working)
+    refusal: str = (
+        " WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = ? AND CAST(value AS REAL) > ? AND CAST(value AS REAL) <= ?)"
+    ) + (
+        f" AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = ? AND status IN ({marks}) AND owner IS NOT ?)"
+        if shared
+        else ""
+        if parent_run_id is not None
+        else " AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = ? AND parent_run_id IS NULL"
+        f" AND status IN ({marks}) AND owner IS NOT ?)"
+        " AND NOT EXISTS (SELECT 1 FROM queue_claims WHERE thread_id = ? AND owner IS NOT ?)"
+    )
+    return shared, refusal
 
 
 def _reaction(row: aiosqlite.Row) -> ReactionRecord:
@@ -4277,22 +4306,10 @@ class Store:
             " (SELECT COALESCE(MAX(seq), -1) + 1 FROM messages WHERE thread_id = ?)"
         )
         # A chat has one run at work at a time, whichever process drives it, and none beside a queued message that
-        # another process is starting (:meth:`claim_queued`). A helper and an agent's fresh job work in a chat of their
-        # own; a return of an agent's work order goes on in the chat of the attempt it sends back (item 2718), where
-        # another process's run at work refuses it too, so that two runs never write one history (the pre-push review).
-        # A process keeps its own runs on a chat apart itself (``RunManager``), its run whose end is still to be stored
-        # too.
-        shared: bool = parent_run_id is not None and source == TEAM_SOURCE
-        refusal: str = (
-            f" WHERE NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = ? AND status IN ({','.join('?' * len(working))})"
-            " AND owner IS NOT ?)"
-            if shared
-            else ""
-            if parent_run_id is not None
-            else " WHERE NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = ? AND parent_run_id IS NULL"
-            f" AND status IN ({','.join('?' * len(working))}) AND owner IS NOT ?)"
-            " AND NOT EXISTS (SELECT 1 FROM queue_claims WHERE thread_id = ? AND owner IS NOT ?)"
-        )
+        # another process is starting (:meth:`claim_queued`); a process keeps its own runs on a chat apart itself
+        # (``RunManager``), its run whose end is still to be stored too. The refusal is a condition of the one
+        # admission statement below (:func:`_admission_refusal`).
+        shared, refusal = _admission_refusal(parent_run_id, source, len(working))
         async with self._db.execute(
             "INSERT INTO runs(id, thread_id, goal, mode, model, status, created_at, finished_at, result, steps,"
             " input_tokens, output_tokens, parent_run_id, source, effort, speed, once, approvals, goal_mode,"
@@ -4324,6 +4341,9 @@ class Store:
                 record.hops,
                 _OWNER_WORDS.dump_json(owner_words).decode(),
                 *(() if parent_run_id is not None else (thread_id, thread_id)),
+                FENCE_KEY,
+                record.created_at,
+                record.created_at + FENCE_LEASE_S,
                 *(
                     (thread_id, *working, owner)
                     if shared
@@ -4359,6 +4379,7 @@ class Store:
             )
         await self._commit_admission(sent_claim, record.id if inserted is not None else None)
         if inserted is None:
+            await self._refuse_if_fenced(thread_id, record.created_at)
             rows = await self._all(
                 f"SELECT id FROM runs WHERE thread_id = ?{'' if shared else ' AND parent_run_id IS NULL'}"
                 f" AND status IN ({','.join('?' * len(working))}) AND owner IS NOT ? ORDER BY created_at",
@@ -4367,6 +4388,13 @@ class Store:
             runs: JsonArray = [str(row["id"]) for row in rows]
             raise RunConflict("a run is already active on this thread", {"thread_id": thread_id, "run_ids": runs})
         return record
+
+    async def _refuse_if_fenced(self, thread_id: str, at: float) -> None:
+        """The typed refusal of an admission the fence turned away (item 3439), only while the fence is still up
+        at the admission moment; a fence that lifts in between leaves the generic refusal below, retryable too."""
+        fence: aiosqlite.Row | None = await self._one("SELECT value FROM kv WHERE key = ?", (FENCE_KEY,))
+        if fence is not None and fence_active(str(fence["value"]), at):
+            raise RestartingError("Dot is restarting: send this again in a moment", {"thread_id": thread_id})
 
     @_writing
     async def unblock_run(self, run_id: str) -> bool:
@@ -4585,9 +4613,10 @@ class Store:
         return [_run(row) for row in rows]
 
     async def list_runs(self, limit: int, thread_id: str | None, before: float | None = None) -> list[RunRecord]:
-        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first; the runs a rewind
-        took out of their chat (item 282) are left out. With ``before`` only the runs that began before that time
-        (item 1360): the page after the one whose oldest run began then."""
+        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first, the later made of
+        runs begun at the same instant first (item 3458); the runs a rewind took out of their chat (item 282) are
+        left out. With ``before`` only the runs that began before that time (item 1360): the page after the one
+        whose oldest run began then."""
         clauses: list[str] = ["rewound_at IS NULL"]
         params: list[object] = []
         if thread_id is not None:
@@ -4597,7 +4626,8 @@ class Store:
             clauses.append("created_at < ?")
             params.append(before)
         rows = await self._all(
-            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?", (*params, limit)
+            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (*params, limit),
         )
         return [_run(row) for row in rows]
 
@@ -7109,12 +7139,12 @@ class Store:
                 "INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                 (f"{_QUEUE_MODE_KEY}{record.id}", record.mode_audit.model_dump_json()),
             )
-        # Queued under the restart fence (item 3439), as a channel message is when its run is refused: the daemon
-        # that comes up drains this queue instead of holding it (:meth:`restart_drain_marked`).
+        # Queued under the restart fence (item 3439): the daemon that comes up drains this queue instead of
+        # holding it (:meth:`restart_drain_marked`); the mark's value is the fence's end, so it expires with it.
         await self._db.execute(
-            "INSERT OR IGNORE INTO kv(key, value) SELECT ?, ''"
-            " WHERE EXISTS (SELECT 1 FROM kv WHERE key = ? AND CAST(value AS REAL) > ?)",
-            (f"{_RESTART_DRAIN_KEY}{record.id}", FENCE_KEY, time.time()),
+            "INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key = ?"
+            " AND CAST(value AS REAL) > ? AND CAST(value AS REAL) <= ?",
+            (f"{_RESTART_DRAIN_KEY}{record.id}", FENCE_KEY, time.time(), time.time() + FENCE_LEASE_S),
         )
 
     async def _forget_removed_queue_modes(self) -> None:
@@ -7266,9 +7296,11 @@ class Store:
         """The claimed message of a chat was not admitted because Dot is restarting (item 3439): its claim ends, it
         stays first in the queue, unheld, and it is marked for the daemon that comes up to drain
         (:meth:`restart_drain_marked`), as a queue left without a run would otherwise be held for the owner."""
+        # The mark's value is the fence's end (a lease from now if it is gone), so the mark expires with it.
         await self._db.execute(
-            "INSERT OR REPLACE INTO kv(key, value) SELECT ? || message_id, '' FROM queue_claims WHERE thread_id = ?",
-            (_RESTART_DRAIN_KEY, thread_id),
+            "INSERT OR REPLACE INTO kv(key, value) SELECT ? || message_id,"
+            " COALESCE((SELECT value FROM kv WHERE key = ?), ?) FROM queue_claims WHERE thread_id = ?",
+            (_RESTART_DRAIN_KEY, FENCE_KEY, repr(time.time() + FENCE_LEASE_S), thread_id),
         )
         await self._db.execute("DELETE FROM queue_claims WHERE thread_id = ?", (thread_id,))
         await self._db.commit()
@@ -7278,8 +7310,8 @@ class Store:
         the daemon that comes up drains the queue instead of holding it for the owner."""
         row = await self._one(
             "SELECT 1 FROM kv JOIN queued_messages ON queued_messages.id = substr(kv.key, ?)"
-            " WHERE kv.key >= ? AND kv.key < ? AND queued_messages.thread_id = ?",
-            (len(_RESTART_DRAIN_KEY) + 1, _RESTART_DRAIN_KEY, _RESTART_DRAIN_END, thread_id),
+            " WHERE kv.key >= ? AND kv.key < ? AND queued_messages.thread_id = ? AND CAST(kv.value AS REAL) > ?",
+            (len(_RESTART_DRAIN_KEY) + 1, _RESTART_DRAIN_KEY, _RESTART_DRAIN_END, thread_id, time.time()),
         )
         return row is not None
 
@@ -7287,7 +7319,8 @@ class Store:
     async def take_restart_drain(self, thread_id: str) -> bool:
         """Take a chat's restart-drain marks (item 3439), as its queue is drained at the daemon's start: whether
         there was one."""
-        taken: bool = await self._forget_restart_drain(thread_id)
+        taken: bool = await self.restart_drain_marked(thread_id)
+        await self._forget_restart_drain(thread_id)
         await self._db.commit()
         return taken
 

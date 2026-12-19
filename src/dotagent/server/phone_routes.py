@@ -1,7 +1,8 @@
 """Each daemon route's policy for a paired phone, by method and exact route template.
 
-No prefix or method wildcard grants access. For the few conditions that depend on the validated request or
-stored data, the handler keeps the existing decision and response.
+No prefix or method wildcard grants access. A conditional route's real condition stands in
+:data:`PHONE_CONDITIONS`, checked against the declarations below; the handler keeps the existing decision and
+response for the condition that depends on the validated request or stored data.
 """
 
 from collections.abc import Iterator, Sequence
@@ -18,7 +19,7 @@ class PhoneAccess(Enum):
     SIGNED_HOOK = "signed_hook"  # The hook signature, not a phone key, authenticates the call.
     MAC_AT_GUARD = "mac_at_guard"
     MAC_IN_HANDLER = "mac_in_handler"  # Keep the existing status and words after request validation.
-    CONDITIONAL = "conditional"  # Keep the existing request- or state-specific checks.
+    CONDITIONAL = "conditional"  # Its condition is in PHONE_CONDITIONS; the handler keeps its existing checks.
 
 
 _DECLARATIONS: dict[PhoneAccess, str] = {
@@ -79,7 +80,6 @@ PATCH /api/rules/{rule_id}
 POST /api/mcp/servers
 POST /api/rules
 POST /api/skills/elsewhere/import
-PUT /api/judge
 PUT /api/mcp/servers/{name}/read-only
 PUT /api/policy/free
 PUT /api/shell/sandbox
@@ -454,6 +454,7 @@ PUT /api/brief
 PUT /api/checkin
 PUT /api/desktop-app
 PUT /api/initiative
+PUT /api/judge # The owner may switch the extra checker on or off from the phone (item 3191).
 PUT /api/mcp/servers/{name}/allow
 PUT /api/mcp/servers/{name}/switch
 PUT /api/memories/owner
@@ -488,6 +489,46 @@ def _phone_routes() -> dict[str, PhoneAccess]:
 
 
 PHONE_ROUTES: dict[str, PhoneAccess] = _phone_routes()
+
+# What a paired phone may do on each conditional route, as its handler enforces it (item 3467): the narrowing
+# half of a switch, a rule that asks, a skill rather than a connected app. The words grant nothing by
+# themselves; they keep the declaration from claiming a condition nobody wrote down.
+_CONDITIONS: dict[str, str] = {
+    "DELETE /api/rules/{rule_id}": (
+        "a phone may delete only an allow or pre-approved rule, and not an allow rule that an enabled "
+        "pre-approved rule after it would stand in for"
+    ),
+    "PATCH /api/rules/{rule_id}": (
+        "a phone may switch on only a rule that asks or hands the step to you, and switch off only an allow or "
+        "pre-approved rule that no enabled pre-approved rule after it would stand in for"
+    ),
+    "POST /api/mcp/servers": (
+        "a phone may add only a catalogue service that signs in with Dot's own client at its address, takes "
+        "no key, does not move money and does not come back to this Mac alone, named alone with no key, "
+        "client, name or address of its own, and not in place of a different server of that name"
+    ),
+    "POST /api/rules": (
+        "a phone may add only a rule that asks or hands the step to you, not one that lets steps through unasked"
+    ),
+    "POST /api/skills/elsewhere/import": "a phone may import only skills found elsewhere, never a connected app",
+    "PUT /api/mcp/servers/{name}/read-only": "a phone may make the connected app read only, not let it write again",
+    "PUT /api/policy/free": "a phone may switch free mode off, and on only with confirmed",
+    "PUT /api/shell/sandbox": "a phone may switch the safe box of Dot's commands on, not off",
+    "PUT /api/skills/elsewhere": (
+        "a phone may add or take back a skill found elsewhere and take back a connected app, "
+        "but not add a connected app"
+    ),
+}
+
+
+def _phone_conditions() -> dict[str, str]:
+    conditional: set[str] = {key for key, access in PHONE_ROUTES.items() if access is PhoneAccess.CONDITIONAL}
+    if set(_CONDITIONS) != conditional or not all(condition.strip() for condition in _CONDITIONS.values()):
+        raise RuntimeError("every conditional phone route carries its condition, and no other route does")
+    return dict(_CONDITIONS)
+
+
+PHONE_CONDITIONS: dict[str, str] = _phone_conditions()
 
 # These two old ingress families also refused unsupported methods and unregistered paths under them. Preserve
 # those responses without giving that path-only rule any power to allow a newly registered route.
