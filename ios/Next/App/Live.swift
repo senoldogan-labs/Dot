@@ -838,9 +838,6 @@ struct BotNewChat: View {
             Spacer(minLength: 0)
             if let team { teamGreeting(team) } else if let bot { greeting(bot) }
             Spacer(minLength: 0)
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty {
-                ChatStarterList(cards: chatStarters) { text = $0 }
-            }
             if notKept {
                 Notice(
                     tone: .failure, message: messageStorageFailure(),
@@ -920,12 +917,6 @@ struct BotNewChat: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("newChat.greeting")
-    }
-
-    private var chatStarters: [ChatStarter] {
-        let deck = team == nil && model.list.freshness == .live ? model.palette?.chatStarters?[botId] : nil
-        let mode = settings.choices.mode
-        return ChatStarter.cards(deck, light: mode == "chat" || mode == "research")
     }
 
     private func send() {

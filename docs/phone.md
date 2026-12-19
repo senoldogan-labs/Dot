@@ -389,12 +389,6 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 
-   **New chat suggestions (item 3003).** In an empty chat, **What I can do for you** shows four to six examples.
-   Dot and each bot suggest what their available tools and signed-in accounts support. If the Mac's list is unavailable,
-   only conversation examples appear. Tap an example to put the words in the box. Nothing goes until you send it.
-   The examples do not animate or call a model. Dot's first welcome still greets you once, without an animation
-   when Reduce Motion is on.
-
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Messages and supported queue changes go into a durable outbox and

@@ -547,7 +547,6 @@ TR: dict[str, str] = {
     # Item 2185: the welcome of an empty Dot in its new chat, and the chat list's empty state in the same tone.
     "Hi! I'm %@. I work for you on your Mac, even while you're away. Let's get started — what would you like me to do?": "Merhaba! Ben %@. Mac'inde senin için çalışırım, sen yokken bile. Hadi başlayalım — ne yapmamı istersin?",
     "Welcome of an empty Dot": "Boş bir Dot'un karşılaması",
-    "Summarise today's email": "Bugünün e-postalarını özetle",
     "Nothing here yet": "Henüz burada bir şey yok",
     "Your first chat with Dot will show up here. Start one with the pencil above.": "Dot'la ilk sohbetin burada görünecek. Yukarıdaki kalemle bir tane başlat.",
     # The home's "+": a bot from a template and a group chat (item 2061).
@@ -2889,24 +2888,6 @@ TR.update({
     "iPhone apps": "iPhone uygulamaları",
 })
 
-TR.update({
-    "What I can do for you": "Senin için neler yapabilirim?",
-    "Read today's email and tell me what needs an answer. Don't send anything.": "Bugünün e-postalarını oku ve hangilerinin yanıt beklediğini söyle. Hiçbir şey gönderme.",
-    "Check today's calendar": "Bugünün takvimine bak",
-    "Tell me what's on my calendar today and what I should prepare for.": "Bugün takvimimde neler olduğunu ve neye hazırlanmam gerektiğini söyle.",
-    "Tidy my Downloads": "İndirilenler'i düzenle",
-    "Look at my Downloads folder and suggest how to tidy it. Don't move or delete anything yet.": "İndirilenler klasörüme bak ve nasıl düzenleyebileceğimi öner. Henüz hiçbir şeyi taşıma veya silme.",
-    "Draw a little cartoon": "Küçük bir karikatür çiz",
-    "Help me make a simple cartoon as a drawing. Ask me what to draw first.": "Basit bir karikatür çizmemize yardım et. Önce ne çizmek istediğimi sor.",
-    "Plan my week": "Haftamı planla",
-    "Help me make a simple plan for the week. Start by asking what matters most.": "Haftam için basit bir plan yapmama yardım et. Önce benim için en önemli şeyleri sor.",
-    "Draft a message": "Bir mesaj taslağı yaz",
-    "Help me draft a message. Ask who it's for and what I want to say. Don't send it.": "Bir mesaj taslağı yazmama yardım et. Kime yazdığımı ve ne söylemek istediğimi sor. Mesajı gönderme.",
-    "Think through an idea": "Bir fikri birlikte düşün",
-    "Help me think through an idea. Ask me to describe it, then suggest where to start.": "Bir fikir üzerinde düşünmeme yardım et. Önce fikri anlatmamı iste, sonra nereden başlayabileceğimi öner.",
-    "Explain something simply": "Bir konuyu basitçe açıkla",
-    "Ask what I'd like to understand, then explain it in plain language with one example.": "Neyi anlamak istediğimi sor, sonra bir örnekle sade bir dille açıkla.",
-})
 
 # Item 2996: the Memory document.
 TR.update(
