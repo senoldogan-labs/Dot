@@ -129,6 +129,7 @@ GET /api/away/read
 GET /api/brief
 GET /api/browser
 GET /api/browser/chrome-import
+GET /api/browser/sign-in/screencast
 GET /api/capabilities
 GET /api/channels
 GET /api/checkin
@@ -310,6 +311,8 @@ POST /api/browser/profiles/{name}/clear
 POST /api/browser/raise
 POST /api/browser/remote-input
 POST /api/browser/sign-in
+POST /api/browser/sign-in/done
+POST /api/browser/sign-in/input
 POST /api/channels/imessage/check
 POST /api/channels/imessage/poll
 POST /api/channels/progress

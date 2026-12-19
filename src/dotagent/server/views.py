@@ -2104,7 +2104,8 @@ class BrowserView(FrozenModel):
     is the port Dot's own Chrome takes DevTools connections on (item 265; 0 for none), and ``devtools_address`` where
     a run's scripts reach it: set while the main session is Dot's own Chrome and a port is. ``signing_in`` is true
     while Dot's own profile is open in a plain Chrome window that Settings › Browser opened for the owner to sign in to
-    sites (item 344), until the owner quits it. ``enabled`` says whether runs are offered the browser tools, and
+    sites (item 344), until the owner quits it or Done closes it; ``sign_in_session_id`` names that window for its
+    cast, input and done routes (item 3447). ``enabled`` says whether runs are offered the browser tools, and
     ``look`` how pages look (item 354). ``profile`` is the profile Dot's own Chrome works on, of ``profiles`` (item
     355). ``remote_input`` says whether a held run's page can be used from the screen that shows it (item 470)."""
 
@@ -2113,6 +2114,7 @@ class BrowserView(FrozenModel):
     lost: bool
     waiting_allow: bool
     signing_in: bool
+    sign_in_session_id: str | None = None
     chrome_running: bool
     remote_debugging: bool
     port: int | None

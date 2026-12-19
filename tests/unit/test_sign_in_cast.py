@@ -1,4 +1,4 @@
-"""The sign-in cast (item 3447) against a stand-in DevTools server: no real Chrome."""
+"""The sign-in window cast to the phone (item 3447), against a stand-in DevTools server: no real Chrome."""
 
 import asyncio
 import base64
@@ -11,11 +11,14 @@ from typing import Any
 import pytest
 from websockets.asyncio.server import Server, ServerConnection, serve
 
-from dotagent.browser.sign_in import SignInSession, encode_sign_in_frame
-from dotagent.core.errors import BrowserError
+from dotagent.browser.login import chrome_arguments
+from dotagent.browser.sign_in import SignInInput, SignInSession, encode_sign_in_frame
+from dotagent.core.errors import BrowserError, RunConflict
+from dotagent.server.routes_browser import _sign_in_session
 
 pytestmark = pytest.mark.asyncio
 
+SECRET: str = "typed-secret-3447"
 _URL: str = "https://accounts.example.com/login?code=sign-in-code"
 
 
@@ -25,6 +28,8 @@ class FakeChrome:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.targets: list[dict[str, Any]] = [{"targetId": "t1", "type": "page", "url": _URL}]
+        self.fail_insert: bool = False
+        self.fail_close: bool = False
         self.closed: asyncio.Event = asyncio.Event()
         self.malformed: bool = False
         self.sockets: list[ServerConnection] = []
@@ -40,6 +45,14 @@ class FakeChrome:
             self.calls.append(message)
             method: str = message["method"]
             params: dict[str, Any] = message.get("params") or {}
+            if method == "Browser.close" and self.fail_close:
+                self.fail_close = False
+                await ws.send(json.dumps({"id": message["id"], "error": {"code": -1, "message": "refused"}}))
+                continue
+            if method == "Input.insertText" and self.fail_insert:
+                # Chrome's words may quote what was sent; the session must drop them.
+                await ws.send(json.dumps({"id": message["id"], "error": {"code": -1, "message": params["text"]}}))
+                continue
             result: dict[str, Any] = self._result(method, params)
             await ws.send(json.dumps({"id": message["id"], "result": result}))
             if method == "Page.startScreencast" and self.malformed:
@@ -66,6 +79,10 @@ class FakeChrome:
             case "Target.attachToTarget":
                 self.attaches += 1
                 return {"sessionId": f"s-{params['targetId']}-{self.attaches}"}
+            case "Page.getLayoutMetrics":
+                return {"cssVisualViewport": {"clientWidth": 1000, "clientHeight": 500}}
+            case "Page.getNavigationHistory":
+                return {"entries": [{"id": 1}, {"id": 2}], "currentIndex": 1}
             case _:
                 return {}
 
@@ -84,12 +101,12 @@ class FakeWindow:
 
 
 @asynccontextmanager
-async def _session(tmp_path: Path) -> AsyncIterator[tuple[SignInSession, FakeChrome]]:
+async def _session(tmp_path: Path, idle_s: float = 600.0) -> AsyncIterator[tuple[SignInSession, FakeChrome]]:
     chrome: FakeChrome = FakeChrome()
     server: Server = await serve(chrome.handle, "127.0.0.1", 0)
     port: int = server.sockets[0].getsockname()[1]
     session: SignInSession = SignInSession(
-        FakeWindow(chrome), tmp_path, endpoint=f"ws://127.0.0.1:{port}/devtools/browser/fake"
+        FakeWindow(chrome), tmp_path, idle_s=idle_s, endpoint=f"ws://127.0.0.1:{port}/devtools/browser/fake"
     )
     try:
         yield session, chrome
@@ -149,3 +166,111 @@ async def test_the_cast_resumes_after_the_connection_drops_mid_cast(tmp_path: Pa
             assert len(casts) == 2 and casts[0]["sessionId"] != casts[1]["sessionId"]
         finally:
             await frames.aclose()
+
+
+async def test_input_dispatches_pointer_wheel_key_and_text_and_moves_the_page(tmp_path: Path) -> None:
+    async with _session(tmp_path) as (session, chrome):
+        result = await session.input(
+            SignInInput(
+                session_id=session.id,
+                events=[
+                    {"kind": "down", "x": 0.5, "y": 0.4, "button": "left", "clicks": 1},
+                    {"kind": "up", "x": 0.5, "y": 0.4, "button": "left", "clicks": 1},
+                    {"kind": "wheel", "x": 0.5, "y": 0.5, "dx": 0, "dy": 120},
+                    {"kind": "key", "key": "Enter"},
+                    {"kind": "key", "key": "Shift+Tab"},
+                    {"kind": "text", "text": SECRET},
+                ],
+            )
+        )
+        assert (result.accepted, result.host, result.width, result.height) == (6, "accounts.example.com", 1000, 500)
+        mouse: list[dict[str, Any]] = [call["params"] for call in chrome.sent("Input.dispatchMouseEvent")]
+        assert mouse[0] == {"type": "mousePressed", "x": 500.0, "y": 200.0, "button": "left", "clickCount": 1}
+        assert mouse[2]["type"] == "mouseWheel" and mouse[2]["deltaY"] == 120
+        keys: list[dict[str, Any]] = [call["params"] for call in chrome.sent("Input.dispatchKeyEvent")]
+        assert keys[0]["key"] == "Enter" and keys[0]["windowsVirtualKeyCode"] == 13
+        assert keys[2]["key"] == "Tab" and keys[2]["modifiers"] == 8
+        assert chrome.sent("Input.insertText")[0]["params"] == {"text": SECRET}
+        assert SECRET not in result.model_dump_json() and "sign-in-code" not in result.model_dump_json()
+
+        await session.input(SignInInput(session_id=session.id, url="example.com/login"))
+        assert chrome.sent("Page.navigate")[0]["params"] == {"url": "https://example.com/login"}
+        await session.input(SignInInput(session_id=session.id, go="back"))
+        assert chrome.sent("Page.navigateToHistoryEntry")[0]["params"] == {"entryId": 1}
+        await session.input(SignInInput(session_id=session.id, go="reload"))
+        assert chrome.sent("Page.reload")
+
+
+async def test_a_stale_session_id_is_a_conflict(tmp_path: Path) -> None:
+    async with _session(tmp_path) as (session, _chrome):
+        signing: dict[Any, SignInSession] = {object(): session}
+        assert _sign_in_session(signing, session.id) is session
+        with pytest.raises(RunConflict):
+            _sign_in_session(signing, "a-window-that-closed")
+        with pytest.raises(RunConflict):
+            _sign_in_session({}, session.id)
+        with pytest.raises(Exception, match="events or one move"):  # a move with events would drop the events
+            SignInInput(session_id=session.id, go="back", events=[{"kind": "key", "key": "Enter"}])
+
+
+async def test_the_sign_in_window_never_takes_the_configured_debug_port(tmp_path: Path) -> None:
+    # With [browser] debug_port set for Dot's own Chrome, the sign-in window still gets a random port of its own.
+    arguments: list[str] = chrome_arguments(tmp_path, None, "mock", binary=Path("/chrome"), cast=True)
+    assert "--remote-debugging-port=0" in arguments
+    assert "--remote-debugging-address=127.0.0.1" in arguments
+    assert not any("9222" in argument for argument in arguments)
+    plain: list[str] = chrome_arguments(tmp_path, None, "mock", binary=Path("/chrome"))
+    assert not any(argument.startswith("--remote-debugging") for argument in plain)
+
+
+async def test_done_closes_the_window_gracefully(tmp_path: Path) -> None:
+    async with _session(tmp_path) as (session, chrome):
+        await session.prepare()
+        await session.done()
+        assert chrome.sent("Browser.close")
+        assert session._window.returncode == 0
+
+
+async def test_done_can_be_retried_after_browser_close_fails(tmp_path: Path) -> None:
+    async with _session(tmp_path) as (session, chrome):
+        await session.prepare()
+        chrome.fail_close = True
+        with pytest.raises(BrowserError):
+            await session.done()
+        assert not chrome.closed.is_set()  # still open, and not marked closed
+        await session.done()  # the retry sends Browser.close again instead of returning at once
+        assert len(chrome.sent("Browser.close")) == 2
+        assert session._window.returncode == 0
+
+
+async def test_ten_idle_minutes_close_the_window_once_the_phone_has_used_it(tmp_path: Path) -> None:
+    async with _session(tmp_path, idle_s=0.2) as (session, chrome):
+        session.start()
+        await asyncio.sleep(0.6)  # Mac-only use (a long sign-in, a 2FA wait) is never idle-closed
+        assert not chrome.closed.is_set()
+        await session.prepare()  # the phone's cast starts the idle close
+        await asyncio.wait_for(chrome.closed.wait(), 5)
+        assert chrome.sent("Browser.close")
+
+
+async def test_the_routes_refuse_a_stale_session_id_with_a_conflict() -> None:
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+
+    from dotagent.server.app import status_for
+    from dotagent.server.routes_browser import browser_router
+
+    app: FastAPI = FastAPI()
+
+    @app.exception_handler(RunConflict)
+    async def conflict(_request: Request, error: RunConflict) -> JSONResponse:
+        return JSONResponse({}, status_code=status_for(error))
+
+    app.include_router(browser_router(SimpleNamespace(runtime=SimpleNamespace(browser=object()))))  # type: ignore[arg-type]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/api/browser/sign-in/screencast", params={"session_id": "stale"}).status_code == 409
+        for path, body in [("/input", {"events": [{"kind": "key", "key": "Enter"}]}), ("/done", {})]:
+            assert client.post(f"/api/browser/sign-in{path}", json={"session_id": "stale", **body}).status_code == 409

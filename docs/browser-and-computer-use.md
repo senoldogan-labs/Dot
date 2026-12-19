@@ -19,7 +19,7 @@ the sites Dot should use with your accounts:
 - `dotx browser login [url]` opens Dot's profile as a normal Chrome window. Sign in, then quit Chrome (Cmd+Q); the
   cookies stay. Settings › Browser does the same with "Sign in…" (`POST /api/browser/sign-in`, item 344): Dot's own
   Chrome, when it is open, is closed first once you say so (refused with 409 while runs are active), the card says the
-  window is open until you quit it, and runs cannot use Dot's Chrome meanwhile.
+  window is open until you quit it, and runs cannot use Dot's Chrome meanwhile. It can also be finished from the phone (item 3447): while open it listens for DevTools on a random loopback port of its own (never `[browser] debug_port`, and no token, so any program on this Mac could connect to it while it is open), the phone sees and drives it over that port, and Done there closes it gracefully. Ten idle minutes close it only once the phone has used that cast or input; a window used only on the Mac stays yours to quit, however long a sign-in or a two-factor wait takes.
 - `dotx browser import-chrome [--profile "Profile 1"] [--replace]` copies the cookies and the local storage of a profile
   of your Chrome into Dot's profile, so the accounts that are open in your Chrome are open for Dot too. Quit Chrome
   first. If the Dot service has its browser open, stop it for the import (`dotx service uninstall`, import,
@@ -139,7 +139,7 @@ checked before any changes, the value is written to `config.toml` first, then ta
 is not (item 942: a file that cannot take it changes nothing, and a port refused is not kept for the next start; so are
 the mode, the profile and how pages look, whose five settings are written in one edit), and Dot's Chrome, open on
 another port, is closed and starts on the new one with the next call that needs it. The port asks for no token: while
-Dot's Chrome runs, any program on this Mac can connect to it and drive Chrome with the sign-ins of Dot's profile.
+Dot's Chrome runs, any program on this Mac can connect to it and drive Chrome with the sign-ins of Dot's profile. The sign-in window's own random loopback DevTools port (item 3447, above) asks for no token either, while that window is open.
 
 
 Settings › Browser has these rows (item 354), in sections each named over its card (items 378 and 564): where it
@@ -731,7 +731,7 @@ Both modes share what follows.
   Chrome Canary, with a Dock icon of their own. Install Chrome Beta and set `channel = "chrome-beta"` and Dot's windows
   and its sign-in window no longer take over your Chrome: a click on your Chrome's Dock icon opens your Chrome as
   it always did. Closing is also Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
-  daemon stopping), the sign-in window being the one exception, as it is yours to quit.
+  daemon stopping), the sign-in window being the one exception: it is yours to quit, or Done on the phone closes it, and ten idle minutes close it only after the phone has used its cast or input (item 3447).
 
 ## Teaching a task
 
