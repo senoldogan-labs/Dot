@@ -18,10 +18,16 @@ public struct GalleryPlugin: Decodable, Identifiable, Sendable {
         case available, installed, outdated, updated, taken
     }
 
-    /// A legacy row still reads, but cannot invite an install without identifying the pinned source.
-    public var installSource: String? {
+    /// The full pin an install would fetch, the repository and its whole commit: what a confirmation is checked
+    /// against. A legacy row still reads, but cannot invite an install without identifying the pinned source.
+    public var pinnedSource: String? {
         guard state == .available, let repository, !repository.isEmpty, let commit, !commit.isEmpty else { return nil }
-        // The short commit, as git shows it: the full pin is the Mac's, and the owner reads the repository and a revision.
+        return "\(repository) @ \(commit)"
+    }
+
+    /// The pin as the owner reads it: the commit short, as git shows it. Display only; compare `pinnedSource`.
+    public var installSource: String? {
+        guard pinnedSource != nil, let repository, let commit else { return nil }
         return "\(repository) @ \(commit.prefix(7))"
     }
 

@@ -74,8 +74,8 @@ struct InstalledPluginsPage: View {
             titleVisibility: .visible, presenting: pending
         ) { action in
             switch action {
-            case .install(let plugin, let source):
-                Button(String(localized: "Install", comment: "Plugin proposal: installs it")) { Task { await install(plugin, source: source) } }
+            case .install(let plugin, _):
+                Button(String(localized: "Install", comment: "Plugin proposal: installs it")) { Task { await install(plugin) } }
                     .accessibilityIdentifier("plugins.install.confirm")
                 Button(String(localized: "Cancel", comment: "Cancels the confirmation"), role: .cancel) {}
                     .accessibilityIdentifier("plugins.install.cancel")
@@ -147,10 +147,10 @@ struct InstalledPluginsPage: View {
         if readVersion == version { state = latest }
     }
 
-    private func install(_ plugin: GalleryPlugin, source: String) async {
+    private func install(_ plugin: GalleryPlugin) async {
         guard !busy else { return }
         guard let latest = state.value?.plugins.first(where: { $0.id == plugin.id }),
-              source == latest.installSource, latest.does == plugin.does, latest.name == plugin.name else {
+              plugin.pinnedSource != nil, latest.pinnedSource == plugin.pinnedSource, latest.does == plugin.does, latest.name == plugin.name else {
             problem = .other(String(localized: "The gallery changed. Check the plugin again.", comment: "Plugins: an install confirmation no longer matches the gallery"))
             return
         }

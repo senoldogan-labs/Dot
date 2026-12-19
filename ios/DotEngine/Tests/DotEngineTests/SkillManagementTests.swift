@@ -25,6 +25,18 @@ final class SkillManagementTests: XCTestCase {
         XCTAssertNil(posts.first?.body)
     }
 
+    func testTheConfirmationMatchesTheFullPinNotItsShortLabel() throws {
+        func entry(_ commit: String) throws -> GalleryPlugin {
+            let raw = #"{"id":"reports","name":"Reports","does":"Writes reports","state":"available","repository":"team/reports","commit":"\#(commit)","revertible":false}"#
+            return try JSONDecoder().decode(GalleryPlugin.self, from: Data(raw.utf8))
+        }
+        let seen = try entry("aaaaaaa1111111111111111111111111111111111")
+        let moved = try entry("aaaaaaa2222222222222222222222222222222222")
+        XCTAssertEqual(seen.installSource, moved.installSource, "both read as team/reports @ aaaaaaa")
+        XCTAssertNotEqual(seen.pinnedSource, moved.pinnedSource, "a moved pin is a different source")
+        XCTAssertEqual(seen.pinnedSource, try entry("aaaaaaa1111111111111111111111111111111111").pinnedSource)
+    }
+
     func testTakenAndLegacyGalleryEntriesHaveNoInstallSource() throws {
         for fields in [
             #""state":"taken","repository":"team/reports","commit":"abc""#,
