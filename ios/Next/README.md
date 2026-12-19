@@ -361,8 +361,8 @@ Settings and sends one message to the local scripted model.
 "[test]" chats and runs `ChatListLiveUITests` (a UI test or a check on the daemon's side that fails fails it): two
 chats pinned and deleted together (the deletion read on the daemon), a task's chat that keeps the mode and goal mode
 picked in its settings, a new chat on the model, level and approvals picked in its settings (a real model,
-`claude_code:haiku` by default: the owner's Claude plan through the `claude` CLI), whose run record it reads, a
-suggestion card that fills a draft without sending, and the recorder on the Mac's dictation. The tests find the
+`claude_code:haiku` by default: the owner's Claude plan through the `claude` CLI), whose run record it reads, and
+the recorder on the Mac's dictation. The tests find the
 chats by the thread ids the script passes, since a chat is renamed after its first message.
 
 ## Screenshots
