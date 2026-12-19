@@ -95,7 +95,7 @@ struct CallScreen: View {
             AppGlyph(name: "gearshape", size: 22, font: .system(.title3, weight: .semibold))
                 .foregroundStyle(Tone.text)
                 .frame(width: 44, height: 44)
-                .background(Tone.nested.opacity(0.6), in: Circle())
+                .interactiveGlass(in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -160,6 +160,10 @@ struct CallScreen: View {
     }
 
     private var controls: some View {
+        GlassEffectContainer(spacing: Space.xxl + Space.m) { controlButtons }
+    }
+
+    private var controlButtons: some View {
         HStack(spacing: Space.xxl + Space.m) {
             CallButton(
                 systemImage: talk.muted ? "mic.slash.fill" : "mic.fill",
@@ -167,7 +171,7 @@ struct CallScreen: View {
                 label: talk.muted
                     ? String(localized: "Turn the microphone on", comment: "VoiceOver: the call screen's Mute while the microphone is muted")
                     : String(localized: "Mute the microphone", comment: "VoiceOver: the call screen's Mute button"),
-                fill: talk.muted ? Tone.text : Tone.nested, ink: talk.muted ? Tone.ground : Tone.text, caption: secondary
+                fill: talk.muted ? Tone.text : nil, ink: talk.muted ? Tone.ground : Tone.text, caption: secondary
             ) { talk.setMuted(!talk.muted) }
             .accessibilityAddTraits(talk.muted ? .isSelected : [])
             .accessibilityIdentifier("call.mute")
@@ -175,10 +179,9 @@ struct CallScreen: View {
                 systemImage: "camera.fill",
                 title: String(localized: "Show Dot", comment: "Call screen: the label under the camera button that shows Dot a photo"),
                 label: String(localized: "Show Dot a photo with the camera", comment: "VoiceOver: the call screen's camera button, which takes one photo and sends it to your Mac for the chat's run"),
-                fill: Tone.nested, ink: Tone.text, caption: secondary
+                fill: nil, ink: Tone.text, caption: secondary
             ) { talk.showDot.tap() }
             .disabled(talk.phase != .live || talk.showDot.phase != .closed)
-            .opacity(talk.phase == .live ? 1 : 0.4)
             .accessibilityIdentifier("call.showdot")
             CallButton(
                 systemImage: "phone.down.fill",
@@ -197,7 +200,8 @@ private struct CallButton: View {
     let systemImage: String
     let title: String
     let label: String
-    let fill: Color
+    let fill: Color?
+    @Environment(\.isEnabled) private var isEnabled: Bool
     let ink: Color
     let caption: Color
     let action: () -> Void
@@ -206,10 +210,11 @@ private struct CallButton: View {
         Button(action: action) {
             VStack(spacing: Space.xs) {
                 AppGlyph(name: systemImage, size: 26, font: .system(.title2, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(isEnabled ? ink : Tone.tertiary)
                     .contentTransition(.opacity)
                     .frame(width: 72, height: 72)
-                    .background(fill, in: Circle())
+                    .background { if let fill { Circle().fill(fill) } }
+                    .interactiveGlass(in: Circle())
                 Text(title).textRole(.label).foregroundStyle(caption)
             }
             .contentShape(Rectangle())

@@ -39,7 +39,7 @@ struct QRScanSheet: View {
                                     : String(localized: "Point the camera at the code in Dot › Settings › Devices on your Mac.", comment: "QR scan: what to point at"))
                                 .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
                                 .padding(Space.m)
-                                .floatingGlass(in: Capsule())
+                                .background(Tone.glassFallback, in: Capsule())
                                 .padding(Space.gutter)
                         }
                     case .notDetermined:

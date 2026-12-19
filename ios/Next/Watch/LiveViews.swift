@@ -54,7 +54,7 @@ struct LiveDot: View {
 }
 
 /// What the run does now, over the bottom of the picture: the call at work with the work log's mark and words, or
-/// the thinking between calls, on dark glass.
+/// the thinking between calls, on an opaque caption.
 struct ActionCaption: View {
     let call: HelperStep?
     let fallback: String?
@@ -74,10 +74,10 @@ struct ActionCaption: View {
                     .truncationMode(.middle)
                     .contentTransition(.opacity)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Tone.text)
             .padding(.horizontal, compact ? 7 : Space.m)
             .padding(.vertical, compact ? 4 : Space.xs)
-            .floatingGlass(in: Capsule())
+            .background(Tone.glassFallback, in: Capsule())
             .animation(.easeOut(duration: MotionToken.adjust.seconds), value: words)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(words)
@@ -95,12 +95,11 @@ struct ChromeButton: View {
     var body: some View {
         Button(action: action) {
             AppGlyph(name: systemImage, size: 20, font: .system(.body, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 32, height: 32)
+                .foregroundStyle(Tone.text)
+                .frame(width: Metric.hit, height: Metric.hit)
+                .interactiveGlass(in: Circle())
         }
-        // The system's glass button: its own press effect, the 44 pt target, opaque under Reduce Transparency.
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 }
@@ -174,16 +173,16 @@ struct LiveViewer<Foot: View>: View {
         HStack(spacing: Space.s) {
             ChromeButton(systemImage: "xmark", label: String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), action: close)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(.white).lineLimit(1)
+                Text(title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
                 HStack(spacing: 5) {
                     LiveDot(live: live)
-                    Text(status).textRole(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1).tabularNumbers()
+                    Text(status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(1).tabularNumbers()
                         .contentTransition(.numericText())
                 }
             }
             .padding(.horizontal, Space.m)
             .frame(minHeight: Metric.hit)
-            .floatingGlass(in: Capsule())
+            .background(Tone.glassFallback, in: Capsule())
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             ChromeButton(
@@ -207,14 +206,15 @@ struct LiveViewer<Foot: View>: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(.body, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
+                        .foregroundStyle(Tone.text)
+                        .frame(width: Metric.hit, height: Metric.hit)
+                        .interactiveGlass(in: Circle())
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"))
             }
         }
+        .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.top, Space.xs)
     }

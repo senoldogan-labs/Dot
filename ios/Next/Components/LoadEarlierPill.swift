@@ -30,7 +30,6 @@ struct LoadEarlierPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .overlay(Capsule().strokeBorder(Tone.separator, lineWidth: Space.hair).padding(.vertical, Space.xs))
         .disabled(state == .loading)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("chat.loadEarlier")

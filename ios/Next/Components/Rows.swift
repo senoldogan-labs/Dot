@@ -105,7 +105,7 @@ struct GroupedSection<Content: View>: View {
                 }
                 .padding(.horizontal, Space.xs)
             }
-            VStack(spacing: 0) { content() }
+            VStack(spacing: Space.xxs) { content() }
                 .background(Tone.card, in: rounded(Radius.section))
                 .clipShape(rounded(Radius.section))
             if let footer {

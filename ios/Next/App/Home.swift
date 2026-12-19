@@ -730,6 +730,7 @@ struct HomeList: View {
             .interactiveGlass(in: Capsule())
             .onChange(of: searchFocused) { _, focused in if focused { searching = true } }
         }
+        .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
     }
@@ -1275,7 +1276,6 @@ struct NewBotSheet: View {
                             .disabled(writing)
                             .padding(Space.groupedGutter)
                             .accessibilityIdentifier("newBot.instructions")
-                            Divider().padding(.leading, Space.groupedGutter)
                             Button { write() } label: {
                                 HStack(spacing: Space.xs) {
                                     if writing { ProgressView() } else { Image(systemName: "sparkles") }

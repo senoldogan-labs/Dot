@@ -29,7 +29,7 @@ enum SaveState: Equatable {
     }
 }
 
-/// Saves the page shown in the chat to Saved (item 2870): a bookmark in its own glass, filled once the page is saved,
+/// Saves the page shown in the chat to Saved (item 2870): a bookmark on the card, filled once the page is saved,
 /// and a second tap removes it from Saved again. It asks the Mac whether the page is saved when it appears, so the
 /// card of a page saved before shows it so. A page Dot shows again under a saved title becomes that page's next
 /// revision without any tap.
@@ -49,7 +49,7 @@ struct SavePageButton: View {
             Image(systemName: save == .saved || save == .removing ? "bookmark.fill" : "bookmark")
                 .font(.body)
                 .frame(width: Metric.hit, height: Metric.hit)
-                .interactiveGlass(in: Circle())
+                .background(Tone.nested, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

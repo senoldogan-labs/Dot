@@ -210,14 +210,13 @@ struct MessageFocusView<Preview: View>: View {
             .accessibilityAddTraits(meanings ? .isSelected : [])
         }
         .padding(Space.xxs)
-        .floatingGlass(in: Capsule())
+        .background(Tone.card, in: Capsule())
     }
 
     private var menu: some View {
         VStack(alignment: .leading, spacing: 0) {
             if meanings, let reactions {
-                ForEach(Array(ReactionKind.allCases.enumerated()), id: \.element) { index, reaction in
-                    if index > 0 { Divider() }
+                ForEach(ReactionKind.allCases, id: \.self) { reaction in
                     menuRow(
                         icon: Text(verbatim: reaction.emoji).font(.body), title: reaction.meaning, enabled: true, note: nil,
                         selected: reactions.on.contains(reaction.rawValue)
@@ -228,8 +227,7 @@ struct MessageFocusView<Preview: View>: View {
                     Text(header).textRole(.label).foregroundStyle(Tone.tertiary)
                         .padding(.horizontal, Space.l).padding(.top, Space.s).padding(.bottom, Space.xxs)
                 }
-                ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-                    if index > 0 { Divider() }
+                ForEach(actions, id: \.id) { action in
                     menuRow(
                         icon: AppGlyph(name: action.systemImage, size: 20), title: action.title, enabled: action.enabled, note: action.note,
                         selected: false
@@ -238,7 +236,7 @@ struct MessageFocusView<Preview: View>: View {
             }
         }
         .frame(width: 288, alignment: .leading)
-        .floatingGlass(in: rounded(Radius.section))
+        .background(Tone.card, in: rounded(Radius.section))
     }
 
     private func menuRow<Icon: View>(icon: Icon, title: String, enabled: Bool, note: String?, selected: Bool, act: @escaping () -> Void) -> some View {

@@ -845,7 +845,6 @@ struct LogoTile: View {
             .foregroundStyle(Tone.text)
             .frame(width: size, height: size)
             .background(Tone.card, in: rounded(Radius.inner))
-            .overlay(rounded(Radius.inner).strokeBorder(Tone.separator, lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 

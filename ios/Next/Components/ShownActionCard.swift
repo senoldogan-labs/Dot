@@ -66,7 +66,6 @@ struct ShownActionCard: View {
         .padding(Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tone.chatCard, in: rounded(Radius.section - 4))
-        .overlay(rounded(Radius.section - 4).strokeBorder(Tone.separator, lineWidth: Space.hair))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("shownAction")
     }

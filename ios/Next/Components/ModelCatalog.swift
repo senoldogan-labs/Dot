@@ -239,6 +239,7 @@ struct ModelSearchBar: View {
             .frame(height: 48)
             .interactiveGlass(in: Capsule())
         }
+        .floatingControlGroup(spacing: Space.xs)
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
     }

@@ -142,7 +142,7 @@ struct ToastMessage: Identifiable, Equatable, Sendable {
     static func == (lhs: ToastMessage, rhs: ToastMessage) -> Bool { lhs.id == rhs.id }
 }
 
-/// The toast itself (R-a §2): a glass capsule, the glyph, the words and the action inline (stacked at the accessibility
+/// The toast itself (R-a §2): a solid capsule, the glyph, the words and the action inline (stacked at the accessibility
 /// sizes); swiped sideways or the escape gesture dismisses it.
 struct ToastView: View {
     let message: ToastMessage
@@ -177,7 +177,7 @@ struct ToastView: View {
         .padding(.trailing, message.actionTitle == nil ? Space.m : Space.xxs)
         .padding(.vertical, Space.xxs)
         .frame(minHeight: Metric.hit + Space.xs)
-        .floatingGlass(in: dynamicTypeSize.isAccessibilitySize ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule()))
+        .background(Tone.glassFallback, in: dynamicTypeSize.isAccessibilitySize ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule()))
         .offset(x: drag)
         .gesture(
             DragGesture(minimumDistance: 12)
