@@ -615,8 +615,8 @@ extension ComposerView {
 }
 
 extension ComposerView {
-    /// What a picker row wears before its name: a chat the face of whose it is (item 2755), Dot's, its bot's or its
-    /// group's bots', any other row its kind's symbol.
+    /// What a picker row wears before its name: the face of whose it is (items 2755 and 3508) — Dot's own, a bot's
+    /// coloured face in its own look, or a group's bots' — and any other row its kind's symbol.
     @ViewBuilder func pickerMark(_ item: PickerItem) -> some View {
         switch item.owner {
         case .bot(let id) where id == dotAgentId:

@@ -408,7 +408,9 @@ its chats are behind its Chats row. Technical settings are under **Advanced** on
    notifications open the linked run's chat. The latest link or notification tap wins, including during launch
    and when both name the same run. If a notification's chat cannot open, the current chat stays on screen.
    Type `/` to see the commands and skills you can use. Type `@` to find bots, groups and signed-in accounts; in an existing chat,
-   it also finds other chats. Bots and groups show what they do when a role or purpose is available.
+   it also finds other chats. Each bot's row wears its own coloured face, Dot's row Dot's face and a group's row its
+   bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
+   purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
    the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
