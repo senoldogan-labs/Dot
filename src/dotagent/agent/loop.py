@@ -1726,7 +1726,7 @@ async def _declined_end(agent: AgentRun, reply: ModelReply, model: str, past_lim
     )
 
 
-def _with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> RunOutcome:
+def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> RunOutcome:
     """``outcome`` with the steps of the text replies its answer restates (item 620). A task run that answers in a plain
     reply is told to finish (``NO_TOOL_NOTE``, item 460), as such a reply may be a step announced; when its next step
     is the finish and nothing else, the reply was the answer, and the finish writes it again, often reworded, which the
@@ -1744,7 +1744,7 @@ def _said_last(said: tuple[int, str] | None, step: int, text: str) -> tuple[int,
     return (step, text) if text.strip() else said
 
 
-def _restating_at_finish(
+def restating_at_finish(
     noted: Sequence[tuple[int, str]], said: tuple[int, str] | None, answer: str
 ) -> tuple[tuple[int, str], ...]:
     """The replies a finish with ``answer`` may restate: the ones the loop told to finish (``NO_TOOL_NOTE``), and the
@@ -3959,13 +3959,13 @@ async def _finish_at_limit(
         facts = with_outcomes(facts, with_nested(limit_ran))
         unproved: RunOutcome | None = _after_proof_at_limit(limit_proof, ended)
         if unproved is not None:
-            return _with_restated(restating, unproved)
+            return with_restated(restating, unproved)
     if ended.status == "done" and facts.open_acts:
-        return _with_restated(restating, unverified_end(facts, ended))
+        return with_restated(restating, unverified_end(facts, ended))
     at_limit: RunOutcome = (
         ended if checker is None else await _check_goal_at_limit(agent, checker, history, goal, ended, sent_back, facts)
     )
-    return _with_restated(restating, at_limit)
+    return with_restated(restating, at_limit)
 
 
 async def _emit_steer(runtime: Runtime, run_id: str, sent: UserInput, tainted: bool) -> None:
@@ -4857,7 +4857,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 ended = _finish_result(finished)
                 unread = _failed_before_finish(outcomes, finished)
                 # The finish takes the replies told to finish before it; one sent back is a new start for them.
-                restating = _restating_at_finish(noted_replies, last_said, ended.result)
+                restating = restating_at_finish(noted_replies, last_said, ended.result)
                 noted_replies = []
             elif past_limit is not None:
                 return await _limit_end(agent, past_limit, ledger, reply.text)
@@ -5001,7 +5001,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         if hands_back(ended, run) and not agent.inbox.asks(at_end=True):
             # A part not reached in whole goes back to the run that asked, said in the answer (item 2243): no goal
             # check or plan reminder holds a finish that already says it did not get there.
-            return _with_restated(restating, handed_back_end(ended))
+            return with_restated(restating, handed_back_end(ended))
         if run.mode != "chat":
             unclosed: tuple[int, ...] = open_steps((await current_plan(agent)).steps)
             if unclosed and plan_reminders < config.stall_limit:
@@ -5023,7 +5023,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 proved: RunOutcome | SendBack | None = _after_proof(proof, ended, sent_back, config.goal_patience)
                 if isinstance(proved, RunOutcome):
                     if not agent.inbox.asks(at_end=True):
-                        return _with_restated(restating, proved)
+                        return with_restated(restating, proved)
                     continue
                 if isinstance(proved, SendBack):
                     sent_back += 1
@@ -5042,7 +5042,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             if isinstance(recorded, RunOutcome):
                 if not agent.inbox.asks(at_end=True):
-                    return _with_restated(restating, recorded)
+                    return with_restated(restating, recorded)
                 continue
             # An outcome the owner's request owes and the record does not show delivered (item 2581) sends the finish
             # back once, with the same budget as the acts above: one reminder in all. The end itself is assessed where
@@ -5069,7 +5069,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 )
                 if isinstance(plan_verdict, RunOutcome):
                     if not agent.inbox.asks(at_end=True):
-                        return _with_restated(restating, plan_verdict)
+                        return with_restated(restating, plan_verdict)
                     continue
                 sent_back += 1
                 nudges = 0
@@ -5103,7 +5103,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         )
         if isinstance(settled, RunOutcome):
             if not agent.inbox.asks(at_end=True):
-                return _with_restated(restating, settled)
+                return with_restated(restating, settled)
             # The user sent something during this step, such as the answer to a question the run left: the run reads it
             # before it ends. Nothing awaits between this check and the moment the manager shuts the inbox.
             continue
