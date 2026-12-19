@@ -52,7 +52,6 @@
         case connectAppsDetail = "settings-connect-apps-detail"
         /// GitHub's detail in Connect apps, with its read-only switch (item 2113).
         case connectAppsGitHub = "settings-connect-apps-github"
-        case connectAppsSearchConsole = "settings-connect-apps-search-console"
         case connectAppsOffline = "settings-connect-apps-offline"
         /// Usage on a Mac that never answers: the page's loading state, measured to stand centred (item 1904).
         case loading = "settings-loading"
@@ -104,7 +103,7 @@
             case .system: .system
             case .maintenance: .maintenance
             case .loading: .usage
-            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsSearchConsole, .connectAppsOffline: nil
+            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsOffline: nil
             }
         }
 
@@ -114,7 +113,6 @@
             case .connectApps, .connectAppsOffline: .list
             case .connectAppsDetail: .detail("notion")
             case .connectAppsGitHub: .detail("github")
-            case .connectAppsSearchConsole: .detail("google-search-console")
             default: .closed
             }
         }
@@ -162,6 +160,7 @@
     /// and read whole by `startLoading`, which is what `@unchecked` covers here.
     final class FixtureDaemonProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
+        private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
@@ -427,8 +426,16 @@
             case ("GET", "/api/reactions/settings"):
                 return (200, #"{"follow_ups":true,"follow_ups_per_hour":20,"hold_minutes":30,"good":"feedback","love":"feedback","wrong":"follow_up","again":"follow_up","explain":"follow_up","hold":"follow_up"}"#)
             case ("GET", "/api/desktop/permissions"): return (200, Self.permissions())
+            case ("GET", "/api/system/backups"):
+                return (200, #"{"state":"ok","last_made_at":1797500000,"kept":1,"copies":[{"name":"dot-20261217-093320.sqlite3.gz","made_at":1797500000,"size":65536}],"recovery":"Restore the database on the Mac.","problem":null}"#)
             case ("GET", "/api/doctor"):
                 return (200, #"[{"name":"Google Chrome","ok":true,"required":true,"detail":"Chrome is installed."}]"#)
+            case ("GET", "/api/system/restart/when-idle"), ("POST", "/api/system/restart/when-idle"):
+                return Self.deferredRestart.withLock { waiting in
+                    let already = method == "POST" && waiting
+                    if method == "POST" { waiting = true }
+                    return (200, #"{"waiting":\#(waiting),"already":\#(already),"message":"Fixture restart status"}"#)
+                }
             case ("POST", "/api/system/restart"): return (200, #"{"restarting":true}"#)
             case ("GET", "/api/diagnostics/health"):
                 return (200, #"{"read_at":\#(now),"started":14,"done":14,"failed":0,"tool_calls":88,"tool_errors":1,"schedule_failures":0,"skipping_schedules":0,"stalls":0,"stuck":0,"unclean_starts":0,"watchdog_restarts":0,"log_errors":0,"outliers":0,"worse_count":0}"#)
@@ -448,7 +455,7 @@
             case ("GET", "/api/diagnostics/programs"):
                 return (
                     200,
-                    #"{"programs":[{"name":"Claude Code","command":"claude","path":"/opt/homebrew/bin/claude","version":"2.1.331","support":"supported","why":"measured with Dot (items 1580 to 1582)"},{"name":"OpenCode","command":"opencode","path":"/opt/homebrew/bin/opencode","version":"1.19.5","support":"unknown","why":"Dot keeps no list of the OpenCode versions it was measured on"}]}"#
+                    #"{"programs":[{"name":"Claude Code","command":"claude","path":"/opt/homebrew/bin/claude","version":"2.1.331","support":"supported","why":"measured with Dot (items 1580 to 1582)"},{"name":"OpenCode","command":"opencode","path":"/opt/homebrew/bin/opencode","version":"1.19.5","support":"unknown","why":"Dot keeps no list of the OpenCode versions it was measured on"}],"updates":{"schedule_time":"04:30","auto_install":true,"checked_at":\#(now - 3600),"newer_programs":[],"pinned_total":5,"pinned_newer":0,"restart_pending":false,"state_problem":null}}"#
                 )
             case ("PUT", "/api/agent/resume"): return (200, #"{"resume":"off","resume_within_s":3600}"#)
             case ("GET", "/api/phone/metrics"):
@@ -490,7 +497,6 @@
                 ("cloudflare", "Cloudflare", "code", "cloudflare-icon.svg", nil, ["mcp:cloudflare"], "Work with your Cloudflare account: Workers, DNS, logs and the rest."),
                 ("vercel", "Vercel", "code", "vercel-icon.svg", nil, ["mcp:vercel"], "Look into your Vercel projects, their deployments and logs."),
                 ("figma", "Figma", "design", "figma.svg", nil, ["mcp:figma"], "Read your Figma files and their frames, components and comments."),
-                ("google-search-console", "Google Search Console", "data", nil, nil, ["mcp:google-search-console"], "Read Google Search clicks, impressions, top queries and top pages."),
                 ("linkedin", "LinkedIn", "communication", "linkedin-icon.svg", nil, ["web:linkedin"], "Your profile, messages and posts, in Dot's browser."),
                 ("todoist", "Todoist", "productivity", "todoist-icon.svg", nil, ["mcp:todoist"], "Read and manage your tasks and projects in Todoist."),
                 ("granola", "Granola", "productivity", nil, nil, ["mcp:granola"], "Read your Granola meeting notes and transcripts."),
@@ -500,9 +506,7 @@
             let listings: [String] = rows.map { id, name, section, logo, glyph, ways, does in
                 let shown: [String] = ways.map { way in
                     let parts: [Substring] = way.split(separator: ":")
-                    let how: String = id == "google-search-console"
-                        ? "Set up Google Cloud CLI on the Mac with the webmasters.readonly scope and enter the local ADC file path."
-                        : wayHow(String(parts[0]))
+                    let how: String = wayHow(String(parts[0]))
                     return #"{"kind":"\#(parts[0])","ref":"\#(parts[1])","how":"\#(how)","data":"Stays between your Mac and \#(name).","does":"\#(does)"}"#
                 }
                 return #"{"id":"\#(id)","name":"\#(name)","section":"\#(section)","does":"\#(does)","logo":\#(logo.map { "\"\($0)\"" } ?? "null"),"glyph":\#(glyph.map { "\"\($0)\"" } ?? "null"),"ways":[\#(shown.joined(separator: ","))]}"#
@@ -539,7 +543,7 @@
                 + #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
                 + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
                 + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
-                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false},{"id":"google-search-console","added":false}]}"#
+                + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false}]}"#
         }
 
         private var modelsConfig: String {

@@ -1,8 +1,6 @@
 """Item 279's data: what Connect apps' add asks for, read into the server Dot tries (a service of the catalogue, a URL
 over streamable HTTP or SSE, a command line), with the names and lines it refuses; and the catalogue itself."""
 
-import sys
-
 import pytest
 
 from dotagent.config import McpServerConfig
@@ -70,10 +68,6 @@ def test_each_service_of_the_catalogue_is_a_server_dot_can_have() -> None:
         config: McpServerConfig = service_config(service)
         if service.kind == "remote":
             assert config.url is not None and config.url.startswith("https://") and config.command is None
-        elif service.id == "google-search-console":
-            assert config.command == sys.executable
-            assert config.args == ["-I", "-m", "dotagent.mcp.search_console"]
-            assert config.url is None and not service.signs_in
         else:
             # Started on this Mac: a package of its registry (npx, uvx), a tool of Xcode's own (xcrun, item 535),
             # or the firecrawl-local binary installed with cargo.
@@ -112,10 +106,9 @@ def test_each_server_started_on_this_mac_runs_the_one_version_the_catalogue_pins
     assert local.env[FIRECRAWL_MCP_PACKAGE] == f"firecrawl-mcp@{named.version}"
     # Only its search goes to Firecrawl's cloud, not a page that refuses this Mac.
     assert local.env["FIRECRAWL_CLOUD"] == "search"
-    # Dot's Search Console adapter ships with Dot. Xcode's bridge and the firecrawl-local program are installed
-    # separately. A service at an address starts nothing.
+    # Xcode's bridge and the firecrawl-local program are installed separately. A service at an address starts
+    # nothing.
     assert [service.id for service in MCP_SERVICES if service.command not in (None, "npx", "uvx")] == [
-        "google-search-console",
         "firecrawl-local",
         "xcode",
     ]

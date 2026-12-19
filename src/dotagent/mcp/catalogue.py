@@ -79,8 +79,6 @@ TubeAlfred (its server answered with an error). Item 2929 later normalized root 
 and Replicate still await live verification in Settings › Connect apps before joining the catalogue."""
 
 import re
-import sys
-from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
@@ -285,30 +283,13 @@ def _google_setup(apis: str) -> str:
     )
 
 
-_ADS_GUIDE = "https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server"
-_ANALYTICS_GUIDE = "https://developers.google.com/analytics/devguides/MCP"
-_SEARCH_CONSOLE_GUIDE = "https://developers.google.com/webmaster-tools/v1/how-tos/authorizing"
-_ADS_READ_ONLY = Path(__file__).with_name("google_ads_read_only.yaml")
-_ADS_TOOLS_CONFIG = "GOOGLE_ADS_MCP_TOOLS_CONFIG"
-# How the Search Console adapter of Dot's own package is started, on the Python Dot runs on.
-SEARCH_CONSOLE_ARGS: tuple[str, ...] = ("-I", "-m", "dotagent.mcp.search_console")
-
-
 def on_this_install(config: McpServerConfig) -> McpServerConfig:
-    """``config`` with the paths of Dot's own install it names taken from this install (item 2147): the Search Console
-    adapter started on the Python Dot runs on now, and Google Ads' read-only tools file where this install keeps it.
-    A connector is saved with the paths of the install that added it, and an update or a rebuilt environment moves
-    them, so they are read again each time the server is started or matched to its service."""
-    command: str | None = config.command
-    if tuple(config.args) == SEARCH_CONSOLE_ARGS:
-        command = sys.executable
-    env: dict[str, str] = dict(config.env)
-    if _ADS_TOOLS_CONFIG in env and Path(env[_ADS_TOOLS_CONFIG]).name == _ADS_READ_ONLY.name:
-        env[_ADS_TOOLS_CONFIG] = str(_ADS_READ_ONLY)
+    """``config`` with its owner's client asking what its service's own asks (item 2587, see
+    :func:`_service_sign_in`)."""
     owner: McpOwnerClient | None = _service_sign_in(config)
-    if command == config.command and env == config.env and owner == config.owner_client:
+    if owner == config.owner_client:
         return config
-    return config.model_copy(update={"command": command, "env": env, "owner_client": owner})
+    return config.model_copy(update={"owner_client": owner})
 
 
 def _service_sign_in(config: McpServerConfig) -> McpOwnerClient | None:
@@ -332,77 +313,7 @@ def _service_sign_in(config: McpServerConfig) -> McpOwnerClient | None:
     )
 
 
-def _adc_file(guide: str) -> tuple[ServiceSecret, ...]:
-    return (ServiceSecret(name="ADC_FILE", label="Local ADC file path", help=guide),)
-
-
-def _adc_setup(apis: str, scope: str, extra: str) -> str:
-    """Create dedicated ADC with an OAuth client from the owner's project."""
-    return (
-        f"In your Google Cloud project, enable {apis}. Set up the OAuth consent screen and add your Google account "
-        "as a test user if the app is in Testing. Create a Desktop OAuth client and download its client JSON. "
-        "On the Mac with Google Cloud CLI installed, use a separate CLOUDSDK_CONFIG folder "
-        "for this connector and run: "
-        f"gcloud auth application-default login --client-id-file=CLIENT_JSON --scopes=https://www.googleapis.com/auth/{scope}\n"
-        "Enter the absolute path of the ADC file that gcloud prints. Keep the file private on this Mac. " + extra
-    )
-
-
 MCP_SERVICES: tuple[McpService, ...] = (
-    McpService(
-        id="google-ads",
-        name="Google Ads",
-        does="Read advertising cost and conversions from your Google Ads accounts.",
-        command="uvx",
-        args=("--from", "google-ads-mcp==0.0.6", "google-ads-mcp"),
-        env={
-            "GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}",
-            _ADS_TOOLS_CONFIG: str(_ADS_READ_ONLY),
-        },
-        secrets=_adc_file(_ADS_GUIDE),
-        setup=_adc_setup(
-            "the Google Ads API",
-            "adwords",
-            "Use a read-only Ads user. For production accounts, give the Cloud project Explorer API access or "
-            "higher. Dot enables reporting tools only.",
-        ),
-        allow=("list_accessible_customers", "search", "get_resource_metadata"),
-    ),
-    McpService(
-        id="google-analytics",
-        name="Google Analytics 4",
-        does="Read GA4 traffic, key events and the Google Ads accounts tied to a property.",
-        command="uvx",
-        args=("--from", "analytics-mcp==1.1.0", "analytics-mcp"),
-        env={"GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}", "ANALYTICS_MCP_ALLOW_WRITE": "false"},
-        secrets=_adc_file(_ANALYTICS_GUIDE),
-        setup=_adc_setup(
-            "the Google Analytics Admin API and Data API",
-            "analytics.readonly",
-            "Give the signed-in Google account Viewer access to the GA4 property.",
-        ),
-        allow=(
-            "get_account_summaries",
-            "get_property_details",
-            "list_google_ads_links",
-            "list_key_events",
-            "run_report",
-        ),
-    ),
-    McpService(
-        id="google-search-console",
-        name="Google Search Console",
-        does="Read Google Search clicks, impressions, top queries and top pages.",
-        command=sys.executable,
-        args=SEARCH_CONSOLE_ARGS,
-        env={"GOOGLE_APPLICATION_CREDENTIALS": "${ADC_FILE}", "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "true"},
-        secrets=_adc_file(_SEARCH_CONSOLE_GUIDE),
-        setup=_adc_setup(
-            "the Search Console API",
-            "webmasters.readonly",
-            "Give the signed-in Google account read access to the Search Console property.",
-        ),
-    ),
     McpService(
         id="notion",
         name="Notion",

@@ -388,7 +388,6 @@ def test_the_skills_that_come_with_dot_load_last_give_way_to_the_users_own_and_c
         ("captcha", BUILTIN_SOURCE),
         ("deep-os", BUILTIN_SOURCE),
         ("onedrive", BUILTIN_SOURCE),
-        ("site-report", BUILTIN_SOURCE),
         ("word", BUILTIN_SOURCE),
     ]
     assert catalog.problems == ()

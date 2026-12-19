@@ -1162,6 +1162,17 @@
         }
       }
     },
+    "%lld of %lld newer": {
+      "comment": "Maintenance: how many pinned packages have a newer upstream release",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld paketten %1$lld tanesi yeni"
+          }
+        }
+      }
+    },
     "%lld of %lld on": {
       "comment": "Activity: how many watchers are switched on, of all",
       "localizations": {
@@ -2078,6 +2089,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotoğraflar'dan bir resim okunamadı."
+          }
+        }
+      }
+    },
+    "A restart is waiting for Dot to be idle.": {
+      "comment": "System: the Mac says a deferred restart is waiting",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart is waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, işleri bitince yeniden başlatılmak üzere sırada."
+          }
+        }
+      }
+    },
+    "A restart was already waiting for Dot to be idle.": {
+      "comment": "System: another request was already waiting; this one scheduled nothing new",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart was already waiting for Dot to be idle."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var."
           }
         }
       }
@@ -3810,6 +3855,17 @@
         }
       }
     },
+    "Backups": {
+      "comment": "Settings page listing the Mac's database copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedekler"
+          }
+        }
+      }
+    },
     "Between steps": {
       "comment": "Speed: the time between two steps",
       "localizations": {
@@ -4652,6 +4708,17 @@
         }
       }
     },
+    "Checked %@": {
+      "comment": "Maintenance: when updates were last checked (relative)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ denetlendi"
+          }
+        }
+      }
+    },
     "Checked at %@ · trace %@": {
       "comment": "This Mac: when the diagnosis ran and its trace id",
       "localizations": {
@@ -5408,6 +5475,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopyalandı"
+          }
+        }
+      }
+    },
+    "Copies kept": {
+      "comment": "Backups: total count, including copies not listed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanan kopyalar"
           }
         }
       }
@@ -6939,6 +7017,23 @@
         }
       }
     },
+    "Dot could not verify it can restart automatically. It was not stopped.": {
+      "comment": "System: the Mac could not check that Dot can start again",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot could not verify it can restart automatically. It was not stopped."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı."
+          }
+        }
+      }
+    },
     "Dot decides: it only looks when you ask it to look, and otherwise does the job": {
       "comment": "Chat mode Auto, its hint",
       "localizations": {
@@ -6957,6 +7052,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kayıtlı anahtarı Mac'inden siler. Anahtarın kendisi, sen orada iptal edene kadar %@ adresinde geçerli kalır."
+          }
+        }
+      }
+    },
+    "Dot did not confirm the restart request.": {
+      "comment": "System: the restart request lost its connection before any answer",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot did not confirm the restart request."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, yeniden başlatma isteğini doğrulamadı."
           }
         }
       }
@@ -7467,6 +7579,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot kendi yüzünü taşır; diğer ajanlar yalın bir daire."
+          }
+        }
+      }
+    },
+    "Dot will restart when its tasks and background work finish.": {
+      "comment": "System: what a deferred restart waits for",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot will restart when its tasks and background work finish."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak."
           }
         }
       }
@@ -10979,6 +11108,17 @@
         }
       }
     },
+    "Last successful backup": {
+      "comment": "Backups: date of the most recent confirmed copy",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son başarılı yedekleme"
+          }
+        }
+      }
+    },
     "Last week": {
       "comment": "Speed: the last 7 days",
       "localizations": {
@@ -12863,17 +13003,6 @@
         }
       }
     },
-    "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.": {
-      "comment": "Maintenance: why there is no switch to check provider updates",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni modeller bir model listesi açılınca görünür: Dot o an her yapay zekâ hizmetine sorar. Dot bir yapay zekâ programını kendi başına asla güncellemez; Claude Code kendini günceller."
-          }
-        }
-      }
-    },
     "New note": {
       "comment": "Memory: adds a note",
       "localizations": {
@@ -12943,6 +13072,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni · %lld satır"
+          }
+        }
+      }
+    },
+    "Newer waiting: %@": {
+      "comment": "Maintenance: managed programs with a newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sürüm bekliyor: %@"
+          }
+        }
+      }
+    },
+    "Newest copies": {
+      "comment": "Backups: recent copies returned by the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yeni kopyalar"
           }
         }
       }
@@ -13031,6 +13182,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Listelenen uygulama yok"
+          }
+        }
+      }
+    },
+    "No backups yet": {
+      "comment": "Backups: the Mac found no copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz yedek yok"
           }
         }
       }
@@ -13130,6 +13292,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz sohbet yok"
+          }
+        }
+      }
+    },
+    "No confirmed time": {
+      "comment": "Backups: copies exist but none is dated in the past",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulanmış bir zaman yok"
           }
         }
       }
@@ -13614,6 +13787,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anahtar değiştiğinden ya da Dot başladığından beri denetlenmedi"
+          }
+        }
+      }
+    },
+    "Not checked yet": {
+      "comment": "Maintenance: before the daemon's first daily update check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz denetlenmedi"
           }
         }
       }
@@ -15947,6 +16131,17 @@
         }
       }
     },
+    "Pinned packages": {
+      "comment": "Maintenance: catalogue and lock packages pinned to fixed versions",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitlenen paketler"
+          }
+        }
+      }
+    },
     "Plain": {
       "comment": "Appearance › Dot's messages: no bubble, the words on the page at full width\nCall settings: the call screen's background is the theme's plain surface",
       "localizations": {
@@ -16373,6 +16568,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Profiller"
+          }
+        }
+      }
+    },
+    "Program updater": {
+      "comment": "Maintenance: the Mac daemon's daily program update schedule and check",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Program güncelleyici"
           }
         }
       }
@@ -17543,6 +17749,17 @@
         }
       }
     },
+    "Restart waiting until Dot is idle": {
+      "comment": "Maintenance: a deferred restart of Dot waits on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot boşa çıkana kadar yeniden başlatma bekliyor"
+          }
+        }
+      }
+    },
     "Restart warnings — open Logs below to inspect dotx.log, or check Health and version.": {
       "comment": "Diagnostics: worst finding and next step after unexpected restarts",
       "localizations": {
@@ -17550,6 +17767,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i açın ya da Sağlık ve sürüm'ü kontrol edin."
+          }
+        }
+      }
+    },
+    "Restart when idle": {
+      "comment": "System: ask Dot to restart after its work",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlat"
+          }
+        }
+      }
+    },
+    "Restart when idle?": {
+      "comment": "System: confirm a deferred restart",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart when idle?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşler bitince yeniden başlatılsın mı?"
           }
         }
       }
@@ -17572,6 +17823,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geri getir"
+          }
+        }
+      }
+    },
+    "Restore on your Mac": {
+      "comment": "Backups: directions only; restoration is done on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inizde geri yükleme"
           }
         }
       }
@@ -18936,6 +19198,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hizmet"
+          }
+        }
+      }
+    },
+    "Set up Dot to start automatically on your Mac first.": {
+      "comment": "System: the Mac refused a deferred restart without a managed Dot service",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up Dot to start automatically on your Mac first."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın."
           }
         }
       }
@@ -21629,6 +21908,17 @@
         }
       }
     },
+    "The backup folder could not be read.": {
+      "comment": "Backups: the Mac cannot list copies",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedek klasörü okunamadı."
+          }
+        }
+      }
+    },
     "The camera closed because something else took it. Tap Show Dot to try again.": {
       "comment": "Call screen: the camera was interrupted (another app, a call) while Show Dot was open",
       "localizations": {
@@ -23582,6 +23872,17 @@
         }
       }
     },
+    "Up to date": {
+      "comment": "Maintenance: checked items have no newer version waiting",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel"
+          }
+        }
+      }
+    },
     "Update Claude Code on the Mac with 'claude update'.": {
       "comment": "Maintenance: how to update an old Claude Code",
       "localizations": {
@@ -23699,6 +24000,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncellemeler"
+          }
+        }
+      }
+    },
+    "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.": {
+      "comment": "Maintenance: updates are installed on the Mac only and pins move with Dot",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeler bu iPhone'dan değil, Mac'inde kurulur; sabitlenen paketler yalnızca Dot güncellemesiyle değişir."
           }
         }
       }
@@ -25923,6 +26235,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sade"
+          }
+        }
+      }
+    },
+    "backup copies restore recovery": {
+      "comment": "Settings search synonyms of Backups (space separated)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yedek kopyalar geri yükleme kurtarma"
           }
         }
       }

@@ -88,8 +88,11 @@ whose code comes back to the Mac's daemon, which keeps the sign-in, and is autho
 out (item 2459); its row's pill says Connect, Connecting, Connected or Authorize, and the search lists apps, skills and
 installed plugins (items 2460 and 2473), as the web's Connect apps page does. A service connected there is offered to the
 next task without a restart of Dot. Its **Built in** section switches **Web research** (`PUT /api/mcp/servers/{name}/switch`, item 3397), which writes `[builtin_mcp] web_research`: turning it off stops `web-research` at once, removes its page-reading and site-crawling tools from tasks that start after, and skips its search rung in `web_search`. To add an app by address, tap **Add an app on your Mac** for the steps to finish on
-your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows Dot's version and
-the provider programs' (Claude Code, OpenCode) against the versions Dot was measured on, and **Continue after restart**,
+your Mac. Adding any other connected app, an official sign-in or a key is done on the Mac. Its **Maintenance** shows, with developer mode on,
+Dot's version (with whether a deferred restart waits on the Mac) and Dot Next's version; with it off the restart note
+moves to the updater row. It always shows the daily **Program updater** schedule and last
+check with any newer program waiting, **Pinned packages**, the provider programs' compatibility (Claude Code, OpenCode),
+a note that updates are installed on the Mac only (item 3394), and **Continue after restart**,
 which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access › How Dot asks** (the Permissions page), read rules in the order Dot checks
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
@@ -100,6 +103,9 @@ on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a
 as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
 as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
+**Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
+and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot
+read the folder, the page says so rather than showing an empty list.
 **Channels** (item 2208, under Bot) shows the iMessage channel as it stands (on or off, the numbers and addresses
 paired, what keeps it from working) with **Check now** (`POST /api/channels/imessage/poll`), switches **Progress
 messages** (`POST /api/channels/progress`); switching iMessage and pairing a number are ways into
@@ -123,7 +129,10 @@ Speed** and **Open source licences** (item 2214) show the Mac's Speed table for 
 what Dot uses, read only; Speed's **Day by day** (item 2305) shows each day's numbers of the last 14 days as the web's
 does (`GET /api/diagnostics/daily`): a section a group, a row a number with today's value, its change since yesterday
 and a bar a day.
-**Health and version** shows the Mac's **Health checks** and offers **Restart Dot** when Dot runs as a Mac service. The app asks you to confirm and shows its connection status while Dot starts again.
+**Health and version** (Developer mode) shows the Mac’s **Health checks**. When Dot runs as a Mac service,
+**Restart Dot** confirms and shows its connection status as it starts again. **Restart when idle** asks first, then waits
+for current tasks and background work to finish. If one already waits, the app shows that instead of asking again.
+A waiting request is not confirmation of a restart.
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 The problem book is still available in the web app. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
 the version replaced by a revert to the Mac's Trash. Remove and Revert ask first.

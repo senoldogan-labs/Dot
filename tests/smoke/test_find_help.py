@@ -190,18 +190,17 @@ async def test_a_run_offered_more_skills_than_its_instructions_list_is_listed_th
             await close_runtime(runtime)
     assert done.status == "done", done.result
     skills: str = model.requests[0].messages[0].content.split("\n# Skills\n", 1)[1]
-    # Two of the ten skills are listed; the three others offered and the five that come with Dot (item 196) are not,
-    # but they are named (item 659), and their descriptions are not there. The built-in site report (item 2147) shares
-    # "report" with the goal and ranks above the mail merge.
+    # Two of the nine skills are listed; the two others offered and the five that come with Dot (item 196) are not,
+    # but they are named (item 659), and their descriptions are not there. The mail merge shares "email" with the
+    # goal and is listed second.
     assert (
         "- weekly-report: Write the weekly report from the week's notes, in the owner's format.\n"
-        "- site-report: Site traffic, search, ads report\n"
-        "- 8 more installed skills fit your goal less well and are not listed here: find_help searches them all by "
-        "your need, and skill reads one by its name. They are: invoice-pdf, mail-merge, release-notes, captcha, "
-        "deep-os, excel, onedrive, word."
+        "- mail-merge: Send one email to each contact of a list.\n"
+        "- 7 more installed skills fit your goal less well and are not listed here: find_help searches them all by "
+        "your need, and skill reads one by its name. They are: invoice-pdf, release-notes, captcha, deep-os, excel, "
+        "onedrive, word."
     ) in skills, skills
     assert "Draft the release notes" not in skills and "Fill in the invoice PDF form" not in skills, skills
-    assert "Send one email to each contact" not in skills, skills
 
 
 async def test_calendar_is_found_scriptable_by_its_own_dictionary_for_adding_an_event() -> None:

@@ -1376,7 +1376,16 @@ TR: dict[str, str] = {
     "Maintenance": "Bakım",
     "Measured with Dot": "Dot ile ölçüldü",
     "More settings are on your Mac.": "Diğer ayarlar Mac'inde.",
-    "New models appear when a model list opens: Dot asks each AI service then. Dot never updates an AI program on its own; Claude Code updates itself.": "Yeni modeller bir model listesi açılınca görünür: Dot o an her yapay zekâ hizmetine sorar. Dot bir yapay zekâ programını kendi başına asla güncellemez; Claude Code kendini günceller.",
+    # Item 3394: Maintenance update and pin freshness, pending restart, and Mac-only install boundary.
+    "%lld of %lld newer": "%2$lld paketten %1$lld tanesi yeni",
+    "Checked %@": "%@ denetlendi",
+    "Newer waiting: %@": "Yeni sürüm bekliyor: %@",
+    "Not checked yet": "Henüz denetlenmedi",
+    "Pinned packages": "Sabitlenen paketler",
+    "Program updater": "Program güncelleyici",
+    "Restart waiting until Dot is idle": "Dot boşa çıkana kadar yeniden başlatma bekliyor",
+    "Up to date": "Güncel",
+    "Updates are installed on your Mac, not from this iPhone; pinned packages move only with a Dot update.": "Güncellemeler bu iPhone'dan değil, Mac'inde kurulur; sabitlenen paketler yalnızca Dot güncellemesiyle değişir.",
     "Not installed": "Kurulu değil",
     "Not measured": "Ölçülmedi",
     "Older than measured": "Ölçülenden eski",
@@ -2883,6 +2892,21 @@ TR.update({
 })
 
 
+# Item 3414: the read-only backup inventory.
+TR.update(
+    {
+        "Backups": "Yedekler",
+        "Last successful backup": "Son başarılı yedekleme",
+        "No confirmed time": "Doğrulanmış bir zaman yok",
+        "No backups yet": "Henüz yedek yok",
+        "The backup folder could not be read.": "Yedek klasörü okunamadı.",
+        "Copies kept": "Saklanan kopyalar",
+        "Newest copies": "En yeni kopyalar",
+        "Restore on your Mac": "Mac’inizde geri yükleme",
+        "backup copies restore recovery": "yedek kopyalar geri yükleme kurtarma",
+    }
+)
+
 # Item 2996: the Memory document.
 TR.update(
     {
@@ -2931,6 +2955,20 @@ TR["Restart warnings — open Logs below to inspect dotx.log, or check Health an
 TR["Open the affected chat on Home to check why work stopped."] = "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti açın."
 TR["Failed runs or skipped routines — open Settings › Scheduled tasks to check history."] = "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
 TR["Errors, unusually high usage or worsening health — open Logs below or Settings › Usage."] = "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
+
+# Item 3423: deferred restart on the phone.
+TR.update(
+    {
+        "Restart when idle": "İşler bitince yeniden başlat",
+        "Restart when idle?": "İşler bitince yeniden başlatılsın mı?",
+        "Dot will restart when its tasks and background work finish.": "Görevleri ve arka plan işleri bittiğinde Dot yeniden başlatılacak.",
+        "A restart is waiting for Dot to be idle.": "Dot, işleri bitince yeniden başlatılmak üzere sırada.",
+        "Set up Dot to start automatically on your Mac first.": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın.",
+        "Dot could not verify it can restart automatically. It was not stopped.": "Dot otomatik olarak yeniden başlayabileceğini doğrulayamadı. Durdurulmadı.",
+        "A restart was already waiting for Dot to be idle.": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var.",
+        "Dot did not confirm the restart request.": "Dot, yeniden başlatma isteğini doğrulamadı.",
+    }
+)
 
 # Item 3397: built-in web research switch in Connect apps.
 TR["Built in"] = "Yerleşik"
