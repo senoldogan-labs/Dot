@@ -97,11 +97,12 @@ which is `[agent] resume` (item 1790; `PUT /api/agent/resume`). Under **Access �
 them. Open a rule to see what it matches and how often it decided a step in the last 30 days. To add a rule, describe
 the action and choose **Ask me first** or **Leave it to me**. Dot shows the draft and checks it against past steps before
 you can save it. Add rules that let Dot proceed without asking and manage existing rules in the Mac's **Settings › Rules**.
-Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and the extra
-checker (`PUT /api/judge`, which needs the Google key); the sandbox stands greyed once on, as switching it off is done
-on the Mac (the daemon refuses a phone's off, item 678), while the daemon lets a phone switch the extra checker off
-as well as on (item 3191). The app sends only the switch on today, with the old service's name, which the daemon reads
-as Gemini; its off switch comes with item 3195. **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
+Its **Safety** section (item 2205) switches on the sandbox of Dot's commands (`PUT /api/shell/sandbox`) and switches
+the extra checker on and off (`PUT /api/judge`, which needs the Google key to go on); the sandbox stands greyed once
+on, as switching it off is done on the Mac (the daemon refuses a phone's off, item 678), while a phone may switch the
+extra checker off as well as on (the owner's decision, item 3191). Switching the checker off asks once, in plain
+words, what stops happening: the second look at the clicks and steps no rule knows and at what a task in goal mode
+claims, and that steps the checker would have asked about may go ahead without asking (item 3195). **Maintenance › Dot app on your Mac** (item 2207, `PUT /api/desktop-app`) switches whether
 Dot.app opens at login and chooses the language of its menus.
 **Settings › Backups** shows when the Mac last backed up its database, how many copies it keeps, and the names, dates
 and sizes of the newest ten. The page shows the Mac's recovery directions, not a restore button. If the Mac cannot

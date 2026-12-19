@@ -2,8 +2,8 @@ import Foundation
 
 // The safety switches of the Mac's Settings › Rules and Settings › AI services on the phone (item 2205): the macOS
 // sandbox of Dot's commands (`[shell] sandbox`, item 262) and the extra checker (`[judge] provider`, item 255). A phone's
-// key may switch either on; switching one off is refused to it (403 with `context.phone`, item 678), so the app offers
-// off on the Mac only.
+// key may switch either on; switching the sandbox off is refused to it (403 with `context.phone`, item 678), so the app
+// offers that off on the Mac only, while the extra checker goes off from the phone too (the owner's decision, item 3191).
 
 /// `GET/PUT /api/shell/sandbox`: whether the processes of a run outside yolo start in the macOS sandbox.
 public struct SandboxView: Codable, Sendable, Hashable {
@@ -12,7 +12,7 @@ public struct SandboxView: Codable, Sendable, Hashable {
     public init(sandbox: Bool) { self.sandbox = sandbox }
 }
 
-/// `GET/PUT /api/judge`: whether the extra checker answers through TypeSafe (`typesafe`) or answers nothing (`none`),
+/// `GET/PUT /api/judge`: whether the extra checker answers through Gemini (`gemini`) or answers nothing (`none`),
 /// and whether its service's key (`keyName`) is set; switching it on without the key is refused.
 public struct JudgeView: Codable, Sendable, Hashable {
     public let provider: String
