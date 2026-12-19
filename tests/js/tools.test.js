@@ -61,7 +61,7 @@ test("a tool's row names it in words: Dot's in its own, an MCP tool by its serve
 
 test("tools and connectors from the unproven inventory wear the Experimental badge", () => {
   for (const tool of [
-    "add_proof", "browser_extension_load", "generate_image", "mcp_resource", "show_cards",
+    "generate_image", "show_cards",
     "safari_act", "theme_apply",
     // The tools of the features item 3131 gave a scorecard row, unproven in docs/maturity.md.
     "browser_captcha", "code_fetch", "recon", "security_scan", "show_page", "skill", "skill_save",
@@ -72,11 +72,14 @@ test("tools and connectors from the unproven inventory wear the Experimental bad
     assert.equal(isExperimentalTool(tool), false, tool);
   }
   for (const service of [
-    "google-ads", "google-analytics", "google-search-console", "canva", "higgsfield", "datadog", "plaid", "railway", "otter", "ahrefs",
+    "google-ads", "google-analytics", "google-search-console", "canva", "higgsfield", "datadog", "plaid",
   ]) {
     assert.equal(isExperimentalConnector(service), true, service);
   }
   assert.equal(isExperimentalConnector("google"), false);
+  for (const service of ["railway", "otter", "ahrefs"]) {
+    assert.equal(isExperimentalConnector(service), false, service);
+  }
 });
 
 test("the iPhone's unproven tools wear the Experimental badge and its proven reads do not (issue 1959, item 3072)", () => {

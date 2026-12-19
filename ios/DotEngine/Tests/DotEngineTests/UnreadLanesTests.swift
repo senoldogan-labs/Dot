@@ -10,17 +10,31 @@ final class UnreadLanesTests: XCTestCase {
         id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
         pausedAt: nil, refuses: nil)
 
-    private func row(_ id: String, source: String, updated: Double, unread: Bool, lanes: [String]?, asks: Int) -> ThreadRow {
+    private func row(_ id: String, source: String, updated: Double, unread: Bool, lanes: [String]?, asks: Int, status: String = "done") -> ThreadRow {
         ThreadRow(
             summary: ThreadSummary(
                 id: id, title: id, source: source, createdAt: updated, updatedAt: updated, pinnedAt: nil, runCount: 1, latestRunId: "r-\(id)",
-                latestStatus: "done", latestCreatedAt: updated, unread: unread, actorId: nil, lastMessage: "Done", lastRole: "assistant",
+                latestStatus: status, latestCreatedAt: updated, unread: unread, actorId: nil, lastMessage: "Done", lastRole: "assistant",
                 unreadTasks: lanes),
             revision: 1, asks: asks, helpers: 0, background: [])
     }
 
     private func dotBot(_ rows: [ThreadRow]) -> Bot {
         bots(agents: [], rows: rows, pinned: [], fallbackDot: dot, gone: [], teams: [])[0]
+    }
+
+    func testMenuUsesTheSameUnreadStateThatHomeCounts() {
+        func choice(_ unread: Bool, _ lanes: [String], _ status: String) -> ChatReadMark? {
+            chatReadMark(row("chat", source: "ui", updated: 1, unread: unread, lanes: lanes, asks: 0, status: status).summary)
+        }
+        XCTAssertEqual(choice(false, ["lane"], "running"), .read(["lane"]))
+        XCTAssertEqual(choice(true, ["lane"], "done"), .read(["lane", "chat"]))
+        for status in ["done", "failed", "cancelled"] {
+            XCTAssertEqual(choice(false, [], status), .unread("chat"))
+        }
+        for status in ["running", "queued", "blocked", "ending", "new-status"] {
+            XCTAssertNil(choice(false, [], status))
+        }
     }
 
     func testAnUnreadLaneMarksItsChatUntilTheLaneIsSeen() throws {
@@ -38,15 +52,34 @@ final class UnreadLanesTests: XCTestCase {
         let lane: ThreadRow = row("thr_chat", source: "ui", updated: 10, unread: false, lanes: ["thr_lane"], asks: 0)
         let before: Bot = dotBot([lane])
         XCTAssertEqual(before.unread, 1, "Dot's mark counts the chat whose task ended unseen")
-        XCTAssertEqual(chatStand(lane), .unread, "and the chat's row in the Chats sheet says so: the mark and the sheet agree")
-        XCTAssertEqual(botChatRows(before.chats, open: "other").map(\.stand), [.unread])
+        XCTAssertEqual(chatStand(lane, group: false, muted: false), .unread, "and the chat's row in the Chats sheet says so: the mark and the sheet agree")
+        XCTAssertEqual(botChatRows(before.chats, open: "other", group: false, muted: false).map(\.stand), [.unread])
         XCTAssertEqual(unreadChats(bots: [before], groups: [], muted: [], except: nil).map(\.id), ["thr_chat"])
 
         let seen: ThreadRow = row("thr_chat", source: "ui", updated: 10, unread: false, lanes: [], asks: 0)
         let after: Bot = dotBot([seen])
         XCTAssertEqual(after.unread, 0, "once the lane is seen, nothing of the chat counts")
-        XCTAssertEqual(chatStand(seen), .rest)
+        XCTAssertEqual(chatStand(seen, group: false, muted: false), .rest)
         XCTAssertTrue(unreadChats(bots: [after], groups: [], muted: [], except: nil).isEmpty)
+    }
+
+    func testMarkReadTargetsOnlyUnreadParentsAndTheirCountedTasks() {
+        let taskOnly = row("read", source: "ui", updated: 3, unread: false, lanes: ["first"], asks: 0)
+        let mixed = row("parent", source: "ui", updated: 2, unread: true, lanes: ["second", "third", "second"], asks: 1)
+        let legacy = row("old", source: "ui", updated: 1, unread: true, lanes: nil, asks: 0)
+        let quiet = row("quiet", source: "ui", updated: 0, unread: false, lanes: nil, asks: 0)
+        let rows = [taskOnly, mixed, legacy, quiet]
+        XCTAssertEqual(threadsToMarkRead(rows, group: false), ["first", "second", "third", "parent", "old"])
+        XCTAssertEqual(threadsToMarkRead(rows, group: true), ["first", "second", "third", "parent", "old"])
+
+        let work = row("job", source: "schedule", updated: 4, unread: false, lanes: ["workTask"], asks: 0)
+        XCTAssertTrue(threadsToMarkRead([work], group: false).isEmpty, "a bot does not count its own work")
+        XCTAssertEqual(threadsToMarkRead([work], group: true), ["workTask"], "a group's chats all count")
+
+        var hidden = taskOnly.summary
+        hidden.hiddenAt = 4
+        let hiddenRow = ThreadRow(summary: hidden, revision: 1, asks: 0, helpers: nil, background: nil)
+        XCTAssertTrue(threadsToMarkRead([hiddenRow], group: true).isEmpty, "hidden chats do not contribute tasks")
     }
 
     func testTheOpenLaneWithAnUnseenEndIsMarkedSeen() {
@@ -81,7 +114,7 @@ final class UnreadLanesTests: XCTestCase {
         let built: Bot = dotBot([brief, quiet])
         XCTAssertEqual(built.unread, 0, "a work chat's unread end is not the owner's conversation")
         XCTAssertEqual(built.asks, 1)
-        XCTAssertEqual(botChatRows(built.chats, open: "other").map(\.id), ["thr_brief"], "the chat whose ask lights the mark is in the sheet")
+        XCTAssertEqual(botChatRows(built.chats, open: "other", group: false, muted: false).map(\.id), ["thr_brief"], "the chat whose ask lights the mark is in the sheet")
         XCTAssertEqual(unreadChats(bots: [built], groups: [], muted: [], except: nil).map(\.id), ["thr_brief"])
     }
 

@@ -133,10 +133,29 @@ func drawnBlock(_ block: MarkdownBlock) -> DrawnBlock {
     case .paragraph(let text): .paragraph(inline(text))
     case .listItem(let depth, let number, let text): .listItem(depth: depth, number: number, text: inline(text))
     case .code(let language, let text): .code(language: language, text: text)
-    case .table(let header, let rows): drawnTable(header: header.map(inline), rows: rows.map { $0.map(inline) })
+    case .table(let header, let rows): drawnTable(header: header.map(tableCellWords), rows: rows.map { $0.map(tableCellWords) })
     case .quote(let text): .quote(inline(text))
     case .rule: .rule
     }
+}
+
+/// Ordinary labels and counts cannot contain inline markup or a reference. Only single spaces inside ASCII
+/// letters/digits qualify: punctuation, other whitespace and every other script still go through the full reader.
+func isLiteralTableCell(_ words: String) -> Bool {
+    var afterWord = false
+    for byte in words.utf8 {
+        switch byte {
+        case 48...57, 65...90, 97...122: afterWord = true
+        case 32 where afterWord: afterWord = false
+        default: return false
+        }
+    }
+    return afterWord
+}
+
+func tableCellWords(_ words: String) -> AttributedString {
+    if isLiteralTableCell(words) { return AttributedString(words) }
+    return (try? answerInline(markdown: words)) ?? AttributedString(words)
 }
 
 /// A table's block, with what its cells are drawn as made once (`tableSignature`). Pure.
@@ -230,12 +249,14 @@ struct TableBlock: View {
     let signature: String
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.textFace) private var face: TextFace
     @Environment(\.legibilityWeight) private var legibilityWeight: LegibilityWeight?
 
     var body: some View {
+        let style = ResolvedTypeRole(.footnote, size: dynamicTypeSize, face: face)
         let cells: [AttributedString] = header + rows.flatMap { $0 }
         let measures: TableMeasureKey = TableMeasureKey(
-            cells: signature, type: dynamicTypeSize, bold: legibilityWeight == .bold,
+            cells: signature, type: dynamicTypeSize, face: face, bold: legibilityWeight == .bold,
             siteIcons: SiteIconBook.shared.drawnIcons(of: siteMarks(cells), side: referenceSide(role: .footnote, type: dynamicTypeSize)))
         ScrollView(.horizontal) {
             TableGrid(
@@ -243,12 +264,12 @@ struct TableBlock: View {
                 measures: measures
             ) {
                 ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                    ReferenceText(text: cell, role: .footnote).fontWeight(.semibold).foregroundStyle(Tone.text)
+                    cellWords(cell, style: style).fontWeight(.semibold).foregroundStyle(Tone.text)
                 }
                 Rectangle().fill(Tone.separator)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     ForEach(0..<header.count, id: \.self) { column in
-                        ReferenceText(text: column < row.count ? row[column] : AttributedString(), role: .footnote).foregroundStyle(Tone.text).tint(Tone.text)
+                        cellWords(column < row.count ? row[column] : AttributedString(), style: style).foregroundStyle(Tone.text).tint(Tone.text)
                     }
                 }
             }
@@ -261,14 +282,25 @@ struct TableBlock: View {
         .modifier(SelectableWords())
         .accessibilityIdentifier("answer.table")
     }
+
+    /// The grid resolves its type role once. A plain cell is one text, without a run-by-run interpolation;
+    /// rich cells retain the original renderer, including their marks, links and font attributes.
+    @ViewBuilder private func cellWords(_ cell: AttributedString, style: ResolvedTypeRole) -> some View {
+        if cell.runs.allSatisfy({ $0.attributes == AttributeContainer() }) {
+            Text(cell).resolvedTextRole(style)
+        } else {
+            ReferenceText(text: cell, role: .footnote)
+        }
+    }
 }
 
-/// What a table's cells measure by: the cells as drawn (`tableSignature`), the text size, Bold Text, and how many of the
+/// What a table's cells measure by: the cells as drawn (`tableSignature`), the text size and face, Bold Text, and how many of the
 /// cells' sites already have their icon at the size the cells draw it (an icon that arrives takes the place of a globe
 /// of another width). Made once per drawing of the table, so a layout's lookup hashes one string.
 struct TableMeasureKey: Hashable, Sendable {
     let cells: String
     let type: DynamicTypeSize
+    let face: TextFace
     let bold: Bool
     let siteIcons: Int
 }
@@ -425,6 +457,7 @@ struct TableGrid: Layout {
 /// The owner's message, folded at twice its folded height with "Show full message" (plan §4.1, R-c #10).
 struct OwnerMessage: View {
     let text: String
+    var thread: String? = nil
     @State private var unfolded: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     /// The lines shown while folded; a message more than twice as long folds.
@@ -435,7 +468,7 @@ struct OwnerMessage: View {
         let long: Bool = words.split(whereSeparator: \.isNewline).count > Self.foldedLines * 2 || words.count > Self.foldedLines * 2 * 42
         VStack(alignment: .trailing, spacing: Space.xxs) {
             if let quote { QuoteBlock(quote: quote) }
-            if !words.isEmpty { UserBubble(text: words, lineLimit: long && !unfolded ? Self.foldedLines : nil) }
+            if !words.isEmpty { UserBubble(text: words, thread: thread, lineLimit: long && !unfolded ? Self.foldedLines : nil) }
             if long {
                 Button(
                     unfolded

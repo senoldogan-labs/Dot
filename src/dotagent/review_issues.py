@@ -15,12 +15,12 @@ from typing import Literal
 
 from pydantic import TypeAdapter, ValidationError
 
+from dotagent.core.command import command_within
 from dotagent.core.errors import InvalidValueError, RepairError
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy, retry_async
 from dotagent.core.text import redact_known
 from dotagent.core.types import FrozenModel
-from dotagent.repair.github import command_within
 
 log = get_logger(__name__)
 

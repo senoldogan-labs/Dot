@@ -54,4 +54,30 @@ final class AnswerInlineTests: XCTestCase {
         XCTAssertGreaterThan(fading.runs.count, whole.runs.count, "the fade splits the runs")
         XCTAssertEqual(markStarts(fading).compactMap { $0 }.count, 1)
     }
+
+    func testLiteralTableCellsNeedNoMarkupOrReferenceParsing() throws {
+        for words in ["Part", "part 140", "127 ms", "0", "Mac", "A mixed Case 42"] {
+            XCTAssertTrue(isLiteralTableCell(words), words)
+            XCTAssertEqual(tableCellWords(words), try answerInline(markdown: words), words)
+        }
+    }
+
+    func testOtherTableCellsKeepTheParsersAttributesLinksAndWhitespace() {
+        let cases = [
+            "", " a", "a ", "a  b", "a\tb", "a\nb", "a\\*b", "**bold**", "`~/a.txt`",
+            "<em>word</em>", "a&amp;b", "https://example.com", "[note](~/note.pdf)",
+            "#notes/a.txt", "notes.docx", "sää", "çay", "42\u{00a0}ms", "עברית",
+        ]
+        for words in cases {
+            XCTAssertFalse(isLiteralTableCell(words), words)
+            let original = (try? answerInline(markdown: words)) ?? AttributedString(words)
+            XCTAssertEqual(tableCellWords(words), original, words)
+        }
+    }
+
+    func testTableSizesAreNotSharedAcrossTextFaces() {
+        let system = TableMeasureKey(cells: "same", type: .large, face: .system, bold: false, siteIcons: 0)
+        let mono = TableMeasureKey(cells: "same", type: .large, face: .mono, bold: false, siteIcons: 0)
+        XCTAssertNotEqual(system, mono, "each face measures its own column widths and row heights")
+    }
 }

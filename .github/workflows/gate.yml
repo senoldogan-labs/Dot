@@ -798,7 +798,9 @@ jobs:
           CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
         working-directory: ios/DotLook
-        run: swift test
+        # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
+        # icons would not load. The Mac app's build (desktop/build-workspace.sh) uses the same build system.
+        run: swift test --build-system swiftbuild
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
   # .github/, for the same reason as the desktop checks: `ci` waits for it. A push to main, the week and a demand run

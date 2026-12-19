@@ -1,6 +1,26 @@
 import DotEngine
 import SwiftUI
 
+private struct InspectorReadKey: Equatable {
+    let run: String
+    let latest: Bool
+    let parts: Set<InspectorPart>
+}
+
+private struct InspectorReads {
+    var key: InspectorReadKey?
+    var actions: RunActions?
+    var changes: RunChanges?
+    var recap: Loadable<RecapView> = .loading
+    var costs: Loadable<RunCosts> = .loading
+    var terminals: [TerminalView] = []
+}
+
+private struct InspectorUndo {
+    let run: String
+    let file: FileChange
+}
+
 /// The run inspector, "This chat" (plan §4.1, the owner's shots `dotnext-inspector-problem.png` and of 2026-11-26): plain
 /// sections on the sheet's own ground (no card, a hairline between rows, a small header close above them), one text style
 /// for every label (body, ink) and every value (body, secondary, tabular), rows of the 44 pt floor and no taller. What it
@@ -29,16 +49,15 @@ struct RunInspector: View {
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
-    @State private var actions: RunActions?
-    @State private var changes: RunChanges?
-    @State private var recap: Loadable<RecapView> = .loading
-    @State private var costs: Loadable<RunCosts> = .loading
-    @State private var terminals: [TerminalView] = []
+    @State private var reads = InspectorReads()
+    @State private var readID = 0
+    @State private var picked: RunRecord?
+    @State private var choosingRun = false
     @State private var shownChange: ShownChange?
     @State private var shownFile: OpenedFile?
     @State private var opened: Set<InspectorPart> = []
-    @State private var undoing: FileChange?
-    @State private var undone: Set<String> = []
+    @State private var undoing: InspectorUndo?
+    @State private var undone: [String: Set<String>] = [:]
     @State private var stopped: Set<String> = []
     @State private var writingRecap: Bool = false
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
@@ -50,14 +69,20 @@ struct RunInspector: View {
     @State private var customizing: Bool = false
 
     private var view: ThreadView? { model.chat(thread)?.view }
-    private var run: RunRecord? { view.flatMap { DotEngine.ownRuns(of: $0).last } }
+    private var history: [RunRecord] { inspectorRunHistory(thread: thread, chat: model.chat(thread)) }
+    private var selection: RunRecord? { inspectorSelectedRun(in: history, picked: picked?.threadId == thread ? picked : nil) }
+    private var run: RunRecord? { selection.flatMap { selected in history.first { $0.id == selected.id } } }
+    private var isLatest: Bool { run?.id != nil && run?.id == history.first?.id }
+    private var visibleReads: InspectorReads { reads.key == loadKey ? reads : InspectorReads() }
     private var macPlace: String { String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done") }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let failure { Notice(tone: .failure, message: failure, dismiss: { self.failure = nil }).padding(.vertical, Space.xs) }
-                if run == nil {
+                if run == nil, selection != nil {
+                    Notice(tone: .warn, message: String(localized: "This task is no longer in the loaded history.", comment: "Inspector: the selected run is not in the chat’s currently loaded records"), dismiss: { picked = nil })
+                } else if run == nil {
                     EmptyState(
                         title: String(localized: "Nothing ran yet", comment: "Inspector: the chat has no run"), systemImage: "list.bullet.rectangle",
                         detail: String(localized: "What a task did and what it cost shows here once one started.", comment: "Inspector empty state detail"), actionTitle: nil, action: {})
@@ -73,6 +98,11 @@ struct RunInspector: View {
         .refreshable { await load() }
         // A section brought back is read as it comes; one hidden reads nothing.
         .task(id: loadKey) { await load() }
+        .onChange(of: run?.id) { undoing = nil; failure = nil }
+        .onChange(of: isLatest) { if !isLatest { undoing = nil } }
+        .sheet(isPresented: $choosingRun) {
+            InspectorRunHistorySheet(thread: thread, picked: selection, choose: { picked = $0; choosingRun = false }, close: { choosingRun = false })
+        }
         .navigationDestination(item: $openedHelper) { helperThread in
             ChatScreen(thread: helperThread, initialPanel: nil, editsFirstQueued: false, find: nil)
         }
@@ -81,16 +111,21 @@ struct RunInspector: View {
         .confirmationDialog(
             String(localized: "Undo the change to this file?", comment: "Inspector: confirmation of a file's undo"),
             isPresented: Binding(get: { undoing != nil }, set: { if !$0 { undoing = nil } }), titleVisibility: .visible, presenting: undoing
-        ) { file in
-            Button(String(localized: "Undo the change", comment: "Inspector: takes a file back to before the runs changed it"), role: .destructive) { undo(file) }
-        } message: { file in
+        ) { request in
+            Button(String(localized: "Undo the change", comment: "Inspector: takes a file back to before the runs changed it"), role: .destructive) { undo(request) }
+        } message: { request in
             Text(
-                file.created
+                request.file.created
                     ? String(localized: "The task made this file; undo deletes it.", comment: "Inspector: what the undo of a created file does")
                     : String(localized: "The file goes back to how it was before the task changed it.", comment: "Inspector: what the undo of a changed file does"))
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let selection, inspectorOffersRunPicker(history, selection: selection) {
+                    Button(inspectorHistoryTitle, systemImage: "clock.arrow.circlepath") { choosingRun = true }
+                        .accessibilityValue(inspectorRunLabel(selection, locale: locale))
+                        .accessibilityIdentifier("inspector.runPicker")
+                }
                 Button(InspectorPart.listTitle, systemImage: "slider.horizontal.3") { customizing = true }
                     .accessibilityIdentifier("inspector.customize")
             }
@@ -110,9 +145,8 @@ struct RunInspector: View {
         allChoices.filter { model.developerMode || !(InspectorPart(rawValue: $0.id)?.developerOnly ?? false) }
     }
     private var shownParts: [InspectorPart] { choices.filter(\.shown).compactMap { InspectorPart(rawValue: $0.id) } }
-    private func shows(_ part: InspectorPart) -> Bool { shownParts.contains(part) }
-    /// What decides the reads: the run and the SET of shown sections, so a reorder alone reads nothing again.
-    private var loadKey: String { "\(run?.id ?? "")|\(shownParts.map(\.rawValue).sorted().joined(separator: ","))" }
+    /// A reorder alone reads nothing again. When a selection becomes historical, drop chat-wide actions and reads.
+    private var loadKey: InspectorReadKey? { run.map { InspectorReadKey(run: $0.id, latest: isLatest, parts: Set(shownParts)) } }
 
     @ViewBuilder private func section(_ part: InspectorPart) -> some View {
         switch part {
@@ -122,8 +156,8 @@ struct RunInspector: View {
         case .recap: if let run { recapSection(run) }
         case .cost: if run != nil { costSection }
         case .helpers: helpersSection
-        case .changes: changesSection
-        case .background: backgroundSection
+        case .changes: if run != nil && (isLatest || visibleReads.changes != nil) { changesSection }
+        case .background: if isLatest { backgroundSection }
         case .macStats: macStatsSection
         }
     }
@@ -143,8 +177,9 @@ struct RunInspector: View {
     }
 
     private func runSection(_ run: RunRecord) -> some View {
-        FoldSection(icon: .symbol("play.circle"), header: InspectorPart.run.title, badge: statusWords(run.status), footer: nil, open: isOpen(.run)) {
-            FactRow(title: String(localized: "State", comment: "Inspector row: the run's status"), value: statusWords(run.status))
+        FoldSection(icon: .symbol("play.circle"), header: InspectorPart.run.title, badge: inspectorRunOutcome(run), footer: nil, open: isOpen(.run)) {
+            FactRow(title: String(localized: "State", comment: "Inspector row: the run's status"), value: inspectorRunOutcome(run))
+                .accessibilityIdentifier("inspector.taskState.\(run.id)")
             FactRow(
                 title: String(localized: "Started", comment: "Inspector row: when the run started"),
                 value: Date(timeIntervalSince1970: run.createdAt).formatted(date: .abbreviated, time: .shortened))
@@ -157,7 +192,7 @@ struct RunInspector: View {
             // The model the run worked on, which the chat's own choice below may not be (item 2071); developer mode's
             // (item 3020).
             if model.developerMode {
-                FactRow(title: String(localized: "Model used", comment: "Inspector row: the model the newest run worked on"), value: model.modelLabel(run.model))
+                FactRow(title: String(localized: "Model used", comment: "Inspector row: the model recorded on the selected run"), value: model.modelLabel(run.model))
             }
             // What the goal check made of the run's end: its words are this sheet's, never the answer's (item 2130).
             if let note = goalCheckNote(run.result) {
@@ -168,12 +203,12 @@ struct RunInspector: View {
 
     private func modelSection(_ run: RunRecord) -> some View {
         // The chat's choices as the composer's chip and its settings read them; the run's own when none are kept.
-        let choices: ChatChoices? = view?.newest?.choices
+        let choices: ChatChoices? = isLatest && view?.newest?.run.id == run.id ? view?.newest?.choices : nil
         let ref: String = choices.flatMap { effectiveModel($0, defaultRef: model.chatDefaults?.model) } ?? run.model
         let parts: ModelParts = modelParts(ref)
         let label: String = model.models.flatMap(\.models).first { $0.ref == ref }?.label ?? parts.model
         let effort: String? = choices.map(\.effort) ?? run.effort
-        return FoldSection(icon: .provider(parts.provider ?? ""), header: InspectorPart.model.title, badge: label, footer: nil, open: isOpen(.model)) {
+        return FoldSection(icon: .provider(parts.provider ?? ""), header: isLatest ? InspectorPart.model.title : String(localized: "Model for this task", comment: "Inspector history section: the model recorded on this earlier run"), badge: label, footer: nil, open: isOpen(.model)) {
             // "DeepSeek V4.1 Flash · Max", and who serves it on a row of its own.
             FactRow(
                 title: String(localized: "Model", comment: "Inspector row: the model and reasoning level of this chat"),
@@ -188,7 +223,7 @@ struct RunInspector: View {
     }
 
     @ViewBuilder private func recapSection(_ run: RunRecord) -> some View {
-        if case .loaded(let read) = recap, read.enabled {
+        if case .loaded(let read) = visibleReads.recap, read.enabled {
             FoldSection(icon: .symbol("text.alignleft"), header: InspectorPart.recap.title, badge: nil, footer: recapFooter(read), open: isOpen(.recap)) {
                 if let written = read.recap {
                     Text(written.text).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
@@ -198,13 +233,15 @@ struct RunInspector: View {
                     Text(String(localized: "No recap yet.", comment: "Inspector: the run has no recap"))
                         .textRole(.body).foregroundStyle(Tone.secondary).rowInsets()
                 }
-                RowButton(
-                    title: read.recap == nil
-                        ? String(localized: "Write a recap", comment: "Inspector: asks for a recap of the run now")
-                        : String(localized: "Write a new recap", comment: "Inspector: asks for a fresh recap of the run"),
-                    busy: writingRecap
-                ) { writeRecap(run) }
-                .accessibilityIdentifier("inspector.recap")
+                if isLatest {
+                    RowButton(
+                        title: read.recap == nil
+                            ? String(localized: "Write a recap", comment: "Inspector: asks for a recap of the run now")
+                            : String(localized: "Write a new recap", comment: "Inspector: asks for a fresh recap of the run"),
+                        busy: writingRecap
+                    ) { writeRecap(run) }
+                    .accessibilityIdentifier("inspector.recap")
+                }
             }
         }
     }
@@ -217,7 +254,7 @@ struct RunInspector: View {
     }
 
     @ViewBuilder private var costSection: some View {
-        switch costs {
+        switch visibleReads.costs {
         case .loading:
             EmptyView()
         case .failed:
@@ -249,7 +286,8 @@ struct RunInspector: View {
     }
 
     @ViewBuilder private var helpersSection: some View {
-        let helpers: [HelperView] = view?.helpers ?? []
+        let id = run?.id
+        let helpers: [HelperView] = isLatest ? view?.helpers ?? [] : view?.helpers.filter { id != nil && $0.parentRunId == id } ?? []
         if !helpers.isEmpty {
             FoldSection(
                 icon: .symbol("person.2"),
@@ -267,10 +305,11 @@ struct RunInspector: View {
     }
 
     @ViewBuilder private var changesSection: some View {
-        let files: [FileChange] = changes?.files ?? []
+        let files: [FileChange] = visibleReads.changes?.files ?? []
+        let id = run?.id
         FoldSection(
             icon: .symbol("doc.text"),
-            header: InspectorPart.changes.title, badge: files.count.formatted(.number.locale(locale)),
+            header: isLatest ? InspectorPart.changes.title : String(localized: "Changes vs. current files", comment: "Inspector history: these diffs compare files tracked through this run with the files on the Mac now"), badge: files.count.formatted(.number.locale(locale)),
             footer: unrecoverableWords, open: isOpen(.changes)
         ) {
             if files.isEmpty {
@@ -278,7 +317,7 @@ struct RunInspector: View {
             }
             ForEach(files, id: \.path) { file in
                 HStack(spacing: Space.s) {
-                    Button { show(file) } label: {
+                    Button { if run?.id == id { show(file) } } label: {
                         HStack(spacing: Space.s) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text((file.path as NSString).lastPathComponent).textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
@@ -292,10 +331,10 @@ struct RunInspector: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(String(localized: "Shows the change", comment: "VoiceOver hint of a changed file row"))
                     .accessibilityIdentifier("inspector.change")
-                    if undone.contains(file.path) {
+                    if let id = run?.id, undone[id]?.contains(file.path) == true {
                         Text(String(localized: "Undone", comment: "Inspector: a file's change was taken back")).textRole(.body).foregroundStyle(Tone.secondary)
-                    } else if canUndo(file) {
-                        Button(String(localized: "Undo", comment: "Inspector: takes a file's change back")) { undoing = file }
+                    } else if let id = run?.id, canUndo(file) {
+                        Button(String(localized: "Undo", comment: "Inspector: takes a file's change back")) { undoing = InspectorUndo(run: id, file: file) }
                             .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                             .frame(minWidth: Metric.hit, minHeight: Metric.hit)
                             .accessibilityIdentifier("inspector.undo")
@@ -314,7 +353,7 @@ struct RunInspector: View {
     }
 
     @ViewBuilder private var backgroundSection: some View {
-        let commands: [TerminalView] = terminals.filter { $0.background && !$0.ended && !stopped.contains($0.id) }
+        let commands: [TerminalView] = visibleReads.terminals.filter { $0.background && !$0.ended && !stopped.contains($0.id) }
         let others: [DotEngine.BackgroundWork] = (view?.background ?? []).filter { $0.kind != "command" }
         if !commands.isEmpty || !others.isEmpty {
             FoldSection(
@@ -355,59 +394,58 @@ struct RunInspector: View {
 
     // MARK: Reads and doings
 
-    /// Read what the shown sections need; a section the viewer hid reads nothing (item 2174).
+    /// Publish one run's reads together, only if this is still the newest read for the same selection.
     private func load() async {
-        guard let id = run?.id else { return }
-        let readsChanges: Bool = shows(.changes)
-        let readsRecap: Bool = shows(.recap)
-        let readsCost: Bool = shows(.cost)
-        let readsBackground: Bool = shows(.background)
-        async let acted: RunActions? = readsChanges ? model.actions(of: id) : nil
-        async let changed: RunChanges? = readsChanges ? model.changes(of: id) : nil
-        async let recapped: Loadable<RecapView>? = readsRecap ? model.recap(of: id) : nil
-        async let costed: Loadable<RunCosts>? = readsCost ? model.costs(of: id) : nil
-        async let sessions: Loadable<[TerminalView]>? = readsBackground ? model.terminals(of: thread) : nil
-        if readsChanges {
-            actions = await acted
-            changes = await changed
-        }
-        if let read = await recapped { recap = read }
-        if let read = await costed { costs = read }
-        if let read = await sessions { terminals = read.value ?? [] }
+        guard let key = loadKey else { return }
+        readID += 1
+        let tick = readID
+        async let acted: RunActions? = key.latest && key.parts.contains(.changes) ? model.actions(of: key.run) : nil
+        async let changed: RunChanges? = key.parts.contains(.changes) ? model.changes(of: key.run) : nil
+        async let recapped: Loadable<RecapView> = key.parts.contains(.recap) ? model.recap(of: key.run) : .loading
+        async let costed: Loadable<RunCosts> = key.parts.contains(.cost) ? model.costs(of: key.run) : .loading
+        async let sessions: Loadable<[TerminalView]> = key.latest && key.parts.contains(.background) ? model.terminals(of: thread) : .loading
+        let next = await InspectorReads(key: key, actions: acted, changes: changed, recap: recapped, costs: costed, terminals: sessions.value ?? [])
+        guard !Task.isCancelled, tick == readID, key == loadKey else { return }
+        reads = next
     }
 
     private func writeRecap(_ run: RunRecord) {
+        guard isLatest, self.run?.id == run.id, !writingRecap else { return }
         writingRecap = true
         Task {
+            defer { writingRecap = false }
+            guard isLatest, self.run?.id == run.id else { return }
             let outcome: Result<RecapView, SettingsFailureBox> = await model.writeRecap(of: run.id)
-            writingRecap = false
+            guard self.run?.id == run.id else { return }
             switch outcome {
-            case .success(let fresh): recap = .loaded(fresh)
+            case .success(let fresh):
+                if reads.key == loadKey { readID += 1; reads.recap = .loaded(fresh) }
             case .failure(let box): failure = failureWords(box.failure, macPlace: macPlace)
             }
         }
     }
 
-    private func undo(_ file: FileChange) {
-        guard let run else { return }
+    private func undo(_ request: InspectorUndo) {
         Task {
-            switch await model.undo(run: run.id, path: file.path) {
-            case .success(let fresh):
-                actions = fresh
-                undone.insert(file.path)
-                changes = await model.changes(of: run.id)
+            guard isLatest, run?.id == request.run, canUndo(request.file) else { return }
+            switch await model.undo(run: request.run, path: request.file.path) {
+            case .success:
+                undone[request.run, default: []].insert(request.file.path)
+                if run?.id == request.run { await load() }
             case .failure(let box):
-                failure = failureWords(box.failure, macPlace: macPlace)
+                if run?.id == request.run { failure = failureWords(box.failure, macPlace: macPlace) }
             }
         }
     }
 
     private func stop(_ command: TerminalView) {
+        guard isLatest, let id = run?.id else { return }
         stopped.insert(command.id)
         Task {
+            guard isLatest, run?.id == id else { stopped.remove(command.id); return }
             if case .failure(let box) = await model.closeTerminal(thread: thread, session: command.id) {
                 stopped.remove(command.id)
-                failure = failureWords(box.failure, macPlace: macPlace)
+                if run?.id == id { failure = failureWords(box.failure, macPlace: macPlace) }
             }
         }
     }
@@ -416,11 +454,11 @@ struct RunInspector: View {
 
     /// Whether one tap takes the file back: the undo plan holds it as the runs left it (`ready`).
     private func canUndo(_ file: FileChange) -> Bool {
-        actions?.edits.contains { $0.path == file.path && $0.state == "ready" } ?? false
+        isLatest && (visibleReads.actions?.edits.contains { $0.path == file.path && $0.state == "ready" } ?? false)
     }
 
     private var unrecoverableWords: String? {
-        guard let actions, actions.unrecoverable > 0 else { return nil }
+        guard let actions = visibleReads.actions, actions.unrecoverable > 0 else { return nil }
         return String(localized: "\(actions.unrecoverable) steps no undo can take back", comment: "Inspector: steps that acted outside the undo journal; the argument is how many")
     }
 
@@ -462,7 +500,7 @@ struct RunInspector: View {
 
     /// The share of the context (the chat's newest run detail names it) the newest step read.
     private var contextMeter: Double? {
-        guard let run, let events = model.chat(thread)?.runs[run.id]?.events else { return nil }
+        guard isLatest, let run, view?.newest?.run.id == run.id, let events = model.chat(thread)?.runs[run.id]?.events else { return nil }
         guard let used = events.last(where: { $0.data["input_tokens"]?.int != nil })?.data["input_tokens"]?.int else { return nil }
         guard let window = view?.newest?.contextTokens, window > 0 else { return nil }
         return min(1, Double(used) / Double(window))
@@ -471,6 +509,7 @@ struct RunInspector: View {
     /// Opens a change: an image or a PDF as it is now in the file preview, anything else read by its format; so is a file
     /// that has no diff to read (a recording, a video, an archive) while it is still there (item 2781).
     private func show(_ file: FileChange) {
+        guard isLatest else { shownChange = ShownChange(file: file); return }
         switch changeLayout(file) {
         case .media:
             shownFile = OpenedFile(path: file.path)
@@ -491,17 +530,6 @@ struct RunInspector: View {
             set: { open in
                 if open { opened.insert(part) } else { opened.remove(part) }
             })
-    }
-
-    private func statusWords(_ status: String) -> String {
-        switch status {
-        case "running", "ending": ChatStatus.working.word
-        case "queued": ChatStatus.starting.word
-        case "blocked": ChatStatus.waitingOnYou.word
-        case "failed": ChatStatus.failed.word
-        case "cancelled": String(localized: "Stopped", comment: "Helper state: the helper was stopped")
-        default: ChatStatus.done.word
-        }
     }
 }
 

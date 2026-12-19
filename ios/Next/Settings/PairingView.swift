@@ -192,8 +192,16 @@ func pairingWords(_ problem: PairingProblem) -> String {
     case .address(.hasPort), .address(.hasPath), .address(.hasCredentials), .address(.malformed), .address(.empty), .address(.notBuildHost):
         String(localized: "Type your Mac's address on your Tailscale network, like mac.your-tailnet.ts.net.", comment: "Pairing error: the address is not a tailnet address")
     case .pairing(.malformedCode): String(localized: "The code is 8 letters and digits.", comment: "Pairing error: the code has the wrong length")
-    case .pairing(.codeRefused):
-        String(localized: "That code is wrong, used or out of date. Show a new one on your Mac: Settings › Devices.", comment: "Pairing error: the Mac refused the code")
+    case .pairing(.codeRefused(let triesLeft)):
+        String(localized: "That code is wrong; tries left: \(triesLeft). Check the code on your Mac: Settings › Devices.", comment: "Pairing error: the code was wrong and tries are left; the argument is how many")
+    case .pairing(.codeGone):
+        String(localized: "That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices.", comment: "Pairing error: the code is used, used up or out of date")
+    case .pairing(.tooManyTries):
+        String(localized: "Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices.", comment: "Pairing error: too many tries for now")
+    case .pairing(.networkFailed):
+        String(localized: "This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again.", comment: "Pairing error: this phone has no network")
+    case .pairing(.daemonFault):
+        String(localized: "Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac.", comment: "Pairing error: Dot on the Mac faulted")
     case .pairing(.tooManyPhones):
         String(localized: "Your Mac pairs no more phones. Remove one on the Mac in Settings › Devices, then try again.", comment: "Pairing error: the Mac holds keys for as many phones as it takes")
     case .pairing(.daemonTooOld):

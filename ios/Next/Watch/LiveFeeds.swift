@@ -367,7 +367,8 @@ final class CastFeed {
         fps = 0
     }
 
-    /// A decoded frame, with the meter's numbers.
+    /// A decoded frame, with the meter's numbers. `@unchecked` only because `UIImage` is not `Sendable`: the image
+    /// is decoded once here and never mutated, and `show` consumes it on the main actor.
     struct Shown: @unchecked Sendable {
         let image: UIImage
         let address: String

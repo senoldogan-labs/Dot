@@ -42,8 +42,6 @@ class BrowserPool:
         self._unattended: set[str] = set()
         self.main.watch_for(self._unattended.__contains__)
         self._others: dict[BrowserMode, BrowserSession] = {}
-        # Why no session loads an extension, when none may (item 2363).
-        self._extensions_refused: str | None = None
 
     def session_for(self, mode: BrowserMode | None) -> BrowserSession:
         """The session for ``mode``: the main one when ``mode`` is ``None`` (the daemon's default) or its mode, else
@@ -62,17 +60,8 @@ class BrowserPool:
                 self._kept,
             )
             found.watch_for(self._unattended.__contains__)
-            if self._extensions_refused is not None:
-                found.refuse_extensions(self._extensions_refused)
             self._others[mode] = found
         return found
-
-    def refuse_extensions(self, why: str) -> None:
-        """Have every session, the main one, those kept and those made later, load no extension, saying ``why``
-        (:meth:`BrowserSession.refuse_extensions`, item 2363)."""
-        self._extensions_refused = why
-        for session in (self.main, *self._others.values()):
-            session.refuse_extensions(why)
 
     async def retire_other(self, mode: BrowserMode) -> None:
         """Close and forget the session kept for ``mode`` besides the main one (item 554), before the main session
