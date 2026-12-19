@@ -317,7 +317,7 @@ class _Desk:
 
 class _Terminals:
     def get(self, thread_id: str, session: str) -> Any:
-        return SimpleNamespace(id=session, command="python3", pending_line="", awaiting_secret=False)
+        return SimpleNamespace(id=session, command="python3", pending_line="", awaiting_secret=False, confinement=())
 
 
 class _Phone:
@@ -345,7 +345,7 @@ class World:
             protected=(home / ".ssh", home / "Library" / "Keychains"),
             dot_paths=(self.dot_home,),
             # A run the owner started in yolo, whose processes start with no sandbox (item 2016).
-            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False),
+            sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
             approvals=SimpleNamespace(free=False),
             mcp=_Hub(),
             judge=_Judge(),

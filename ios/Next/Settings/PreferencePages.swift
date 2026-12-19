@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import Observation
 import SwiftUI
 import UIKit
@@ -290,7 +291,7 @@ struct AppearancePage: View {
     private var terminalSection: some View {
         GroupedSection(header: String(localized: "Terminal", comment: "Appearance section: how a command's output is drawn"), footer: nil) {
             Text(verbatim: "$ swift test\nBuilding for debugging...\nTest Suite 'All tests' passed\n  Executed 128 tests, with 0 failures (0.42 s)")
-                .textRole(.code).modifier(MonoSize(points: terminalSize)).foregroundStyle(Tone.secondary)
+                .dotRole(.code).modifier(MonoSize(points: terminalSize)).foregroundStyle(Tone.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
                 .background(Tone.nested, in: rounded(Radius.inner))
                 .padding(Space.groupedGutter)

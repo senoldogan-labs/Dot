@@ -14,10 +14,8 @@ struct EmptyState: View {
     /// Appearance's text size and Dynamic Type as every other line does; the glyph is still, sized with the title.
     var body: some View {
         VStack(spacing: Space.s) {
-            Image(systemName: systemImage)
-                .font(.system(size: glyph, weight: .regular))
+            AppGlyph(name: systemImage, size: glyph, font: .system(size: glyph, weight: .regular))
                 .foregroundStyle(Tone.tertiary)
-                .accessibilityHidden(true)
                 .padding(.bottom, Space.xxs)
             Text(title).textRole(.headline).foregroundStyle(Tone.text)
             Text(detail).textRole(.footnote).foregroundStyle(Tone.secondary)

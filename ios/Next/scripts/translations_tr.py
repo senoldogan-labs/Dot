@@ -20,6 +20,19 @@ extracts them (`%@` a text argument, `%lld` a count).
 """
 
 TR: dict[str, str] = {
+    "This phone could not read your unsent items. You may need to send those messages again.": "Bu telefon gönderilmeyen öğelerini okuyamadı. Bu mesajları yeniden göndermen gerekebilir.",
+    "Asleep": "Uyuyor",
+    "Blocked": "Engellendi",
+    "Browsing": "Tarayıcıda geziniyor",
+    "Creating": "Oluşturuyor",
+    "DotType roles": "DotType rolleri",
+    "Goal achieved": "Hedefe ulaşıldı",
+    "Named by meaning; today's points, body 16/23.": "Anlamlarıyla adlandırılır; bugünkü punto değerleri, gövde 16/23.",
+    "Remembering": "Hatırlıyor",
+    "Running a scheduled task": "Zamanlanmış görevi çalıştırıyor",
+    "Searching": "Arıyor",
+    "Using the Mac": "Mac'i kullanıyor",
+    "Waiting for your approval": "Onayını bekliyor",
     # Item 3446: editing a scheduled task’s time zone.
     "The date and clock time you pick will use this time zone.": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır.",
     "Time zone": "Saat dilimi",
@@ -181,7 +194,6 @@ TR: dict[str, str] = {
     "That step would now send, post or change something.": "O adım artık bir şey gönderir, paylaşır ya da değiştirirdi.",
     "That step failed.": "O adım başarısız oldu.",
     # Item 2731: the unread chats opened from the number beside a chat's back button.
-    "%lld unread, show them": "%lld okunmamış, göster",
     "Unread chats": "Okunmamış sohbetler",
     "No unread chats": "Okunmamış sohbet yok",
     # Item 2727: Settings › Problems, Dot's book of what goes wrong again and again (it only detects; it no longer repairs).
@@ -1926,7 +1938,7 @@ TR.update(
         "Subject": "Konu",
         "Take %@ off the list": "%@ öğesini listeden çıkar",
         "Taken off the list.": "Listeden çıkarıldı.",
-        "The brief's and the check-in's times are set on your Mac. A watcher is added and changed in Watchers.": "Sabah özetinin ve akşam değerlendirmesinin saatleri Mac'inde ayarlanır. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir.",
+        "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac. A watcher is added and changed in Watchers.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç. Bir izleyici İzleyiciler sayfasında eklenir ve değiştirilir.",
         "Use these switches for the brief and check-in. To change when they run, open Settings › Scheduled tasks on your Mac.": "Sabah özetini ve akşam değerlendirmesini buradaki düğmelerden açıp kapat. Çalışma zamanlarını değiştirmek için Mac’inde Ayarlar › Zamanlanmış görevler’i aç.",
         "This draft was answered elsewhere.": "Bu taslak başka bir yerde yanıtlandı.",
         "To %@": "Alıcı: %@",

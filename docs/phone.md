@@ -297,8 +297,7 @@ check from the simulator with no Google key. The same by hand:
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
    are the capsule's Agents. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
-   between sister helpers in place, the number of other chats with something unread or waiting on you beside its back
-   button (item 2756: chats, as the web counts them), which opens the one when only one is, else goes back to the home
+   between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731 and 2756: **Unread chats**,
    with **Show all** to bring every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
@@ -363,7 +362,6 @@ On the iPhone's Chats list and in the web sidebar, use **All**, **Needs you**, *
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
-The unread count beside Back still opens the only unread chat directly, or returns to the list when there are several.
 
 A bot’s profile shows its face, role and status, its connected apps and skills (each folded to a count that opens
 to the names, item 3268), and up to five recent chats.
@@ -619,15 +617,19 @@ the task keeps what it showed while it worked, its words and its answer; Show al
 under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the plush character
-large in its own round glass circle, with the bot's name under it. The header itself has no background colour;
-the back button, the mascot and the ⋯ menu each sit in their own glass over the chat. While a task works, a word
-under the name says what it does ("🔎 Searching",
-"✍️ Writing"); it thinks, works, listens while you write, waits for you and is done as the task is, and a tap opens
-Dot's profile as the pill did. When the live line says what the task is doing, Dot Next leaves out the typing bubble
-and the header's “Thinking” caption (item 3139). The picture still moves and a screen reader still gets the status.
-Opening the steps can replace the live line with **Hide steps**; then the dots can show again. Settings › Chat ›
-**Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back, and leaves the live line in place.
+In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character in its
+own round glass circle, with the bot's name under it. The header itself has no background colour; the back button,
+the mascot and the ⋯ menu each sit in their own glass over the chat. In an empty chat with Dot, the mascot appears
+above the composer instead, and after the first message it moves to the header. Tap the header to open Dot's
+profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
+live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
+finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its
+history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
+name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
+"✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
+“Thinking” caption (item 3139). Opening the steps can replace the live line with **Hide steps**; then the dots can
+show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
+and leaves the live line in place.
 
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
@@ -1043,6 +1045,11 @@ composer's text changing away from the command forgets it too). When the connect
 outbox is cancelled and waited for before the new one reads the file (`Outbox.quiesce`, which refuses a `start()` while
 it waits), so a late answer cannot write an older picture of the file over a newer message; what was on the wire goes
 again under its own key, which the Mac answers once.
+An outbox file the phone cannot read is never emptied in silence (item 3461). A file whose words do not decode, or one
+an older build wrote, is kept beside it as `outbox.unreadable*.json` (never over an earlier one), the queue goes on
+empty, and the phone says "This phone could not read your unsent items. You may need to send those messages again."
+until the owner dismisses it. A file a newer build wrote, or one that could not be kept aside, stays where it is and
+the outbox takes no new message until it can be read again, as that build can still send what it holds.
 
 ## DotNext push and Live Activities
 

@@ -1,9 +1,10 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
-// A bot's chat (PLAN §27, item 1883): the chat screen under the bot's own header: "‹ N" back with the unread of the
-// other bots, a glass pill with the bot's face and name (a tap opens its profile) and the "⋯" menu. Opening a bot opens
+// A bot's chat (PLAN §27, item 1883): the chat screen under the bot's own header: the back button, a glass pill with
+// the bot's face and name (a tap opens its profile) and the "⋯" menu. Opening a bot opens
 // its main chat (item 2609), and Start fresh in the menu leaves it for an empty chat; its other chats are in its
 // chats list (the Chats button of the composer, and its profile's Chats). A group chat (a team's, item 2277) is the same
 // screen under the team's faces and name (`GroupChatScreen`).
@@ -16,17 +17,7 @@ struct BotChat: Sendable {
     /// The team whose group chat this is (item 2277): its bots' faces and its name stand in the pill, which opens its
     /// bots and chats; `nil` for a bot's chat.
     let team: TeamSummary?
-    /// The chats with something unread or waiting on the owner, the one on screen aside (`unreadChats`, item 2756): their
-    /// count is "‹ N".
-    let unread: [UnreadChat]
-    var unreadOthers: Int { unread.count }
-    /// Whether the chat is pushed on a phone (the iPad's detail column has no back): the unread count stands beside the
-    /// system's back button.
-    let drawsBack: Bool
     let back: @MainActor @Sendable () -> Void
-    /// What a tap on the unread count beside the back button does with `unread` (items 2731 and 2756): opens the one
-    /// unread chat, or goes back to the list of the unread chats (`unreadTap`).
-    let showUnread: @MainActor @Sendable ([UnreadChat]) -> Void
     let openProfile: @MainActor @Sendable () -> Void
     let menu: @MainActor @Sendable (BotMenuAction) -> Void
     /// What the menu offers in place of a second chat while a chat is open to leave (items 2609 and 2650): Start fresh,
@@ -38,7 +29,7 @@ struct BotChat: Sendable {
     /// The same header with another doing for its menu (a pushed new chat answers its own New chat).
     func with(menu: @escaping @MainActor @Sendable (BotMenuAction) -> Void) -> BotChat {
         BotChat(
-            record: record, team: team, unread: unread, drawsBack: drawsBack, back: back, showUnread: showUnread, openProfile: openProfile, menu: menu,
+            record: record, team: team, back: back, openProfile: openProfile, menu: menu,
             freshOffer: freshOffer)
     }
 }
@@ -105,9 +96,7 @@ func botChatThread(chosen: String?, route: String?, held: String?, opens: String
 /// A bot's chat with its header, its profile pushed from the pill, and the menu's sheets and confirmations.
 struct BotChatScreen: View {
     let route: BotRoute
-    let drawsBack: Bool
     let back: () -> Void
-    let showUnread: ([UnreadChat]) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsProfile: Bool = false
     /// A new chat with the bot, pushed above its chat (issue 1861: a Mac from before items 2608 and 2650 has no Start
@@ -136,7 +125,7 @@ struct BotChatScreen: View {
     var body: some View {
         Group {
             if let group {
-                GroupChatScreen(group: group, route: route, drawsBack: drawsBack, back: back, showUnread: showUnread)
+                GroupChatScreen(group: group, route: route, back: back)
             } else if let bot {
                 content(bot)
                     .environment(\.botChat, header(bot))
@@ -237,8 +226,7 @@ struct BotChatScreen: View {
     private func header(_ bot: Bot) -> BotChat {
         BotChat(
             record: bot.record, team: nil,
-            unread: unreadChats(bots: model.bots, groups: model.groups, muted: model.mutedBots, except: shownThread(bot)), drawsBack: drawsBack,
-            back: { back() }, showUnread: { showUnread($0) }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot))
+            back: { back() }, openProfile: { showsProfile = true }, menu: { perform($0, bot: bot) }, freshOffer: freshOffer(bot))
     }
 
     /// What the ⋯ menu offers while a chat is open: Start fresh where the Mac has it, the phone's own New chat on a Mac
@@ -293,7 +281,7 @@ struct BotChatScreen: View {
     }
 }
 
-/// The header of a bot's chat: "‹ N", the pill, "⋯". The pill is always the bot's face and name: how the link stands
+/// The header of a bot's chat: the pill and "⋯" beside the system's back button. The pill is always the bot's face and name: how the link stands
 /// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). `find` and `library` are the chat's
 /// own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
 /// (item 2277).
@@ -319,10 +307,10 @@ struct BotHeader: ToolbarContent {
             HStack(spacing: Space.xs) {
                 if let team = chat.team {
                     TeamFaces(members: team.members ?? [], size: 26, most: 2)
-                    Text(team.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(team.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
                 } else {
                     LivingBotFace(id: chat.record.id, look: chat.record.look, size: 26, alive: alive)
-                    Text(chat.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(chat.record.name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
                 }
             }
             .padding(.leading, Space.xs)
@@ -340,25 +328,6 @@ struct BotHeader: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        // The system's own back button stays (with its swipe); beside it, how many other bots have something unread. A tap
-        // on the number opens the list of the unread chats, not just the list (item 2731).
-        if chat.drawsBack, chat.unreadOthers > 0 {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { chat.showUnread(chat.unread) } label: {
-                    Text(verbatim: "\(chat.unreadOthers)")
-                        .textRole(.label).fontWeight(.semibold).tabularNumbers()
-                        .foregroundStyle(Tone.onAction)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Tone.action, in: Capsule())
-                }
-                .accessibilityIdentifier("botChat.unread")
-                .accessibilityLabel(
-                    String(
-                        localized: "\(chat.unreadOthers) unread, show them",
-                        comment: "VoiceOver: the number beside a chat's back button, how many other chats have something unread; a tap lists them, or opens the one"))
-            }
-        }
         ToolbarItem(placement: .principal) {
             if let mascot {
                 Button(action: chat.openProfile) { mascot }
@@ -373,55 +342,49 @@ struct BotHeader: ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let call {
-                    Button(
-                        String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"),
-                        systemImage: "phone", action: call
-                    )
+                    Button(action: call) { AppMenuLabel(String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"), systemImage: "phone") }
                     .accessibilityIdentifier("botChat.call")
                 }
                 if let sendResult {
-                    Button(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left", action: sendResult)
+                    Button(action: sendResult) { AppMenuLabel(String(localized: "Send to the chat", comment: "Chat menu of a task: sends the task's result to the chat it is a task of"), systemImage: "arrowshape.turn.up.left") }
                         .accessibilityIdentifier("chat.sendResult")
                 }
                 if chat.team == nil {
-                    Button(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle", action: chat.openProfile)
+                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
                 } else {
-                    Button(
-                        String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3",
-                        action: chat.openProfile
-                    )
+                    Button(action: chat.openProfile) { AppMenuLabel(String(localized: "Bots and chats", comment: "Group chat: the toolbar button that shows the team's bots and its chats"), systemImage: "person.3") }
                 }
                 if !chat.isDot {
-                    Button(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") { chat.menu(.rename) }
+                    Button { chat.menu(.rename) } label: { AppMenuLabel(String(localized: "Rename", comment: "Context menu of a chat"), systemImage: "square.and.pencil") }
                 }
-                if let find { Button(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass", action: find) }
-                if let gallery { Button(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle", action: gallery) }
-                if let library { Button(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), systemImage: "folder", action: library) }
+                if let find { Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") } }
+                if let gallery { Button(action: gallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") } }
+                if let library { Button(action: library) { AppMenuLabel(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), systemImage: "folder") } }
                 if !chat.isDot {
-                    Button(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") {
+                    Button {
                         chat.menu(.shareTemplate)
-                    }
+                    } label: { AppMenuLabel(String(localized: "Share as template…", comment: "Bot chat menu: shares the agent as a file others can import"), systemImage: "square.and.arrow.up") }
                 }
                 if let offer = chat.freshOffer {
                     switch offer {
                     case .startFresh:
                         // A bot and a group chat have one chat (items 2609 and 2650): Start fresh leaves it for an empty one,
                         // and it stays in its chats.
-                        Button(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") {
+                        Button {
                             chat.menu(.startFresh)
-                        }
+                        } label: { AppMenuLabel(String(localized: "Start fresh", comment: "Bot chat menu: leaves the bot's one chat for an empty one; the old chat stays in its chats"), systemImage: "plus.bubble") }
                         .accessibilityIdentifier("botChat.startFresh")
                     case .newChat:
                         // A Mac from before Start fresh has no route for it (issue 1861): the phone starts the chat itself.
-                        Button(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") {
+                        Button {
                             chat.menu(.newChat)
-                        }
+                        } label: { AppMenuLabel(String(localized: "New chat", comment: "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh"), systemImage: "plus.bubble") }
                         .accessibilityIdentifier("botChat.newChat")
                     }
                 }
                 if !chat.isDot {
                     Divider()
-                    Button(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", role: .destructive) { chat.menu(.delete) }
+                    Button(role: .destructive) { chat.menu(.delete) } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -499,9 +462,9 @@ struct FindBar: View {
             .padding(.horizontal, Space.m)
             .frame(minHeight: Metric.hit)
             .interactiveGlass(in: Capsule())
-            Button(String(localized: "Previous", comment: "Find in chat: the find before"), systemImage: "chevron.up") { step(-1) }
+            Button { step(-1) } label: { AppLabel(String(localized: "Previous", comment: "Find in chat: the find before"), systemImage: "chevron.up", textStyle: .footnote) }
                 .labelStyle(.iconOnly).disabled(count == 0)
-            Button(String(localized: "Next", comment: "Find in chat: the find after"), systemImage: "chevron.down") { step(1) }
+            Button { step(1) } label: { AppLabel(String(localized: "Next", comment: "Find in chat: the find after"), systemImage: "chevron.down", textStyle: .footnote) }
                 .labelStyle(.iconOnly).disabled(count == 0)
             Button(String(localized: "Done", comment: "Find in chat: closes the bar"), action: close).fontWeight(.medium)
         }

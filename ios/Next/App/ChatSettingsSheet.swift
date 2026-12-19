@@ -77,16 +77,16 @@ struct ChatSettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", role: .cancel, action: cancel)
+                    Button(role: .cancel, action: cancel) { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
                         .accessibilityIdentifier("chatSettings.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Chat settings toolbar: keeps the picks"), systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         if let picked = draft.choices.model {
                             UserDefaults.standard.set(RecentModels.adding(picked, to: RecentModels.read(.standard)), forKey: RecentModels.key)
                         }
                         confirm(draft)
-                    }
+                    } label: { AppLabel(String(localized: "Done", comment: "Chat settings toolbar: keeps the picks"), systemImage: "checkmark", textStyle: .body) }
                         .accessibilityIdentifier("chatSettings.done")
                 }
             }
@@ -286,7 +286,7 @@ struct ChoiceMenuRow<Value: Hashable>: View {
                 Toggle(isOn: Binding(get: { selection == choice.value }, set: { on in if on { selection = choice.value } })) {
                     // The system menu's item: its icon and name, then its second line (the Label and a Text after it).
                     if let systemImage = choice.systemImage {
-                        Label(choice.title, systemImage: systemImage)
+                        AppMenuLabel(choice.title, systemImage: systemImage)
                     } else {
                         Text(choice.title)
                     }

@@ -107,10 +107,10 @@ struct SavedPage: View {
         }
         .buttonStyle(RowPressStyle())
         .contextMenu {
-            Button(output.pinned ? String(localized: "Unpin from the top", comment: "Saved: context action that takes the pin off a saved page") : String(localized: "Pin to the top", comment: "Saved: context action that keeps a saved page at the top"), systemImage: output.pinned ? "pin.slash" : "pin") {
+            Button {
                 Task { await pin(output) }
-            }
-            Button(String(localized: "Remove from Saved", comment: "Saved: removes the saved page and its revisions"), systemImage: "trash", role: .destructive) { removing = output }
+            } label: { AppMenuLabel(output.pinned ? String(localized: "Unpin from the top", comment: "Saved: context action that takes the pin off a saved page") : String(localized: "Pin to the top", comment: "Saved: context action that keeps a saved page at the top"), systemImage: output.pinned ? "pin.slash" : "pin") }
+            Button(role: .destructive) { removing = output } label: { AppMenuLabel(String(localized: "Remove from Saved", comment: "Saved: removes the saved page and its revisions"), systemImage: "trash") }
         }
     }
 
@@ -184,7 +184,7 @@ struct SavedViewerPage: View {
             if photo {
                 GalleryPicture(transfer: .saved(output.id), name: output.title)
             } else {
-                Label(output.title, systemImage: output.kind == "video" ? "film" : "doc")
+                AppLabel(output.title, systemImage: output.kind == "video" ? "film" : "doc", textStyle: .body)
                     .font(.headline)
             }
             GalleryFileActions(transfer: .saved(output.id), name: output.title, image: photo)

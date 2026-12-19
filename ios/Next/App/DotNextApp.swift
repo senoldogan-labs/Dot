@@ -244,7 +244,7 @@ struct RootView: View {
 
         private var header: BotChat {
             BotChat(
-                record: AppModel.fallbackDot, team: ChatFixture.groupTeam, unread: [], drawsBack: false, back: {}, showUnread: { _ in }, openProfile: {},
+                record: AppModel.fallbackDot, team: ChatFixture.groupTeam, back: {}, openProfile: {},
                 menu: { _ in }, freshOffer: nil)
         }
     }
@@ -292,7 +292,18 @@ extension RootView {
         switch model.phase {
         case .loading: LoadingState(message: String(localized: "Reaching your Mac…", comment: "Chat list while the first list read is under way")).background(Tone.ground)
         case .unpaired: PairingView()
-        case .ready: shell
+        case .ready:
+            shell.safeAreaInset(edge: .top, spacing: 0) {
+                if let notice = model.outboxReadNotice {
+                    Notice(
+                        tone: .warn,
+                        message: String(localized: "This phone could not read your unsent items. You may need to send those messages again.", comment: "Outbox recovery: this phone kept an unreadable queue; dismissal leaves the data in place"),
+                        dismiss: { model.dismissOutboxNotice(notice) }
+                    )
+                    .padding(.horizontal, Space.gutter)
+                    .accessibilityIdentifier("outbox.unreadable")
+                }
+            }
         case .noStorage:
             EmptyState(
                 title: String(localized: "This build cannot keep anything", comment: "Shown when the app group of the app is missing"), systemImage: "exclamationmark.triangle",

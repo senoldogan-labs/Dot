@@ -48,18 +48,7 @@ struct HomeShell: View {
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
             // bot on the iPad's detail column (item 1923's review).
             BotChatScreen(
-                route: route, drawsBack: sizeClass != .regular, back: { selection = nil },
-                // The number of unread chats beside the back button opens them, not only the list (item 2731): the one
-                // chat when only one is unread, else the list of them (item 2756).
-                showUnread: { unread in
-                    switch unreadTap(unread) {
-                    case .open(let chat):
-                        selection = BotRoute(bot: chat.owner, thread: chat.id, find: nil)
-                    case .list:
-                        model.homeFilter = .attention
-                        selection = nil
-                    }
-                })
+                route: route, back: { selection = nil })
                 .id(route)
         } placeholder: {
             EmptyState(
@@ -350,18 +339,18 @@ struct HomeList: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", action: openSettings)
+                Button(action: openSettings) { AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body) }
                     .accessibilityIdentifier("home.settings")
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button(String(localized: "New bot", comment: "Home: makes a new bot"), systemImage: "person.crop.circle.badge.plus", action: newBot)
+                    Button(action: newBot) { AppMenuLabel(String(localized: "New bot", comment: "Home: makes a new bot"), systemImage: "person.crop.circle.badge.plus") }
                         .accessibilityIdentifier("home.newBot.bot")
-                    Button(String(localized: "New group chat", comment: "Home: makes a group chat with some bots"), systemImage: "person.3", action: newTeam)
+                    Button(action: newTeam) { AppMenuLabel(String(localized: "New group chat", comment: "Home: makes a group chat with some bots"), systemImage: "person.3") }
                         .accessibilityIdentifier("home.newTeam")
                 } label: {
-                    Label(String(localized: "New", comment: "Home: the + menu (a new bot or group chat)"), systemImage: "plus")
+                    AppLabel(String(localized: "New", comment: "Home: the + menu (a new bot or group chat)"), systemImage: "plus", textStyle: .body)
                 }
                 .accessibilityIdentifier("home.newBot")
             }
@@ -616,69 +605,57 @@ struct HomeList: View {
 
     @ViewBuilder private func menu(_ bot: Bot) -> some View {
         if !bot.isDot {
-            Button(
-                model.pinnedBots.contains(bot.id)
+            Button { model.togglePin(bot.id) } label: { AppMenuLabel(model.pinnedBots.contains(bot.id)
                     ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat")
-                    : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"),
-                systemImage: model.pinnedBots.contains(bot.id) ? "pin.slash" : "pin"
-            ) { model.togglePin(bot.id) }
+                    : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: model.pinnedBots.contains(bot.id) ? "pin.slash" : "pin") }
         }
-        Button(
-            model.mutedBots.contains(bot.id)
+        Button { model.toggleMute(bot.id) } label: { AppMenuLabel(model.mutedBots.contains(bot.id)
                 ? String(localized: "Unmute", comment: "Home: a bot's unread count counts again")
-                : String(localized: "Mute", comment: "Home: a bot's unread chats are not counted"),
-            systemImage: model.mutedBots.contains(bot.id) ? "bell" : "bell.slash"
-        ) { model.toggleMute(bot.id) }
+                : String(localized: "Mute", comment: "Home: a bot's unread chats are not counted"), systemImage: model.mutedBots.contains(bot.id) ? "bell" : "bell.slash") }
         if bot.unread > 0 {
-            Button(String(localized: "Mark as read", comment: "Home: marks every chat of a bot read"), systemImage: "checkmark.message") { Task { problem = await model.markRead(bot) } }
+            Button { Task { problem = await model.markRead(bot) } } label: { AppMenuLabel(String(localized: "Mark as read", comment: "Home: marks every chat of a bot read"), systemImage: "checkmark.message") }
         }
         if !bot.isDot {
             if bot.record.hiddenAt == nil {
-                Button(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") { hide(bot) }
+                Button { hide(bot) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
             } else {
-                Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") {
+                Button {
                     Task { problem = await model.hideBot(bot.id, hidden: false) }
-                }
+                } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
             }
             Divider()
-            Button(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash", role: .destructive) {
+            Button(role: .destructive) {
                 // A bot's deletion always asks: the switch of Settings › General is about chats, and an agent goes for good.
                 deleting = bot
-            }
+            } label: { AppMenuLabel(String(localized: "Delete…", comment: "Context menu of a chat: asks before deleting"), systemImage: "trash") }
         }
     }
 
     /// A group chat's menu (item 2326): a bot's, keyed by its team's id, with Group settings for its profile.
     @ViewBuilder private func groupMenu(_ group: GroupChat) -> some View {
-        Button(
-            model.pinnedBots.contains(group.id)
+        Button { model.togglePin(group.id) } label: { AppMenuLabel(model.pinnedBots.contains(group.id)
                 ? String(localized: "Unpin", comment: "Swipe and context action on a pinned chat")
-                : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"),
-            systemImage: model.pinnedBots.contains(group.id) ? "pin.slash" : "pin"
-        ) { model.togglePin(group.id) }
-        Button(
-            model.mutedBots.contains(group.id)
+                : String(localized: "Pin", comment: "Swipe and context action: keeps a chat at the top"), systemImage: model.pinnedBots.contains(group.id) ? "pin.slash" : "pin") }
+        Button { model.toggleMute(group.id) } label: { AppMenuLabel(model.mutedBots.contains(group.id)
                 ? String(localized: "Unmute", comment: "Home: a bot's unread count counts again")
-                : String(localized: "Mute", comment: "Home: a bot's unread chats are not counted"),
-            systemImage: model.mutedBots.contains(group.id) ? "bell" : "bell.slash"
-        ) { model.toggleMute(group.id) }
+                : String(localized: "Mute", comment: "Home: a bot's unread chats are not counted"), systemImage: model.mutedBots.contains(group.id) ? "bell" : "bell.slash") }
         if group.unread > 0 {
-            Button(String(localized: "Mark as read", comment: "Home: marks every chat of a bot read"), systemImage: "checkmark.message") {
+            Button {
                 Task { problem = await model.markRead(group) }
-            }
+            } label: { AppMenuLabel(String(localized: "Mark as read", comment: "Home: marks every chat of a bot read"), systemImage: "checkmark.message") }
         }
-        Button(String(localized: "Group settings", comment: "Home: a group chat's menu, opens its profile"), systemImage: "gearshape") { profileOf = group.id }
+        Button { profileOf = group.id } label: { AppMenuLabel(String(localized: "Group settings", comment: "Home: a group chat's menu, opens its profile"), systemImage: "gearshape") }
         if group.team.record.hiddenAt == nil {
-            Button(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") { hide(group) }
+            Button { hide(group) } label: { AppMenuLabel(String(localized: "Hide", comment: "Swipe and context action: hides a chat or a bot from the list"), systemImage: "eye.slash") }
         } else {
-            Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") {
+            Button {
                 Task { problem = await model.hideGroup(group.id, hidden: false) }
-            }
+            } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
         }
         Divider()
-        Button(String(localized: "Remove…", comment: "Home: a group chat's menu, asks before removing it"), systemImage: "trash", role: .destructive) {
+        Button(role: .destructive) {
             deletingGroup = group
-        }
+        } label: { AppMenuLabel(String(localized: "Remove…", comment: "Home: a group chat's menu, asks before removing it"), systemImage: "trash") }
     }
 
     // MARK: The bottom
@@ -730,12 +707,12 @@ struct HomeList: View {
                     .submitLabel(.search)
                     .accessibilityIdentifier("home.search")
                 if searching {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill") {
+                    Button {
                         query = ""
                         searchFocused = false
                         searching = false
                         scope = .all
-                    }
+                    } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body) }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Tone.tertiary)
                 }
@@ -821,7 +798,7 @@ struct HiddenBotsSheet: View {
                     .listRowBackground(Tone.ground)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Space.gutter))
                     .swipeActions(edge: .trailing) {
-                        Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") { unhide(bot) }
+                        Button { unhide(bot) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                             .tint(Tone.glyph)
                     }
                 }
@@ -840,7 +817,7 @@ struct HiddenBotsSheet: View {
                     .listRowBackground(Tone.ground)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Space.gutter))
                     .swipeActions(edge: .trailing) {
-                        Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") { unhide(group) }
+                        Button { unhide(group) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                             .tint(Tone.glyph)
                     }
                 }
@@ -859,7 +836,7 @@ struct HiddenBotsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(String(localized: "Done", comment: "Hidden bots sheet: closes it"), systemImage: "checkmark", role: .confirm, action: close)
+                    Button(role: .confirm, action: close) { AppLabel(String(localized: "Done", comment: "Hidden bots sheet: closes it"), systemImage: "checkmark", textStyle: .body) }
                 }
             }
         }
@@ -1319,13 +1296,13 @@ struct NewBotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", role: .close, action: close)
+                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if making {
                         ProgressView()
                     } else {
-                        Button(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark", role: .confirm) { create() }
+                        Button(role: .confirm) { create() } label: { AppLabel(String(localized: "Create", comment: "New bot: makes it"), systemImage: "checkmark", textStyle: .body) }
                             .disabled(!ready)
                             .accessibilityIdentifier("newBot.create")
                     }

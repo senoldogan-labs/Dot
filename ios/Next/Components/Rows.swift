@@ -1,3 +1,4 @@
+import DotLook
 import SwiftUI
 
 /// What stands at a row's trailing edge.
@@ -95,7 +96,7 @@ struct GroupedSection<Content: View>: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             if let header {
                 HStack(spacing: Space.xs) {
-                    Text(header).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                    Text(header).dotRole(.sectionHeader).foregroundStyle(Tone.secondary)
                         .accessibilityAddTraits(.isHeader)
                         #if DEBUG
                             .background { debugHeaderProbe }

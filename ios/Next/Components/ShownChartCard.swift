@@ -1,5 +1,6 @@
 import Charts
 import DotEngine
+import DotLook
 import SwiftUI
 
 /// A chart card a run showed (`show_cards`), drawn natively with Swift Charts in Dot's chart palette, as the web's
@@ -17,13 +18,13 @@ struct ShownChartCard: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 Text(chart.title)
-                    .textRole(.headline).foregroundStyle(Tone.text)
+                    .dotRole(.cardTitle).foregroundStyle(Tone.text)
                     .fixedSize(horizontal: false, vertical: true)
                 ExperimentalBadge()
             }
             if let axes {
                 Text(axes)
-                    .textRole(.caption).foregroundStyle(Tone.secondary)
+                    .dotRole(.cardMeta).foregroundStyle(Tone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ChartPlot(chart: chart, points: points)

@@ -1,7 +1,9 @@
+import DotLook
 import SwiftUI
 
-/// Where a symbol stands decides its size and weight: one weight per context (owner's decision D6, review S4), all
-/// SF Symbols, monochrome, scaling with the text style beside them.
+/// Where a symbol stands decides its size and weight: one weight per context (owner's decision D6, review S4),
+/// monochrome, scaling with the text style beside them. The glyph itself is Dot's own icon where `AppSymbol` maps
+/// the name to one (item 3067, from item 3066's table), and the system symbol where the table says to keep it.
 enum SymbolContext: String, CaseIterable, Sendable {
     /// The tab bar: drawn by the system; listed so the sample sheet shows the set.
     case tab
@@ -27,6 +29,31 @@ enum SymbolContext: String, CaseIterable, Sendable {
         case .tool: .system(.footnote, weight: .medium)
         case .status: .system(.caption2, weight: .semibold)
         case .feedback: .system(.callout, weight: .medium)
+        }
+    }
+
+    /// The point size a Dot icon draws at in this context, before Dynamic Type scaling: the row's is its 22 pt slot,
+    /// the toolbar's a little over the text it stands beside, the chevron's and status mark's smaller, as the system
+    /// symbols they replace draw at their context's font.
+    var iconSize: CGFloat {
+        switch self {
+        case .tab: 24
+        case .row: 22
+        case .toolbar: 22
+        case .chevron: 14
+        case .tool: 16
+        case .status: 12
+        case .feedback: 18
+        }
+    }
+
+    /// The text style the icon size scales with, the one the context's font is set in.
+    var textStyle: Font.TextStyle {
+        switch self {
+        case .tab, .row, .toolbar: .body
+        case .chevron, .tool: .footnote
+        case .status: .caption2
+        case .feedback: .callout
         }
     }
 
@@ -70,15 +97,340 @@ enum SymbolContext: String, CaseIterable, Sendable {
     }
 }
 
-/// A symbol drawn in its context's size and weight, hidden from VoiceOver (the row or button names it).
+/// A symbol drawn in its context's size and weight, hidden from VoiceOver (the row or button names it). A name
+/// `AppSymbol` maps to a Dot icon draws that icon at the context's size, scaled with its text style; a name the
+/// table keeps as a system symbol draws the system symbol at the context's font, as before.
 struct Symbol: View {
     let name: String
     let context: SymbolContext
+    @ScaledMetric private var size: CGFloat
+
+    init(name: String, context: SymbolContext) {
+        self.name = name
+        self.context = context
+        _size = ScaledMetric(wrappedValue: context.iconSize, relativeTo: context.textStyle)
+    }
 
     var body: some View {
-        Image(systemName: name)
-            .font(context.font)
-            .symbolRenderingMode(.monochrome)
-            .accessibilityHidden(true)
+        AppGlyph(name: name, size: size, font: context.font)
     }
+}
+
+/// One glyph by name at a chosen size: Dot's icon where `AppSymbol` maps the name, the system symbol (at `font`)
+/// where it does not. Hidden from VoiceOver; the row or button around it names it.
+struct AppGlyph: View {
+    let name: String
+    let size: CGFloat
+    var font: Font = .body
+
+    var body: some View {
+        switch AppSymbol.of(name) {
+        case .icon(let icon, let rotation, let badge):
+            icon.view(size: size)
+                .rotationEffect(.degrees(rotation))
+                .overlay(alignment: .topTrailing) {
+                    if badge {
+                        Circle().fill(.foreground)
+                            .frame(width: size * 0.32, height: size * 0.32)
+                    }
+                }
+                .accessibilityHidden(true)
+        case .keepSF, nil:
+            Image(systemName: name)
+                .font(font)
+                .symbolRenderingMode(.monochrome)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A button's words with their glyph before them (item 3067): what `Button` and `Label` drew from a
+/// `systemImage:` name, drawn through `AppSymbol` instead, so a row, a pill and a toolbar button carry Dot's icon
+/// where the table maps the name and the system symbol where it keeps it. The glyph is 20 pt at the body size and
+/// grows with it, as the system symbol beside the words did; a site whose words are set smaller passes the text
+/// style they are set in, and the glyph starts smaller and grows with that style instead. Inside a `Menu`, a
+/// `.contextMenu` or `.swipeActions` this label's composed glyph would be dropped (see `AppMenuLabel`), so those
+/// sites use that label, not this one.
+struct AppLabel: View {
+    let title: String
+    let systemImage: String
+    @ScaledMetric private var size: CGFloat
+
+    init(_ title: String, systemImage: String, textStyle: Font.TextStyle) {
+        self.title = title
+        self.systemImage = systemImage
+        let base: CGFloat =
+            switch textStyle {
+            case .caption, .caption2: 14
+            case .footnote, .subheadline: 16
+            default: 20
+            }
+        _size = ScaledMetric(wrappedValue: base, relativeTo: textStyle)
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: { AppGlyph(name: systemImage, size: size) }
+    }
+}
+
+/// A menu item's words with their glyph before them (item 3067): `AppLabel` for the sites SwiftUI turns into a
+/// native menu or swipe item — inside a `Menu`, a `.contextMenu` or `.swipeActions`, and in `ChoiceMenuRow`.
+/// Those items take their image only from a plain `Image`; `AppGlyph`'s composed view (resizable, framed, rotated,
+/// badged) is not carried over, so the item would show its title alone. The icon here is therefore the plain
+/// template `DotIcon.image` where `AppSymbol.menuImage` maps the name to one, and the plain system symbol where
+/// it does not.
+struct AppMenuLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: { AppSymbol.menuImage(systemImage) }
+    }
+}
+
+/// What a system symbol name the app uses draws as (item 3067): Dot's own icon, or the system symbol kept by
+/// design. The table is item 3066's mapping (`roadmap/3066.md`) for every name the iPhone interface uses, plus
+/// `checklist.checked`, `graduationcap` and `macwindow`, which that table missed. It is explicit, not a silent
+/// fallback: a name that is not listed draws as a system symbol today, and `SymbolMappingTests` fails on any
+/// `systemName`/`systemImage` literal in `ios/Next` the table does not list, so a new symbol cannot slip in
+/// unmapped. Rotation is in degrees, for the arrows and chevron the set draws pointing the other way; `badge` is
+/// the dot `bell.badge` carries, drawn over the bell.
+enum AppSymbol: Equatable, Sendable {
+    case icon(DotIcon, rotation: Double, badge: Bool)
+    case keepSF
+
+    static func of(_ name: String) -> AppSymbol? { table[name] }
+
+    /// The Dot icon a native menu or swipe item can draw for `name`, or `nil` where the item keeps the system
+    /// symbol: a mapping that needs a rotation (`arrow.down`, `arrow.up.right`, `chevron.up`) or the badge dot
+    /// (`bell.badge`) cannot be carried by the plain `Image` those items take, so it keeps its system symbol in
+    /// menus, as does every name the table keeps or does not list.
+    static func menuIcon(_ name: String) -> DotIcon? {
+        if case .icon(let icon, 0, false) = table[name] { icon } else { nil }
+    }
+
+    /// The plain image a native menu or swipe item draws for `name`: Dot's template icon where `menuIcon` maps
+    /// the name to one, the system symbol otherwise. No frame, rotation or overlay: those are what the native
+    /// item drops.
+    static func menuImage(_ name: String) -> Image {
+        menuIcon(name)?.image ?? Image(systemName: name)
+    }
+
+    static let table: [String: AppSymbol] = [
+        "apple.terminal": .keepSF,
+        "arrow.clockwise": .icon(.refreshCw, rotation: 0, badge: false),
+        "arrow.down": .icon(.arrowUp, rotation: 180, badge: false),
+        "arrow.down.circle": .keepSF,
+        "arrow.forward.circle": .keepSF,
+        "arrow.triangle.2.circlepath": .icon(.refreshCw, rotation: 0, badge: false),
+        "arrow.triangle.branch": .keepSF,
+        "arrow.turn.down.right": .keepSF,
+        "arrow.turn.up.right": .keepSF,
+        "arrow.up": .icon(.arrowUp, rotation: 0, badge: false),
+        "arrow.up.arrow.down": .icon(.chevronsUpDown, rotation: 0, badge: false),
+        "arrow.up.left.and.arrow.down.right": .icon(.maximize2, rotation: 0, badge: false),
+        "arrow.up.right": .icon(.arrowUp, rotation: 45, badge: false),
+        "arrow.up.right.square": .icon(.share, rotation: 0, badge: false),
+        "arrow.uturn.backward": .keepSF,
+        "arrow.uturn.forward": .keepSF,
+        "arrowshape.turn.up.left": .keepSF,
+        "bell": .icon(.bell, rotation: 0, badge: false),
+        "bell.badge": .icon(.bell, rotation: 0, badge: true),
+        "bell.slash": .keepSF,
+        "bolt": .icon(.zap, rotation: 0, badge: false),
+        "book": .icon(.fileText, rotation: 0, badge: false),
+        "bookmark": .keepSF,
+        "bookmark.fill": .keepSF,
+        "brain": .keepSF,
+        "bubble.left": .icon(.messageCircle, rotation: 0, badge: false),
+        "bubble.left.and.bubble.right": .icon(.messageCircle, rotation: 0, badge: false),
+        "cable.connector": .icon(.plug, rotation: 0, badge: false),
+        "calendar": .icon(.calendar, rotation: 0, badge: false),
+        "calendar.badge.clock": .icon(.calendar, rotation: 0, badge: false),
+        "camera": .keepSF,
+        "camera.fill": .keepSF,
+        "camera.viewfinder": .keepSF,
+        "chart.bar": .keepSF,
+        "checklist": .icon(.listChecks, rotation: 0, badge: false),
+        "checklist.checked": .icon(.listChecks, rotation: 0, badge: false),
+        "checkmark": .icon(.check, rotation: 0, badge: false),
+        "checkmark.circle": .icon(.check, rotation: 0, badge: false),
+        "checkmark.circle.fill": .icon(.check, rotation: 0, badge: false),
+        "checkmark.message": .icon(.messageCircle, rotation: 0, badge: false),
+        "checkmark.seal": .icon(.shieldCheck, rotation: 0, badge: false),
+        "checkmark.seal.fill": .icon(.shieldCheck, rotation: 0, badge: false),
+        "checkmark.shield": .icon(.shieldCheck, rotation: 0, badge: false),
+        "checkmark.square.fill": .icon(.squareCheck, rotation: 0, badge: false),
+        "chevron.down": .icon(.chevronDown, rotation: 0, badge: false),
+        "chevron.left": .icon(.chevronLeft, rotation: 0, badge: false),
+        "chevron.left.forwardslash.chevron.right": .keepSF,
+        "chevron.right": .icon(.chevronRight, rotation: 0, badge: false),
+        "chevron.up": .icon(.chevronDown, rotation: 180, badge: false),
+        "chevron.up.chevron.down": .icon(.chevronsUpDown, rotation: 0, badge: false),
+        "circle": .keepSF,
+        "circle.dashed": .keepSF,
+        "circle.dotted": .keepSF,
+        "circle.fill": .icon(.circleDot, rotation: 0, badge: false),
+        "circle.lefthalf.filled": .keepSF,
+        "clock": .icon(.clock, rotation: 0, badge: false),
+        "clock.arrow.circlepath": .icon(.clock, rotation: 0, badge: false),
+        "cpu": .keepSF,
+        "creditcard": .icon(.wallet, rotation: 0, badge: false),
+        "cup.and.saucer": .keepSF,
+        "cursorarrow.click": .keepSF,
+        "desktopcomputer": .icon(.monitor, rotation: 0, badge: false),
+        "doc": .icon(.fileText, rotation: 0, badge: false),
+        "doc.badge.plus": .icon(.fileText, rotation: 0, badge: false),
+        "doc.on.clipboard": .icon(.fileText, rotation: 0, badge: false),
+        "doc.on.doc": .icon(.fileText, rotation: 0, badge: false),
+        "doc.questionmark": .icon(.fileText, rotation: 0, badge: false),
+        "doc.richtext": .icon(.fileText, rotation: 0, badge: false),
+        "doc.text": .icon(.fileText, rotation: 0, badge: false),
+        "doc.viewfinder": .keepSF,
+        "dot.radiowaves.left.and.right": .icon(.vibrate, rotation: 0, badge: false),
+        "ellipsis": .icon(.ellipsis, rotation: 0, badge: false),
+        "ellipsis.circle": .icon(.ellipsis, rotation: 0, badge: false),
+        "envelope": .keepSF,
+        "envelope.badge": .keepSF,
+        "envelope.open": .keepSF,
+        "exclamationmark.bubble": .icon(.messageSquareWarning, rotation: 0, badge: false),
+        "exclamationmark.circle": .icon(.circleAlert, rotation: 0, badge: false),
+        "exclamationmark.circle.fill": .icon(.circleAlert, rotation: 0, badge: false),
+        "exclamationmark.triangle": .icon(.circleAlert, rotation: 0, badge: false),
+        "externaldrive": .keepSF,
+        "eye": .keepSF,
+        "eye.slash": .keepSF,
+        "face.smiling": .keepSF,
+        "film": .icon(.circlePlay, rotation: 0, badge: false),
+        "folder": .keepSF,
+        "gauge.with.dots.needle.100percent": .keepSF,
+        "gearshape": .icon(.settings, rotation: 0, badge: false),
+        "globe": .icon(.globe, rotation: 0, badge: false),
+        "graduationcap": .keepSF,
+        "hammer": .keepSF,
+        "hand.point.up.left": .icon(.hand, rotation: 0, badge: false),
+        "hand.raised": .icon(.hand, rotation: 0, badge: false),
+        "hand.raised.fill": .icon(.hand, rotation: 0, badge: false),
+        "hand.tap": .icon(.hand, rotation: 0, badge: false),
+        "headphones": .keepSF,
+        "heart.text.square": .icon(.heart, rotation: 0, badge: false),
+        "hourglass": .icon(.clock, rotation: 0, badge: false),
+        "info.circle": .keepSF,
+        "internaldrive": .keepSF,
+        "iphone": .icon(.smartphone, rotation: 0, badge: false),
+        "iphone.badge.exclamationmark": .icon(.smartphone, rotation: 0, badge: false),
+        "iphone.radiowaves.left.and.right": .keepSF,
+        "iphone.slash": .icon(.smartphone, rotation: 0, badge: false),
+        "key": .icon(.keyRound, rotation: 0, badge: false),
+        "keyboard": .keepSF,
+        "keyboard.chevron.compact.down": .keepSF,
+        "laptopcomputer": .icon(.laptop, rotation: 0, badge: false),
+        "line.3.horizontal": .icon(.menu, rotation: 0, badge: false),
+        "line.3.horizontal.decrease": .keepSF,
+        "line.3.horizontal.decrease.circle.fill": .keepSF,
+        "link": .keepSF,
+        "list.bullet": .icon(.list, rotation: 0, badge: false),
+        "list.bullet.clipboard": .icon(.listChecks, rotation: 0, badge: false),
+        "list.bullet.indent": .icon(.list, rotation: 0, badge: false),
+        "list.bullet.rectangle": .icon(.list, rotation: 0, badge: false),
+        "list.number": .icon(.list, rotation: 0, badge: false),
+        "lock": .icon(.lock, rotation: 0, badge: false),
+        "lock.shield": .icon(.shieldCheck, rotation: 0, badge: false),
+        "macwindow": .icon(.appWindow, rotation: 0, badge: false),
+        "magnifyingglass": .icon(.search, rotation: 0, badge: false),
+        "memorychip": .keepSF,
+        "message": .icon(.messageCircle, rotation: 0, badge: false),
+        "mic": .icon(.mic, rotation: 0, badge: false),
+        "mic.fill": .icon(.mic, rotation: 0, badge: false),
+        "mic.slash.fill": .keepSF,
+        "minus.circle": .keepSF,
+        "moon": .icon(.moon, rotation: 0, badge: false),
+        "network": .icon(.globe, rotation: 0, badge: false),
+        "paintbrush": .icon(.brush, rotation: 0, badge: false),
+        "paperplane": .icon(.arrowUp, rotation: 0, badge: false),
+        "pause.circle": .keepSF,
+        "pencil": .icon(.pencil, rotation: 0, badge: false),
+        "person": .keepSF,
+        "person.2": .icon(.users, rotation: 0, badge: false),
+        "person.3": .icon(.users, rotation: 0, badge: false),
+        "person.badge.key": .icon(.keyRound, rotation: 0, badge: false),
+        "person.crop.circle": .keepSF,
+        "person.crop.circle.badge.plus": .icon(.userPlus, rotation: 0, badge: false),
+        "person.crop.circle.badge.xmark": .keepSF,
+        "person.text.rectangle": .keepSF,
+        "phone": .keepSF,
+        "phone.down.fill": .keepSF,
+        "photo": .keepSF,
+        "photo.on.rectangle": .keepSF,
+        "pin": .keepSF,
+        "pin.fill": .keepSF,
+        "pin.slash": .keepSF,
+        "play": .icon(.circlePlay, rotation: 0, badge: false),
+        "play.circle": .icon(.circlePlay, rotation: 0, badge: false),
+        "play.display": .icon(.monitor, rotation: 0, badge: false),
+        "play.fill": .icon(.circlePlay, rotation: 0, badge: false),
+        "plus": .icon(.plus, rotation: 0, badge: false),
+        "plus.bubble": .icon(.messageCircle, rotation: 0, badge: false),
+        "plus.circle": .icon(.plus, rotation: 0, badge: false),
+        "plus.circle.fill": .icon(.plus, rotation: 0, badge: false),
+        "point.3.connected.trianglepath.dotted": .keepSF,
+        "power": .keepSF,
+        "powerplug": .icon(.plug, rotation: 0, badge: false),
+        "puzzlepiece": .icon(.plug, rotation: 0, badge: false),
+        "puzzlepiece.extension": .icon(.plug, rotation: 0, badge: false),
+        "qrcode.viewfinder": .icon(.scanFace, rotation: 0, badge: false),
+        "questionmark.bubble": .icon(.messageCircle, rotation: 0, badge: false),
+        "questionmark.circle": .keepSF,
+        "questionmark.circle.fill": .keepSF,
+        "rectangle.landscape.rotate": .keepSF,
+        "rectangle.on.rectangle": .icon(.panelRight, rotation: 0, badge: false),
+        "rectangle.portrait.rotate": .keepSF,
+        "selection.pin.in.out": .keepSF,
+        "server.rack": .keepSF,
+        "shield": .icon(.shieldCheck, rotation: 0, badge: false),
+        "shippingbox": .keepSF,
+        "slider.horizontal.3": .icon(.settings, rotation: 0, badge: false),
+        "sparkle": .keepSF,
+        "sparkles": .icon(.zap, rotation: 0, badge: false),
+        "speaker.wave.2": .keepSF,
+        "square": .keepSF,
+        "square.and.arrow.down": .keepSF,
+        "square.and.arrow.up": .icon(.share, rotation: 0, badge: false),
+        "square.and.pencil": .icon(.squarePen, rotation: 0, badge: false),
+        "square.grid.2x2": .icon(.shapes, rotation: 0, badge: false),
+        "square.on.square": .icon(.fileText, rotation: 0, badge: false),
+        "square.stack": .icon(.shapes, rotation: 0, badge: false),
+        "star": .keepSF,
+        "star.fill": .keepSF,
+        "star.slash": .keepSF,
+        "stethoscope": .keepSF,
+        "stop.circle": .keepSF,
+        "stop.circle.fill": .keepSF,
+        "stop.fill": .keepSF,
+        "sun.max": .icon(.sun, rotation: 0, badge: false),
+        "target": .keepSF,
+        "tablecells": .keepSF,
+        "terminal": .keepSF,
+        "text.alignleft": .icon(.list, rotation: 0, badge: false),
+        "text.bubble": .icon(.messageCircle, rotation: 0, badge: false),
+        "text.line.last.and.arrowtriangle.forward": .keepSF,
+        "text.word.spacing": .keepSF,
+        "textformat.size": .keepSF,
+        "timer": .icon(.alarmClock, rotation: 0, badge: false),
+        "trash": .keepSF,
+        "tray": .keepSF,
+        "wand.and.stars": .icon(.zap, rotation: 0, badge: false),
+        "waveform": .keepSF,
+        "wifi.exclamationmark": .keepSF,
+        "wifi.slash": .keepSF,
+        "xmark": .icon(.x, rotation: 0, badge: false),
+        "xmark.circle": .icon(.x, rotation: 0, badge: false),
+        "xmark.circle.fill": .icon(.x, rotation: 0, badge: false),
+        "xmark.octagon": .icon(.circleAlert, rotation: 0, badge: false),
+    ]
 }

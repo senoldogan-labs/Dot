@@ -7,10 +7,10 @@ from pathlib import Path
 
 NEXT: Path = Path(__file__).resolve().parents[2] / "ios" / "Next"
 LOCALIZED: re.Pattern[str] = re.compile(r'localized:\s*"([^"]+)",\s*comment:\s*"([^"]+)"')
-# Some changed sentences still name the Mac for the part that really needs it.
+# Some changed sentences still name the Mac for the part that really needs it. The Watchers page names no Mac step at
+# all since item 3443 (the phone adds, edits and deletes a watcher), so it has no row here.
 _GUIDANCE: tuple[tuple[str, str, str], ...] = (
     ("Activity/ActivityHome.swift", "Their times and choices are set on your Mac.", "Use these switches for the brief"),
-    ("Activity/InitiativePage.swift", "Their choices are changed on your Mac.", "Turn watchers on or off here."),
     ("Agents/AgentsHome.swift", "New agents are made on your Mac.", "open Bots, tap + and choose New bot."),
     ("App/Words.swift", "by you on the Mac or the web", "by you elsewhere"),
     (

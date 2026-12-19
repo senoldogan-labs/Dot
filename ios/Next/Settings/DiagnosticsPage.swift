@@ -1,4 +1,5 @@
 import DotEngine
+import DotLook
 import SwiftUI
 import UIKit
 
@@ -138,7 +139,7 @@ private struct DiagnosticPausesPage: View {
                     }
                     ForEach(Array(pauses.stalls.enumerated()), id: \.offset) { _, pause in
                         DisclosureGroup {
-                            Text(verbatim: pause.stack).textRole(.code).textSelection(.enabled).padding(Space.groupedGutter)
+                            Text(verbatim: pause.stack).dotRole(.code).textSelection(.enabled).padding(Space.groupedGutter)
                         } label: {
                             ListRow(systemImage: nil, title: Date(timeIntervalSince1970: pause.beganAt).formatted(),
                                     description: pause.ongoing ? String(localized: "Still paused", comment: "Diagnostics: a pause is ongoing") : nil,
@@ -206,7 +207,7 @@ private struct DiagnosticLogPage: View {
                              : String(localized: "No line holds these words.", comment: "Diagnostics: the search found nothing"))
                             .textRole(.body).padding(Space.groupedGutter)
                     } else {
-                        Text(verbatim: lines.joined(separator: "\n")).textRole(.code).textSelection(.enabled)
+                        Text(verbatim: lines.joined(separator: "\n")).dotRole(.code).textSelection(.enabled)
                             .padding(Space.groupedGutter).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

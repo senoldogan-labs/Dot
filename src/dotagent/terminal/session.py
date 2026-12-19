@@ -112,7 +112,7 @@ class TerminalSession:
         session_id: str,
         command: str,
         cwd: Path,
-        sandboxed: bool,
+        confinement: tuple[str, ...],
         background: bool,
         process: asyncio.subprocess.Process,
         master: int,
@@ -121,8 +121,10 @@ class TerminalSession:
         self.id: str = session_id
         self.command: str = command
         self.cwd: Path = cwd
-        # Whether the program started in the sandbox of a run (:mod:`dotagent.policy.sandbox`).
-        self.sandboxed: bool = sandboxed
+        # The words that started the program: the sandbox profile of the run that opened it, or none
+        # (:mod:`dotagent.policy.sandbox`). A session keeps that profile for its whole life, so a later run
+        # types into it only from the same profile (items 2016 and 3479).
+        self.confinement: tuple[str, ...] = confinement
         # Whether the run left it to run on its own (item 229): it is not closed while it runs for being left unread,
         # and its end is told to its chat.
         self.background: bool = background
@@ -487,7 +489,7 @@ class Terminals:
                 os.close(follower)
         self._opened += 1
         session: TerminalSession = TerminalSession(
-            f"t{self._opened}", command, cwd, bool(confinement), background, process, master, follower
+            f"t{self._opened}", command, cwd, confinement, background, process, master, follower
         )
         mine[session.id] = session
         self._follows[session.id] = asyncio.create_task(self._follow(thread_id, session))
