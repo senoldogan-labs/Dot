@@ -116,7 +116,7 @@ struct HomeShell: View {
             toast = ToastMessage(
                 id: UUID(),
                 text: String(
-                    localized: "This link is for another Mac, not the one this phone is paired with.",
+                    localized: "This link is for a different Mac than the one paired with this phone.",
                     comment: "Toast: a chat link opened on the phone belongs to a Mac this phone is not paired with"),
                 systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
@@ -391,7 +391,7 @@ struct HomeList: View {
             }
         } message: {
             Text(String(
-                localized: "Only the team goes. Its bots stay yours, and so do its chats, which stay as chats with Dot.",
+                localized: "Only the group is removed. You keep its bots and chats with Dot.",
                 comment: "Confirmation of deleting a group chat: what happens"))
         }
         .toastHost($toast, seconds: 5) { message in
@@ -539,7 +539,7 @@ struct HomeList: View {
                 .accessibilityIdentifier("home.hidden")
         }
         if bots.count == 1, model.groups.isEmpty, model.list.freshness == .live {
-            Text(String(localized: "Make a bot with + to give a job its own chat.", comment: "Home: the hint when the owner has no agent yet"))
+            Text(String(localized: "Tap + to create a bot.", comment: "Home: the hint when the owner has no agent yet"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                 .padding(Space.xl)
         }
@@ -835,7 +835,7 @@ struct HiddenBotsSheet: View {
                 if hidden.isEmpty, hiddenGroups.isEmpty {
                     EmptyState(
                         title: String(localized: "Nothing hidden", comment: "Hidden chats list: empty state title"), systemImage: "eye",
-                        detail: String(localized: "Swipe a bot to the left to hide it from the list.", comment: "Hidden bots list: empty state detail"),
+                        detail: String(localized: "Swipe left to hide a bot or group.", comment: "Hidden bots list: empty state detail"),
                         actionTitle: nil, action: {})
                 }
             }

@@ -3,6 +3,7 @@
 In the native iPhone app, floating controls such as search and the chat composer use system glass. Turn on
 **Settings › Accessibility › Display & Text Size › Reduce Transparency** on the phone to give those controls a solid
 background. Questions over the chat use the floating treatment; the same question opened in Watch stays on a solid card.
+In the iPhone chat queue, **Add to current task** steers the active task; **Run separately** starts a second task.
 
 Without Tailscale, Dot can also be reached from the phone's own Messages, in the conversation you have with yourself:
 see [Channels](channels.md). By voice, where the phone's browser offers it (Safari does; an app added to the home

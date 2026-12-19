@@ -10,7 +10,7 @@ LOCALIZED: re.Pattern[str] = re.compile(r'localized:\s*"([^"]+)",\s*comment:\s*"
 # Some changed sentences still name the Mac for the part that really needs it. The Watchers page names no Mac step at
 # all since item 3443 (the phone adds, edits and deletes a watcher), so it has no row here.
 _GUIDANCE: tuple[tuple[str, str, str], ...] = (
-    ("Activity/ActivityHome.swift", "Their times and choices are set on your Mac.", "Use these switches for the brief"),
+    ("Activity/ActivityHome.swift", "Their times and choices are set on your Mac.", "Change brief and check-in times"),
     ("Agents/AgentsHome.swift", "New agents are made on your Mac.", "open Bots, tap + and choose New bot."),
     ("App/Words.swift", "by you on the Mac or the web", "by you elsewhere"),
     (
