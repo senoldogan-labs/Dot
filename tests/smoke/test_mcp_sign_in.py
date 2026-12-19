@@ -768,8 +768,9 @@ async def test_a_phone_adds_a_service_of_the_list_signs_in_on_its_own_and_is_sen
             True,
             False,
         )
-        # The payment services of the list are added on the Mac alone.
-        assert not any(flags[name] for name in ("stripe", "paypal", "plaid", "mercury", "ramp"))
+        # The payment services of the list are added on the Mac alone (Plaid left the catalogue in item 3417).
+        assert not any(flags[name] for name in ("stripe", "paypal", "mercury", "ramp"))
+        assert "plaid" not in flags
         refused: list[dict[str, object]] = [
             {"service": "mac-alone", "name": None, "address": None},
             {"service": "keyed-remote", "name": None, "address": None, "secrets": {"KEYED_TOKEN": "k"}},
