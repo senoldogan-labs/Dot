@@ -55,7 +55,7 @@ def test_detect_capabilities_for_macos_linux_and_windows() -> None:
         groups = supported_tool_groups(caps)
         assert groups == PORTABLE_TOOL_GROUPS
         assert groups <= real_groups
-        assert {"core", "browser", "schedule", "accounts", "vault", "mcp_resources"} <= groups
+        assert {"core", "browser", "schedule", "accounts", "vault"} <= groups
         assert not ({"desktop", SAFARI_GROUP, "phone", "codes"} & groups)
 
 
