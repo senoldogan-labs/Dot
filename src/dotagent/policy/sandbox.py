@@ -71,6 +71,8 @@ from dotagent.policy.types import ActionInfo, ApprovalMode
 
 SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
 _CHECKED_PROGRAM: str = "/usr/bin/true"
+# How long the doctor probe of sandbox-exec itself may wait (item 3472).
+SANDBOX_EXEC_PROBE_TIMEOUT_S: float = 5.0
 
 log = get_logger(__name__)
 
@@ -329,6 +331,52 @@ async def check_sandbox(sandbox: Sandbox) -> None:
                     "stderr": stderr.decode("utf-8", errors="replace")[:500],
                 },
             )
+
+
+class SandboxExecProbe(FrozenModel):
+    """Whether ``sandbox-exec`` still starts and applies a trivial profile on this Mac (item 3472): ``ok``, and
+    ``why`` in words the doctor row can show as they are."""
+
+    ok: bool
+    why: str
+
+
+def sandbox_exec_verdict(returncode: int | None, stderr: str, error: str | None) -> SandboxExecProbe:
+    """The verdict of one probe run, from what it gave back alone: ``error`` when it could not start or did not
+    answer in time, else its exit code and what it printed. Pure, so a unit test holds every case a Mac whose
+    ``sandbox-exec`` is gone or refuses a profile would give."""
+    if error is not None:
+        return SandboxExecProbe(ok=False, why=f"{SANDBOX_EXEC} cannot start: {error}")
+    if returncode == 0:
+        return SandboxExecProbe(ok=True, why=f"{SANDBOX_EXEC} starts and applies a trivial profile")
+    said: str = stderr.strip().splitlines()[0][:200] if stderr.strip() else "it said nothing"
+    return SandboxExecProbe(ok=False, why=f"{SANDBOX_EXEC} refused a trivial profile (exit {returncode}): {said}")
+
+
+async def probe_sandbox_exec() -> SandboxExecProbe:
+    """Start a program that does nothing under a profile that allows everything, so the answer is about
+    ``sandbox-exec`` itself and not about one of Dot's profiles (item 3472): the doctor's early warning for a macOS
+    release that drops or breaks the deprecated program Dot's sandbox is built on. Bounded by
+    :data:`SANDBOX_EXEC_PROBE_TIMEOUT_S`; the real run is the Mac's, a unit test holds :func:`sandbox_exec_verdict`."""
+    try:
+        process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
+            SANDBOX_EXEC,
+            "-p",
+            "(version 1) (allow default)",
+            _CHECKED_PROGRAM,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as error:
+        return sandbox_exec_verdict(None, "", str(error))
+    try:
+        _, stderr = await asyncio.wait_for(process.communicate(), SANDBOX_EXEC_PROBE_TIMEOUT_S)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        return sandbox_exec_verdict(None, "", f"it did not answer within {SANDBOX_EXEC_PROBE_TIMEOUT_S:g}s")
+    return sandbox_exec_verdict(process.returncode, stderr.decode("utf-8", errors="replace"), None)
 
 
 class SwitchedSandbox:

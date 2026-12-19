@@ -32,6 +32,7 @@ from dotagent.policy.sandbox import (
     SwitchedSandbox,
     build_sandbox,
     hard_linked,
+    sandbox_exec_verdict,
     sandbox_profile,
     sealed_step,
 )
@@ -758,3 +759,15 @@ def test_a_port_of_the_configured_phone_addresses_is_denied_too(tmp_path: Path) 
     assert inside(8200) == "EPERM"
     assert inside(8100) == "EPERM"
     assert inside(8299) != "EPERM"
+
+
+def test_the_sandbox_exec_probe_verdict_names_each_way_it_can_fail() -> None:
+    """Item 3472: the doctor probe's pure verdict — a start, a refusal with what it said, and no start at all."""
+    assert sandbox_exec_verdict(0, "", None).ok
+    refused = sandbox_exec_verdict(65, "sandbox-exec: profile could not be compiled\nmore\n", None)
+    assert not refused.ok and "exit 65" in refused.why and "could not be compiled" in refused.why
+    assert "more" not in refused.why
+    silent = sandbox_exec_verdict(1, "  \n", None)
+    assert not silent.ok and "it said nothing" in silent.why
+    gone = sandbox_exec_verdict(None, "", "[Errno 2] No such file or directory")
+    assert not gone.ok and "cannot start" in gone.why and SANDBOX_EXEC in gone.why
