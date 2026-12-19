@@ -156,7 +156,7 @@ def test_ios_workflow_runs_the_parts_a_pull_request_reaches_and_the_whole_at_nig
     assert "needs.build.result == 'success'" in tests
     assert "needs.engine.result == 'success'" in tests
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in tests
-    assert "github.event_name == 'pull_request' && needs.select.outputs.parts != '0'" in tests
+    assert "pull_request" not in tests
     assert set(jobs["tests"]["needs"]) == {"select", "build", "engine"}
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in jobs["e2e"]["if"]
     assert jobs["ios"]["if"] == "${{ always() && github.event_name != 'pull_request' }}"

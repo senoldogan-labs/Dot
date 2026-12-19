@@ -25,9 +25,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   (`browser.yml`) and on the Mac by hand ("Browser tests on the Mac" below), and a red night opens its fix item.
   `ios.yml` and `smoke-macos.yml` start for every pull request, a Linux `select` job asks
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
-  iPhone the compile of any native change and the UI test parts that hold what changed (a test class's file its parts, a
-  settings page's file the settings parts whose classes open that page and not all four, the chat screens the chat
-  parts, what the whole app shares two canary parts); for the smoke tests, of the files the gate's own selection chose,
+  iPhone, the `DotNextCI` compile check (`build`, skipping `DotEngineTests` and `DotLookTests`, which the gate's
+  `engine` job tests) for any native change (item 3485, the owner's decision of 2026-12-19 for a ten-minute merge
+  target; the 17-33 minute UI test parts run at night and by hand only, and `build` skips uploading `products.tgz` on
+  pull requests); for the smoke tests, of the files the gate's own selection chose,
   the tests that need macOS (`--macos-smoke-only`), which the gate's Linux run leaves out (item 3199). `uv run python scripts/ui_ci.py report < <(git diff --name-only origin/main)` prints a change's selection and
   its macOS minutes. A pull request that touches no iPhone or macOS-facing file runs neither (one Linux job each), and
   neither does a draft or a fork's (a Mac runner is not spent on a draft; marking it ready starts the runs). A newer

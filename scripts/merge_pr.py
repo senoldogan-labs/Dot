@@ -275,8 +275,8 @@ def _required_native_jobs(workflow: str, paths: list[str]) -> tuple[str, ...]:
             if any(re.match(pattern, path) for path in paths)
         )
     if workflow == "ios.yml":
-        build: tuple[str, ...] = ("build",) if ui_ci.ios_build(paths) else ()
-        return (*build, *(f"tests ({part})" for part in ui_ci.ios_parts(paths)))
+        # Item 3485: pull requests are compile-only on ios.yml (UI parts run at night and on demand).
+        return ("build",) if ui_ci.ios_build(paths) else ()
     if workflow == "smoke-macos.yml":
         return ("smoke",) if ui_ci.smoke_affected(paths) else ()
     raise ValueError(f"unknown native workflow: {workflow}")
@@ -324,8 +324,8 @@ def _ios_delta_jobs(log: str) -> tuple[str, ...] | None:
         return None
     if not isinstance(parsed, list) or not all(isinstance(part, str) and part in ui_ci.IOS_PARTS for part in parsed):
         return None
-    build: tuple[str, ...] = ("build",) if compile_flag == "True" else ()
-    return (*build, *(f"tests ({part})" for part in parsed))
+    # Item 3485: pull requests run `build` only (UI test parts moved to night and manual runs).
+    return ("build",) if compile_flag == "True" else ()
 
 
 def missing_native_jobs(
