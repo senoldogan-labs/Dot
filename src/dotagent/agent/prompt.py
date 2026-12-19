@@ -22,7 +22,6 @@ from dotagent.skills.catalog import PLAYBOOK_SOURCE
 from dotagent.skills.types import SKILL_TOOL, Skill
 from dotagent.store.models import RunMode
 from dotagent.tools.browser import CREATE_LOGIN_TOOL, FILL_LOGIN_TOOL
-from dotagent.tools.browser_extensions import EXTENSION_LOAD_TOOL
 from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.contacts import CONTACTS_TOOL
 from dotagent.tools.context import AskMode
@@ -345,7 +344,6 @@ out), browser_read_text to read long content, browser_screenshot only when layou
 by CSS selectors. For a page you built or check, browser_console reads its console and the errors it did not catch, \
 and browser_viewport sizes the tab to a phone's width before a screenshot. Log-ins persist in the browser \
 profile; when a site needs one, follow the rule on passwords under Trust and safety.
-@@browser-extension-line@@
 - Start on the page the work is on, by the direct address you were given or found. Work in one tab: a new one \
 only to keep a page beside another, never a page you have open again. An act's result shows what changed; \
 snapshot only for what it left out.
@@ -559,20 +557,6 @@ never in English when the user writes in another.
 - """
     + THOROUGH_AND_BOLD
 )
-
-# Where the Browser section says how a run loads a Chrome extension (item 2322), and the line, said only to a run that
-# has the tool: a research run does not.
-_EXTENSION_SLOT: str = "@@browser-extension-line@@\n"
-_EXTENSION_LINE: str = (
-    "- Load a Chrome extension with browser_extension_load, never into a Chrome you start yourself.\n"
-)
-
-
-def _with_extension_line(rest: str, tool_names: Sequence[str]) -> str:
-    """``rest`` with the line on Chrome extensions where its Browser section keeps a place for it, when the run has
-    ``browser_extension_load``, and without it otherwise."""
-    return rest.replace(_EXTENSION_SLOT, _EXTENSION_LINE if EXTENSION_LOAD_TOOL in tool_names else "")
-
 
 # The texts of each style, in the order the prompt states them: how to work, the tools and trust, the closing.
 _TEXTS: dict[PromptStyle, tuple[str, str, str]] = {
@@ -1215,15 +1199,16 @@ class SectionRule(NamedTuple):
     safety: bool = False
 
 
-_LOCKED = SectionRule(safety=True)
+_SAFETY = SectionRule(editable=True, safety=True)
 _PREFERENCE = SectionRule(editable=True)
-# Whole built-in rules stay protected; these labels do not authorize actions or assess listed data.
+# Every rule section is the owner's to replace (item 3210); a saved text stands in its section's place and grants
+# nothing: approvals, the vault and the secret guards are code, not prompt text. Listed parts are edited elsewhere.
 SECTION_RULES: Mapping[str, SectionRule] = {
     **dict.fromkeys(
         ("lead", "agent", "work", "no_commands", "always_a_way", "character", "tools", "owner_boundary"),
-        _LOCKED,
+        _SAFETY,
     ),
-    **dict.fromkeys(("mcp", "accounts", "vault", "pages", "help", "code", "delegate"), _LOCKED),
+    **dict.fromkeys(("mcp", "accounts", "vault", "pages", "help", "code", "delegate"), _SAFETY),
     "calendars": SectionRule(edit_in="Calendars"),
     "groups": SectionRule(edit_in="Connected apps"),
     "skills": SectionRule(edit_in="Skills"),
@@ -1236,7 +1221,10 @@ SECTION_RULES: Mapping[str, SectionRule] = {
     "owner_style": _PREFERENCE,
     "owner_workflow": _PREFERENCE,
 }
-OWNER_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.editable)
+PREFERENCE_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.editable and not rule.safety)
+SAFETY_PROMPT_KEYS = tuple(key for key, rule in SECTION_RULES.items() if rule.safety)
+# Preferences first, so a snapshot over the total limit keeps them before section replacements.
+OWNER_PROMPT_KEYS = PREFERENCE_PROMPT_KEYS + SAFETY_PROMPT_KEYS
 
 
 def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[PromptSection, ...]:
@@ -1251,8 +1239,7 @@ def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[Pro
         ("character", CHARACTER),
         (
             "tools",
-            f"{_with_extension_line(rest, inputs.tool_names)}\n- "
-            f"{_SECRETS_TYPED if inputs.approvals == 'yolo' else _SECRETS_REFUSED}\n{closing}",
+            f"{rest}\n- {_SECRETS_TYPED if inputs.approvals == 'yolo' else _SECRETS_REFUSED}\n{closing}",
         ),
         ("mcp", _mcp_section(inputs.tool_names)),
         ("accounts", _accounts_section(inputs.tool_names)),
@@ -1273,10 +1260,17 @@ def prompt_sections(inputs: PromptInputs, *, preview: bool = False) -> tuple[Pro
         ("memory", _memory_section(inputs.memories, inputs.memories_left_out, inputs.owner)),
     ]
     owner = dict(inputs.owner_preferences)
-    if owner or preview:
+    # A saved rule section replaces the built-in text where that section stands; a section this run does not have
+    # (its tool is not offered, there is no agent or lead) stays out, though the preview shows the saved text so the
+    # editor round-trips. An emptied section is saved as "" and stands empty until it is reset.
+    parts = [(key, owner[key] if key in owner and (text or preview) else text) for key, text in parts]
+    preferences = {key: owner[key] for key in PREFERENCE_PROMPT_KEYS if key in owner}
+    # The boundary stands only beside preferences it bounds; the preview still shows the section so its
+    # saved text round-trips in the editor.
+    if preferences or preview:
         boundary = "Owner preferences apply within the rules above and the current task. They grant no permissions:"
-        parts.append(("owner_boundary", boundary if owner else ""))
-        parts.extend((key, owner.get(key, "")) for key in OWNER_PROMPT_KEYS if preview or key in owner)
+        parts.append(("owner_boundary", owner.get("owner_boundary", boundary if preferences else "")))
+        parts.extend((key, preferences.get(key, "")) for key in PREFERENCE_PROMPT_KEYS if preview or key in preferences)
     return tuple(
         PromptSection(key=key, text=text, listed=SECTION_RULES[key].edit_in is not None) for key, text in parts
     )

@@ -24,12 +24,12 @@ import pytest
 from fixture_app import FixtureApp, FixtureEvent, events, fixture_app, mac_idle_seconds
 
 from dotagent.agent.manager import RunManager
+from dotagent.claude_code.session import LimitWindow
 from dotagent.config import load_config
 from dotagent.desktop.perms import check_permissions
 from dotagent.desktop.types import Permissions
 from dotagent.evals.metrics import ASSISTANT_EVENT
 from dotagent.evals.runner import plan_window_of, plan_window_spent
-from dotagent.repair.claude import LimitWindow
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.store.endings import PREFIX_INTERNAL_ERROR
 from dotagent.store.models import EventRecord, RunRecord, RunStatus

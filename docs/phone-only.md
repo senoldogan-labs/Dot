@@ -112,14 +112,12 @@ phone screen and its wire models, not the engine, except the one fixed in item 3
 | `agent_id` | create + edit | create; edit leaves it out and the engine keeps the agent | edit cannot change the agent |
 | `watch` | create + edit, repeating only | edit only (repeating, non-command, sent when changed); create sends none | create cannot set watched sources |
 | `enabled` | edit switch, sent only when touched | list toggle (`enable`/`disable`); create always on | none for switching; no create-switched-off |
-| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | neither sheet sends them, and `ScheduleOptions` does not decode them | phone half: decode, show and send them; until then an edit leaves them out and the engine keeps them (item 3407; before it, a phone edit reset all four, and `speed`, to the configured choices) |
+| `history_runs`, `same_chat`, `stop_after_failures`, `notify` | create + edit, `null` is the configured choice | edit: shows configured values from `GET /api/status` or reports a read failure; sends only changes, `null` to inherit the Mac's setting (item 3412); create sends none | create cannot set them (the engine's configured choices apply) |
 | `speed` | no control; the form resends the schedule's own | not decoded, not sent | none once the engine keeps a left-out `speed` (item 3407); a phone control is not wanted, as on the web |
 | `precheck` | create + edit, repeating non-command only | not decoded, not sent; an edit leaves it out and the engine keeps it | phone half: decode and offer it, or name it deliberately Mac-only |
 | `command` (`command`, `cwd`, `timeout_s`) | edit of a command schedule (a new one is a goal's) | edit shows it read-only with its last result; an edit leaves it out and the engine keeps it | phone half or deliberately Mac-only: the engine accepts it from a phone key today, so this is a screen and safety decision, not an engine refusal |
 
-`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three. The configured
-choices a `null` takes (`schedule_history_runs` and kin in `GET /api/status`) are likewise not decoded by the
-phone, so a phone control for the four run choices also needs those defaults to label its Default row.
+`skills`, `from_outside` and `made_by_run` are not web form fields; an edit keeps all three.
 
 ## Sidebar actions
 
@@ -221,7 +219,7 @@ Paths: `P = src/dotagent/`, `R = src/dotagent/server/`, `I = ios/Next/Settings/`
 | Operation and source | Native evidence and verdict | Recommendation |
 |---|---|---|
 | Mac installation: packaged app on macOS 15.2+, source checkout with prerequisites and uv run dotx setup, or package then dotx setup (docs/index.md:3–25, docs/operations.md:214). P/cli:257–277 and P/cli_setup:238–277 cover model selection, key input, embedding readiness, optional service install and checks. | **Missing first-install flow by design**: A/DotNextApp:286–296, I/PairingView:30–36 start with a Mac to pair. **Exists after pairing:** I/KeysPages:144,302,316,330, FW/Keys:10–24, R/routes_keys:145–198; A/BotProfile:181–211, FW/Settings:43–44, R/routes_system:473–490 support provider management and default model, not just chat selection. | P0: a brief unpaired checklist explains installing on Mac, model, service and network. No remote install or unauthenticated configuration. |
-| First connection: docs/index.md:40–44. R/routes_phone:68–145 distinguishes private network setup, pending server.reach at next restart, ordinary address QR and **existing pairing QR**. R/phone_routes:33,38–55,347–348 distinguishes pair exchange, Mac-issued codes and paired-only setup. | **Exists**: I/PairingView:32–150,158–206 manual host/code, QR and URL entry plus connection errors; A/AppModel:581–630; D/Pairing/Pairing.swift:114–140; D/Wire/DaemonAPI.swift:645–647. I/ConnectionPages:182–188 reads setup; no pre-pair setup mutations. No standalone CLI pairing command identified. | P0: reuse existing Mac QR/code, distinguish an expired code from an unreachable host or a pending restart. Preserve local owner issuance. Item 3123 keeps issuance in the small Mac pairing app; a CLI may remain a recovery tool. |
+| First connection: docs/index.md:40–44. R/routes_phone:68–145 distinguishes private network setup, pending server.reach at next restart, ordinary address QR and **existing pairing QR**. R/phone_routes:33,38–55,347–348 distinguishes pair exchange, Mac-issued codes and paired-only setup. | **Exists**: I/PairingView:32–150,158–206 manual host/code, QR and URL entry plus connection errors; A/AppModel:581–630; D/Pairing/Pairing.swift:114–140; D/Wire/DaemonAPI.swift:645–647. I/ConnectionPages:182–188 reads setup; no pre-pair setup mutations. No standalone CLI pairing command identified. | P0: reuse existing Mac QR/code, distinguish an expired code from an unreachable host or a pending restart. Preserve local owner issuance. Item 3123 gives each pairing failure its own sentence on the phone and keeps issuance in the small Mac pairing app; a CLI may remain a recovery tool. |
 | Paired phone list and revocation: R/routes_phone:189–218; R/phone_routes:38–41. | **Partial, intentional boundary**: I/ConnectionPages:145–157 and A/AppModel:633–676 forget local credentials and local data; this is not server-side removal. | P0: name local disconnect clearly and point to Devices on Mac for revocation. |
 | Foreground daemon, signed-in opening, URL: P/cli_daemon:270,281,287. Service install with optional launcher, status, restart, permissions, uninstall: P/cli:791–819; P/cli_daemon:442–475,645 installs service plus watchdog and removes locally. | **Missing install/remove, Mac-only**: I/DesktopAppSection:26–37, FW/Safety:34–43, R/routes_desktop_app:35–38 are login and menu settings only. I/SettingsRoot:212–244 exposes no equivalent install/uninstall. | P0: guide to the Mac if service is missing or not responsible. A disconnected phone cannot start a dead daemon via that daemon. |
 | Service status: `dotx service status` includes job, watchdog, pending restart and launch issues; `GET /api/system/service` (item 3377) now answers the phone the same reading, narrowly: installed or not, the job's state and last exit, whether the daemon is the service's process, the watchdog's state, whether a restart waits, and `unknown` with the reason when launchd cannot be asked; names and states only, no path. | **Partial** the engine half is done; I/SystemPages:23–66, FW/Settings:27–35 still provide runtime status only, and I/ConnectionPages:18–34,213–238, FW/Settings:118–165 test reachability/identity, not launchd state. | P0: the iPhone shows the service status, separating last contact, reachable daemon, running as service, and unknown. |
@@ -382,12 +380,12 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
 
 ## Recommended sequence
 
-1. **Item 3123: keep pairing in the small Mac app.** Give the owner a local pairing surface that uses the existing
+1. **Item 3123: pairing says what went wrong, and the phone can forget its Mac** (roadmap/3123.md); pairing itself stays in the small Mac app. Give the owner a local pairing surface that uses the existing
    short-lived, single-use code/QR and local device list/revoke. Keep the validation, approval and token rules. The
    iPhone explains the Mac step and scans or enters the address and code. Verify fresh install, manual and QR paths,
    expiry, reuse, wrong host, recovery and an unavailable engine. Keep the signed installer and CLI recovery; neither
    the phone nor a CLI-only flow replaces the Mac pairing app.
-2. **Item 3124: guide owner-local grants.** Put local grant guidance in the small Mac app; give the paired phone narrow read-only status
+2. **Item 3285: guide owner-local grants** (3124 stays unused). Put local grant guidance in the small Mac app; give the paired phone narrow read-only status
    with a recheck, and useful states for denied, stale, offline and not installed. Explain exactly where the owner
    approves each permission on the Mac. Do not send a remote grant or conflate a connected daemon's diagnostics and
    restart control with recovering a daemon that will not start. Verify on a fresh and upgraded Mac with the owner
@@ -409,7 +407,10 @@ pairing window. Check grant continuity on a real signed upgrade. No new bundle w
    Verify interrupted sends and web-only drafts before removing a route or storage reader.
 5. **Move shared resources before deleting the SPA.** Phone theme generation now owns its inputs in
    `ios/Next/scripts/themes/` (item 3404); its generator needs no web files and the share extension uses the same palette
-   (`ios/project.yml:199–203`); app icon/logo sync reads web icons (`ios/Next/scripts/sync_plugin_logos.py:15,30–38`).
-   Account callbacks inline their own stylesheet; keep the fonts and logo files they still use (item 3392).
+   (`ios/project.yml:199–203`). Account callbacks inline their own stylesheet (item 3392). The default favicon,
+   service SVGs and the callback's two font files now live in `src/dotagent/server/assets/` (item 3400).
+   Both the callback and iPhone logo sync use those packaged assets. Their existing URLs, including
+   `/icons/plugins/<name>` and the two `/fonts/*.woff2` addresses, stay available without the web index.
+   Preserve the accompanying font and logo notices before later deleting their current copies under `static/`.
    Shown pages have an independent route (`src/dotagent/server/routes_pages.py:316–323`). Preserve `#/runs` decoding for old links and payloads
    (`ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI+Push.swift:102`, `N/Activity/ActivityWords.swift:220`), even if the SPA shell disappears.

@@ -969,6 +969,17 @@
         }
       }
     },
+    "%lld failures in a row": {
+      "comment": "Schedule edit: number of consecutive failures that switch a repeating schedule off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst üste %lld başarısızlık"
+          }
+        }
+      }
+    },
     "%lld fps": {
       "comment": "Live picture status: frames a second",
       "localizations": {
@@ -2005,6 +2016,17 @@
         }
       }
     },
+    "A new chat each time": {
+      "comment": "Schedule edit: starts in a fresh chat for every firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her seferinde yeni sohbet"
+          }
+        }
+      }
+    },
     "A note you forget waits here, and can be brought back.": {
       "comment": "Memory: what the trash holds",
       "localizations": {
@@ -2948,6 +2970,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu sohbette hep izin ver"
+          }
+        }
+      }
+    },
+    "Always notify": {
+      "comment": "Schedule edit: tells the owner how every firing ended",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her zaman bildir"
           }
         }
       }
@@ -5721,7 +5754,7 @@
       }
     },
     "Default (%@)": {
-      "comment": "Chat settings: the reasoning choice that leaves the level to the model; the argument is the model's own level",
+      "comment": "Chat settings: the reasoning choice that leaves the level to the model; the argument is the model's own level\nSchedule edit: use the configured choice; the argument is that choice",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5987,6 +6020,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İletildi · Dot bu adımdan sonra okuyacak"
+          }
+        }
+      }
+    },
+    "Delivery is uncertain. Check your chat before sending again.": {
+      "comment": "Under an older message whose first send may have reached the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İletilip iletilmediği belirsiz. Yeniden göndermeden önce sohbetini kontrol et."
           }
         }
       }
@@ -6267,7 +6311,7 @@
       }
     },
     "Discard": {
-      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away",
+      "comment": "Draft card: drops the draft\nEdit sheet: throws the changes away\nOutbox: discards only this local copy",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6354,13 +6398,13 @@
         }
       }
     },
-    "Disconnect this iPhone? Pair again with a new code. To revoke its access, remove it on your Mac.": {
+    "Disconnect this iPhone? This phone forgets its address and key and returns to pairing. Your Mac still lists this phone until you remove it in Settings › Devices on the Mac.": {
       "comment": "Devices: confirmation of local disconnect, not revocation",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’un bağlantısı kesilsin mi? Yeni bir kodla tekrar eşleştirin. Erişimini iptal etmek için Mac’inizde kaldırın."
+            "value": "Bu iPhone’un bağlantısı kesilsin mi? Bu telefon adresini ve anahtarını unutur ve eşleştirme ekranına döner. Mac’te Ayarlar › Cihazlar’dan kaldırmadıkça Mac bu telefonu listelemeye devam eder."
           }
         }
       }
@@ -6377,7 +6421,7 @@
       }
     },
     "Dismiss": {
-      "comment": "Ask dock: lets an ask that ended go\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
+      "comment": "Ask dock: lets an ask that ended go\nOutbox: opens the option to discard an uncertain local message\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7141,6 +7185,17 @@
         }
       }
     },
+    "Dot on your Mac answered with a fault. Try again; if it stays, restart Dot on your Mac.": {
+      "comment": "Pairing error: Dot on the Mac faulted",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
+          }
+        }
+      }
+    },
     "Dot proposes; nothing changes until you choose.": {
       "comment": "Activity: what the plugin proposals do",
       "localizations": {
@@ -7721,6 +7776,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önceki etkinlik yüklenemedi. Yeniden dene"
+          }
+        }
+      }
+    },
+    "Earlier tasks it knows": {
+      "comment": "Schedule edit: how many earlier tasks each firing knows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırladığı önceki görevler"
           }
         }
       }
@@ -8938,6 +9004,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaklaşık %lld dakika"
+          }
+        }
+      }
+    },
+    "For each run": {
+      "comment": "Schedule edit: the section for choices each firing uses",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her çalıştırma için"
           }
         }
       }
@@ -12555,6 +12632,28 @@
         }
       }
     },
+    "Never notify": {
+      "comment": "Schedule edit: does not notify about a firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiç bildirim gönderme"
+          }
+        }
+      }
+    },
+    "Never switch off": {
+      "comment": "Schedule edit: failures do not switch the schedule off",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asla kapatma"
+          }
+        }
+      }
+    },
     "Never type a password, a code, a card number or an account number here.": {
       "comment": "Templates: what the one-job bot's questions never ask for",
       "localizations": {
@@ -13432,7 +13531,7 @@
       }
     },
     "None": {
-      "comment": "Find in chat: no block holds the words\nMaintenance › Performance: no hang, no crash",
+      "comment": "Find in chat: no block holds the words\nMaintenance › Performance: no hang, no crash\nSchedule edit: carries no earlier task history into a firing",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13713,17 +13812,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gönderilmedi: eklerden biri bu telefonda okunamadı"
-          }
-        }
-      }
-    },
-    "Not sent: it waited more than a day": {
-      "comment": "Under an owner's message too old to send again safely",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gönderilmedi: bir günden uzun bekledi"
           }
         }
       }
@@ -14740,6 +14828,17 @@
         }
       }
     },
+    "Only when it fails or needs me": {
+      "comment": "Schedule edit: notifies only for problems",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca başarısız olursa veya bana ihtiyaç duyarsa"
+          }
+        }
+      }
+    },
     "Only while charging and idle, never ask": {
       "comment": "Handover rule: idle_only",
       "localizations": {
@@ -14780,6 +14879,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kontrol için Dot Next'i açın"
+          }
+        }
+      }
+    },
+    "Open Dot Next to see your shared message.": {
+      "comment": "Share sheet: the app handles the saved message instead of this sheet",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paylaştığın mesajı görmek için Dot Next’i aç."
           }
         }
       }
@@ -20462,6 +20572,17 @@
         }
       }
     },
+    "Switch off after": {
+      "comment": "Schedule edit: the threshold of consecutive failures",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu durumda kapat"
+          }
+        }
+      }
+    },
     "Switch off the routine %@ of %@": {
       "comment": "Manager review: a proposal to switch a routine off",
       "localizations": {
@@ -21189,13 +21310,24 @@
         }
       }
     },
-    "That code is wrong, used or out of date. Show a new one on your Mac: Settings › Devices.": {
-      "comment": "Pairing error: the Mac refused the code",
+    "That code is wrong; tries left: %lld. Check the code on your Mac: Settings › Devices.": {
+      "comment": "Pairing error: the code was wrong and tries are left; the argument is how many",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu kod yanlış, kullanılmış ya da süresi geçmiş. Mac'inde yenisini göster: Ayarlar › Cihazlar."
+            "value": "Bu kod yanlış; kalan deneme: %lld. Mac’indeki kodu kontrol et: Ayarlar › Cihazlar."
+          }
+        }
+      }
+    },
+    "That code no longer works: it was used, ran out of tries or went out of date. Show a new one on your Mac: Settings › Devices.": {
+      "comment": "Pairing error: the code is used, used up or out of date",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kod artık çalışmıyor: kullanılmış, denemeleri bitmiş ya da süresi geçmiş. Mac’inde yenisini göster: Ayarlar › Cihazlar."
           }
         }
       }
@@ -21717,6 +21849,17 @@
         }
       }
     },
+    "The last %lld tasks": {
+      "comment": "Schedule edit: number of earlier tasks a firing knows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son %lld görev"
+          }
+        }
+      }
+    },
     "The last review failed: %@": {
       "comment": "Manager review: the last try failed; the argument is why",
       "localizations": {
@@ -21724,6 +21867,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son inceleme başarısız oldu: %@"
+          }
+        }
+      }
+    },
+    "The last task": {
+      "comment": "Schedule edit: carries the most recent task into a firing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son görev"
           }
         }
       }
@@ -22032,6 +22186,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İnceleme riskini orta buldu. Kurmadan önce oku."
+          }
+        }
+      }
+    },
+    "The same chat": {
+      "comment": "Schedule edit: continues in the same chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aynı sohbet"
           }
         }
       }
@@ -22487,6 +22652,17 @@
         }
       }
     },
+    "This iPhone has no network connection. Check Wi-Fi or mobile data and Tailscale, then try again.": {
+      "comment": "Pairing error: this phone has no network",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
+          }
+        }
+      }
+    },
     "This iPhone is no longer paired with Dot. Open Dot Next and pair again.": {
       "comment": "Share sheet: the daemon refused the key",
       "localizations": {
@@ -22852,6 +23028,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anahtarlar"
+          }
+        }
+      }
+    },
+    "Too many tries. Wait a little, then show a new code on your Mac: Settings › Devices.": {
+      "comment": "Pairing error: too many tries for now",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok fazla deneme oldu. Biraz bekle, sonra Mac’inde yeni bir kod göster: Ayarlar › Cihazlar."
           }
         }
       }
@@ -23523,6 +23710,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kullan"
+          }
+        }
+      }
+    },
+    "Use Mac setting (value unavailable)": {
+      "comment": "Schedule edit: inherit the Mac's setting without claiming to know its value",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ayarını kullan (değer alınamadı)"
           }
         }
       }
@@ -25367,17 +25565,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in bu telefonun anahtarının denetimine yanıt vermedi."
-          }
-        }
-      }
-    },
-    "Your Mac did not answer. Dot Next sends this when it reaches your Mac.": {
-      "comment": "Share sheet: the message is kept and goes later",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'in yanıt vermedi. Dot Next bunu Mac'ine ulaştığında gönderecek."
           }
         }
       }

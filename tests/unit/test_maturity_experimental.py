@@ -40,15 +40,12 @@ EXPERIMENTAL: dict[str, Place] = {
     ),
     "The iPhone's contacts (`phone_contacts_search`, item 2621)": Place("docs/phone.md", _PHONE_SCREEN),
     "DotNext APNs and lock-screen Live Activity": Place("docs/phone.md", _PHONE_SCREEN),
-    "Ahrefs connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Canva connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Datadog connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Higgsfield connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
-    "Otter.ai connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Plaid Dashboard connector (item 2461)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
     ),
-    "Railway connector (item 2461)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Google Ads connector (item 2147)": Place("docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"),
     "Google Analytics 4 connector (item 2147)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/views/connectors.js"
@@ -75,15 +72,12 @@ EXPERIMENTAL: dict[str, Place] = {
     "Custom providers (`[providers.*]`, item 1949)": Place(
         "docs/models.md", "src/dotagent/server/static/js/views/keys.js"
     ),
-    "Loading a browser extension (`browser_extension_load`, item 2322)": Place(
-        "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
-    ),
     "MCP resource reads (`mcp_resource`, item 2029)": Place(
         "docs/extending.md", "src/dotagent/server/static/js/tools.js"
     ),
     "Morning brief": Place("docs/proactive.md", "src/dotagent/server/static/js/briefcard.js"),
     "Evening check-in": Place("docs/proactive.md", "src/dotagent/server/static/js/checkincard.js"),
-    "Proof checks (`add_proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
+    "Proof checks (`--proof`, item 1853)": Place("docs/autonomy.md", "src/dotagent/server/static/js/tools.js"),
     "Safari read and act (item 1959)": Place(
         "docs/browser-and-computer-use.md", "src/dotagent/server/static/js/tools.js"
     ),

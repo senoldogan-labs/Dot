@@ -25,12 +25,18 @@ run does is still what you asked.
 
 `GET /api/prompt` previews a new tool-capable chat (`mode` also accepts `task` and `research`). It masks known secrets
 and assumes configured helpers have keys. It excludes turn history, recalled notes, debugging addresses and provider wrappers.
-The Mac and paired phones can `PUT` nonblank `{"text":"…"}` (up to 20,000 characters, no secrets) at
-`/api/prompt/sections/owner_instructions` or `DELETE` to reset. Later runs use these preferences within existing rules;
-they grant no permissions. The same routes accept `owner_persona`, `owner_style` and `owner_workflow` as additional
-preferences, not replacements for built-in guidance. The limit is 20,000 Unicode characters per key and 40,000 total.
-Use `editable` for edit access; `safety` labels protected rule sections. Invalid saved text returns 422 naming the
-section; runs omit that text while keeping valid siblings. Replace or reset the invalid preference.
+The Mac and paired phones can `PUT` `{"text":"…"}` (up to 20,000 characters, no secrets) at
+`/api/prompt/sections/<key>` or `DELETE` to reset. The preference keys `owner_instructions`, `owner_persona`,
+`owner_style` and `owner_workflow` take nonblank text and stand after the rules; they grant no permissions. Every
+rule section is editable too (item 3210): a saved text replaces the built-in section where it stands in later runs,
+saving it empty empties the section, and `DELETE` brings the built-in text back. A section a run does not have
+(its tool is not offered, there is no agent or lead) stays out of that run. Safety sections carry `safety: true`
+and a `warning` naming what only the text holds and what code still enforces, for the phone to show before saving;
+saving one is never refused for being a safety section, and the other sections' `warning` is `null`. Approvals, the
+vault and the secret guards are code, not prompt text, so no saved section changes them. The limit is 20,000 Unicode
+characters per key and 40,000 total. Use `editable` for edit access; listed parts are edited on their own pages
+and refuse here. Invalid saved text returns 422 naming the section; runs omit that text while keeping valid
+siblings. Replace or reset the invalid section.
 
 A chat keeps its turns on one page (item 374): each earlier turn reads as its question, what it did and its answer,
 with no "open run" to hop through. A message's words are the phone's size, Dot Next's 16, in a Mac's window too
@@ -1100,11 +1106,10 @@ message that reaches the run too late to be read get none.
 | Terminal        | `terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`                                                |
 | Waits           | `wait_until` (item 887, in the core since item 2262): a wait in code for a check, an address or a file             |
 | Web             | `web_search`, `web_fetch` (item 2773: one tool with a `mode`: `text`, `crawl` or `fields`, which were `web_fetch`, `web_crawl` and `web_extract`); `judge_items` (tool group `judge`, offered once the Google key is saved): a list ranked by one question asked of every item |
-| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), `browser_extension_load`, `browser_extension_list` and `browser_extension_remove` (item 2322), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
+| Browser         | `browser_open`, `browser_snapshot`, `browser_find`, `browser_links`, `browser_read_text`, `browser_requests`, `browser_extract` (item 714), `browser_captcha` (the human check in front of the page, [Captchas](captcha.md)), `browser_action_save` and `browser_action_run` (a chat's browser steps kept as a site action and replayed, item 2638), `browser_console` and `browser_viewport` (item 746), `browser_wait_text`, `browser_act`, `browser_eval`, `browser_scroll`, `browser_screenshot`, `browser_upload`, `browser_back`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_create_login` (item 740), and, while 1Password is connected or the vault holds a login, `browser_logins` and `browser_fill_login` (items 493 and 621) |
 | Vault           | `vault_contacts` (item 621): the contact details you saved in Settings › Vault and the billing address of each card, for a run to type where a form asks; it never shows a password, a card number, an expiry or a security code (a card is kept, and no tool of a run fills it) |
 | Video           | `watch_video` (item 1212, tool group `video`): a video file or a link, as frames with their moments and a transcript by the minute ([Watching videos](video.md)) |
 | Pictures        | `generate_image` (item 1969, tool group `images`; a plugin, off by default until `[image_generation] enabled = true`, item 3259): a PNG saved in the workspace and shown in the chat, drawn by Dot's browser from an SVG or HTML the run writes, a photo from Google's picture model on the owner's `GOOGLE_API_KEY`, or an edit of a picture the owner attached (`image`, item 2911) by the same model ([Making pictures](image-generation.md)) |
-| Proof           | `add_proof` (item 1853, tool group `proof`): a command that must exit 0 before the run counts as done ([Autonomy](autonomy.md)) |
 | Scopes          | `scope_add`, `scope_list` (item 2215): a bug bounty program's scope registered by the run, and the owner's hosts and the scopes listed ([Recon](recon.md)) |
 | Recon           | `recon` (item 776): the addresses, TLS certificate, HTTP headers and technology of a site, and with `depth = "ports"` the open ports of a host in `[recon] owned_hosts` or a registered scope ([Recon](recon.md)) |
 | Security scan   | `security_scan` (item 781): the forms of a page on a host in `[recon] owned_hosts` or a registered scope, tried with benign SQLi, XSS, login-bypass and default-credential payloads, which submit the forms, so a research run only lists them (`depth = "forms"`, item 2536) ([Security scan](security.md)) |

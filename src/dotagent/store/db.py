@@ -51,6 +51,7 @@ from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
+from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
@@ -4584,9 +4585,10 @@ class Store:
         return [_run(row) for row in rows]
 
     async def list_runs(self, limit: int, thread_id: str | None, before: float | None = None) -> list[RunRecord]:
-        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first; the runs a rewind
-        took out of their chat (item 282) are left out. With ``before`` only the runs that began before that time
-        (item 1360): the page after the one whose oldest run began then."""
+        """The latest ``limit`` runs, of the chat ``thread_id`` when it is given, newest first, the later made of
+        runs begun at the same instant first (item 3458); the runs a rewind took out of their chat (item 282) are
+        left out. With ``before`` only the runs that began before that time (item 1360): the page after the one
+        whose oldest run began then."""
         clauses: list[str] = ["rewound_at IS NULL"]
         params: list[object] = []
         if thread_id is not None:
@@ -4596,7 +4598,8 @@ class Store:
             clauses.append("created_at < ?")
             params.append(before)
         rows = await self._all(
-            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?", (*params, limit)
+            f"SELECT * FROM runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (*params, limit),
         )
         return [_run(row) for row in rows]
 
@@ -5588,6 +5591,10 @@ class Store:
     async def ended_since(self, since: float) -> ResultCount:
         """The runs created since ``since`` that ended, and how many ended done (item 2139)."""
         return await asyncio.to_thread(ended_since, self._database, since)
+
+    async def completion(self, weeks: int) -> CompletionReport:
+        """The weekly completion rate of the last ``weeks`` weeks (item 3253), read on a read-only connection."""
+        return await asyncio.to_thread(read_completion, self._database, time.time(), weeks)
 
     async def routines_since(self, since: float) -> dict[str, ResultCount]:
         """The runs of each schedule created since ``since`` that ended, by schedule (item 2139)."""
