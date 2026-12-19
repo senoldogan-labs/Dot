@@ -215,12 +215,14 @@ def load_catalog(roots: Sequence[SkillRoot]) -> SkillCatalog:
     skills: dict[str, Skill] = {}
     problems: list[SkillProblem] = []
     seen: set[tuple[int, int] | Path] = set()
+    kept: set[str] = set()
     for root in roots:
         found: tuple[Path, ...] | SkillProblem = _root_skill_files(root)
         if isinstance(found, SkillProblem):
             problems.append(found)
             continue
         for file in found:
+            kept.add(str(file))
             # The file itself, by its device and inode (one stat, where resolving the path took one per part of it).
             real: tuple[int, int] | Path = _identity(file)
             if real in seen:
@@ -231,15 +233,26 @@ def load_catalog(roots: Sequence[SkillRoot]) -> SkillCatalog:
                 problems.append(outcome)
             elif outcome is not None:
                 skills[outcome.name] = outcome
-    _forget_gone()
+    _forget_unseen([root.path for root in roots], kept)
     return SkillCatalog(skills=tuple(skills.values()), problems=tuple(problems))
 
 
-def _forget_gone() -> None:
-    """Drop the skills read from files that are gone (a skill deleted or renamed), so that what is kept is bounded by
-    the files there are."""
-    for key in [key for key in list(_READ) if file_stamp(Path(key[0])) is None]:
-        _READ.pop(key, None)
+# The roots loaded in this process, so that a skill of a root no longer offered is let go of too (item 3231).
+_LOADED_ROOTS: set[Path] = set()
+
+
+def _forget_unseen(roots: Sequence[Path], kept: set[str]) -> None:
+    """Drop the skills read from files under a loaded root that this load did not find (a skill deleted, renamed or
+    hidden), so that what is kept is bounded by the files there are. No file is stat'ed again for it: the walk that
+    just ended named every file it found (item 3231)."""
+    _LOADED_ROOTS.update(roots)
+    active: tuple[Path, ...] = tuple(_LOADED_ROOTS)
+    for key in list(_READ):
+        if key[0] in kept:
+            continue
+        path: Path = Path(key[0])
+        if any(path.is_relative_to(root) for root in active):
+            _READ.pop(key, None)
 
 
 # What :func:`unreported` has handed out: a skill that cannot be read is told once per process for as long as its file

@@ -7,6 +7,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Sequence
+from functools import lru_cache
 
 from dotagent.core.text import fold_search
 from dotagent.help.types import HelpItem
@@ -112,13 +113,33 @@ def fitting(texts: Sequence[str], need: str) -> list[int]:
     return [index for score, index in _scored(texts, need)]
 
 
+# How many texts' word bags and needs' words are kept (:func:`_bag`, :func:`_asked`): a run's start ranks the same
+# skills, and a chat's instructions the same tools, at every message (item 3231).
+_BAGS_KEPT: int = 4096
+_ASKS_KEPT: int = 1024
+
+
+@lru_cache(maxsize=_BAGS_KEPT)
+def _bag(text: str) -> tuple[Counter[str], int]:
+    """``text``'s words as a bag and their number, kept for the same text; read only, never changed by a caller."""
+    counted: Counter[str] = Counter(words(text))
+    return counted, counted.total()
+
+
+@lru_cache(maxsize=_ASKS_KEPT)
+def _asked(need: str) -> frozenset[str]:
+    """The words of ``need`` that tell what it is about, kept for the same need."""
+    return frozenset(words(need))
+
+
 def _scored(texts: Sequence[str], need: str) -> list[tuple[float, int]]:
     """The score and the place of each text of ``texts`` that shares a word with ``need``, the best first."""
-    asked: frozenset[str] = frozenset(words(need))
-    bags: list[Counter[str]] = [Counter(words(text)) for text in texts]
-    if not asked or not bags:
+    asked: frozenset[str] = _asked(need)
+    if not asked or not texts:
         return []
-    lengths: list[int] = [bag.total() for bag in bags]
+    counted: list[tuple[Counter[str], int]] = [_bag(text) for text in texts]
+    bags: list[Counter[str]] = [bag for bag, _ in counted]
+    lengths: list[int] = [length for _, length in counted]
     average: float = sum(lengths) / len(bags)
     weights: dict[str, float] = {word: _weight(len(bags), sum(1 for bag in bags if word in bag)) for word in asked}
     scored: list[tuple[float, int]] = []

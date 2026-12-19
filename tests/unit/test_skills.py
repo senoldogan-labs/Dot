@@ -36,7 +36,7 @@ from dotagent.skills.discover import find_skill_files
 from dotagent.skills.icons import ICON_NAMES, skill_icon
 from dotagent.skills.office import CLOUD_STORAGE, OFFICE_APPS, ONEDRIVE_APP, app_version, onedrive_folders
 from dotagent.skills.parse import cut_description, parse_others_skill, parse_skill
-from dotagent.skills.types import PYTHON_MARK, Skill, SkillProblem
+from dotagent.skills.types import PYTHON_MARK, Skill, SkillCatalog, SkillProblem
 from dotagent.tools.skill import fence_skill, with_python
 
 REAL_WORLD: str = """---
@@ -793,6 +793,21 @@ def test_a_skill_file_is_parsed_once_while_it_stays_and_again_once_it_changes(tm
     (folder / "SKILL.md").unlink()
     assert load_catalog(roots).skills == ()
     assert all(path != str(folder / "SKILL.md") for path, _ in _READ)
+
+
+def test_a_skill_of_a_folder_no_longer_offered_is_let_go_of_while_a_deleted_one_is(tmp_path: Path) -> None:
+    first: Path = tmp_path / "first"
+    second: Path = tmp_path / "second"
+    _skill_dir(first, "alpha", _simple("alpha"))
+    _skill_dir(second, "beta", _simple("beta"))
+    load_catalog((SkillRoot(path=first, source="home"),))
+    assert any(path == str(first / "alpha" / "SKILL.md") for path, _ in _READ)
+    # The second folder alone is loaded: the first one's skill is no longer offered and is forgotten, and the second
+    # one is kept for the next load.
+    catalog: SkillCatalog = load_catalog((SkillRoot(path=second, source="home"),))
+    assert [skill.name for skill in catalog.skills] == ["beta"]
+    assert all(path != str(first / "alpha" / "SKILL.md") for path, _ in _READ)
+    assert any(path == str(second / "beta" / "SKILL.md") for path, _ in _READ)
 
 
 def test_place_skill_reports_a_plugin_clash_when_its_renamed_name_is_also_taken(tmp_path: Path) -> None:
