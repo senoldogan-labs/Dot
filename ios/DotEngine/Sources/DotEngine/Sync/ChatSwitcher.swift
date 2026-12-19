@@ -78,9 +78,10 @@ public struct BotChatRow: Sendable, Hashable, Identifiable {
 }
 
 /// How a chat's row stands in the chats sheet (pure): what waits on the owner, what works, else whether it is unread.
-/// Unread is the one rule of item 2843 (`ordinaryUnread`): a muted bot's or group's unread does not count, an ask
-/// always does, and a group's chats all count where a bot's own work does not (item 3080).
-public func chatStand(_ row: ThreadRow, group: Bool = false, muted: Bool = false) -> ChatStand {
+/// Unread is the one rule of item 2843 (`ordinaryUnread`), as the web's sheet has it (items 3084 and 3125): a muted
+/// bot's or group's unread does not count, an ask always does, and a group's chats all count where a bot's own work
+/// does not. `group` says the chats are a team's; `muted` is that bot's or group's.
+public func chatStand(_ row: ThreadRow, group: Bool, muted: Bool) -> ChatStand {
     switch rowState(row) {
     case .needsYou: .needsYou
     case .working, .waitingOnHelpers: .working
@@ -90,12 +91,12 @@ public func chatStand(_ row: ThreadRow, group: Bool = false, muted: Bool = false
 }
 
 /// The chats the bot's chats sheet lists while its screen shows `open` (pure): every conversation the owner holds with
-/// the bot that is not hidden, a chat of Dot's own work while an ask waits in it (item 2756: a schedule's question
-/// lit Dot's mark, and no chat in the sheet said why), and the open one whatever it is; those that wait on the owner or
-/// work first, then those unread, then the rest, each part by the latest move first. A group's chats all count, as
-/// its unread does (`ordinaryUnread` with `group`, item 3080): a group chat of a work source is listed and counted
-/// here, where a bot's own work is not. `muted` is the bot's or the group's, as the home's marks count it.
-public func botChatRows(_ rows: [ThreadRow], open: String, group: Bool = false, muted: Bool = false) -> [BotChatRow] {
+/// the bot that is not hidden (a group's chats all count, a work source's among them), a chat that needs the owner
+/// whatever it is (item 2756: a schedule's question lit Dot's mark, and no chat in the sheet said why; a blocked run
+/// waits too, items 3084 and 3125), and the open one whatever it is; those that wait on the owner or work first, then
+/// those unread, then the rest, each part by the latest move first. The web's sheet (`botchatwords.js`) lists the
+/// same; `tests/fixtures/bot_chat_rows.json` holds the cases both are read against.
+public func botChatRows(_ rows: [ThreadRow], open: String, group: Bool, muted: Bool) -> [BotChatRow] {
     func rank(_ stand: ChatStand) -> Int {
         switch stand {
         case .needsYou: 0

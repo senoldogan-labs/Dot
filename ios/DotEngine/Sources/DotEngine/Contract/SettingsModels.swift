@@ -475,6 +475,8 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     public let lastResult: String?
 
     public var id: String { record.id }
+    /// The stored owner still exists as an ID when its entry is missing from the Mac's agent list.
+    public var agentId: String? { record.options.agentId ?? agent?.id }
 
     public init(
         record: ScheduleRecord, when: String, nextLocal: String?, lastLocal: String?, runAtInput: String?, zone: String, agent: ScheduleAgent?,
@@ -551,6 +553,7 @@ public struct ScheduleOptions: Codable, Sendable, Hashable {
     public let approvals: String?
     public let goalMode: Bool?
     public let timezone: String?
+    public let agentId: String?
     public let historyRuns: Int?
     public let sameChat: Bool?
     public let stopAfterFailures: Int?
@@ -567,13 +570,14 @@ public struct ScheduleOptions: Codable, Sendable, Hashable {
 
     public init(
         model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?, watch: [String]?, command: ScheduleCommand?,
-        historyRuns: Int? = nil, sameChat: Bool? = nil, stopAfterFailures: Int? = nil, notify: String? = nil
+        historyRuns: Int? = nil, sameChat: Bool? = nil, stopAfterFailures: Int? = nil, notify: String? = nil, agentId: String? = nil
     ) {
         self.model = model
         self.effort = effort
         self.approvals = approvals
         self.goalMode = goalMode
         self.timezone = timezone
+        self.agentId = agentId
         self.watch = watch
         self.command = command
         self.historyRuns = historyRuns
@@ -584,6 +588,7 @@ public struct ScheduleOptions: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case model, effort, approvals, timezone, watch, command, notify
+        case agentId = "agent_id"
         case goalMode = "goal_mode"
         case historyRuns = "history_runs"
         case sameChat = "same_chat"
@@ -642,8 +647,8 @@ public struct ScheduleAgent: Codable, Sendable, Hashable {
     }
 }
 
-/// The body of `PATCH /api/schedules/{id}`. The required fields are written even when null. Agent, enabled and
-/// unchanged watch and run choices are left out; an explicit null run choice clears its override (item 3407).
+/// The body of `PATCH /api/schedules/{id}`. The required fields are written even when null. Enabled and
+/// unchanged agent, watch and run choices are left out; an explicit null run choice clears its override (item 3407).
 public struct ScheduleEdit: Encodable, Sendable, Hashable {
     public let name: String
     public let goal: String
@@ -656,12 +661,15 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
     public let goalMode: Bool?
     public let timezone: String?
     public let watch: [String]?
+    private let agentId: String?
+    private let originalAgentId: String?
     private let runChoices: ScheduleRunChoices
     private let originalRunChoices: ScheduleRunChoices
 
     public init(
         name: String, goal: String, cron: String?, at: String?, mode: String, model: String?, effort: String?, approvals: String?, goalMode: Bool?, timezone: String?,
-        watch: [String]?, runChoices: ScheduleRunChoices = ScheduleRunChoices(), originalRunChoices: ScheduleRunChoices = ScheduleRunChoices()
+        watch: [String]?, runChoices: ScheduleRunChoices = ScheduleRunChoices(), originalRunChoices: ScheduleRunChoices = ScheduleRunChoices(),
+        agentId: String? = nil, originalAgentId: String? = nil
     ) {
         self.name = name
         self.goal = goal
@@ -676,10 +684,13 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
         self.watch = watch
         self.runChoices = runChoices
         self.originalRunChoices = originalRunChoices
+        self.agentId = agentId
+        self.originalAgentId = originalAgentId
     }
 
     enum CodingKeys: String, CodingKey {
         case name, goal, cron, at, mode, model, effort, approvals, timezone, watch, notify
+        case agentId = "agent_id"
         case goalMode = "goal_mode"
         case historyRuns = "history_runs"
         case sameChat = "same_chat"
@@ -698,6 +709,7 @@ public struct ScheduleEdit: Encodable, Sendable, Hashable {
         try container.encode(approvals, forKey: .approvals)
         try container.encode(goalMode, forKey: .goalMode)
         try container.encode(timezone, forKey: .timezone)
+        if agentId != originalAgentId { try container.encode(agentId, forKey: .agentId) }
         try container.encodeIfPresent(watch, forKey: .watch)
         if runChoices.historyRuns != originalRunChoices.historyRuns { try container.encode(runChoices.historyRuns, forKey: .historyRuns) }
         if runChoices.sameChat != originalRunChoices.sameChat { try container.encode(runChoices.sameChat, forKey: .sameChat) }
