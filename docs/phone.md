@@ -424,7 +424,7 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    own glass, on its card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again.
 
-   **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite (the default) and Neutral, a chat is drawn on
+   **The chat look** (item 2997, the owner's ask of 2026-12-09): in Graphite and Neutral, a chat is drawn on
    white in light and the page's near black in dark (`Palette.chatGround`: the card's tone in light, the ground's in
    dark), with the owner's message in a solid bubble of the ink itself and the ground's colour for words
    (`Tone.ownerBubble`, `Tone.onOwnerBubble`), Dot's in a grey bubble (`Tone.chatCard`: the grey the pages stand on in
@@ -441,8 +441,9 @@ Tap a chat to open it. Technical settings are under **Advanced** on the bot’s 
    DotLook's bundle (`LICENSE-lucide.txt`). Gallery › Symbols shows the whole set; SF Symbols stay only where the set has no
    match.
 
-   **Its look** (items 2282 and 2283): by default one neutral graphite family taken from the web app's Graphite theme,
-   in two looks that follow the system. Settings › Appearance › Theme offers the web's fifteen themes by the web's names
+   **Its look** (items 2282, 2283 and 3338): the phone starts in Obsidian, near black with a warm pearl action in dark
+   appearance and a porcelain ground with a darker warm action in light. It follows the system unless you chose Light or Dark.
+   A theme you already picked stays selected. Settings › Appearance › Theme offers Obsidian and the fifteen shared themes
    in one sideways slider of cards (item 2325), the cards of Color scheme above it: a small phone in the theme, in the
    look on screen, its send button in the theme's action colour, the name under it and the chosen card ringed. The
    slider runs to the screen's edges and snaps each card to the page's gutter; two and a half cards are in sight, so the

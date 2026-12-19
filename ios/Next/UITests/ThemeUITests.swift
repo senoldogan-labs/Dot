@@ -147,6 +147,15 @@ final class ThemeUITests: XCTestCase {
         app.terminate()
     }
 
+    func testAnUnknownThemeSelectsObsidianAndPreservesTheChosenScheme() {
+        let app: XCUIApplication = launch("settings-appearance", defaults: ["-theme", "retired", "-colorScheme", "dark"])
+        let selected: XCUIElement = app.buttons["theme-obsidian"]
+        XCTAssertTrue(selected.waitForExistence(timeout: 15))
+        XCTAssertTrue(selected.isSelected)
+        XCTAssertTrue(app.buttons["scheme-dark"].isSelected)
+        app.terminate()
+    }
+
     /// The picker: a theme tapped in Settings › Appearance colours the page at once, Plain is chosen beside it (item
     /// 2283), and a chat opened after draws in both; the simulator is left on Graphite and the bubble.
     func testATapOnAThemeTakesAtOnceAndStaysForTheChats() {

@@ -9838,7 +9838,7 @@
       }
     },
     "Graphite": {
-      "comment": "Appearance › Theme: neutral greys with a white action, the default",
+      "comment": "Appearance › Theme: neutral greys with a white action",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14906,6 +14906,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ hedefinde %2$lld gündür ilerleme yok"
+          }
+        }
+      }
+    },
+    "Obsidian": {
+      "comment": "Appearance › Theme: a warm pearl action on Obsidian Dark, or Porcelain Light",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidyen"
           }
         }
       }

@@ -396,7 +396,7 @@ struct ThemeSlider: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: Space.s) {
                 ForEach(AppTheme.allCases, id: \.self) { theme in
-                    PreviewCard(title: theme.title, selected: themeRaw == theme.rawValue, select: { choose(theme) }) {
+                    PreviewCard(title: theme.title, selected: AppTheme.chosen(themeRaw) == theme, select: { choose(theme) }) {
                         PhonePreview(palette: Palette.of(theme, variant))
                     }
                     .containerRelativeFrame(.horizontal) { length, _ in ThemeSlider.cardWidth(length) }

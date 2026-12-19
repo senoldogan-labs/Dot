@@ -397,6 +397,7 @@ TR: dict[str, str] = {
     "Sepia": "Sepya",
     "Forest": "Orman",
     "Graphite": "Grafit",
+    "Obsidian": "Obsidyen",
     "High contrast": "Yüksek karşıtlık",
     "Dot's messages": "Dot'un mesajları",
     "In a bubble": "Balonda",

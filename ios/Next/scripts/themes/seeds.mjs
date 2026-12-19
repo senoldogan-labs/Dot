@@ -1,5 +1,5 @@
 // The seed colours of the phone's generated themes in hex. Graphite is authored in Swift instead.
-// Keep the seeds in parity with the web while both surfaces ship (tests/js/phonethemes.test.js).
+// Keep the shared seeds in parity with the web while both surfaces ship (tests/js/phonethemes.test.js).
 // Columns, in each row: the three surfaces, the four inks, action/label, and warning/failure.
 const ROLES = [
   "--bg", "--surface", "--surface-2",
@@ -9,6 +9,11 @@ const ROLES = [
 ];
 
 const SEEDS = {
+  // Phone only. Pearl is a strong dark-scheme action; its darker warm counterpart reads on Porcelain.
+  obsidian: {
+    light: "f6f6f8 ffffff eae8e7 202023 46454b 5e5c64 6d6972 6d4c36 ffffff 794500 f6e8cc ab3026",
+    dark: "050608 141519 222328 f7f4ef c5c1bb a39f9b 8f8b86 e7d5c0 191513 f2bc4e 382c1b f18c85",
+  },
   neutral: {
     light: "f3f3f3 ffffff ebebec 18181b 3f3f46 5f5f69 66666f 1b4ed8 ffffff a14a07 fdf3df b91c1c",
     dark: "000000 111111 1a1a1a f5f5f5 d4d4d4 a3a3a3 929299 346bf1 ffffff fbbf24 2a210a f87171",
