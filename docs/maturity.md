@@ -21,13 +21,9 @@ and files, terminal sessions, Dot's Chrome and its vault logins, web search, mai
 desktop, `code_run`, `watch_video`, notices over iMessage, dollar estimates, and the iPhone's calendar read through Dot
 Next.
 
-**Experimental (Deneysel):** Dot driving the iPhone (`phone_*` over WebDriverAgent), the iPhone
-app Dot Next with its pages, chart cards, products row and contacts search, and its push alerts and Live Activities; and
-every row below that says unproven: proof checks, custom providers, the morning brief and the evening check-in (last
-proven in November, switched off by the owner since), the Cua background driver,
-command schedules and the schedule pre-check, charts and product cards, Talk to Dot, making
-pictures, one-time codes from Mail and Messages, recon, the security scan, solving human checks, skills, plugins,
-and pages shown in chat.
+**Experimental (Deneysel):** every feature whose row in the table below says unproven. The table is the only list:
+this page names no experimental feature in prose, so removing one edits only its own table row and removal changes
+stop conflicting with each other here (item 3470).
 Proven but with gaps a row names: the watchers' GitHub kind and
 run action, the iPhone's location.
 

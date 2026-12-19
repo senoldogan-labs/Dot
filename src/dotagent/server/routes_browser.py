@@ -1,11 +1,12 @@
 """Routes for which Chrome the browser tools work in: Dot's own, or the one the user has open."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import partial
 
 from fastapi import APIRouter
 from pydantic import JsonValue
+from starlette.responses import StreamingResponse
 
 from dotagent.browser.attach import INSPECT_PAGE, ChromeState, inspect_chrome
 from dotagent.browser.chrome_import import (
@@ -34,6 +35,7 @@ from dotagent.browser.profiles import (
 )
 from dotagent.browser.readable import readable_cookies
 from dotagent.browser.session import BrowserSession
+from dotagent.browser.sign_in import SignInDone, SignInInput, SignInResult, SignInSession, encode_sign_in_frame
 from dotagent.config_edit import (
     BrowserSetting,
     SettingValue,
@@ -48,6 +50,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import chrome_data_dir, config_path
 from dotagent.phone.ports import phone_ports
 from dotagent.server.context import ServerContext
+from dotagent.server.stream import KEEPALIVE, event_stream
 from dotagent.server.views import (
     BrowserDebugPortRequest,
     BrowserEnabledRequest,
@@ -253,14 +256,24 @@ def _register_import_routes(
         return await _import_from_chrome(ctx, session, request, state)
 
 
-def _sign_in_closed(signing: set[asyncio.Task[int]], window: asyncio.Task[int]) -> None:
+def _sign_in_closed(signing: dict[asyncio.Task[int], SignInSession], window: asyncio.Task[int]) -> None:
     """Forget a sign-in window that quit, and log it when it failed."""
-    signing.discard(window)
+    session: SignInSession | None = signing.pop(window, None)
+    if session is not None:
+        session.forget_soon()
     if not window.cancelled() and window.exception() is None and window.result() != 0:
         _log.warning("browser_sign_in_window_failed", exit_code=window.result())
 
 
-async def _browser_state(session: BrowserSession, signing: set[asyncio.Task[int]]) -> BrowserView:
+def _sign_in_session(signing: dict[asyncio.Task[int], SignInSession], session_id: str) -> SignInSession:
+    """The open sign-in window ``session_id`` names; a stale id is a conflict (item 3447)."""
+    for session in signing.values():
+        if session.id == session_id:
+            return session
+    raise RunConflict("that sign-in window is no longer open; open sign-in again", {})
+
+
+async def _browser_state(session: BrowserSession, signing: dict[asyncio.Task[int], SignInSession]) -> BrowserView:
     """What Settings › Browser shows: the mode, the connection, the settings and the profiles."""
     chrome: ChromeState = await asyncio.to_thread(inspect_chrome, chrome_data_dir())
     return BrowserView(
@@ -269,6 +282,7 @@ async def _browser_state(session: BrowserSession, signing: set[asyncio.Task[int]
         lost=session.lost,
         waiting_allow=session.waiting_allow,
         signing_in=bool(signing),
+        sign_in_session_id=next((open.id for open in signing.values()), None),
         chrome_running=chrome.running,
         remote_debugging=chrome.remote_debugging,
         port=chrome.port,
@@ -295,7 +309,7 @@ def _register_state_routes(
     router: APIRouter,
     ctx: ServerContext,
     session: BrowserSession,
-    signing: set[asyncio.Task[int]],
+    signing: dict[asyncio.Task[int], SignInSession],
     opening: asyncio.Lock,
     state: Callable[[], Awaitable[BrowserView]],
 ) -> None:
@@ -324,7 +338,9 @@ def _register_state_routes(
     async def sign_in() -> BrowserView:
         """Open Dot's own profile in a plain Chrome window, where the owner signs in to the sites Dot should use, as
         ``dotx browser login`` does (item 344): Dot's own Chrome is closed first, which is refused while runs are
-        active, and the window stays until the owner quits it. While one is open, another is not opened."""
+        active, and the window stays until the owner quits it or Done closes it; once the phone has used its cast or
+        input, ten idle minutes close it too (item 3447).
+        While one is open, another is not opened; ``sign_in_session_id`` names it for cast/input/done."""
         async with opening:
             if not signing:
                 active: list[JsonValue] = list(ctx.manager.active_run_ids())
@@ -336,8 +352,47 @@ def _register_state_routes(
                 await own.let_go_of_chrome()
                 window: asyncio.subprocess.Process = await open_sign_in_window(own.profile_dir, own.config.channel)
                 waiting: asyncio.Task[int] = asyncio.create_task(window.wait())
-                signing.add(waiting)
+                sign_in_session: SignInSession = SignInSession(window, own.profile_dir)
+                sign_in_session.start()
+                signing[waiting] = sign_in_session
                 waiting.add_done_callback(partial(_sign_in_closed, signing))
+        return await state()
+
+
+def _register_sign_in_routes(
+    router: APIRouter,
+    signing: dict[asyncio.Task[int], SignInSession],
+    state: Callable[[], Awaitable[BrowserView]],
+) -> None:
+    """Register the sign-in cast, input and done routes (item 3447)."""
+
+    @router.get("/browser/sign-in/screencast")
+    async def sign_in_screencast(session_id: str) -> StreamingResponse:
+        """Frames of the window ``session_id`` names (host and JPEG) while read; a stale id conflicts."""
+        cast: SignInSession = _sign_in_session(signing, session_id)
+        await cast.prepare()
+
+        async def frames() -> AsyncGenerator[bytes]:
+            async for frame in cast.frames():
+                yield KEEPALIVE if frame is None else encode_sign_in_frame(frame)
+
+        return event_stream(frames())
+
+    @router.post("/browser/sign-in/input")
+    async def sign_in_input(request: SignInInput) -> SignInResult:
+        """Do what the owner did on the page; the answer names the host only, and a stale id is a conflict."""
+        return await _sign_in_session(signing, request.session_id).input(request)
+
+    @router.post("/browser/sign-in/done")
+    async def sign_in_done(request: SignInDone) -> BrowserView:
+        """Close the window ``session_id`` names gracefully and answer the state with it gone; no relaunch."""
+        await _sign_in_session(signing, request.session_id).done()
+        for waiting, open_session in list(signing.items()):
+            if open_session.id == request.session_id:
+                try:
+                    await asyncio.wait_for(asyncio.shield(waiting), 10.0)
+                except TimeoutError:
+                    raise RunConflict("the sign-in window has not quit yet; try Done again", {}) from None
         return await state()
 
 
@@ -500,10 +555,11 @@ def browser_router(ctx: ServerContext) -> APIRouter:
     session: BrowserSession = ctx.runtime.browser
     # The plain Chrome window on Dot's own profile that Settings › Browser opened for signing in (item 344): the wait
     # for it to quit, while it is open; one request at a time opens it.
-    signing: set[asyncio.Task[int]] = set()
+    signing: dict[asyncio.Task[int], SignInSession] = {}
     opening: asyncio.Lock = asyncio.Lock()
     state: Callable[[], Awaitable[BrowserView]] = partial(_browser_state, session, signing)
     _register_state_routes(router, ctx, session, signing, opening, state)
+    _register_sign_in_routes(router, signing, state)
     _register_setting_routes(router, ctx, session, state)
     _register_profile_routes(router, ctx, state)
     _register_import_routes(router, ctx, session, state)

@@ -6,6 +6,7 @@ sessions encrypt cookies with the same keychain (see ``keychain``).
 """
 
 import asyncio
+import contextlib
 from pathlib import Path
 
 from dotagent.browser.channels import DEFAULT_CHANNEL, chrome_app, chrome_binary
@@ -23,12 +24,16 @@ def chrome_arguments(
     channel: str = DEFAULT_CHANNEL,
     *,
     binary: Path | None = None,
+    cast: bool = False,
 ) -> list[str]:
     """The command line that opens ``profile`` in the Chrome of ``channel`` (``[browser] channel``), on ``url`` when one
-    is given; ``binary`` names another program to start, as the tests of Dot name Playwright's bundled Chromium."""
+    is given; ``binary`` names another program to start, as the tests of Dot name Playwright's bundled Chromium. With
+    ``cast`` it also takes DevTools on a random loopback port of its own (item 3447), never ``[browser] debug_port``."""
     program: Path = chrome_binary(channel) if binary is None else binary
     arguments: list[str] = [str(program), f"--user-data-dir={profile}", "--no-first-run"]
     arguments.extend(("--no-default-browser-check", HIDE_CRASH_BUBBLE))
+    if cast:
+        arguments.extend(("--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"))
     arguments.extend(keychain_switches(keychain))
     if url is not None:
         arguments.append(normalize_url(url))
@@ -49,10 +54,13 @@ async def open_sign_in_window(profile: Path, channel: str = DEFAULT_CHANNEL) -> 
     """Open the profile in a normal Chrome window for Settings › Browser (item 344), which runs until the owner quits
     it. It runs in a session of its own, so that it stays open while the daemon stops or restarts (launchd ends the
     daemon's process group with it, and a Chrome killed so may lose the sign-ins it had not written yet); what Chrome
-    writes goes nowhere."""
+    writes goes nowhere. It takes DevTools on a random loopback port of its own (item 3447); a stale
+    ``DevToolsActivePort`` goes first, so the cast never reaches for an earlier window's port."""
     keychain: KeychainMode = await _ready_profile(profile, channel)
+    with contextlib.suppress(FileNotFoundError):
+        await asyncio.to_thread((profile / "DevToolsActivePort").unlink)
     return await asyncio.create_subprocess_exec(
-        *chrome_arguments(profile, None, keychain, channel),
+        *chrome_arguments(profile, None, keychain, channel, cast=True),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
