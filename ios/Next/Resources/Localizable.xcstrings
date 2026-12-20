@@ -6786,6 +6786,17 @@
         }
       }
     },
+    "Development": {
+      "comment": "Plugins: the gallery category development",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geliştirme"
+          }
+        }
+      }
+    },
     "Device %@": {
       "comment": "This Mac: a paired device by its id",
       "localizations": {
@@ -15610,6 +15621,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapalı: neyin yapıldığı, neyin seni beklediği ve sonraki adım"
+          }
+        }
+      }
+    },
+    "Official": {
+      "comment": "Plugins: an official gallery plugin, from its publisher",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resmî"
           }
         }
       }
@@ -28750,6 +28772,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "izinler bağlan kişiler takvim konum"
+          }
+        }
+      }
+    },
+    "plugin.category.writing": {
+      "comment": "Plugins: the gallery category writing",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yazı"
           }
         }
       }

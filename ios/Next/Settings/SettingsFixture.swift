@@ -46,6 +46,8 @@
         case plugins = "settings-plugins"
         /// The gallery on the Installed filter (item 3614): the installed plugins and the others Dot reads.
         case pluginsInstalled = "settings-plugins-installed"
+        /// One gallery plugin's own page (item 3614), opened from the list.
+        case pluginsPage = "settings-plugins-page"
         case skillsElsewhere = "settings-skills-elsewhere"
         /// Skills elsewhere with the first skill's fold open and the next shut (item 3564): the chevron of each fold
         /// sits inside its row, turning as the fold opens.
@@ -80,7 +82,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
-            case .plugins, .pluginsInstalled: .pluginGallery
+            case .plugins, .pluginsInstalled, .pluginsPage: .pluginGallery
             case .connectionDoctor: .doctorFailures
             case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
@@ -111,7 +113,7 @@
             case .key: .key("OPENROUTER_API_KEY")
             case .channels: .channels
             case .webSearch: .webSearch
-            case .plugins, .pluginsInstalled: .plugins
+            case .plugins, .pluginsInstalled, .pluginsPage: .plugins
             case .skillsElsewhere, .skillsElsewhereOpen: .skillsElsewhere
             case .snapshots: .snapshots
             case .speed: .speed
@@ -134,7 +136,8 @@
         }
 
         var start: SettingsStart {
-            SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
+            SettingsStart(path: self == .pluginsPage ? [.plugins, .plugin("reports")] : page.map { [$0] } ?? [],
+                          query: self == .search ? "approvals" : "",
                           editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure,
                           createsSchedule: self == .scheduleNew, opensChatAtReactions: self == .chatReactions,
                           connectApps: connectAppsOpening,
@@ -145,7 +148,7 @@
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
-            if self == .plugins || self == .pluginsInstalled { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
+            if self == .plugins || self == .pluginsInstalled || self == .pluginsPage { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.scoutApprovals = "ask"
@@ -304,7 +307,7 @@
         private static func gallery(notesInstalled: Bool) -> String {
             #"""
             {"plugins":[
-             {"id":"reports","name":"Reports","does":"Writes reports","publisher":"Dot","official":true,"category":"product","featured":true,"stars":1280,"added":"2026-11-20","repository":"dot/reports","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","state":"updated","revertible":true},
+             {"id":"reports","name":"Reports","does":"Writes reports","publisher":"Dot","official":true,"category":"product","skills":["write-reports","weekly-summary"],"licence":"MIT","featured":true,"stars":1280,"added":"2026-11-20","logo":null,"homepage":"https://github.com/dot/reports/tree/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","repository":"dot/reports","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","installed_commit":"dddddddddddddddddddddddddddddddddddddddd","state":"outdated","revertible":true},
              {"id":"notes","name":"Notes","does":"Organizes notes","publisher":"Team Notes","category":"writing","featured":true,"stars":640,"added":"2026-12-01","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "state":"\#(notesInstalled ? "installed" : "available")","revertible":false},
              {"id":"calendar","name":"Calendar","does":"Reads your week","publisher":"Dot","category":"data","featured":false,"stars":210,"added":"2026-12-10","repository":"dot/calendar","commit":"cccccccccccccccccccccccccccccccccccccccc","state":"available","revertible":false}
