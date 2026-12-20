@@ -52,8 +52,8 @@ struct ModelCatalog<Options: View>: View {
                         providers, use: use, marks: marks, defaultRef: defaultRef, chosenRef: chosenRef,
                         showsHidden: managesHidden, query: "", filter: .all)
                     ComposerModelBrowser(available: available, matches: groups, recent: recentModels, chosenRef: chosenRef,
-                                         query: query, lane: composerLane) { row, provider in
-                        modelRow(row, provider: provider)
+                                         query: query, lane: composerLane) { row, provider, showsRoute in
+                        modelRow(row, provider: provider, showsRoute: showsRoute)
                     }
                 }
                 options()
@@ -96,7 +96,7 @@ struct ModelCatalog<Options: View>: View {
             } label: {
                 HStack(spacing: Space.xs) {
                     Image(providerMarkAsset(group.provider)).resizable().renderingMode(.template).scaledToFit()
-                        .frame(width: 18, height: 18).foregroundStyle(Tone.secondary)
+                        .frame(width: 18, height: 18).foregroundStyle(Tone.providerMark(group.provider))
                     Text(providerTitle(group.provider)).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
                     Spacer(minLength: Space.xs)
                     if isFolded { Text(verbatim: "\(group.rows.count)").textRole(.footnote).foregroundStyle(Tone.tertiary).tabularNumbers() }
@@ -135,9 +135,14 @@ struct ModelCatalog<Options: View>: View {
         String(localized: "Chat only, no actions", comment: "Model picker: a model without tools, offered to a chat alone")
     }
 
-    private func modelRow(_ row: ModelRow, provider: String? = nil) -> some View {
+    /// One row of the catalog. In the composer's panel (item 3568) it is one line — the mark in its brand colour, the
+    /// name, a Default chip beside it, the tick and the star — and the chosen row alone carries a fill; a second line
+    /// stands only for a route the lane's header does not already name, or a model offered to a chat alone. The
+    /// Settings groups keep their card and their two-line names, with the same chip in place of a Default line.
+    private func modelRow(_ row: ModelRow, provider: String? = nil, showsRoute: Bool = false) -> some View {
         let route = provider ?? providerOfModel(row.option.ref, in: providers)
         let showStar = composerLane != nil
+        let routeShown: Bool = showStar && showsRoute && !route.isEmpty
         let name = showStar ? modelNameWithoutProvider(row.option.label, provider: route) : row.option.label
         let isChosen: Bool = row.option.ref == chosenRef
         let favourite: String =
@@ -150,26 +155,31 @@ struct ModelCatalog<Options: View>: View {
             } label: {
                 HStack(spacing: Space.s) {
                     Image(providerMarkAsset(route)).resizable().renderingMode(.template).scaledToFit()
-                        .frame(width: markSize, height: markSize).foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text)
+                        .frame(width: markSize, height: markSize)
+                        .foregroundStyle(row.isHidden ? Tone.tertiary : (showStar ? Tone.providerMark(route) : Tone.text))
                         .frame(minWidth: Metric.iconSlot)
                         .accessibilityHidden(true)
+                    // The name's column takes every point the mark, tick and star leave, with no Spacer to share
+                    // the row's width against it: a Spacer beside the column is offered half the remaining width
+                    // first, so a short name truncated while free room stood between chip and star.
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         HStack(spacing: Space.xxs + 2) {
-                            Text(name).textRole(.body).foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text).lineLimit(2)
+                            Text(name).textRole(.body)
+                                .fontWeight(showStar ? (isChosen ? Font.Weight.semibold : .medium) : .regular)
+                                .foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text).lineLimit(showStar ? 1 : 2)
+                                .layoutPriority(1)
+                            if row.isDefault {
+                                Text(String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model"))
+                                    .textRole(.micro).fontWeight(.semibold).foregroundStyle(Tone.secondary).lineLimit(1)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Tone.nested, in: rounded(6)).fixedSize()
+                            }
                             if row.isFavourite, !showStar {
                                 Image(systemName: "star.fill").font(.system(.caption2)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
                             }
                         }
-                        if row.isDefault {
-                            let label = Text(String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model"))
-                                .textRole(.footnote).foregroundStyle(Tone.secondary)
-                            if showStar {
-                                label.padding(.horizontal, Space.xs).background(Tone.sheet, in: Capsule())
-                            } else {
-                                label
-                            }
-                        }
-                        if showStar, !route.isEmpty {
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if routeShown {
                             Text(verbatim: providerTitle(route)).textRole(.footnote).foregroundStyle(Tone.secondary)
                         }
                         // Offered to a chat alone (item 2204), marked as the web marks it (`ollamapull.chatOnly`).
@@ -177,18 +187,19 @@ struct ModelCatalog<Options: View>: View {
                             Text(chatOnlyWords).textRole(.footnote).foregroundStyle(Tone.secondary)
                         }
                     }
-                    Spacer(minLength: Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "checkmark").font(.system(.body, weight: .semibold)).foregroundStyle(Tone.text)
                         .opacity(isChosen ? 1 : 0).accessibilityHidden(true)
                 }
+                .padding(.horizontal, showStar ? Space.s : 0)
                 .padding(.vertical, Space.xs)
-                .frame(minHeight: row.isDefault || row.option.tools == false ? Metric.rowWithDescription : Metric.row)
+                .frame(minHeight: routeShown || row.option.tools == false ? Metric.rowWithDescription : Metric.row)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
                 [name, row.isDefault ? String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model") : nil,
-                 showStar && !route.isEmpty ? providerTitle(route) : nil, row.option.tools == false ? chatOnlyWords : nil,
+                 routeShown ? providerTitle(route) : nil, row.option.tools == false ? chatOnlyWords : nil,
                  row.isFavourite ? String(localized: "Favourite", comment: "VoiceOver: a starred model") : nil].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(isChosen ? [.isSelected] : [])
             .accessibilityAction(named: favourite) { marks = marks.togglingFavourite(row.option.ref) }
@@ -199,7 +210,7 @@ struct ModelCatalog<Options: View>: View {
             }
             if showStar, !managesHidden {
                 Button { marks = marks.togglingFavourite(row.option.ref) } label: {
-                    Image(systemName: row.isFavourite ? "star.fill" : "star").foregroundStyle(Tone.secondary)
+                    Image(systemName: row.isFavourite ? "star.fill" : "star").foregroundStyle(row.isFavourite ? Tone.text : Tone.secondary)
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -218,8 +229,14 @@ struct ModelCatalog<Options: View>: View {
                         : String(localized: "Hide \(row.option.label)", comment: "VoiceOver: hides a model from the list; the argument is its name"))
             }
         }
-        .padding(.leading, Space.groupedGutter)
-        .padding(.trailing, (showStar || managesHidden) ? Space.xxs : Space.groupedGutter)
+        // The panel's rows stand on the sheet ground: the chosen one's fill is inset from the pane's edges, and every
+        // row keeps the same insets so the names stay on one line down the list. The row takes the pane's whole
+        // width, so the star stands at its edge and the name column above gets all the room between.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(showStar && isChosen ? Tone.card : Color.clear, in: rounded(Radius.inner))
+        .padding(.leading, showStar ? Space.xs : Space.groupedGutter)
+        .padding(.trailing, showStar ? Space.xs : (managesHidden ? Space.xxs : Space.groupedGutter))
+        .padding(.vertical, showStar ? Space.xxs : 0)
         .haptic(.selection, trigger: isChosen)
         .haptic(.selection, trigger: row.isFavourite)
     }
