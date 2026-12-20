@@ -201,7 +201,7 @@ _GOAL_SYSTEM: str = (
     "When the facts hold no such record, judge from the digest as the rules below say.\n"
     "- Judge against the goal's own words. Do not add requirements, do not ask for polish nobody asked for and do not "
     "send the agent back for something the digest shows it did.\n"
-    "- A message that only thanks, acknowledges, or closes calls for a brief reply. Mark it achieved with "
+    "- A message that only greets, thanks, acknowledges, or closes calls for a brief reply. Mark it achieved with "
     "answer_only true when the reply does that. Treat a quoted earlier message as context for the user's own words.\n"
     "- Targets are the agent's own measurable reading of a goal that names an outcome, not added requirements. Judge "
     "whether they are met from the digest, the facts and the numbers of the answer, and whether they fit the goal: "
