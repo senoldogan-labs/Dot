@@ -272,11 +272,33 @@ enum HomeFilter: String, Sendable {
         }
     }
 
-    var empty: String {
+    /// The glyph of Home's empty state for this filter (item 3562), from the app's own symbol table.
+    var emptySymbol: String {
         switch self {
-        case .all, .unread: String(localized: "No unread chats", comment: "Home: the list narrowed to the unread chats has none")
-        case .needsYou: String(localized: "No chats need you.", comment: "Chat list: no chats need the owner")
-        case .working: String(localized: "No chats are working.", comment: "Chat list: no chats have work going on")
+        case .all: "bubble.left.and.bubble.right"
+        case .needsYou: "hand.raised"
+        case .working: "arrow.triangle.2.circlepath"
+        case .unread: "circle.fill"
+        }
+    }
+
+    /// The short title of Home's empty state for this filter (item 3562).
+    var emptyTitle: String {
+        switch self {
+        case .all: String(localized: "No chats yet", comment: "Home: the empty state title of the All filter")
+        case .needsYou: String(localized: "No chats need you.", comment: "Home: the empty state title of the Needs you filter")
+        case .working: String(localized: "No chats are working.", comment: "Home: the empty state title of the Working filter")
+        case .unread: String(localized: "No unread chats", comment: "Home: the empty state title of the Unread filter")
+        }
+    }
+
+    /// The one calm sentence under Home's empty state title for this filter (item 3562).
+    var emptySentence: String {
+        switch self {
+        case .all: String(localized: "Start a chat with Dot, or make a bot to begin.", comment: "Home: the empty state's line when the All filter has no chats")
+        case .needsYou: String(localized: "Chats that wait for your answer or approval show here.", comment: "Home: the empty state's line when the Needs you filter has no chats")
+        case .working: String(localized: "Chats that are running show here while Dot works.", comment: "Home: the empty state's line when the Working filter has no chats")
+        case .unread: String(localized: "New replies show here when a chat has something you have not read.", comment: "Home: the empty state's line when the Unread filter has no chats")
         }
     }
 }
@@ -323,6 +345,30 @@ func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], mut
 func homeFilterLabel(title: String, count: Int?) -> String {
     guard let count, count > 0 else { return title }
     return "\(title) \(count)"
+}
+
+/// Home's one empty state for every filter (item 3562): the filter's glyph in the quiet ink, a short title and one calm
+/// sentence, centred in the room the list leaves. The app's own type roles, inks and spacing; it grows with the chosen
+/// text size, and VoiceOver reads it as a single element.
+struct HomeFilterEmptyState: View {
+    let filter: HomeFilter
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+            Symbol(name: filter.emptySymbol, context: .empty)
+                .foregroundStyle(Tone.tertiary)
+                .padding(.bottom, Space.xxs)
+            Text(filter.emptyTitle).textRole(.headline).foregroundStyle(Tone.text)
+            Text(filter.emptySentence).textRole(.footnote).foregroundStyle(Tone.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Space.xl)
+        .padding(.vertical, Space.xxl)
+        // The element wraps the state's own content, before the frame centres it in the empty area (item 3562).
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.filter.empty")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 /// The mark at the end of a row with something unread (item 2731): "Done" in the accent when the work of its newest chat
@@ -443,8 +489,9 @@ struct HomeList: View {
         .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadList.count, cameToFront: false), initial: true) { _, leaves in
             if leaves { model.homeFilter = .all }
         }
+        // A fixture scene keeps the filter it opened with (item 3562); the shipped app returns to every chat.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.homeFilter = .all }
+            if phase == .active, model.fixtureMac == nil { model.homeFilter = .all }
         }
         .navigationTitle(String(localized: "Bots", comment: "Title of the home: the list of bots"))
         .toolbar(.visible, for: .navigationBar)
@@ -544,11 +591,38 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         filterChips
-        if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
+        if emptyFilter == .all {
+            // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
+            everyRow
+            HomeFilterEmptyState(filter: .all).padding(.top, Space.xl)
+        } else if let filter = emptyFilter {
+            // Centred between the filter words and the bottom bar, as a whole page's empty state is (item 3562).
+            HomeFilterEmptyState(filter: filter)
+                .containerRelativeFrame(.vertical) { length, _ in
+                    max(length - Metric.hit, 0)
+                }
+        } else if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
             filteredChats(chats, filter: model.homeFilter)
         } else {
             everyRow
         }
+    }
+
+    /// The filter whose list has nothing to show (item 3562): a narrower filter with no chats, or All when the home has
+    /// no chats at all, only Dot stands and nothing waits in the outbox or an odd hidden row.
+    private var emptyFilter: HomeFilter? {
+        let filter: HomeFilter = model.homeFilter
+        if let chats = homeFilteredChats(filter, bots: bots, groups: model.groups, muted: model.mutedBots) {
+            return chats.isEmpty ? filter : nil
+        }
+        let noChats: Bool = bots.allSatisfy { $0.chats.isEmpty } && model.groups.allSatisfy { $0.chats.isEmpty }
+        let onlyDot: Bool = model.chatList.allSatisfy { item in
+            guard case .bot(let bot) = item else { return false }
+            return bot.isDot
+        }
+        let hidden: Bool = bots.contains(where: standsHidden) || model.groups.contains(where: standsHidden)
+        let linked: Bool = model.list.freshness == .live && listStatus(model) == nil
+        return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
     /// The home's filters as plain words (item 3519, the owner's chip Option A): no capsules, the chosen word in
@@ -599,10 +673,6 @@ struct HomeList: View {
 
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
-        if chats.isEmpty {
-            Text(filter.empty)
-                .textRole(.footnote).foregroundStyle(Tone.secondary).padding(Space.xl)
-        }
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
                 Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil)) } label: {

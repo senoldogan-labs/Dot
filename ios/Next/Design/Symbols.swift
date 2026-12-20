@@ -19,6 +19,8 @@ enum SymbolContext: String, CaseIterable, Sendable {
     case status
     /// A toast or notice glyph.
     case feedback
+    /// An empty state's still glyph, sized with its title.
+    case empty
 
     var font: Font {
         switch self {
@@ -29,6 +31,7 @@ enum SymbolContext: String, CaseIterable, Sendable {
         case .tool: .system(.footnote, weight: .medium)
         case .status: .system(.caption2, weight: .semibold)
         case .feedback: .system(.callout, weight: .medium)
+        case .empty: .system(.title3, weight: .regular)
         }
     }
 
@@ -44,6 +47,7 @@ enum SymbolContext: String, CaseIterable, Sendable {
         case .tool: 16
         case .status: 12
         case .feedback: 18
+        case .empty: 28
         }
     }
 
@@ -54,6 +58,7 @@ enum SymbolContext: String, CaseIterable, Sendable {
         case .chevron, .tool: .footnote
         case .status: .caption2
         case .feedback: .callout
+        case .empty: .title3
         }
     }
 
@@ -66,6 +71,7 @@ enum SymbolContext: String, CaseIterable, Sendable {
         case .tool: String(localized: "Work log · medium", comment: "Symbol sample sheet: a context and the symbol weight used there")
         case .status: String(localized: "Status · semibold", comment: "Symbol sample sheet: a context and the symbol weight used there")
         case .feedback: String(localized: "Toast and notice · medium", comment: "Symbol sample sheet: a context and the symbol weight used there")
+        case .empty: String(localized: "Empty states · regular", comment: "Symbol sample sheet: a context and the symbol weight used there")
         }
     }
 
@@ -93,6 +99,7 @@ enum SymbolContext: String, CaseIterable, Sendable {
             ]
         case .status: ["circle.fill", "exclamationmark.circle.fill", "xmark.circle.fill", "checkmark.circle.fill"]
         case .feedback: ["checkmark.circle", "exclamationmark.triangle", "info.circle", "arrow.uturn.backward"]
+        case .empty: ["bubble.left.and.bubble.right", "hand.raised", "arrow.triangle.2.circlepath", "circle.fill"]
         }
     }
 }

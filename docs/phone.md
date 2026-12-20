@@ -378,6 +378,9 @@ beside it when there is one (**All** lists bots and groups, so it carries none).
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
+A filter with no chats shows one empty state in the list's place, centred under the words: an icon from the app's
+own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
+it as one element (item 3562).
 
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
 its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals

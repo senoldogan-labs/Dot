@@ -4829,6 +4829,30 @@
         }
       }
     },
+    "Chats that are running show here while Dot works.": {
+      "comment": "Home: the empty state's line when the Working filter has no chats",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot çalışırken süren sohbetler burada görünür."
+          }
+        }
+      }
+    },
+    "Chats that wait for your answer or approval show here.": {
+      "comment": "Home: the empty state's line when the Needs you filter has no chats",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtınızı ya da onayınızı bekleyen sohbetler burada görünür."
+          }
+        }
+      }
+    },
     "Chats with a task at work or waiting on you are kept; stop or answer them first.": {
       "comment": "Bulk delete confirmation: chats at work or waiting on the owner are not deleted",
       "localizations": {
@@ -8654,6 +8678,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boş"
+          }
+        }
+      }
+    },
+    "Empty states · regular": {
+      "comment": "Symbol sample sheet: a context and the symbol weight used there",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boş durumlar · normal"
           }
         }
       }
@@ -13622,6 +13658,18 @@
         }
       }
     },
+    "New replies show here when a chat has something you have not read.": {
+      "comment": "Home: the empty state's line when the Unread filter has no chats",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sohbette okunmamış bir şey olduğunda yeni yanıtlar burada görünür."
+          }
+        }
+      }
+    },
     "New scheduled task": {
       "comment": "Title of the new schedule sheet",
       "localizations": {
@@ -13905,7 +13953,7 @@
       }
     },
     "No chats are working.": {
-      "comment": "Chat list: no chats have work going on",
+      "comment": "Chat list: no chats have work going on\nHome: the empty state title of the Working filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13916,7 +13964,7 @@
       }
     },
     "No chats need you.": {
-      "comment": "Chat list: no chats need the owner",
+      "comment": "Chat list: no chats need the owner\nHome: the empty state title of the Needs you filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13927,7 +13975,7 @@
       }
     },
     "No chats yet": {
-      "comment": "Component gallery (debug builds): a heading or sample text",
+      "comment": "Component gallery (debug builds): a heading or sample text\nHome: the empty state title of the All filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14318,7 +14366,7 @@
       }
     },
     "No unread chats": {
-      "comment": "Home: the list narrowed to the unread chats has none",
+      "comment": "Home: the empty state title of the Unread filter\nHome: the list narrowed to the unread chats has none",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21386,6 +21434,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Standart"
+          }
+        }
+      }
+    },
+    "Start a chat with Dot, or make a bot to begin.": {
+      "comment": "Home: the empty state's line when the All filter has no chats",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başlamak için Dot ile bir sohbet başlatın ya da bir bot oluşturun."
           }
         }
       }
