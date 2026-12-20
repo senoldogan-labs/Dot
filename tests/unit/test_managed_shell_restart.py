@@ -1,9 +1,11 @@
 """Private shell handoff fixtures: no process launch or OS signal."""
 
+import asyncio
 import io
 import os
 import signal
 import sys
+import threading
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, Mock, call
@@ -11,6 +13,7 @@ from unittest.mock import ANY, AsyncMock, Mock, call
 import pytest
 
 from dotagent import process_groups
+from dotagent import runtime as dot_runtime
 from dotagent.core.errors import ToolExecutionError
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.runtime import reconcile_shell_startup
@@ -59,7 +62,10 @@ def test_gate_reads_private_payload_only_after_activation(monkeypatch, permit):
 async def _agent_ready() -> bool:
     hold = RemoteHold(Mock(return_value=False))
     await reconcile_shell_startup(hold)
-    return hold.agent_may_send_input
+    try:
+        return hold.agent_may_send_input
+    finally:
+        await hold.close_shell_recovery()
 
 
 async def test_live_locked_receipt_does_not_fence_another_runtime(monkeypatch):
@@ -89,6 +95,7 @@ async def test_live_locked_receipt_does_not_fence_another_runtime(monkeypatch):
     assert await daemon._recover_and_seed(runtime, Mock(recover=legacy), False, False) == 1
     assert receipt.path.exists() and not runtime.desktop.remote_hold.agent_may_send_input
     assert order.mock_calls[-2:] == [call.sweep(), call.probe(41, 0)]
+    await runtime.desktop.remote_hold.close_shell_recovery()
     for _ in range(2):
         assert not await _agent_ready() and receipt.path.exists()
     assert await _agent_ready() and not receipt.path.exists()
@@ -231,3 +238,183 @@ def test_managed_launch_requires_a_successful_legacy_group_record(tmp_path, monk
         process_groups.record_required_group(41, "run", "shell", "fixture")
     process_groups.record_group(41, "run", "shell", "fixture")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("obstacle", ["none", "removed", "replaced", "edited", "during", "denied", "invalid"])
+async def test_restart_poll_requires_every_original_receipt(monkeypatch, obstacle):
+    gone: set[int] = set()
+    ticks, waiting = asyncio.Queue(), asyncio.Queue()
+
+    async def wait():
+        waiting.put_nowait(None)
+        await ticks.get()
+
+    def check(pgid, signum):
+        assert signum == 0
+        if obstacle == "denied" and gone == {41} and pgid == 42:
+            raise PermissionError
+        if obstacle == "during" and gone and pgid == 42:
+            receipts[1].path.write_bytes(b"edited")
+        if pgid in gone:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(dot_runtime, "_wait_shell_recovery", wait)
+    receipts = [j.start_gated(lambda pid=pid: Mock(pid=pid), Mock())[1] for pid in (41, 42)]
+    for receipt in receipts:
+        receipt.close()
+    monkeypatch.setattr(os, "killpg", check)
+    if obstacle == "invalid":
+        receipts[1].path.write_bytes(b"unknown")
+    hold = RemoteHold(Mock(return_value=False))
+    started = Mock(wraps=dot_runtime.capture_restart)
+    monkeypatch.setattr(dot_runtime, "capture_restart", started)
+    await asyncio.gather(reconcile_shell_startup(hold), reconcile_shell_startup(hold))
+    started.assert_called_once()
+    assert hold.shell_restart_warning and not hold.agent_may_send_input
+    try:
+        if obstacle in ("removed", "replaced"):
+            state = receipts[1].path.read_bytes()
+            receipts[1].path.unlink()
+            if obstacle == "replaced":
+                receipts[1].path.write_bytes(state)
+                receipts[1].path.chmod(0o600)
+        if obstacle == "edited":
+            receipts[1].path.write_bytes(b"changed")
+        gone.add(41)
+        if obstacle in ("none", "denied"):
+            await asyncio.wait_for(waiting.get(), 2)
+            ticks.put_nowait(None)
+            await asyncio.wait_for(waiting.get(), 2)
+            assert not hold.agent_may_send_input
+            gone.add(42)
+        ticks.put_nowait(None)
+        assert hold.shell_recovery_task is not None
+        await asyncio.wait_for(asyncio.shield(hold.shell_recovery_task), 2)
+        resumed = obstacle in ("none", "denied")
+        assert hold.agent_may_send_input is resumed
+        assert bool(hold.shell_restart_warning) is not resumed
+        assert receipts[0].path.exists()
+    finally:
+        await hold.close_shell_recovery()
+
+
+@pytest.mark.parametrize("event", ["shutdown", "newer_fence"])
+async def test_late_restart_observation_never_clears_another_generation(monkeypatch, event):
+    _closed_group_receipt()
+    monkeypatch.setattr(os, "killpg", Mock(return_value=None))
+    monkeypatch.setattr(dot_runtime, "_wait_shell_recovery", AsyncMock())
+    entered, finish = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    seen = []
+
+    def observe(proofs):
+        seen.extend(proofs)
+        loop.call_soon_threadsafe(entered.set)
+        assert finish.wait(3)
+        assert not proofs[0].file.closed
+        return True
+
+    monkeypatch.setattr(dot_runtime, "observe_restart", observe)
+    hold = RemoteHold(Mock(return_value=False))
+    await reconcile_shell_startup(hold)
+    assert hold.shell_recovery_task is not None
+    stopped = hold.shell_recovery_task
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        if event == "shutdown":
+            stopped = asyncio.create_task(hold.close_shell_recovery())
+            await asyncio.sleep(0)
+            assert hold.shell_recovery_task.cancelling() and not stopped.done()
+        else:
+            hold.fence_shell_restart()
+        finish.set()
+        await asyncio.wait_for(asyncio.shield(stopped), 2)
+        assert hold.shell_restart_warning and seen[0].file.closed
+    finally:
+        finish.set()
+        await hold.close_shell_recovery()
+
+
+async def test_uncertain_startup_does_not_keep_overflow_descriptors(monkeypatch):
+    for _ in range(2):
+        _closed_group_receipt()
+    monkeypatch.setattr(os, "killpg", Mock(return_value=None))
+    monkeypatch.setattr(j, "_MAX_RESTART_PROOFS", 1)
+    received = []
+
+    def capture(proofs):
+        opaque = j.capture_restart(proofs)
+        received.extend(proofs)
+        return opaque
+
+    monkeypatch.setattr(dot_runtime, "capture_restart", capture)
+    poll = AsyncMock()
+    monkeypatch.setattr(dot_runtime, "_wait_shell_recovery", poll)
+    hold = RemoteHold(Mock(return_value=False))
+    await reconcile_shell_startup(hold)
+    assert hold.shell_restart_warning and len(received) == 1 and received[0].file.closed
+    poll.assert_not_called()
+    await hold.close_shell_recovery()
+
+
+async def test_shutdown_drains_initial_capture_before_releasing_pins(monkeypatch):
+    _closed_group_receipt()
+    monkeypatch.setattr(os, "killpg", Mock(return_value=None))
+    entered, finish = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    seen = []
+
+    def capture(proofs):
+        opaque = j.capture_restart(proofs)
+        seen.extend(proofs)
+        loop.call_soon_threadsafe(entered.set)
+        assert finish.wait(3) and not seen[0].file.closed
+        return opaque
+
+    monkeypatch.setattr(dot_runtime, "capture_restart", capture)
+    hold = RemoteHold(Mock(return_value=False))
+    opening = asyncio.create_task(reconcile_shell_startup(hold))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        stopping = asyncio.create_task(hold.close_shell_recovery())
+        await asyncio.sleep(0)
+        assert not stopping.done() and not seen[0].file.closed
+        finish.set()
+        results = await asyncio.wait_for(asyncio.gather(opening, stopping, return_exceptions=True), 2)
+        assert isinstance(results[0], asyncio.CancelledError)
+        assert seen[0].file.closed and hold.shell_restart_warning is None
+    finally:
+        finish.set()
+        await hold.close_shell_recovery()
+
+
+async def test_failed_initial_capture_keeps_a_warning_and_releases_pins(monkeypatch):
+    _closed_group_receipt()
+    monkeypatch.setattr(os, "killpg", Mock(return_value=None))
+    seen = []
+
+    def broken(proofs):
+        j.capture_restart(proofs)
+        seen.extend(proofs)
+        raise RuntimeError("fixture observation failed")
+
+    monkeypatch.setattr(dot_runtime, "capture_restart", broken)
+    hold = RemoteHold(Mock(return_value=False))
+    await reconcile_shell_startup(hold)
+    assert hold.shell_restart_warning and not hold.agent_may_send_input
+    assert seen[0].file.closed and j.observe_restart([]) is None
+    await hold.close_shell_recovery()
+
+
+def test_disappearing_startup_entry_has_no_clearance_evidence(monkeypatch):
+    receipt = _closed_group_receipt()
+    reader = os.open
+
+    def missing(path, *args, **kwargs):
+        if path == receipt.path:
+            raise FileNotFoundError
+        return reader(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", missing)
+    monkeypatch.setattr(os, "killpg", Mock(side_effect=AssertionError("unobserved entry must not probe")))
+    assert j.capture_restart(proofs := []) and not proofs

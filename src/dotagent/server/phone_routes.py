@@ -138,6 +138,7 @@ GET /api/checkin
 GET /api/completion
 GET /api/connections
 GET /api/desktop-app
+GET /api/desktop/hold
 GET /api/desktop/permissions
 GET /api/diagnostics/daily
 GET /api/diagnostics/disk
