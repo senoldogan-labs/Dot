@@ -278,6 +278,10 @@ check from the simulator with no Google key. The same by hand:
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
+   At the foot, beside Connect apps and the search, the write button writes to Dot (item 3573): a tap opens Dot as
+   its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
+   chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
+   **New chat**, the empty chat above it that makes nothing until a message is sent there.
    A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted

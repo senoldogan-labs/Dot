@@ -14,7 +14,7 @@ facts under More on its side panel show them. The composer of the web UI sends n
 not touch, so the daemon applies its current default. A task or research run starts in goal mode unless you turn it
 off (`--no-goal-mode`, `goal_mode: false`, or the composer switch). Turning it off for a run stands even when its
 goal asks to keep going until it is done (item 3128); with no choice made for the run, those words turn it on
-(items 132 and 2200, below). A chat never has goal mode. Approvals stay `ask`
+(items 132 and 2200, below). A chat never has goal mode. The goal check stands down, and the finish ends as it stands, when the goal holds no task (a greeting, small talk, thanks or a closing, the whole message); a goal with work in it is always checked, so a finish that stops to ask whether to go on is still sent back (item 3579). Approvals stay `ask`
 unless you choose otherwise, and a run is sent back at most `goal_patience` times (4), but one held to your words until its limit (below, item 2200). The `yolo` choice (Ask only to pay) is remembered
 by the browser, and the run page carries a chip for it.
 
