@@ -9294,6 +9294,17 @@
         }
       }
     },
+    "File": {
+      "comment": "Home search: a result is a file in a chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya"
+          }
+        }
+      }
+    },
     "File actions": {
       "comment": "VoiceOver: the menu of a file preview's actions",
       "localizations": {
@@ -12779,7 +12790,7 @@
       }
     },
     "Message": {
-      "comment": "Draft: an iMessage",
+      "comment": "Draft: an iMessage\nHome search: a result is a message in a chat",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22835,6 +22846,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu mesaj artık açılamıyor."
+          }
+        }
+      }
+    },
+    "That message is no longer in this chat.": {
+      "comment": "Home search: the message of a result is not loaded in its chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu mesaj artık bu sohbette değil."
           }
         }
       }

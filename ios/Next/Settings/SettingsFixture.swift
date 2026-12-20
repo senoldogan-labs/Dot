@@ -427,6 +427,11 @@
                 return (200, #"{"id":"mem_about","content":"Şenol studies software engineering at the University of Oulu.","tags":["owner"],"created_at":\#(now - 86400),"updated_at":\#(now),"source_run":"run_about","agent_id":null,"used_count":0,"last_used_at":null,"expires_at":null,"replaced_by":null,"tainted":false,"merged_into":null,"merged_from":[],"pinned_at":null,"rested_at":null,"edited_by":"owner","proposed":null,"kind":"profile"}"#)
             case ("GET", "/api/memories/trash"): return (200, trash(now: now))
             case ("GET", "/api/agents"): return (200, agents(now: now))
+            // The home search's finds for the `n2-search-finds` scene (item 3577): one message and one file of the fixture chat.
+            case ("GET", "/api/threads/search"):
+                return (200, #"[{"thread_id":"thr_fixture","seq":7,"kind":"m","ref":"user","snippet":"Book me the dentist for next week, [afternoons] if you can."}]"#)
+            case ("GET", "/api/threads/search/files"):
+                return (200, #"[{"thread_id":"thr_fixture","run_id":"run_a","kind":"made","name":"ci-notes.md","path":"~/Desktop/ci-notes.md","attachment_id":null,"at":\#(now - 2900)}]"#)
             // A group chat (item 2285): the team Desk, Scout and Writer.
             case ("GET", "/api/teams"):
                 return (

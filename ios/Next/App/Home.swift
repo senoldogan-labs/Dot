@@ -14,6 +14,8 @@ struct HomeShell: View {
     /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
     /// sheet over the home is the e2e test's (`BotsLiveUITests`).
     let settings: SettingsStart?
+    /// The search a debug scene opens with (item 3577), nil in the app.
+    var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
@@ -51,7 +53,8 @@ struct HomeShell: View {
                 selection: $selection, searchFocusRequest: searchFocusRequest,
                 slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam,
                 openSettings: { settingsOpening = SettingsOpening(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) },
-                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true })
+                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
+                startsSearch: startsSearch)
                 .textArea(.list)
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
@@ -476,6 +479,8 @@ struct HomeList: View {
     let newBot: () -> Void
     let newTeam: () -> Void
     let openApps: () -> Void
+    /// The search a debug scene opens with (item 3577), nil in the app.
+    var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
@@ -518,7 +523,8 @@ struct HomeList: View {
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     let found: HomeFinds = homeFinds(query, bots: bots, groups: model.groups, hits: hits.value ?? [], files: files.value ?? [])
                     HomeResults(
-                        finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope, hits: hits, files: files,
+                        finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope,
+                        query: query.trimmingCharacters(in: .whitespaces), hits: hits, files: files,
                         bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
                     list
@@ -587,6 +593,11 @@ struct HomeList: View {
                 }
                 .accessibilityIdentifier("home.newBot")
             }
+        }
+        .onAppear {
+            guard let startsSearch, !startsSearch.isEmpty, query.isEmpty else { return }
+            query = startsSearch
+            searching = true
         }
         .task(id: query) {
             let words: String = query.trimmingCharacters(in: .whitespaces)
@@ -1265,12 +1276,15 @@ func searchScopeTitle(_ scope: SearchScope) -> String {
 
 /// The finds of the home's search under its chip: bots, chats, what the chats say and their files, each kind under its
 /// heading; under All a few of each, with "See all" for a kind it cut short. A find in a message opens its chat at that
-/// message (Find in chat on its marked word); a file opens the chat it is in.
+/// message with Find in chat on the search's words, ringed for a moment; a file opens the chat carrying it at its
+/// message, also ringed; a message no longer loaded opens its chat and says so calmly (item 3577).
 struct HomeResults: View {
     let finds: HomeFinds
     /// The kinds All cut short (`cutShort`), each with its "See all".
     let seeAll: Set<SearchScope>
     let scope: SearchScope
+    /// The search's words, which Find in chat opens with.
+    let query: String
     let hits: Loadable<[ChatHit]>
     let files: Loadable<[FileHit]>
     let bots: [Bot]
@@ -1320,7 +1334,10 @@ struct HomeResults: View {
             if !finds.messages.isEmpty {
                 section(String(localized: "Messages", comment: "Home search: finds in what the chats say"), more: finds.chats.isEmpty ? .messages : nil) {
                     ForEach(finds.messages, id: \.self) { hit in
-                        Button { open(BotRoute(bot: owner(of: hit.threadId), thread: hit.threadId, find: markedWord(hit.snippet).map { ChatFind(word: $0, snippet: hit.snippet) })) } label: {
+                        Button {
+                            let find = ChatFind(query: query, word: markedWord(hit.snippet) ?? query, snippet: hit.snippet)
+                            open(BotRoute(bot: owner(of: hit.threadId), thread: hit.threadId, find: find))
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 // A chat older than the ones the phone holds has no title here (the search names none).
                                 if !title(of: hit.threadId).isEmpty {
@@ -1333,6 +1350,9 @@ struct HomeResults: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RowPressStyle())
+                        .accessibilityLabel(
+                            String(localized: "Message", comment: "Home search: a result is a message in a chat")
+                                + (title(of: hit.threadId).isEmpty ? "" : ", " + title(of: hit.threadId)) + ": " + snippetPlain(hit.snippet))
                         .accessibilityIdentifier("search.message")
                     }
                 }
@@ -1340,13 +1360,20 @@ struct HomeResults: View {
             if !finds.files.isEmpty {
                 section(searchScopeTitle(.files), more: .files) {
                     ForEach(finds.files, id: \.self) { file in
-                        Button { open(BotRoute(bot: owner(of: file.threadId), thread: file.threadId, find: nil)) } label: {
+                        Button {
+                            let find = ChatFind(
+                                query: "", word: "", snippet: "",
+                                file: ChatFind.FileFind(runId: file.runId, attachmentId: file.attachmentId, name: file.name))
+                            open(BotRoute(bot: owner(of: file.threadId), thread: file.threadId, find: find))
+                        } label: {
                             ListRow(
                                 systemImage: file.kind == "attachment" ? "paperclip" : "doc.text", title: file.name, description: fileLine(file),
                                 accessory: .detail(rowTime(file.at, now: .now)))
                             .padding(.horizontal, Space.gutter)
                         }
                         .buttonStyle(RowPressStyle())
+                        .accessibilityLabel(
+                            String(localized: "File", comment: "Home search: a result is a file in a chat") + ", " + file.name + ", " + fileLine(file))
                         .accessibilityIdentifier("search.file")
                     }
                 }
@@ -1424,6 +1451,11 @@ struct HomeResults: View {
     private func title(of thread: String) -> String {
         (bots.flatMap(\.chats) + groups.flatMap(\.chats)).first { $0.summary.id == thread }?.summary.title ?? ""
     }
+}
+
+/// A search snippet's words without the daemon's marks (`[...]`), for VoiceOver.
+func snippetPlain(_ snippet: String) -> String {
+    snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
 }
 
 /// A search snippet with its matched words (the daemon's `[...]`) in bold.
