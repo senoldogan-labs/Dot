@@ -1,11 +1,11 @@
 import DotEngine
 import SwiftUI
 
-// The Today root (items 3604 and 3615): the pinned bots' faces and the sections the thread rows Home already
-// holds feed — waits on you, Dot at work now, recent chats — with no read of their own, so an answered wait is
-// gone and its count lower on return. It stands as the floating bar's middle root; Chats is the full list.
+// The Tasks root (items 3604, 3615 and 3626): the sections the thread rows Home already holds feed — Dot at
+// work now and recent chats — with no read of their own. It stands as the floating bar's middle root, where
+// Today stood; chats that wait on the owner stand on Chats, and Chats is the full list.
 
-/// One chat of a Today section: the chat, the bot or group chat it opens under, and that owner's name where the row wears it.
+/// One chat of a Tasks section: the chat, the bot or group chat it opens under, and that owner's name where the row wears it.
 struct TodayChat: Identifiable, Equatable {
     let owner: String
     let row: ThreadRow
@@ -13,7 +13,7 @@ struct TodayChat: Identifiable, Equatable {
     var id: String { row.summary.id }
 }
 
-/// Today's sections from the thread rows (pure, item 3604): waits on you from the one live source
+/// The sections from the thread rows (pure, item 3604): waits on you from the one live source
 /// (`waitingChats`, the `needsOwner` rule), Dot at work now from the row state (working or waiting on helpers,
 /// as the Working filter reads it), and recent chats newest first, capped at three, hidden chats aside. A chat
 /// stands once in each section, by id, however many owners hold it; a chat that waits also stands among the
@@ -52,89 +52,61 @@ func todayDay(bots: [Bot], groups: [GroupChat]) -> TodayDay {
     return TodayDay(waiting: waiting, working: working, recent: recent)
 }
 
-/// The pinned bots whose faces stand on Today (pure, item 3604), in the pinned order Home already holds; a
-/// pinned group chat or a bot that is gone wears no face here and keeps its place in Chats.
-func todayFaces(pinned: [String], bots: [Bot]) -> [Bot] {
-    pinned.compactMap { id in bots.first { $0.id == id } }
-}
-
-/// Today itself: the pinned faces, then waits on you, Dot at work now and recent chats, each day section capped
-/// at two rows behind "Show N more" as the new chat's strip caps its own (item 3553). An empty section shows no
-/// heading. A row opens its chat under its owner, where the owner answers or approves; no inline answer here.
-struct TodayView: View {
+/// Tasks itself (item 3626): Dot at work now, capped at two rows behind "Show N more" as the new chat's strip
+/// caps its own (item 3553), then recent chats. An empty section shows no heading; both empty is the empty
+/// state. A row opens its chat under its owner. No waiting section and no pinned faces: waiting chats stand
+/// on Chats.
+struct TasksRoot: View {
     let bots: [Bot]
     let groups: [GroupChat]
-    let pinned: [String]
     let open: (BotRoute) -> Void
     @State private var expanded: Set<String> = []
 
     var body: some View {
         let day: TodayDay = todayDay(bots: bots, groups: groups)
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
-            faces
-            if !day.waiting.isEmpty {
-                section(
-                    "waiting", header: String(
-                        localized: "\(day.waitingCount) waiting for you",
-                        comment: "Today: the waits-on-you heading; the argument is how many chats wait on the owner"),
-                    chats: day.waiting) { chat in (waitingWords(chat.row), true) }
+            if day.working.isEmpty, day.recent.isEmpty {
+                EmptyState(
+                    title: String(localized: "No tasks yet", comment: "Tasks: the empty state title (item 3626)"),
+                    systemImage: "checklist",
+                    detail: String(
+                        localized: "Chats Dot is working on and recently finished chats stand here.",
+                        comment: "Tasks: the empty state sentence (item 3626)"),
+                    actionTitle: nil, action: {})
+                // Centred in the root's area, as a whole page's empty state is (item 3562).
+                .containerRelativeFrame(.vertical) { length, _ in max(length - Metric.hit, 0) }
             }
             if !day.working.isEmpty {
                 section(
-                    "working", header: String(localized: "Dot is working now", comment: "Today: the heading over the chats at work now"),
-                    chats: day.working) { chat in (line(chat, words: rowStateWords(rowState(chat.row))), false) }
+                    "working", header: String(localized: "Dot is working now", comment: "Tasks: the heading over the chats at work now"),
+                    chats: day.working) { chat in line(chat, words: rowStateWords(rowState(chat.row))) }
             }
             if !day.recent.isEmpty {
-                GroupedSection(header: String(localized: "Recent chats", comment: "Today: the heading over the newest chats"), footer: nil) {
-                    ForEach(day.recent) { chat in row(chat, line: line(chat, words: rowStateWords(rowState(chat.row)) ?? chat.row.summary.lastMessage), warn: false) }
+                GroupedSection(header: String(localized: "Recent chats", comment: "Tasks: the heading over the newest chats"), footer: nil) {
+                    ForEach(day.recent) { chat in row(chat, line: line(chat, words: rowStateWords(rowState(chat.row)) ?? chat.row.summary.lastMessage)) }
                 }
             }
         }
         .padding(.horizontal, Space.gutter).padding(.vertical, Space.s)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("home.today")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home.tasks")
     }
 
-    /// The pinned bots' faces, one tap into that bot's main chat; the face itself is decorative, the name the label.
-    @ViewBuilder private var faces: some View {
-        let pinnedBots: [Bot] = todayFaces(pinned: pinned, bots: bots)
-        if !pinnedBots.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(spacing: Space.m) {
-                    ForEach(pinnedBots) { bot in
-                        Button { open(BotRoute(bot: bot.id, thread: bot.opens?.summary.id, find: nil)) } label: {
-                            VStack(spacing: Space.xxs) {
-                                LivingBotFace(id: bot.id, look: bot.record.look, size: 44, alive: botState(bot).isLive)
-                                    .accessibilityHidden(true)
-                                Text(bot.record.name).textRole(.footnote).foregroundStyle(Tone.text).lineLimit(1)
-                            }
-                            .frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(bot.record.name)
-                        .accessibilityIdentifier("home.today.face.\(bot.id)")
-                    }
-                }
-            }
-            .scrollIndicators(.hidden).accessibilityIdentifier("home.today.faces")
-        }
-    }
-
-    /// One capped day section: two rows, the rest behind "Show N more".
+    /// One capped section: two rows, the rest behind "Show N more".
     private func section(
-        _ key: String, header: String, chats: [TodayChat], line: @escaping (TodayChat) -> (String, Bool)
+        _ key: String, header: String, chats: [TodayChat], line: @escaping (TodayChat) -> String
     ) -> some View {
         let open: Bool = expanded.contains(key)
         return GroupedSection(header: header, footer: nil) {
             ForEach(open ? chats : Array(chats.prefix(homeDayRowsShown))) { chat in
-                let words: (String, Bool) = line(chat)
-                row(chat, line: words.0, warn: words.1)
+                row(chat, line: line(chat))
             }
             if chats.count > homeDayRowsShown, !open {
-                Button(String(localized: "Show \(chats.count - homeDayRowsShown) more", comment: "Today: shows the rest of a section")) {
+                Button(String(localized: "Show \(chats.count - homeDayRowsShown) more", comment: "Tasks: shows the rest of a section")) {
                     expanded.insert(key)
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .padding(.horizontal, Space.groupedGutter).padding(.vertical, Space.s)
-                .accessibilityIdentifier("home.today.more.\(key)")
+                .accessibilityIdentifier("home.tasks.more.\(key)")
             }
         }
     }
@@ -145,15 +117,14 @@ struct TodayView: View {
     }
 
     /// One chat row: its title, its line and its time as one VoiceOver element, opening the chat under its owner.
-    /// A waiting row's line is `Tone.warn` on `Tone.attentionFill`, and nothing else on Today wears either.
-    private func row(_ chat: TodayChat, line: String, warn: Bool) -> some View {
+    private func row(_ chat: TodayChat, line: String) -> some View {
         let time: String = rowTime(chat.row.summary.updatedAt, now: .now)
         return Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(chat.row.summary.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
                     if !line.isEmpty {
-                        Text(line).textRole(.footnote).foregroundStyle(warn ? Tone.warn : Tone.secondary).lineLimit(2)
+                        Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
                     }
                 }
                 Spacer(minLength: Space.xs)
@@ -161,10 +132,9 @@ struct TodayView: View {
             }
             .padding(.horizontal, Space.groupedGutter).padding(.vertical, Space.s)
             .frame(minHeight: Metric.hit).contentShape(Rectangle())
-            .background(warn ? Tone.attentionFill : Color.clear, in: rounded(Radius.inner))
         }
         .buttonStyle(RowPressStyle()).accessibilityElement(children: .ignore)
         .accessibilityLabel([chat.row.summary.title, line, time].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityIdentifier("home.today.chat.\(chat.id)")
+        .accessibilityIdentifier("home.tasks.chat.\(chat.id)")
     }
 }

@@ -157,9 +157,9 @@
         /// Two chats wait on the owner (item 3590): one approval, one question with its topic; the band shows both,
         /// Needs you counts two, Unread wears no number beside the "2 unread" pill.
         case homeWaiting = "n2-home-waiting"
-        /// The Today root (items 3604 and 3615): with `-pinnedBots "(ag_scout, ag_writer)"`, the pinned faces,
-        /// two waiting (the newest also recent), one working, recent chats capped.
-        case homeToday = "n2-home-today"
+        /// The Tasks root (items 3604, 3615 and 3626): two waiting (the newest also recent, and waiting
+        /// itself stands on Chats), one working, recent chats capped.
+        case homeTasksRoot = "n2-tasks-root"
         /// Home with the first steps card (item 3595): name and phone done, the rest left, under the filter words.
         case homeFirstSteps = "n2-home-first-steps"
         /// A home row with two unseen lanes (item 3602): Dot's row opens the parent chat with its Tasks sheet on arrival.
@@ -626,7 +626,7 @@
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             if self == .homeWaiting || self == .homeOffline { return Self.waitingRowsJSON(now: now) }
-            if self == .homeToday { return Self.todayRowsJSON(now: now) }
+            if self == .homeTasksRoot { return Self.todayRowsJSON(now: now) }
             if self == .homeTasks { return Self.homeTasksRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : self == .taskChats ? "," + Self.otherDotChatJSON(now: now) : "")]
@@ -673,9 +673,8 @@
             }.joined(separator: ",") + "]"
         }
 
-        /// The rows of `n2-home-today` (item 3604): two waiting, the newest also among the recent chats, one
-        /// working, a group chat and more recent chats than the cap of three; Scout and Writer are the pinned
-        /// faces when the scene is launched with them pinned.
+        /// The rows of `n2-tasks-root` (items 3604 and 3626): two waiting, the newest also among the recent
+        /// chats, one working, a group chat and more recent chats than the cap of three.
         private static func todayRowsJSON(now: Double) -> String {
             let topic: String = String(localized: "Pick a day", comment: "Home waiting band: a sample question's short topic (debug builds)")
             // id, title, status, asks, ask preview, actor, source, last line, age

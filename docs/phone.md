@@ -268,14 +268,14 @@ check from the simulator with no Google key. The same by hand:
    General › Notifications off drops the subscription.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615): **Chats**, **Today** and **Settings**, the
+   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, the
    chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
    under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
-   opens and focuses the search capsule at the foot; Today and Settings keep their own heads. The bar hides
+   opens and focuses the search capsule at the foot; Tasks and Settings keep their own heads. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
-   (item 3619; Chats by default, Today standing on the Today root, Dot's chat pushed over Chats), the
+   (item 3619; Chats by default, Tasks standing on the Tasks root, Dot's chat pushed over Chats), the
    owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
    (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
    per agent with its face and its latest line (a swipe to the left on a bot's row, or Hide in its menu, hides it, item
@@ -307,13 +307,13 @@ check from the simulator with no Google key. The same by hand:
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
    At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
-   At the foot of Chats and Today stand Connect apps and the search, over the floating bar; beside the bar the
+   At the foot of Chats and Tasks stand Connect apps and the search, over the floating bar; beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
    **New chat**, the empty chat above it that makes nothing until a message is sent there. At the picker's foot stand
    **New bot** and **New group chat** (item 3615 slice 2), where the top-right "+" menu stood; there is no "+" on
-   Chats or Today, and no Today | Chats switch or Settings switch for Today — Today is the bar's middle root.
+   Chats or Tasks, and no Tasks | Chats switch or Settings switch for Tasks — Tasks is the bar's middle root.
    A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
@@ -425,7 +425,7 @@ check from the simulator with no Google key. The same by hand:
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Today** (the Today root of the floating bar, item 3615); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
 and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower

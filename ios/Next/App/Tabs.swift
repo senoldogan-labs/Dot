@@ -31,17 +31,17 @@ struct AdaptiveSplit<Item: Hashable, Sidebar: View, Detail: View, Placeholder: V
     }
 }
 
-/// The phone's three roots (item 3615, slice 1): Chats, Today and Settings, under one floating glass bar.
+/// The phone's three roots (item 3615, slice 1): Chats, Tasks and Settings, under one floating glass bar.
 /// There is no Bots root: bots stand in Chats as they did on Home.
 enum HomeTab: String, CaseIterable, Hashable, Sendable {
     case chats
-    case today
+    case tasks
     case settings
 
     var title: String {
         switch self {
         case .chats: String(localized: "Chats", comment: "Home: the Chats root of the floating bar (item 3615)")
-        case .today: String(localized: "Today", comment: "Home: the Today root of the floating bar (item 3615)")
+        case .tasks: String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
         case .settings: String(localized: "Settings", comment: "Title of the settings tab")
         }
     }
@@ -49,7 +49,7 @@ enum HomeTab: String, CaseIterable, Hashable, Sendable {
     var systemImage: String {
         switch self {
         case .chats: "bubble.left.and.bubble.right"
-        case .today: "sun.max"
+        case .tasks: "checklist"
         case .settings: "gearshape"
         }
     }

@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 
 // The home (PLAN §27, item 1881; item 3615): three roots under a floating glass bar — Chats (Dot's plain row
-// pinned at the top, then one row per agent, item 3625), Today, and Settings as a root of its own, no sheet and
-// no close button. At the bottom of Chats and Today the apps button and the search of bots, chats and words; beside the bar the
+// pinned at the top, then one row per agent, item 3625), Tasks (item 3626), and Settings as a root of its own, no sheet
+// and no close button. At the bottom of Chats and Tasks the apps button and the search of bots, chats and words; beside the bar the
 // round write button, a long press opening the picker of bots (item 3573), whose foot makes a bot or a group
 // chat (a team) — the top-right "+" of before slice 2 stands there now.
 
@@ -26,7 +26,7 @@ struct HomeShell: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
-    /// The root standing (item 3615): Chats, Today or Settings.
+    /// The root standing (item 3615): Chats, Tasks or Settings.
     @State private var tab: HomeTab
     /// Where the Settings root stands (item 3615): a first step or ⌥⌘A names its page, counted so naming the
     /// same page again retargets the root as ⌥⌘A retargeted the sheet (item 3556).
@@ -206,7 +206,7 @@ struct HomeShell: View {
 
     /// The root standing (item 3615), switched above the outer stack so each root owns its stack: Settings is
     /// the settings pages themselves, their own stack with its title and search, no sheet and no close button —
-    /// nested inside the home stack its bar never stood and both were lost. Chats and Today are the one home
+    /// nested inside the home stack its bar never stood and both were lost. Chats and Tasks are the one home
     /// list on its two sides, in the split whose detail is a bot's chat. The floating bar is each root's bottom
     /// inset, over the home indicator: a chat pushed over the root covers it, and the keyboard hides it
     /// (`homeTabBarShows`).
@@ -218,11 +218,11 @@ struct HomeShell: View {
                     HomeTabBar(tab: $tab) { writeButton }
                 }
         } else {
-            chatsAndToday
+            chatsAndTasks
         }
     }
 
-    private var chatsAndToday: some View {
+    private var chatsAndTasks: some View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
                 selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest,
@@ -275,8 +275,8 @@ struct HomeShell: View {
     }
 
     /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or
-    /// link wins, and with nothing to restore the owner's choice decides — with the tab owning the Today/Chats
-    /// side (item 3615), a Today start stands on the Today root and a Chats start on Chats.
+    /// link wins, and with nothing to restore the owner's choice decides — with the tab owning the Tasks/Chats
+    /// side (item 3615), a Tasks start stands on the Tasks root and a Chats start on Chats.
     private func restoreLastChat() {
         guard restoresLastChat, !lastChatSettled, selection == nil else { return }
         let pending: Bool = model.requestedRun != nil || model.pairingStartWaiting != nil
@@ -295,7 +295,7 @@ struct HomeShell: View {
             switch startScreen(choice: choice, pendingLink: pending, restoringLastChat: false, dotChatExists: dotChat != nil) {
             case .chats: if !pending { tab = .chats }
             case .dotChat: if let dotChat { tab = .chats; selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
-            case .today: tab = .today
+            case .tasks: tab = .tasks
             }
             return
         }
@@ -676,7 +676,7 @@ struct WriteButton: View {
 /// Dot, the owner's group chats, then the bots.
 struct HomeList: View {
     @Binding var selection: BotRoute?
-    /// The root standing (item 3615): Chats or Today here, chosen on the floating bar.
+    /// The root standing (item 3615): Chats or Tasks here, chosen on the floating bar.
     @Binding var tab: HomeTab
     /// ⌘K asked for the search field, counted (item 3556).
     let searchFocusRequest: Int
@@ -761,7 +761,7 @@ struct HomeList: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s) {
-                if !searching, model.homeFilter == .all, tab != .today { unreadPill }
+                if !searching, model.homeFilter == .all, tab != .tasks { unreadPill }
                 bottomBar
             }
         }
@@ -777,8 +777,8 @@ struct HomeList: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.fixtureMac == nil { model.homeFilter = .all }
         }
-        .navigationTitle(tab == .today
-            ? String(localized: "Today", comment: "Home: the Today root of the floating bar (item 3615)")
+        .navigationTitle(tab == .tasks
+            ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
             : String(localized: "Bots", comment: "Title of the home: the list of bots"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarTitleDisplayMode(.inline)
@@ -861,9 +861,9 @@ struct HomeList: View {
     // MARK: The list
 
     @ViewBuilder private var list: some View {
-        if tab == .today {
+        if tab == .tasks {
             offlineLine
-            TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
+            TasksRoot(bots: bots, groups: model.groups, open: open)
         } else {
             chats
         }
@@ -951,7 +951,7 @@ struct HomeList: View {
 
     /// The Chats root's title row (item 3616): the large title at the left and one round glass search button at
     /// the right, which opens and focuses the search capsule at the foot (`focusSearch`, as ⌘K does). The
-    /// inline navigation title stays hidden as it stands; Today keeps its own head and no title row.
+    /// inline navigation title stays hidden as it stands; Tasks keeps its own head and no title row.
     private var chatsHeader: some View {
         HStack(alignment: .center, spacing: Space.s) {
             Text(String(localized: "Chats", comment: "Title of the chat list"))
