@@ -1,10 +1,13 @@
 """The unexposed correction writer is atomic, replayable, and fails closed on moved targets."""
 
 import asyncio
+import hashlib
+import json
 import sqlite3
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,7 @@ from dotagent.evals.memory_bench import SHOWN, ScriptedEmbedder, case_vectors
 from dotagent.evals.memory_cases import CASES
 from dotagent.memory.correction import CorrectionDraft, FactScope, ObservedFact, OwnerConfirmation
 from dotagent.memory.service import REST_TAG, MemoryIndex, recall_for, save_memory
+from dotagent.store.correction_receipts import OwnerUndoConfirmation, correction_request
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryRecord
 
@@ -39,10 +43,10 @@ async def _predecessor(store: Store) -> MemoryRecord:
     return await store.set_memory_subject(note.id, "default-editor")
 
 
-def _proof(old, text, event, scope=_SCOPE):
+def _proof(old, text, event, scope=_SCOPE, *, prior=None):
     observed = ObservedFact(note=old, scope=scope)
     draft = CorrectionDraft(previous=observed, scope=scope, content=text, intent="replace")
-    return OwnerConfirmation(draft=draft, event_id=event, at=time.time())
+    return OwnerConfirmation(draft=draft, event_id=event, at=time.time(), prior_correction_id=prior)
 
 
 async def _commit(store, proof, vector=_VECTOR):
@@ -241,12 +245,216 @@ async def test_candidate_writer_with_original_seeds_and_explicit_owner_choice(tm
             entity="fixture entity", context=case.question, property="single current answer", agent_id=None
         )
         receipt = await _commit(store, _proof(old, first, "first", scope), vector)
+        history = [old.id, receipt.successor_id]
         if len(case.facts) == 3:
             newer = await store.get_memory(receipt.successor_id)
-            with pytest.raises(RunConflict, match="protected"):
-                await _commit(store, _proof(newer, case.facts[2].text, "second", scope))
-            assert await store.memory_correction_receipt("second") is None
+            [vector] = await embedder.embed([case.facts[2].text])
+            proof = _proof(newer, case.facts[2].text, "second", scope, prior=receipt.event_id)
+            receipt = await _commit(store, proof, vector)
+            history.append(receipt.successor_id)
     async with _store(tmp_path) as store:
-        # Owner-authored replacements are protected for now. C03/C04 retain the first replacement, not the last fixture.
+        for prior, after in pairwise(history):
+            retired = await store.get_memory(prior)
+            assert retired.replaced_by == after and REST_TAG in retired.tags
         assert await _lookup(store, case.question, embedder) == [receipt.successor_id]
+        assert (await store.get_memory(receipt.successor_id)).content == case.facts[case.answer].text
+        assert len(await store.list_memories(10, 0)) == len(case.facts)
+
+
+@pytest.mark.parametrize("drift", ["tag", "pin", "proposal", "taint", "edit", "standing"])
+async def test_only_exact_receipt_and_fresh_confirmation_allow_owner_successor(tmp_path, drift):
+    async with _store(tmp_path) as store:
+        first = await _commit(store, _proof(await _predecessor(store), _NEXT, "first"))
+        new = await store.get_memory(first.successor_id)
+        owner = await store.add_memory("My resting chair is blue.", [], None, None, None, False)
+        for old, prior in ((new, None), (new, ""), (new, "missing"), (owner, "first")):
+            with pytest.raises(RunConflict, match="protected"):
+                await _commit(store, _proof(old, "My new value is changed.", "next", prior=prior))
+        if drift in {"tag", "standing"}:
+            await store.set_memory_tags(new.id, ["core" if drift == "standing" else "changed"])
+        elif drift == "pin":
+            await store.set_memory_pin(new.id, time.time())
+        elif drift == "proposal":
+            await store.propose_memory_change(new.id, "Change it again.", (), "other", False)
+        else:
+            set_clause = {"taint": "tainted = 1", "edit": "edited_by = 'owner'"}[drift]
+            await store._db.execute(f"UPDATE memories SET {set_clause} WHERE id = ?", (new.id,))
+            await store._db.commit()
+        revised = await store.get_memory(new.id)
+        with pytest.raises(RunConflict, match="protected"):
+            await _commit(store, _proof(revised, "My new editor is Nano.", "next", prior="first"))
+        assert await store.memory_correction_receipt("next") is None
+
+
+async def test_undo_reopens_exact_old_fact_and_never_uses_stale_redo(tmp_path):
+    async with _store(tmp_path) as store:
+        old = await _predecessor(store)
+        proof = _proof(old, _NEXT, "first")
+        first = await _commit(store, proof)
+        undo = OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=first)
+        restored = await store.undo_memory_correction(undo)
+    async with _store(tmp_path) as store:
+        assert (
+            restored == await store.memory_correction_undo_receipt("undo") == await store.undo_memory_correction(undo)
+        )
+        prior, newer = await store.get_memories((first.predecessor_id, first.successor_id))
+        assert (prior.content, prior.tags, prior.replaced_by, prior.rested_at) == (old.content, old.tags, None, None)
+        assert prior.updated_at > old.updated_at and newer.replaced_by == prior.id and REST_TAG in newer.tags
+        assert dict(await store.all_memory_vectors()) == {prior.id: (1.0, 0.0), newer.id: _VECTOR}
+        assert await _lookup(store, "Vim", None) == [prior.id] and await _lookup(store, "Neovim", None) == []
+        assert first == await _commit(store, proof)  # Historic receipt, not a second write.
+        with pytest.raises(RunConflict, match="undo"):
+            await store.undo_memory_correction(undo.model_copy(update={"event_id": "again"}))
+        redo = await _commit(store, _proof(prior, _NEXT, "redo"))
+        assert redo.successor_id != first.successor_id
+
+
+@pytest.mark.parametrize("side", ["predecessor", "successor", "chain"])
+async def test_undo_refuses_older_snapshot_or_chain(tmp_path, side):
+    async with _store(tmp_path) as store:
+        first = await _commit(store, _proof(await _predecessor(store), _NEXT, "first"))
+        if side == "chain":
+            new = await store.get_memory(first.successor_id)
+            last = await _commit(store, _proof(new, "My editor is Nano.", "second", prior="first"))
+        else:
+            changed = first.predecessor_id if side == "predecessor" else first.successor_id
+            await store.set_memory_pin(changed, time.time())
+        before = await store.list_memories(10, 0)
+        undo = OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=first)
+        with pytest.raises(RunConflict, match="undo"):
+            await store.undo_memory_correction(undo)
+        assert await store.memory_correction_undo_receipt("undo") is None
+        assert await store.list_memories(10, 0) == before
+        if side == "chain":
+            await store.undo_memory_correction(OwnerUndoConfirmation(event_id="last", at=time.time(), correction=last))
+            with pytest.raises(RunConflict, match="undo"):
+                await store.undo_memory_correction(undo)  # A refresh of B cannot resurrect the old version mark.
+
+
+@pytest.mark.parametrize("failure_point", ["commit", "receipt"])
+async def test_undo_failure_rolls_back_both_rows_and_receipt(tmp_path, monkeypatch, failure_point):
+    async with _store(tmp_path) as store:
+        first = await _commit(store, _proof(await _predecessor(store), _NEXT, "first"))
+        before = await store.list_memories(10, 0)
+        undo = OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=first)
+
+        async def fail():
+            raise sqlite3.IntegrityError("commit interrupted before durability")
+
+        with monkeypatch.context() as inject:
+            if failure_point == "receipt":
+                await store._db.execute(
+                    "CREATE TEMP TRIGGER fail_undo_receipt BEFORE INSERT ON kv "
+                    "WHEN NEW.key LIKE 'memory-correction-undone:v1:%' "
+                    "BEGIN SELECT RAISE(FAIL, 'injected undo receipt failure'); END"
+                )
+            else:
+                inject.setattr(store._db, "commit", fail)
+            with pytest.raises(StoreError, match="refused the write"):
+                await store.undo_memory_correction(undo)
+        await store.kv_set("unrelated", "saved")
+    async with _store(tmp_path) as store:
+        assert await store.list_memories(10, 0) == before
+        assert await _lookup(store, "Neovim", None) == [first.successor_id]
+        assert await store.memory_correction_undo_receipt("undo") is None
+        assert (await store.undo_memory_correction(undo)).correction_event_id == first.event_id
+
+
+async def test_undo_retry_recovers_the_committed_receipt_after_lost_reply(tmp_path, monkeypatch):
+    async with _store(tmp_path) as store:
+        first = await _commit(store, _proof(await _predecessor(store), _NEXT, "first"))
+        undo = OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=first)
+
+        async def lost(_event):
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as inject:
+            inject.setattr(store, "memory_correction_undo_receipt", lost)
+            with pytest.raises(asyncio.CancelledError):
+                await store.undo_memory_correction(undo)
+    async with _store(tmp_path) as store:
+        recovered = await store.undo_memory_correction(undo)
+        assert recovered == await store.memory_correction_undo_receipt("undo")
+        other = undo.model_copy(update={"at": undo.at + 1})
+        with pytest.raises(RunConflict, match="confirmation"):
+            await store.undo_memory_correction(other)
         assert len(await store.list_memories(10, 0)) == 2
+
+
+@pytest.mark.parametrize("same_event", [True, False])
+async def test_two_connections_store_only_one_undo(tmp_path, same_event):
+    async with _store(tmp_path) as first, _store(tmp_path) as second:
+        receipt = await _commit(first, _proof(await _predecessor(first), _NEXT, "first"))
+        undo = OwnerUndoConfirmation(event_id="one", at=time.time(), correction=receipt)
+        other = undo if same_event else undo.model_copy(update={"event_id": "two"})
+        a, b = await asyncio.gather(
+            first.undo_memory_correction(undo), second.undo_memory_correction(other), return_exceptions=True
+        )
+        if same_event:
+            assert not isinstance(a, BaseException) and a == b
+        else:
+            assert sum(isinstance(result, RunConflict) for result in (a, b)) == 1
+        assert await _lookup(second, "Vim", None) == [receipt.predecessor_id]
+        assert len(await second.list_memories(10, 0)) == 2
+
+
+async def test_wrong_undo_receipt_and_event_reuse_leave_both_notes_unchanged(tmp_path):
+    async with _store(tmp_path) as store:
+        first = await _commit(store, _proof(await _predecessor(store), _NEXT, "first"))
+        wrong = first.model_copy(update={"successor_version": first.predecessor_version})
+        before = await store.list_memories(10, 0)
+        for event, correction in (("bad", wrong), ("first", first)):
+            with pytest.raises(RunConflict, match="undo"):
+                await store.undo_memory_correction(
+                    OwnerUndoConfirmation(event_id=event, at=time.time(), correction=correction)
+                )
+        assert await store.list_memories(10, 0) == before
+        await store.undo_memory_correction(OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=first))
+        old = await store.get_memory(first.predecessor_id)
+        with pytest.raises(RunConflict, match="confirmation"):
+            await _commit(store, _proof(old, _NEXT, "undo"))
+
+
+def test_chaining_field_keeps_earlier_request_fingerprint():
+    note = MemoryRecord(
+        id="before",
+        content="Original fact.",
+        tags=(),
+        created_at=1,
+        updated_at=2,
+        source_run="run_old",
+        used_count=0,
+        last_used_at=None,
+    )
+    proof = _proof(note, _NEXT, "unchained").model_copy(update={"at": 3.0})
+    older = proof.model_dump(mode="json", exclude={"prior_correction_id"})
+    serialized = json.dumps(older, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert correction_request(proof) == hashlib.sha256(serialized.encode()).hexdigest()
+    chained = proof.model_copy(update={"prior_correction_id": "previous"})
+    assert correction_request(chained) != correction_request(proof)
+
+
+async def test_two_connections_race_undo_against_a_fresh_chain(tmp_path):
+    async with _store(tmp_path) as first, _store(tmp_path) as second:
+        before = await _predecessor(first)
+        initial = await _commit(first, _proof(before, _NEXT, "first"))
+        next_note = await first.get_memory(initial.successor_id)
+        proposed = _proof(next_note, "My new editor is Nano.", "chain", prior=initial.event_id)
+        undo = OwnerUndoConfirmation(event_id="undo", at=time.time(), correction=initial)
+        outcomes = await asyncio.gather(
+            _commit(first, proposed), second.undo_memory_correction(undo), return_exceptions=True
+        )
+        assert sum(isinstance(outcome, RunConflict) for outcome in outcomes) == 1
+        assert sum(not isinstance(outcome, BaseException) for outcome in outcomes) == 1
+    async with _store(tmp_path) as store:
+        chained = await store.memory_correction_receipt("chain")
+        undone = await store.memory_correction_undo_receipt("undo")
+        assert (chained is None) != (undone is None)
+        if chained is None:
+            current = before.id
+            expected = {before.id: None, next_note.id: before.id}
+        else:
+            current = chained.successor_id
+            expected = {before.id: next_note.id, next_note.id: current, current: None}
+        assert {note.id: note.replaced_by for note in await store.list_memories(10, 0)} == expected
+        assert await _lookup(store, "editor", None) == [current]

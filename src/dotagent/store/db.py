@@ -62,9 +62,14 @@ from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.correction_receipts import (
     CORRECTION_RECEIPT_PREFIX,
+    CORRECTION_UNDO_PREFIX,
+    CORRECTION_UNDONE_PREFIX,
     CorrectionReceipt,
+    CorrectionUndoReceipt,
+    OwnerUndoConfirmation,
     correction_request,
     correction_version,
+    undo_request,
 )
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
@@ -8394,6 +8399,8 @@ class Store:
                 if already.request != request:
                     raise RunConflict("confirmation already used for a different correction", {"event_id": event_id})
                 return already
+            if await self._undo_correction_receipt_in(event_id) is not None:
+                raise RunConflict("confirmation already used for an undo", {"event_id": event_id})
             return await self._write_correction_in(confirmation, facts, vector, request, max_chars, run_tainted)
 
         expected = await self._unit(statements)
@@ -8417,7 +8424,13 @@ class Store:
         rows = {note.id: note for note in await self.get_memories([fact.note.id for fact in facts])}
         current = [fact.model_copy(update={"note": rows[fact.note.id]}) for fact in facts if fact.note.id in rows]
         draft = confirmation.draft
-        decision = resolve_correction(draft, confirmation, current, now=time.time(), run_tainted=run_tainted)
+        prior_id = confirmation.prior_correction_id
+        prior = None
+        if prior_id is not None and await self.kv_get(CORRECTION_UNDONE_PREFIX + prior_id) is None:
+            prior = await self._correction_receipt_in(prior_id)
+        decision = resolve_correction(
+            draft, confirmation, current, now=time.time(), run_tainted=run_tainted, prior=prior
+        )
         if isinstance(decision, CorrectionRefusal):
             raise RunConflict(f"correction refused: {decision.value}", {"event_id": confirmation.event_id})
         old = decision.predecessor
@@ -8442,6 +8455,87 @@ class Store:
             (CORRECTION_RECEIPT_PREFIX + receipt.event_id, receipt.model_dump_json()),
         )
         return receipt
+
+    async def memory_correction_undo_receipt(self, event_id: str) -> CorrectionUndoReceipt | None:
+        async with self._write_lock:
+            return await self._undo_correction_receipt_in(event_id)
+
+    async def _undo_correction_receipt_in(self, event_id: str) -> CorrectionUndoReceipt | None:
+        stored = await self.kv_get(CORRECTION_UNDO_PREFIX + event_id)
+        if stored is None:
+            return None
+        try:
+            receipt = CorrectionUndoReceipt.model_validate_json(stored)
+        except ValidationError as error:
+            raise StoreError("stored correction undo receipt is invalid", {"event_id": event_id}) from error
+        if receipt.event_id != event_id:
+            raise StoreError("stored correction undo receipt names a different event", {"event_id": event_id})
+        return receipt
+
+    async def undo_memory_correction(self, proof: OwnerUndoConfirmation) -> CorrectionUndoReceipt:
+        """Restore only the two exact versions shown to the verified owner. No route calls this yet."""
+        result = CorrectionUndoReceipt(
+            event_id=proof.event_id, correction_event_id=proof.correction.event_id, request=undo_request(proof)
+        )
+
+        async def statements() -> CorrectionUndoReceipt:
+            already = await self._undo_correction_receipt_in(result.event_id)
+            if already is not None:
+                if already != result:
+                    raise RunConflict("confirmation already used for a different undo", {"event_id": result.event_id})
+                return already
+            await self._undo_correction_in(proof)
+            await self._db.executemany(
+                "INSERT INTO kv(key, value) VALUES(?, ?)",
+                (
+                    (CORRECTION_UNDO_PREFIX + result.event_id, result.model_dump_json()),
+                    (CORRECTION_UNDONE_PREFIX + result.correction_event_id, result.event_id),
+                ),
+            )
+            return result
+
+        expected = await self._unit(statements)
+        if await self.memory_correction_undo_receipt(result.event_id) != expected:
+            raise StoreError("committed undo receipt could not be verified", {"event_id": result.event_id})
+        return expected
+
+    async def _undo_correction_in(self, proof: OwnerUndoConfirmation) -> None:
+        from dotagent.memory.service import REST_TAG, expired
+
+        receipt = proof.correction
+        context = {"event_id": proof.event_id}
+        if (
+            not proof.event_id.strip()
+            or await self._correction_receipt_in(proof.event_id) is not None
+            or await self._correction_receipt_in(receipt.event_id) != receipt
+            or await self.kv_get(CORRECTION_UNDONE_PREFIX + receipt.event_id) is not None
+        ):
+            raise RunConflict("undo requires a fresh confirmation for an unchanged correction", context)
+        rows = await self.get_memories((receipt.predecessor_id, receipt.successor_id))
+        if len(rows) != 2:
+            raise RunConflict("undo cannot restore missing notes", context)
+        old, new = rows
+        now = time.time()
+        if (
+            not new.created_at <= proof.at <= now
+            or expired(old, now)
+            or expired(new, now)
+            or old.replaced_by != new.id
+            or REST_TAG not in old.tags
+            or REST_TAG in new.tags
+            or correction_version(old) != receipt.predecessor_version
+            or correction_version(new) != receipt.successor_version
+        ):
+            raise RunConflict("undo cannot restore notes whose versions changed", context)
+        tag_text = ",".join(tag for tag in old.tags if tag != REST_TAG)
+        # A new revision prevents a stale confirmation from becoming valid again after the rollback.
+        revision = max(now, math.nextafter(max(old.updated_at, new.updated_at), math.inf))
+        await self._db.execute(
+            "UPDATE memories SET tags = ?, replaced_by = NULL, rested_at = NULL, updated_at = ? WHERE id = ?",
+            (tag_text, revision, old.id),
+        )
+        await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), old.id))
+        await self._retire_memory_in(new.id, (*new.tags, REST_TAG), old.id)
 
     @_writing
     async def retire_memory(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> MemoryRecord:

@@ -30,8 +30,31 @@ def _fingerprint(value: object) -> str:
 
 
 def correction_request(proof: "OwnerConfirmation") -> str:
-    return _fingerprint(proof.model_dump(mode="json"))
+    omit = {"prior_correction_id"} if proof.prior_correction_id is None else set()
+    return _fingerprint(proof.model_dump(mode="json", exclude=omit))
 
 
 def correction_version(note: MemoryRecord) -> str:
     return _fingerprint(note.model_dump(mode="json", exclude={"used_count", "last_used_at"}))
+
+
+CORRECTION_UNDO_PREFIX = "memory-correction-undo:v1:"
+CORRECTION_UNDONE_PREFIX = "memory-correction-undone:v1:"
+
+
+class OwnerUndoConfirmation(FrozenModel):
+    """The exact receipt shown for undo, bound to a verified new interactive owner decision."""
+
+    event_id: str
+    at: float
+    correction: CorrectionReceipt
+
+
+class CorrectionUndoReceipt(FrozenModel):
+    event_id: str
+    correction_event_id: str
+    request: str
+
+
+def undo_request(proof: OwnerUndoConfirmation) -> str:
+    return _fingerprint(proof.model_dump(mode="json"))
