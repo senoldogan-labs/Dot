@@ -332,6 +332,11 @@ dotx schedule list
 dotx schedule disable|enable|delete ID
 ```
 
+Use fixed cron fields (for example `11 * * * *`), not random `R` fields: the interval must hold between ticks and
+across a restart. On startup the scheduler fixes an older random field once, keeping the pending slot and the original
+expression in the store. A schedule already off stays off. If the time or minimum interval cannot be kept, the
+schedule stays off with a reason; edit its timing and switch it on to resume.
+
 A schedule is a complete goal that Dot runs later, once (`--at`) or on a cron rhythm (`--cron`, five fields, read in
 `[scheduler] timezone`, which defaults to the zone `TZ` names when it is set, else the zone of this Mac). On the night
 the clocks go back, a time of the hour that happens twice is, for a one-time schedule, the first of its two moments that
