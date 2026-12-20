@@ -150,10 +150,11 @@ the route omit this section. Install or fix the service on the Mac with `dotx se
 In **Health checks**, confirm **Run full check** to include the Mac’s browser launch. Opening the page reads the last full result and its time; it does not start a full check. If the reply is lost, the phone reads back without starting a second check; the Mac forgets this result when Dot restarts.
 With **Developer mode** on, **Settings › System › Problems** shows Dot’s problem book: open problems first, with
 counts, dates and notes. Tap a row for its evidence. **Look now** checks the Mac’s record without repairing anything.
-If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** (Installed plugins) shows the plugins Dot reads. It moves a removed plugin or
-the version replaced by a revert to the Mac's Trash. Below them, the gallery's plugins that are not installed each have
-Install, which asks first, naming what the plugin adds and its repository @ short commit (item 3449). Remove, Revert and
-Install ask first.
+If the check is refused or fails, the page keeps the last book it loaded and explains why. **Access › Plugins** lists the gallery's plugins by popularity under a large title, with a search
+button and Featured, All and Installed chips (item 3614). Each row names the publisher and marks the plugin's state.
+Installed also lists the plugins Dot reads that are not the gallery's, under "Not from the gallery". Install asks first,
+naming what the plugin adds and its repository @ short commit (item 3449). Remove and Revert ask first and move the
+removed plugin, or the version a revert replaced, to the Mac's Trash.
 **Maintenance › Diagnostics** leads with a rolling 24-hour health summary (`GET /api/diagnostics/health`, item 3395) — tasks, tool and log errors, when it was read, and one concrete next step for the worst finding — above Dot's processes, disk use,
 pauses and the last 300 lines of a selected log with secrets masked on the Mac. Filter or copy the shown lines.
 **Access › Browser** chooses the Chrome and profile Dot uses, the window and page settings, and whether tasks can
