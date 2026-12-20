@@ -38,7 +38,7 @@ func showsFirstSteps(_ view: FirstStepsView, hidden: Bool) -> Bool {
     return view.fresh && !hidden && rows.contains { !$0.done }
 }
 
-/// The card under Home's waiting band (item 3595). `openSettings` opens the Settings root at a start (item 3615),
+/// The card under Home's waiting rows (item 3595). `openSettings` opens the Settings root at a start (item 3615),
 /// `openChat` opens Dot's chat; `settingsReturns` counts returns from Settings, each one a fresh read.
 struct FirstStepsCard: View {
     let settingsReturns: Int
