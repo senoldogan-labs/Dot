@@ -145,6 +145,8 @@
             if self == .plugins { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
+            FixtureDaemonProtocol.scoutApprovals = "ask"
+            FixtureDaemonProtocol.scoutEffort = "high"
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -187,6 +189,9 @@
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
         nonisolated(unsafe) static var deskFresh: Bool = false
+        /// Scout's approvals and effort as its page last picked them (item 3613); reset with each scene.
+        nonisolated(unsafe) static var scoutApprovals: String? = "ask"
+        nonisolated(unsafe) static var scoutEffort: String? = "high"
         /// Whether Dot's built-in web research server is switched on in Connect apps (item 3397).
         nonisolated(unsafe) static var webResearchOn: Bool = true
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
@@ -444,7 +449,7 @@
                 let main: String = deskChat("thr_desk1", "Leads in Oulu", "Twelve leads, three checked.", now - 1800)
                 return (
                     200,
-                    #"{"record":{"id":"team_desk","name":"Desk","purpose":"Finds leads and writes to them","agents":["ag_scout","ag_writer"],"created_at":\#(now - 864000),"ready_team":null},"members":[\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now)),\#(agent("ag_writer", "Writer", "Drafts the mails", now: now))],"chats":[\#(main),\#(deskChat("thr_desk2", "Mail to the café", "The draft is ready.", now - 90000))],"home":\#(Self.deskFresh ? "null" : main)}"#
+                    #"{"record":{"id":"team_desk","name":"Desk","purpose":"Finds leads and writes to them","agents":["ag_scout","ag_writer"],"created_at":\#(now - 864000),"ready_team":null},"members":[\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: nil, approvals: nil)),\#(agent("ag_writer", "Writer", "Drafts the mails", now: now, effort: nil, approvals: nil))],"chats":[\#(main),\#(deskChat("thr_desk2", "Mail to the café", "The draft is ready.", now - 90000))],"home":\#(Self.deskFresh ? "null" : main)}"#
                 )
             case ("POST", "/api/teams/team_desk/fresh"):
                 let left: String = Self.deskFresh ? "null" : #""thr_desk1""#
@@ -478,7 +483,21 @@
                     #"{"messages":[{"run_id":"run_h1","parent_run_id":"run_lead","from_id":"dot","from_name":"Dot","to_id":"ag_scout","to_name":"Scout","message":"Check the twelve leads.","reply":"Three checked.","status":"done","ts":\#(now - 1700),"finished_at":\#(now - 1600)}]}"#
                 )
             case ("GET", _) where path.hasPrefix("/api/agents/"):
-                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":null}"#)
+                return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":null}"#)
+            case ("PUT", _) where path.hasPrefix("/api/agents/"):
+                // A bot page pick kept (item 3613): the record back with the fields the page sent.
+                let fields: [String: Any] = (sentBody().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+                Self.scoutApprovals = fields["approvals"] as? String
+                Self.scoutEffort = fields["effort"] as? String
+                let record: [String: Any] = [
+                    "id": "ag_scout", "name": fields["name"] ?? "Scout", "role": fields["role"] ?? "",
+                    "instructions": fields["instructions"] ?? "", "effort": fields["effort"] ?? NSNull(),
+                    "approvals": fields["approvals"] ?? NSNull(), "tools": fields["tools"] ?? [],
+                    "created_at": now - 864000, "updated_at": now, "look": fields["look"] ?? NSNull(),
+                    "paused_at": NSNull(), "refuses": fields["refuses"] ?? "",
+                ]
+                let data: Data = (try? JSONSerialization.data(withJSONObject: record)) ?? Data()
+                return (200, String(decoding: data, as: UTF8.self))
             case ("GET", "/api/usage"): return (200, usage(now: now))
             case ("GET", "/api/schedules"): return (200, schedules(now: now))
             case ("GET", "/api/schedules/results"): return (200, "[]")
@@ -771,14 +790,16 @@
             #"{"id":"\#(id)","title":"\#(title)","source":"phone","created_at":\#(at - 3600),"updated_at":\#(at),"pinned_at":null,"run_count":1,"latest_run_id":"run_\#(id)","latest_status":"done","latest_created_at":\#(at - 600),"unread":false,"actor_id":"team_desk","last_message":"\#(last)","last_role":"assistant"}"#
         }
 
-        private func agent(_ id: String, _ name: String, _ role: String, now: Double) -> String {
-            #"{"id":"\#(id)","name":"\#(name)","role":"\#(role)","instructions":"Work carefully and say what you checked.","effort":null,"approvals":null,"tools":[],"created_at":\#(now - 864000),"updated_at":\#(now - 86400),"made_by":null,"look":null,"paused_at":null,"refuses":""}"#
+        private func agent(_ id: String, _ name: String, _ role: String, now: Double, effort: String?, approvals: String?) -> String {
+            let effortJSON: String = effort.map { "\"\($0)\"" } ?? "null"
+            let approvalsJSON: String = approvals.map { "\"\($0)\"" } ?? "null"
+            return #"{"id":"\#(id)","name":"\#(name)","role":"\#(role)","instructions":"Work carefully and say what you checked.","effort":\#(effortJSON),"approvals":\#(approvalsJSON),"tools":[],"created_at":\#(now - 864000),"updated_at":\#(now - 86400),"made_by":null,"look":null,"paused_at":null,"refuses":""}"#
         }
 
 
         private func agents(now: Double) -> String {
             let one: (String, String, String) -> String = { id, name, role in
-                #"{"record":\#(self.agent(id, name, role, now: now)),"latest":null,"latest_title":null,"home":null}"#
+                #"{"record":\#(self.agent(id, name, role, now: now, effort: nil, approvals: nil)),"latest":null,"latest_title":null,"home":null}"#
             }
             return "[" + [one("dot", "Dot", ""), one("ag_scout", "Scout", "Finds leads and checks them"), one("ag_writer", "Writer", "Drafts the mails")].joined(separator: ",") + "]"
         }

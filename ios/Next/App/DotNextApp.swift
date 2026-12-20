@@ -248,17 +248,16 @@ struct RootView: View {
                     }
                     .background(Tone.ground)
                 case .agentInstructions(let open):
-                    // The Advanced section as an agent's page draws it, with instructions long enough to fold (item 3565).
+                    // The Advanced section as an agent's page draws it (items 3565 and 3613): the approvals and
+                    // reasoning menus on a sample record, with instructions long enough to fold.
                     ScrollView {
-                        GroupedSection(
-                            header: String(localized: "Advanced", comment: "Bot profile: technical settings"),
-                            footer: String(localized: "Approvals and actions are changed on your Mac.", comment: "Agents: approvals and actions are edited on the Mac")
-                        ) {
-                            ListRow(
-                                systemImage: nil, title: String(localized: "Instructions", comment: "Agents: an agent's instructions"),
-                                description: nil, accessory: .none)
-                            AgentInstructions(text: longInstructionsSample, startsOpen: open)
-                        }
+                        AgentAdvancedSection(
+                            record: AgentRecordView(
+                                id: "ag_scout", name: "Scout", role: "Finds leads", instructions: longInstructionsSample,
+                                effort: "high", approvals: "ask", tools: ["web_fetch"], madeBy: "owner", pausedAt: nil,
+                                refuses: "", look: nil),
+                            saving: false, instructionsOpen: open
+                        ) { _, _ in }
                         .padding(.horizontal, Space.gutter)
                         .padding(.vertical, Space.groupedGutter)
                     }

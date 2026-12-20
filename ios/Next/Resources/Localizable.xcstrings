@@ -2550,6 +2550,17 @@
         }
       }
     },
+    "Actions are changed on your Mac.": {
+      "comment": "Agents: actions are edited on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eylemler Mac'inde değiştirilir."
+          }
+        }
+      }
+    },
     "Active": {
       "comment": "Unscheduled: an objective that is being worked on",
       "localizations": {
@@ -3466,17 +3477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onaylar"
-          }
-        }
-      }
-    },
-    "Approvals and actions are changed on your Mac.": {
-      "comment": "Agents: approvals and actions are edited on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Onaylar ve eylemler Mac'inde değiştirilir."
           }
         }
       }
