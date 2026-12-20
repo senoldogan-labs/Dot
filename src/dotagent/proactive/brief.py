@@ -77,6 +77,11 @@ LINE_CHARS: int = 300
 # The title of what the phone shows, and the length of its text (the first line of the brief).
 TELL_TITLE: str = "Your morning brief"
 TELL_CHARS: int = 140
+# The excerpt the brief view carries for Today (item 3604): the first lines of the newest brief actually written,
+# capped, with the day it was written; how many ended firings are read to find one that was written.
+EXCERPT_LINES: int = 3
+EXCERPT_CHARS: int = 280
+_EXCERPT_RUNS: int = 10
 BRIEF_OPEN: str = "<dot_state>"
 BRIEF_CLOSE: str = "</dot_state>"
 # How many of each kind of thing Dot's record lists, and how long a quoted line of it is.
@@ -126,7 +131,10 @@ class BriefView(FrozenModel):
     """The brief as the card shows it. ``custom`` says that its schedule fires at a time the card cannot show (it was
     changed in the list): switching it off or on, or saving it unchanged, keeps that schedule, and only a change of
     the time or the days replaces it (item 3411). ``accounts`` is how many mail and calendar accounts are signed in,
-    which the run reads."""
+    which the run reads. ``excerpt`` is the first lines of the newest brief actually written, capped, and
+    ``excerpt_day`` the ISO day it was written in the schedule's zone (item 3604), both ``None`` while no brief was
+    ever written: they come from the brief schedule's own firings, never from the owner's reply in its chat, which
+    ``last_run_id`` may point at."""
 
     enabled: bool
     time: str
@@ -140,6 +148,8 @@ class BriefView(FrozenModel):
     last_local: str | None
     last_status: str
     last_run_id: str | None
+    excerpt: str | None
+    excerpt_day: str | None
     accounts: int
 
 
@@ -231,6 +241,24 @@ async def _schedule_of(store: Store, state: BriefState) -> ScheduleRecord | None
         return None
 
 
+async def _written_brief(store: Store, schedule_id: str, zone: ZoneInfo) -> tuple[str | None, str | None]:
+    """The excerpt of the newest brief actually written and the ISO day it was written, in the schedule's zone
+    (item 3604): of the brief schedule's own ended firings, newest first, the first that ended done with words to
+    show. The owner's replies in the brief's chat are not firings and never stand here, and a firing that failed,
+    was cancelled or wrote nothing is passed over, so none of them presents as a written brief; ``(None, None)``
+    while no brief was ever written. The day is the day the run ended, when its words stood."""
+    for run in await store.schedule_runs(schedule_id, SCHEDULE_SOURCE, _EXCERPT_RUNS):
+        lines: list[str] = [one_line(line, EXCERPT_CHARS) for line in run.result.splitlines() if line.strip()]
+        if run.status != "done" or not lines:
+            continue
+        text: str = "\n".join(lines[:EXCERPT_LINES])
+        if len(text) > EXCERPT_CHARS:
+            text = f"{text[: EXCERPT_CHARS - 1].rstrip()}…"
+        written: float = run.finished_at if run.finished_at is not None else run.created_at
+        return text, datetime.fromtimestamp(written, tz=zone).date().isoformat()
+    return None, None
+
+
 async def brief_view(runtime: Runtime) -> BriefView:
     """The brief as the card shows it."""
     store: Store = runtime.store
@@ -251,11 +279,14 @@ async def brief_view(runtime: Runtime) -> BriefView:
             last_local=None,
             last_status="",
             last_run_id=None,
+            excerpt=None,
+            excerpt_day=None,
             accounts=accounts,
         )
     zone: ZoneInfo = await schedule_zone(record.options, runtime.schedule_zone)
     parsed: tuple[str, BriefDays] | None = parse_cron(record.cron)
     latest: list[RunRecord] = [] if record.thread_id is None else await store.list_runs(1, record.thread_id)
+    excerpt, excerpt_day = await _written_brief(store, record.id, zone)
     return BriefView(
         enabled=record.enabled,
         time=state.time if parsed is None else parsed[0],
@@ -269,6 +300,8 @@ async def brief_view(runtime: Runtime) -> BriefView:
         last_local=None if record.last_run_at is None else format_local(record.last_run_at, zone),
         last_status=record.last_status,
         last_run_id=latest[0].id if latest else None,
+        excerpt=excerpt,
+        excerpt_day=excerpt_day,
         accounts=accounts,
     )
 

@@ -53,7 +53,7 @@ from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.links import ui_url
 from dotagent.store.db import Store
-from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord
+from dotagent.store.models import EventRecord, RunRecord, RunStatus, ScheduleRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -297,6 +297,72 @@ async def test_a_card_never_switched_on_makes_no_schedule_and_keeps_what_it_was_
     assert await runtime.store.list_schedules() == []
     again: JsonObject = (await client.get("/api/brief")).json()
     assert (again["time"], again["days"], again["lines"]) == ("06:45", "weekdays", ["a"])
+
+
+async def _ended_run(
+    runtime: Runtime, thread_id: str, source: str, goal: str, status: RunStatus, answer: str
+) -> RunRecord:
+    run: RunRecord = await runtime.store.create_run(
+        thread_id, goal, "research", OPUS, None, source, "medium", "standard", None, "ask", False, None, None
+    )
+    await runtime.store.end_run(run.id, status, answer, {"status": status, "result": answer, "needs": ""})
+    return run
+
+
+async def test_the_view_carries_the_written_briefs_excerpt_and_day_never_the_owners_reply(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 3604, slice 1: the excerpt is the brief run's own first lines, capped, with the day it was written, even
+    after the owner replies in the brief's chat and ``last_run_id`` points at that reply."""
+    await _no_schedules(runtime)
+    await _set(client, {"enabled": True, "time": "08:00", "days": "every", "lines": []})
+    record: ScheduleRecord = await _brief_schedule(client)
+    thread = await runtime.store.create_thread(BRIEF_NAME, "schedule")
+    await runtime.store.link_schedule_thread(thread.id, record.id)
+    answer: str = "The roof repairer wrote back.\nStand-up at 09:00.\n" + "x" * 400 + "\nA fourth line."
+    brief: RunRecord = await _ended_run(runtime, thread.id, "schedule", "Write my morning brief", "done", answer)
+    await runtime.store.record_schedule_hand_run(record.id, time.time(), thread.id, brief.id)
+    reply: RunRecord = await _ended_run(
+        runtime, thread.id, "ui", "When does the roofer come?", "done", "The roofer comes on Thursday."
+    )
+    view: JsonObject = (await client.get("/api/brief")).json()
+    assert view["last_run_id"] == reply.id
+    assert view["excerpt"].startswith("The roof repairer wrote back.\nStand-up at 09:00.\nxxx")
+    assert len(view["excerpt"]) == 280 and view["excerpt"].endswith("…")
+    assert "fourth" not in view["excerpt"] and "roofer comes" not in view["excerpt"]
+    assert view["excerpt_day"] == datetime.now(tz=_ZONE).date().isoformat()
+
+
+async def test_no_brief_written_today_leaves_yesterdays_excerpt_with_yesterdays_day(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 3604, slice 1: before any brief the excerpt and its day are ``None``; a firing today that failed, was
+    cancelled or wrote nothing does not present as a written brief, so yesterday's stands with yesterday's day."""
+    await _no_schedules(runtime)
+    await _set(client, {"enabled": True, "time": "08:00", "days": "every", "lines": []})
+    record: ScheduleRecord = await _brief_schedule(client)
+    view: JsonObject = (await client.get("/api/brief")).json()
+    assert (view["excerpt"], view["excerpt_day"]) == (None, None)
+    thread = await runtime.store.create_thread(BRIEF_NAME, "schedule")
+    await runtime.store.link_schedule_thread(thread.id, record.id)
+    old: RunRecord = await _ended_run(
+        runtime, thread.id, "schedule", "Write my morning brief", "done", "Yesterday: nothing needed you."
+    )
+    yesterday: date = datetime.now(tz=_ZONE).date() - timedelta(days=1)
+    noon: float = datetime(yesterday.year, yesterday.month, yesterday.day, 12, tzinfo=_ZONE).timestamp()
+    await runtime.store._db.execute(
+        "UPDATE runs SET created_at = ?, finished_at = ? WHERE id = ?", (noon, noon, old.id)
+    )
+    await runtime.store._db.commit()
+    skipped: tuple[tuple[RunStatus, str], ...] = (
+        ("failed", "The calendar could not be read."),
+        ("cancelled", ""),
+        ("done", "  \n"),
+    )
+    for status, answer in skipped:
+        await _ended_run(runtime, thread.id, "schedule", "Write my morning brief", status, answer)
+    view = (await client.get("/api/brief")).json()
+    assert (view["excerpt"], view["excerpt_day"]) == ("Yesterday: nothing needed you.", yesterday.isoformat())
 
 
 # ----------------------------------------------------------------------------------------------- a firing
