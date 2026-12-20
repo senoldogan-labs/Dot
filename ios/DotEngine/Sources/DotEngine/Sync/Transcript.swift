@@ -979,6 +979,13 @@ private func askedAnchor(_ event: EventRecord, autoLines: Bool) -> AskAnchor? {
         decidedBy: event.data["decided_by"]?.string)
 }
 
+/// `anchor` as a question a stopped run no longer waits for (item 3580): expired, with nobody answering it. Pure.
+private func stoppedAnchor(_ anchor: AskAnchor) -> AskAnchor {
+    AskAnchor(
+        id: anchor.id, approvalId: anchor.approvalId, severity: anchor.severity, summary: anchor.summary,
+        status: "expired", decider: .nobody, note: "", choices: anchor.choices, decidedBy: nil)
+}
+
 /// `anchor` settled by an `approval_decided` event, naming whether this phone, another screen or nobody answered. Pure.
 private func decidedAnchor(_ event: EventRecord, anchor: AskAnchor, context: TranscriptContext) -> AskAnchor {
     let status: String = event.data["status"]?.string ?? "approved"
@@ -1092,6 +1099,18 @@ private func settledRunItems(
     var items: [Built] = given.filter { built in
         guard case .tool(let entry) = built.item, entry.tool == finishTool else { return true }
         return entry.state == .failed
+    }
+    // A stopped run waits for nobody (item 3580): an open question card of its folds to No longer open, also when an
+    // older daemon sent no approval_decided for it. A run that ended done waiting on the owner keeps its cards open.
+    let stopped: Bool =
+        run.status == "cancelled"
+        || events.contains { $0.kind == "run_finished" && $0.data["status"]?.string == "cancelled" }
+    if stopped {
+        for at in items.indices {
+            if case .decision(let anchor) = items[at].item, anchor.severity == "question", anchor.cardState == .open {
+                items[at].item = .decision(stoppedAnchor(anchor))
+            }
+        }
     }
     if let thinking, !thinking.text.isEmpty, run.isActive, !hasEnded(timeline) {
         let at: Double = events.last?.ts ?? run.createdAt

@@ -731,7 +731,9 @@ does; Reduce Motion holds them still whatever the switch says.
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
 closed by Dot, to **No longer needed** and its reason; ended any other way, to **No longer open**; a folded card has no
-buttons, and the card leaves the asks dock the moment it ends.
+buttons, and the card leaves the asks dock the moment it ends. A stopped run waits for nobody (item 3580): its open
+cards fold to **No longer open** with no buttons and leave the dock, and the capsule drops **Waiting for you** as soon
+as the run's stopped event arrives, also after a relaunch.
 
 Once a run ended, the pictures it made (`generate_image`, its helpers' too in Dot Next and on the web run's own page;
 an earlier turn on the web shows the run's own alone) stand in one strip of thumbnails under its answer, in the web UI
