@@ -30,10 +30,20 @@ struct RunEndCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     private var view: ThreadView? { model.chat(thread)?.view }
-    private var run: RunRecord? { runOfEndCard(item).flatMap { id in view?.runs.first { $0.id == id } } }
+    private var runID: String? { runOfEndCard(item) }
+    private var run: RunRecord? { runID.flatMap { id in view?.runs.first { $0.id == id } } }
     private var recordedFailure: (id: String, line: String)? {
         guard case .ended("failed", _) = ending, let run, run.status == "failed", let line = run.failureReason else { return nil }
         return ("end.failureReason.\(run.id)", line)
+    }
+
+    /// The words of an ordinary failure or an unverified end (item 3594), chosen by the pure rule; nil for every
+    /// other end, which keeps its own drawing.
+    private func endWords(_ offer: EndOffer) -> FailedEndWords? {
+        guard case .ended(let status, let detail) = ending else { return nil }
+        return failedEndWords(
+            status: status, endReason: run?.endReason, failureReason: run?.failureReason, detail: detail,
+            cutOff: offer.cutOff != nil)
     }
 
     private var offer: EndOffer {
@@ -70,11 +80,29 @@ struct RunEndCard: View {
     }
 
     @ViewBuilder private func attentionBlock(_ offer: EndOffer) -> some View {
-        if let reason = recordedFailure {
+        if let words = endWords(offer) {
+            unverifiedContents(offer, words)
+        } else if let reason = recordedFailure {
             // The heading is the status in the phone's language; its id must not replace the reason child's id.
             attentionContents(offer, reason: reason)
         } else {
             attentionContents(offer, reason: nil).accessibilityIdentifier("end.line")
+        }
+    }
+
+    /// A result nothing verified (item 3594): the title says so, the advice says what to check before trying again,
+    /// and any recorded text stands behind one closed Details fold. No success mark is ever drawn.
+    private func unverifiedContents(_ offer: EndOffer, _ words: FailedEndWords) -> some View {
+        AttentionBlock(symbol: words.symbol, title: words.title, words: nil, titleIdentifier: "end.line") {
+            if let advice = words.advice {
+                Text(verbatim: advice)
+                    .textRole(.body).foregroundStyle(Tone.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(runID.map { "end.advice.\($0)" } ?? "end.advice")
+            }
+            if let record = words.record { RunEndRecord(text: record, runID: runID) }
+            if let failure { Text(failure).textRole(.footnote).foregroundStyle(Tone.failure) }
+            actions(offer)
         }
     }
 
@@ -104,8 +132,18 @@ struct RunEndCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 // The whole reason stands, wrapped to the width the row has left: a cause cut at four lines hid what
-                // the goal check refused (the owner's report of 2026-11-30).
-                if let reason = recordedFailure {
+                // the goal check refused (the owner's report of 2026-11-30). An ordinary failure shows its plain line
+                // first and keeps the raw record behind one closed Details fold (item 3594).
+                if let words = endWords(offer) {
+                    Text(verbatim: words.title)
+                        .textRole(.footnote).foregroundStyle(Tone.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("end.line")
+                    if let plain = words.plain, let run {
+                        reasonText((id: "end.failureReason.\(run.id)", line: plain))
+                    }
+                    if let record = words.record { RunEndRecord(text: record, runID: runID) }
+                } else if let reason = recordedFailure {
                     Text(title(offer))
                         .textRole(.footnote).foregroundStyle(Tone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -279,6 +317,50 @@ struct RunEndCard: View {
                 failure = failureWords(box.failure, macPlace: macPlace)
             }
         }
+    }
+}
+
+/// The raw record text at a failed or unverified end (item 3594), behind one Details fold: closed by default, its
+/// button a 44 pt target with a chevron that turns, VoiceOver reading Expanded/Collapsed and the hint, the text
+/// wrapped and selectable when open.
+struct RunEndRecord: View {
+    let text: String
+    let runID: String?
+    @State private var open: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Button {
+                open.toggle()
+            } label: {
+                HStack(spacing: Space.xs) {
+                    Text(String(localized: "Details", comment: "Run end: shows what the run recorded"))
+                        .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
+                    Symbol(name: "chevron.right", context: .status).foregroundStyle(Tone.glyph)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: Metric.hit)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .haptic(.selection, trigger: open)
+            .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+            .accessibilityHint(open ? String(localized: "Hides what was recorded", comment: "VoiceOver hint of an open Details fold at a run's end") : String(localized: "Shows what was recorded", comment: "VoiceOver hint of a closed Details fold at a run's end"))
+            .accessibilityIdentifier(runID.map { "end.details.\($0)" } ?? "end.details")
+            if open {
+                Text(verbatim: text)
+                    .textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(Space.s)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Tone.nested, in: rounded(Radius.inner))
+                    .transition(.opacity)
+                    .accessibilityIdentifier(runID.map { "end.record.\($0)" } ?? "end.record")
+            }
+        }
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
     }
 }
 

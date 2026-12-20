@@ -707,8 +707,14 @@ alone, where the mascot greeting stands, one line of now over the composer and, 
 you were away over the Today strip (what waits, works, is due and ended today, two rows a section until Show
 more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read
 or marked.
-If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
-sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
+If the task itself fails, its end line still says so. The chat shows the plain line first — the Mac's
+`failure_reason` beside "The task failed" — and keeps the raw record text behind one **Details** fold, closed by
+default (item 3594; the web chat does the same): a 44 pt button with a chevron that turns, VoiceOver reading
+Expanded or Collapsed and what it shows or hides, the record wrapped and selectable when open. An older Mac sends no
+reason: the chat shows "The task failed" alone and still folds its raw detail. A result nothing verified says "Not
+verified: …" and advises "Check what already exists before you try again.", in the attention block, with its raw
+record behind Details when there is one and never a success mark. The failed run's Activity row shows the reason the
+Mac sends; an older Mac's Activity keeps its status.
 
 In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
 line's place (item 1909): the terminal's mark and **Waiting ·** what it waits on. The step's own words stand when they

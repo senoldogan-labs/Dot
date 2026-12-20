@@ -4985,6 +4985,17 @@
         }
       }
     },
+    "Check what already exists before you try again.": {
+      "comment": "End of a run nothing verified: what to do before trying again (item 3594)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrar denemeden önce nelerin zaten yapıldığını kontrol et."
+          }
+        }
+      }
+    },
     "Checked %@": {
       "comment": "Maintenance: when updates were last checked (relative)",
       "localizations": {
@@ -6677,7 +6688,7 @@
       }
     },
     "Details": {
-      "comment": "Connect apps: shows the connection's address or command\nWaiting line: opens the run inspector",
+      "comment": "Connect apps: shows the connection's address or command\nRun end: shows what the run recorded\nWaiting line: opens the run inspector",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10680,6 +10691,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neyi beklediğini gizler"
+          }
+        }
+      }
+    },
+    "Hides what was recorded": {
+      "comment": "VoiceOver hint of an open Details fold at a run's end",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydedileni gizler"
           }
         }
       }
@@ -21237,6 +21259,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neyi beklediğini gösterir"
+          }
+        }
+      }
+    },
+    "Shows what was recorded": {
+      "comment": "VoiceOver hint of a closed Details fold at a run's end",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydedileni gösterir"
           }
         }
       }
