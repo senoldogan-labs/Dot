@@ -248,6 +248,20 @@ public struct RunRecord: Codable, Sendable, Hashable {
 
     /// Whether the run still goes (it can be stopped, a steer reaches it).
     public var isActive: Bool { status == "queued" || status == "running" || status == "blocked" || status == "ending" }
+
+    /// The same run after a ``run_finished`` event of the stream says how it ended (item 3580), before the view is
+    /// read again: the chat's capsule leaves Waiting for you as soon as a stopped run's end arrives.
+    public func ended(_ status: String, result: String, at: Double?, endReason: String? = nil) -> RunRecord {
+        var copy: RunRecord = RunRecord(
+            id: id, threadId: threadId, goal: goal, mode: mode, model: model, status: status, createdAt: createdAt,
+            finishedAt: at ?? finishedAt, result: result, parentRunId: parentRunId, source: source, effort: effort,
+            inputTokens: inputTokens, outputTokens: outputTokens, approvals: approvals, followsReaction: followsReaction)
+        copy.rewindable = rewindable
+        copy.agentId = agentId
+        copy.endReason = endReason ?? self.endReason
+        copy.failureReason = failureReason
+        return copy
+    }
 }
 
 public struct ChatChoices: Codable, Sendable, Hashable {
@@ -711,11 +725,14 @@ public struct ThreadView: Codable, Sendable, Hashable {
     }
 
     /// The same view with its asks replaced (a question card that ended leaves the dock, item 2689).
-    public func with(asks next: [ApprovalRecord]) -> ThreadView {
+    public func with(asks next: [ApprovalRecord]) -> ThreadView { with(runs: runs, asks: next) }
+
+    /// The same view with its runs and asks replaced (a stopped run's end closes its cards, item 3580).
+    public func with(runs nextRuns: [RunRecord], asks nextAsks: [ApprovalRecord]? = nil) -> ThreadView {
         var view: ThreadView = ThreadView(
-            revision: revision, thread: thread, summary: summary, runs: runs, older: older, newest: newest,
-            newestEvents: newestEvents, newestEventsCut: newestEventsCut, queue: queue, asks: next, helpers: helpers,
-            background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents)
+            revision: revision, thread: thread, summary: summary, runs: nextRuns, older: older, newest: newest,
+            newestEvents: newestEvents, newestEventsCut: newestEventsCut, queue: queue, asks: nextAsks ?? asks,
+            helpers: helpers, background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents)
         view.schedules = schedules
         view.tasks = tasks
         view.branchedFrom = branchedFrom

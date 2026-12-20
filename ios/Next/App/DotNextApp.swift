@@ -189,6 +189,9 @@ struct RootView: View {
                                 } else if fixture == .rowsBot {
                                     // A bot's own list of the same rows: no face on any row (item 3519).
                                     ChatListView(scope: .bot(agent: nil), selection: .constant(nil))
+                                } else if fixture == .newChatKept {
+                                    // A new chat opening on the choices last kept (item 3582), handed to the view.
+                                    BotNewChat(botId: dotAgentId, team: nil, opened: { _ in }, keptChoicesSample: ChatFixture.keptChoices)
                                 } else if fixture == .homeDay {
                                     // A new chat with Dot showing the day (item 3553), its samples handed to the view;
                                     // `-showHomeDay YES` turns the switch on for the scene.

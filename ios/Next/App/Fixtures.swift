@@ -13,6 +13,9 @@
         case thinking = "n2-thinking"
         /// Two asks: an approval with a long command and a question with options.
         case asks = "n2-asks"
+        /// A stopped run whose last question card was left open (item 3580, the owner's report of 2026-12-20): the
+        /// card folds to No longer open with no buttons, and the capsule has no Waiting for you.
+        case stoppedAsk = "n2-stopped-ask"
         /// Seven posts on X of one run waiting and a payment of it (the owner's look of 2026-11-28): one card that pages,
         /// Allow with Allow once / Always allow / Allow all, and an answer that links accounts on X.
         case posts = "n2-posts"
@@ -139,6 +142,14 @@
         /// Home with three bots and their counts (item 3573): Dot, Scout and Writer (the fixture agents), each with
         /// unread and working chats for the write picker's rows; Scout's new chat opens from it.
         case homeWrite = "n2-home-write"
+        /// A new chat with Dot opening on the choices last kept (item 3582): Research on Opus, Ultrathink and fast
+        /// mode on the chip, the sheet holding the kept approvals, goal mode and plan first.
+        case newChatKept = "n2-new-chat-kept"
+
+        /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
+        static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
+            choices: ChatChoices(mode: "research", model: "claude_code:opus", effort: "high", speed: "fast", approvals: "ask", goalMode: false),
+            planFirst: true, once: "ultrathink")
 
         /// The drafts `n2-recovered-all` shows, by chat (item 3578).
         static let recoveredAllDrafts: [String: String] = [
@@ -216,6 +227,12 @@
 
         private var asks: String {
             switch self {
+            case .stoppedAsk:
+                #"""
+                [{"id":"apr_s1","run_id":"run_b","created_at":1,"status":"left","tool":"ask_user","severity":"question","summary":"Which plan shall I buy?",
+                  "args":{"question":"Which plan shall I buy?","multiple":false,"mid_run":true,
+                    "options":[{"label":"Basic","description":"9 € a month","recommended":true},{"label":"Pro","description":"29 € a month"}]}}]
+                """#
             case .asks:
                 #"""
                 [{"id":"apr_1","run_id":"run_b","created_at":1,"status":"pending","tool":"shell","severity":"medium",
@@ -284,6 +301,7 @@
         private var runB: String {
             switch self {
             case .failed: "failed"
+            case .stoppedAsk: "cancelled"
             case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines:
                 "done"
             default: "running"
@@ -395,6 +413,11 @@
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ok"}}"#)
             case .asks:
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_1","severity":"medium","summary":"Run a command that deletes the build folder"}}"#)
+            case .stoppedAsk:
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"question_left","data":{"approval_id":"apr_s1","severity":"question","summary":"Which plan shall I buy?","args":{"question":"Which plan shall I buy?","mid_run":true,"options":[{"label":"Basic","recommended":true},{"label":"Pro"}]}}}"#,
+                    #"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"cancelled","result":"The run was stopped."}}"#,
+                ])
             case .left:
                 events.append(contentsOf: [
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"question_left","data":{"approval_id":"apr_l1","severity":"question","summary":"Which plan shall I buy?","args":{"question":"Which plan shall I buy?"}}}"#,
@@ -518,7 +541,7 @@
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             return """
-            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
+            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
         }
 

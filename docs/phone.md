@@ -365,7 +365,11 @@ check from the simulator with no Google key. The same by hand:
    Chats button count by the same rule, here and on the web (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
    the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
    A bot's chats list has no pencil. The app keeps a new chat's
-   half-written words per bot (item 1914). Each row says where it stands, strongest first: Needs you in the accent while
+   half-written words per bot (item 1914), and its choices as the web keeps its home's (item 3582): the mode, model,
+   choice for one message and plan first ride with that bot's or team's draft and are put away once a message goes,
+   while the reasoning level per model, fast mode, approvals and goal mode stand on the phone until changed, so a
+   new chat opens on what was last kept. They are the phone's alone, never sent to the Mac as settings, and unpairing
+   clears them with the drafts. Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering while a run works, its time always shown (item 3519),
    Waiting for N helpers while the run waits on them, Waiting · what works in the background (a helper let go, a
    background command, its loop), else its last line, with the unread
@@ -730,7 +734,9 @@ does; Reduce Motion holds them still whatever the switch says.
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
 closed by Dot, to **No longer needed** and its reason; ended any other way, to **No longer open**; a folded card has no
-buttons, and the card leaves the asks dock the moment it ends.
+buttons, and the card leaves the asks dock the moment it ends. A stopped run waits for nobody (item 3580): its open
+cards fold to **No longer open** with no buttons and leave the dock, and the capsule drops **Waiting for you** as soon
+as the run's stopped event arrives, also after a relaunch.
 
 Once a run ended, the pictures it made (`generate_image`, its helpers' too in Dot Next and on the web run's own page;
 an earlier turn on the web shows the run's own alone) stand in one strip of thumbnails under its answer, in the web UI

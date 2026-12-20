@@ -148,7 +148,7 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// fixtures (the screenshot harness and the UI tests), never the engine's own path.
     public static func drawn(view: ThreadView, events: [EventRecord], freshness: Freshness) -> ChatProjection {
         var chat: ChatProjection = ChatProjection(threadId: view.thread.id)
-        chat.view = view
+        chat.view = ChatReducer.withoutStoppedAsks(view)
         for event in events {
             let timeline: RunTimeline = chat.runs[event.runId] ?? RunTimeline()
             chat.runs[event.runId] = timeline.adding(event) ?? timeline
@@ -266,7 +266,7 @@ public enum ChatReducer {
         if let held: ThreadView = state.view, held.revision > view.revision {
             return settle(next)
         }
-        next.view = withoutEndedAsks(view, view.newestEvents)
+        next.view = withoutStoppedAsks(withoutEndedAsks(view, view.newestEvents))
         next.earlier = keptEarlier(state, view: view)
         next.marks.viewConnection = connection == state.marks.connection ? connection : nil
         if let newest: RunDetail = view.newest {
@@ -282,6 +282,7 @@ public enum ChatReducer {
                         if event.kind == "run_finished" { next.heard[event.runId] = nil }
                     }
                 }
+                next.view = withoutStoppedRun(next.view, event: event)
             }
             next.runs[newest.run.id] = timeline
         }
@@ -350,6 +351,7 @@ public enum ChatReducer {
                 }
                 next.view = view.with(helpers: helpers)
             }
+            next.view = withoutStoppedRun(next.view, event: event)
             if let view: ThreadView = next.view { next.view = withoutEndedAsks(view, [event]) }
             return (next, [])
         case .delta(let event):
@@ -433,6 +435,28 @@ public enum ChatReducer {
         var next: ChatProjection = state
         next.marks.viewOwed = true
         return (next, [])
+    }
+
+    /// The view without asks of runs that stopped (`cancelled`, item 3580): a stopped run waits for nobody, also when
+    /// an old view still lists its cards after a relaunch.
+    static func withoutStoppedAsks(_ view: ThreadView) -> ThreadView {
+        let stopped: Set<String> = Set(view.runs.filter(stoppedRun).map(\.id))
+        guard !stopped.isEmpty, view.asks.contains(where: { stopped.contains($0.runId) }) else { return view }
+        return view.with(asks: view.asks.filter { !stopped.contains($0.runId) })
+    }
+
+    /// The view after a stopped run's `run_finished` (item 3580): the run is `cancelled` and its asks leave the dock
+    /// at once, so the capsule stops saying Waiting for you when the stopped event comes, before the view is read again.
+    static func withoutStoppedRun(_ view: ThreadView?, event: EventRecord) -> ThreadView? {
+        guard let view, event.kind == "run_finished", event.data["status"]?.string == "cancelled" else { return view }
+        let runs: [RunRecord] = view.runs.map { run in
+            run.id == event.runId
+                ? run.ended(
+                    "cancelled", result: event.data["result"]?.string ?? run.result, at: event.ts,
+                    endReason: event.data["end_reason"]?.string)
+                : run
+        }
+        return withoutStoppedAsks(view.with(runs: runs, asks: view.asks.filter { $0.runId != event.runId }))
     }
 
     /// The view without the question cards that ended on `events` (item 2689): the `approval_decided` of a question,

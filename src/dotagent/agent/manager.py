@@ -6643,6 +6643,17 @@ class RunManager:
         except Exception:
             log.exception("work_orders_not_stopped", run_id=run.id, thread_id=run.thread_id)
 
+    async def _expire_stopped_asks(self, run_id: str, status: str) -> None:
+        """A stopped run waits for nobody (item 3580): when ``status`` is ``cancelled`` its open question cards
+        expire and their pages are told. A failure is logged with its cause and does not keep the run's end from
+        being recorded."""
+        if status != "cancelled":
+            return
+        try:
+            await self._runtime.approvals.expire_left(run_id)
+        except Exception:
+            log.exception("run_left_asks_not_expired", run_id=run_id)
+
     async def _record_end(
         self,
         run: RunRecord,
@@ -6666,6 +6677,7 @@ class RunManager:
         is kept to be stored later (:meth:`store_left_ends`)."""
         runtime: Runtime = self._runtime
         runtime.approvals.release_run(run.id)
+        await self._expire_stopped_asks(run.id, status)
         # The secrets Dot holds are masked in the answer, in what it needs and in the error as in each step (item 690).
         held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         clean: str = truncate_tail(redact_known(result, held), _RESULT_CHARS)

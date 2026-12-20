@@ -14,16 +14,18 @@ final class QuestionCardsTests: XCTestCase {
             args: nil, note: nil, keptUntil: nil, decidedBy: decidedBy)
     }
 
-    private func runRecord(_ id: String = "run_a") -> RunRecord {
+    private func runRecord(_ id: String = "run_a", status: String = "running") -> RunRecord {
         RunRecord(
-            id: id, threadId: "thr_1", goal: "goal of \(id)", mode: "task", model: "m", status: "running", createdAt: 1, finishedAt: nil,
+            id: id, threadId: "thr_1", goal: "goal of \(id)", mode: "task", model: "m", status: status, createdAt: 1, finishedAt: nil,
             result: "", parentRunId: nil, source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
     }
 
-    private func threadView(_ asks: [ApprovalRecord], revision: Int = 7, newestEvents: [EventRecord] = []) -> ThreadView {
+    private func threadView(
+        _ asks: [ApprovalRecord], revision: Int = 7, status: String = "running", newestEvents: [EventRecord] = []
+    ) -> ThreadView {
         ThreadView(
             revision: revision, thread: ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil),
-            summary: nil, runs: [runRecord()], older: false, newest: nil, newestEvents: newestEvents, newestEventsCut: false,
+            summary: nil, runs: [runRecord(status: status)], older: false, newest: nil, newestEvents: newestEvents, newestEventsCut: false,
             queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: asks, helpers: [],
             background: [], reactions: [], drafts: [])
     }
@@ -160,5 +162,49 @@ final class QuestionCardsTests: XCTestCase {
         let chat: ChatProjection = projection([record("apr_q"), record("apr_a", severity: "approval")])
         let (next, _) = ChatReducer.frame(chat, .event(decided("apr_a", at: 1, status: "approved")), connection: 3)
         XCTAssertEqual(next.view?.asks.map(\.id), ["apr_q", "apr_a"], "the question alone would have left")
+    }
+
+    /// Item 3580, the owner's report of 2026-12-20: stopping a run with an open question closes its card and drops
+    /// the waiting mark at once, and after a relaunch from a view that still lists its ask.
+    func testAStoppedRunClosesItsOpenQuestionCardAndLeavesNoWaitingMark() {
+        let left: EventRecord = EventRecord(
+            id: 10, runId: "run_a", ts: 10, kind: "question_left",
+            data: [
+                "approval_id": .string("apr_1"), "severity": .string("question"), "summary": .string("Which plan?"),
+                "args": .object([
+                    "question": .string("Which plan?"), "mid_run": .bool(true),
+                    "options": .array([.object(["label": .string("Basic")]), .object(["label": .string("Pro")])]),
+                ]),
+            ])
+        let stopped: EventRecord = EventRecord(
+            id: 11, runId: "run_a", ts: 11, kind: "run_finished",
+            data: ["status": .string("cancelled"), "result": .string("The run was stopped.")])
+        var chat: ChatProjection = projection([record("apr_1")])
+        chat.view = threadView([record("apr_1")], status: "blocked")
+        for event in [left, stopped] {
+            (chat, _) = ChatReducer.frame(chat, .event(event), connection: 3)
+        }
+        XCTAssertEqual(chat.view?.runs.map(\.status), ["cancelled"], "the stopped end moves the run at once")
+        XCTAssertEqual(chat.view?.asks, [], "the stopped run's ask leaves the dock")
+        XCTAssertEqual(chatPhase(of: chat.view), .stopped, "the capsule has no Waiting for you")
+        let anchors: [AskAnchor] = transcript(of: chat, pending: [], mode: .zen, streaming: true, context: .none)
+            .compactMap { if case .decision(let anchor) = $0 { anchor } else { nil } }
+        XCTAssertEqual(anchors.compactMap(\.cardState), [.expired], "the card folds to No longer open, with no buttons")
+        XCTAssertNil(workNow(of: chat, run: "run_a", stopping: false))
+        // After a relaunch an older view may still list the ask of the cancelled run: it leaves at once too.
+        // As a relaunch reads it, the view carries the run's own detail, whose events the transcript is built from.
+        let stale: ThreadView = ThreadView(
+            revision: 8, thread: ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil),
+            summary: nil, runs: [runRecord(status: "cancelled")], older: false,
+            newest: RunDetail(run: runRecord(status: "cancelled"), title: "Chat", active: false, held: false, choices: nil),
+            newestEvents: [left, stopped], newestEventsCut: false,
+            queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: [record("apr_1")],
+            helpers: [], background: [], reactions: [], drafts: [])
+        let (reloaded, _) = ChatReducer.viewLoaded(ChatProjection(threadId: "thr_1"), view: stale, connection: 3)
+        XCTAssertEqual(reloaded.view?.asks, [])
+        XCTAssertEqual(chatPhase(of: reloaded.view), .stopped)
+        let reused: [AskAnchor] = transcript(of: reloaded, pending: [], mode: .zen, streaming: true, context: .none)
+            .compactMap { if case .decision(let anchor) = $0 { anchor } else { nil } }
+        XCTAssertEqual(reused.compactMap(\.cardState), [.expired])
     }
 }

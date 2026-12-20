@@ -543,9 +543,15 @@ public func ownRuns(in runs: [RunRecord], helperRunIds: [String]) -> [RunRecord]
     }
 }
 
+/// Whether a run has stopped (`cancelled`): a stopped run waits for nobody, so no ask of its keeps a chat waiting.
+public func stoppedRun(_ run: RunRecord) -> Bool {
+    run.status == "cancelled"
+}
+
 public func chatPhase(of view: ThreadView?) -> ChatPhase {
     guard let view else { return .idle }
-    if !view.asks.isEmpty { return .waitingOnYou }
+    let stopped: Set<String> = Set(view.runs.filter(stoppedRun).map(\.id))
+    if view.asks.contains(where: { !stopped.contains($0.runId) }) { return .waitingOnYou }
     let own: [RunRecord] = ownRuns(of: view)
     guard let newest: RunRecord = own.max(by: { $0.createdAt < $1.createdAt }) else { return .idle }
     switch newest.status {
