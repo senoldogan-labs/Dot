@@ -201,6 +201,36 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertFalse(composerSteers(.stop, runActive: true))
     }
 
+    /// Item 3542: with a hardware keyboard, Shift+Return always adds a line, Command+Return always sends, and plain
+    /// Return sends only with the "enter" choice; a touch keyboard's Return never reaches this rule.
+    func testTheHardwareReturnFollowsTheSendKeyChoice() {
+        let rows: [(key: ComposerKey, modifiers: ComposerKeyModifiers, choice: SendKey, action: ComposerKeyAction)] = [
+            (.returnKey, [], .enter, .send),
+            (.returnKey, [], .modEnter, .newLine),
+            (.returnKey, .shift, .enter, .newLine),
+            (.returnKey, .shift, .modEnter, .newLine),
+            (.returnKey, .command, .enter, .send),
+            (.returnKey, .command, .modEnter, .send),
+            (.returnKey, [.shift, .command], .enter, .newLine),
+            (.returnKey, .option, .enter, .ignored),
+            (.returnKey, .control, .modEnter, .ignored),
+            (.other, [], .enter, .ignored),
+            (.other, [], .modEnter, .ignored),
+        ]
+        for row in rows {
+            XCTAssertEqual(composerKeyAction(key: row.key, modifiers: row.modifiers, choice: row.choice), row.action, "\(row)")
+        }
+    }
+
+    func testTheStoredSendKeyKeepsTheWebsRawValuesAndFallsBackToCommandReturn() {
+        XCTAssertEqual(SendKey.enter.rawValue, "enter")
+        XCTAssertEqual(SendKey.modEnter.rawValue, "mod-enter")
+        XCTAssertEqual(SendKey.chosen("enter"), .enter)
+        XCTAssertEqual(SendKey.chosen("mod-enter"), .modEnter)
+        XCTAssertEqual(SendKey.chosen(""), .modEnter)
+        XCTAssertEqual(SendKey.chosen("unknown"), .modEnter)
+    }
+
     func testSlashAndAtOfferTheWordBeingTyped() {
         XCTAssertEqual(completing("ask @res", with: "@research"), "ask @research ")
     }

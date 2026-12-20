@@ -3360,6 +3360,17 @@
         }
       }
     },
+    "Applies to a hardware keyboard. On a touch screen Return always breaks a line, and the round send button sends.": {
+      "comment": "General: footer under the send key (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donanım klavyesinde geçerlidir. Dokunmatik ekranda Return her zaman satır atlar ve yuvarlak gönder düğmesi gönderir."
+          }
+        }
+      }
+    },
     "Approval mode": {
       "comment": "Inspector row: the run's approval mode\nRules: the mode tasks start in",
       "localizations": {
@@ -12654,7 +12665,7 @@
       }
     },
     "Messages": {
-      "comment": "Chat settings section: what a chat shows\nHome search: finds in what the chats say",
+      "comment": "Chat settings section: what a chat shows\nGeneral section: how a message is sent (item 3542)\nHome search: finds in what the chats say",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18612,6 +18623,28 @@
         }
       }
     },
+    "Return": {
+      "comment": "General › Messages: Return sends (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return"
+          }
+        }
+      }
+    },
+    "Return sends; Shift+Return breaks a line.": {
+      "comment": "General › Messages: what Return does (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return gönderir; Shift+Return satır atlar."
+          }
+        }
+      }
+    },
     "Revert": {
       "comment": "Plugins: restores the earlier version",
       "localizations": {
@@ -19752,6 +19785,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbete gönder"
+          }
+        }
+      }
+    },
+    "Send with": {
+      "comment": "General › Messages: the key that sends (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderme tuşu"
           }
         }
       }
@@ -27776,6 +27820,17 @@
         }
       }
     },
+    "messages send return enter keyboard newline": {
+      "comment": "Settings search synonyms of General: the send key (space separated)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mesajlar gönder tuş return enter klavye yeni satır"
+          }
+        }
+      }
+    },
     "name owner assistant paired mac": {
       "comment": "Settings search synonyms of Profile (space separated)",
       "localizations": {
@@ -28596,6 +28651,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” bir daha çalışmayacak. Daha önce başlattığı görevler geçmişte kalır."
+          }
+        }
+      }
+    },
+    "⌘Return": {
+      "comment": "General › Messages: ⌘Return sends (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌘Return"
+          }
+        }
+      }
+    },
+    "⌘Return sends; Return breaks a line.": {
+      "comment": "General › Messages: what ⌘Return does (item 3542)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌘Return gönderir; Return satır atlar."
           }
         }
       }

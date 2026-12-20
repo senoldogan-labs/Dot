@@ -94,6 +94,7 @@ struct GeneralPage: View {
     @AppStorage(PrefKey.confirmDelete) private var confirmDelete: Bool = true
     @AppStorage(PrefKey.shakeToReport) private var shakeToReport: Bool = true
     @AppStorage(PrefKey.dictationLanguage) private var dictationRaw: String = DictationLanguage.app.rawValue
+    @AppStorage(PrefKey.sendKey) private var sendKeyRaw: String = SendKey.modEnter.rawValue
     @State private var appLanguage: AppLanguage = AppLanguage.chosen(.standard)
     @Environment(\.locale) private var locale: Locale
 
@@ -111,6 +112,21 @@ struct GeneralPage: View {
                         language.keep(.standard)
                     }
                     .accessibilityIdentifier("general.language.\(language.rawValue)")
+                }
+            }
+            GroupedSection(
+                header: String(localized: "Messages", comment: "General section: how a message is sent (item 3542)"),
+                footer: String(localized: "Applies to a hardware keyboard. On a touch screen Return always breaks a line, and the round send button sends.", comment: "General: footer under the send key (item 3542)")
+            ) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(String(localized: "Send with", comment: "General › Messages: the key that sends (item 3542)"))
+                        .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                        .padding(.horizontal, Space.groupedGutter).padding(.top, Space.s)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(SendKey.allCases, id: \.self) { choice in
+                        RadioRow(title: choice.title, description: choice.detail, isSelected: sendKeyRaw == choice.rawValue) { sendKeyRaw = choice.rawValue }
+                            .accessibilityIdentifier("general.sendKey.\(choice.rawValue)")
+                    }
                 }
             }
             GroupedSection(header: String(localized: "Timestamps", comment: "General section: how clocks read"), footer: nil) {

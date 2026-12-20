@@ -121,6 +121,8 @@ struct ComposerView: View {
     @State private var picking: Picker?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// The hardware keyboard's send key (item 3542): the web's `dot.sendKey` choice, kept on this phone only.
+    @AppStorage(PrefKey.sendKey) private var sendKeyRaw: String = SendKey.modEnter.rawValue
 
     @State private var preparing: Task<Void, Never>?
     /// The re-encoding of each video on show, so that the × of one gives that export up and not the whole pick.
@@ -281,7 +283,7 @@ struct ComposerView: View {
                         .focused($isFocused)
                         .onKeyPress(.upArrow) { moveSuggestion(by: -1) }
                         .onKeyPress(.downArrow) { moveSuggestion(by: 1) }
-                        .onKeyPress(.return) { chooseSuggestion() }
+                        .onKeyPress(keys: [.return], phases: .down) { press in pressReturn(press) }
                         .onKeyPress(.escape) { dismissSuggestions() }
                         .accessibilityIdentifier("composer.field")
                         .padding(.vertical, compact ? Space.s : 0)
@@ -550,10 +552,41 @@ extension ComposerView {
     }
 
     private func chooseSuggestion() -> KeyPress.Result {
+        pickOpenSuggestion() ? .handled : .ignored
+    }
+
+    private func pickOpenSuggestion() -> Bool {
         let items: [PickerItem] = suggestionSections.flatMap(\.items)
-        guard let item = items.first(where: { $0.id == keyboardSuggestion }) ?? items.first else { return .ignored }
+        guard let item = items.first(where: { $0.id == keyboardSuggestion }) ?? items.first else { return false }
         pickSuggestion(item)
-        return .handled
+        return true
+    }
+
+    /// What Return does with a hardware keyboard (item 3542): a plain Return picks an open suggestion first, then sends
+    /// only with the Return choice; Shift+Return always adds a line, and Command+Return stays with the button's shortcut.
+    private func pressReturn(_ press: KeyPress) -> KeyPress.Result {
+        let held: ComposerKeyModifiers = heldModifiers(press.modifiers)
+        if held.isEmpty, pickOpenSuggestion() { return .handled }
+        switch composerKeyAction(key: .returnKey, modifiers: held, choice: SendKey.chosen(sendKeyRaw)) {
+        case .send:
+            // ComposerButton's keyboardShortcut sends on ⌘Return, whether or not the field has focus.
+            guard !held.contains(.command) else { return .ignored }
+            guard buttons.enabled, !blocksSending, buttons.primary != .stop else { return .ignored }
+            went(buttons.primary)
+            return .handled
+        case .newLine, .ignored:
+            return .ignored
+        }
+    }
+
+    /// The event's modifiers the send-key rule knows (item 3542); Caps Lock and the like do not change it.
+    private func heldModifiers(_ modifiers: EventModifiers) -> ComposerKeyModifiers {
+        var held: ComposerKeyModifiers = []
+        if modifiers.contains(.shift) { held.insert(.shift) }
+        if modifiers.contains(.control) { held.insert(.control) }
+        if modifiers.contains(.option) { held.insert(.option) }
+        if modifiers.contains(.command) { held.insert(.command) }
+        return held
     }
 
     private func dismissSuggestions() -> KeyPress.Result {
