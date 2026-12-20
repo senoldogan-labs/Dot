@@ -66,22 +66,60 @@ struct BotRoute: Hashable, Sendable {
     let find: ChatFind?
 }
 
-/// A message the search found: the chat opens with Find in chat on its marked `word`, at the find whose words hold the
-/// `snippet`'s.
+/// A find of the home search a chat opens at: a message's find (item 3577) opens Find in chat on the search's
+/// `query`, scrolls to the message `snippet` came from and rings it for a moment; a file's find (`file` set) scrolls
+/// to the message that carries the file and rings it, with no Find in chat.
 struct ChatFind: Hashable, Sendable {
+    /// The words Find in chat opens with: the home search's query (the marked word when it is empty).
+    let query: String
+    /// The marked word of the snippet, which locates the message when the snippet's piece is not loaded.
     let word: String
+    /// The snippet of the message a message find came from; empty for a file's find.
     let snippet: String
+    /// A file the search found; nil for a message's find.
+    let file: FileFind?
+
+    /// A file's find: its run, the attachment it carries when it is one, and its name.
+    struct FileFind: Hashable, Sendable {
+        let runId: String
+        let attachmentId: String?
+        let name: String
+    }
+
+    init(query: String, word: String, snippet: String, file: FileFind? = nil) {
+        self.query = query
+        self.word = word
+        self.snippet = snippet
+        self.file = file
+    }
 }
 
-/// Which of the finds of a search's word (`found`, the ids `findMatches` gave) is the search's message (pure): the
-/// first whose words hold the longest piece of the snippet (its marks and "..." taken out), else the newest, the one
-/// nearest the end where the chat opens.
-func findStart(_ items: [TranscriptItem], found: [String], snippet: String) -> Int {
-    guard !found.isEmpty else { return 0 }
-    let piece: String = snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
+/// The longest piece of a search snippet, its marks and "..." taken out (pure): what a message find looks for in the
+/// chat's blocks to find the message itself.
+func snippetPiece(_ snippet: String) -> String {
+    snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
         .components(separatedBy: "...").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.max { $0.count < $1.count } ?? ""
-    let holding: Set<String> = Set(findMatches(items, words: piece))
-    return found.firstIndex { holding.contains($0) } ?? found.count - 1
+}
+
+/// The block a message find opens at in the chat's `items` (pure): the first whose words hold the snippet's longest
+/// piece, else without a piece the first holding the marked `word`; `nil` when the message is not loaded.
+func findBlock(_ items: [TranscriptItem], word: String, snippet: String) -> String? {
+    let piece: String = snippetPiece(snippet)
+    if !piece.isEmpty { return findMatches(items, words: piece).first }
+    return findMatches(items, words: word).first
+}
+
+/// The blocks a file find opens at in the chat's `items`, in order (pure): the owner message that carries its
+/// `attachmentId`, then its run's answer and that run's owner message.
+func fileFindAnchors(runId: String, attachmentId: String?, items: [TranscriptItem]) -> [String] {
+    var anchors: [String] = []
+    if let attachmentId {
+        for case .owner(let id, _, _, let files) in items where files.contains(where: { $0.id == attachmentId }) {
+            anchors.append(id)
+        }
+    }
+    anchors += ["r:\(runId)", "u:\(runId)"]
+    return anchors
 }
 
 /// The chat a bot's screen shows (pure): the one chosen in its profile or begun in it, else the route's, else the one
@@ -473,6 +511,9 @@ struct FindBar: View {
     let count: Int
     let step: (Int) -> Void
     let close: () -> Void
+    /// Whether the words take the keyboard as the bar appears: the bot menu's Find in chat does; a home search find
+    /// does not, so the keyboard never covers the message it scrolled to and ringed (item 3577).
+    let focusesWords: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -484,6 +525,7 @@ struct FindBar: View {
                     .focused($focused)
                     .submitLabel(.search)
                     .onSubmit { step(1) }
+                    .accessibilityIdentifier("find.words")
                 if !words.isEmpty {
                     Text(count == 0 ? String(localized: "None", comment: "Find in chat: no block holds the words") : String(localized: "\(index + 1) of \(count)", comment: "Find in chat: which find is shown of how many"))
                         .textRole(.label).foregroundStyle(Tone.secondary).tabularNumbers()
@@ -501,6 +543,6 @@ struct FindBar: View {
         .foregroundStyle(Tone.text)
         .padding(.horizontal, Space.gutter)
         .padding(.vertical, Space.xs)
-        .onAppear { focused = true }
+        .onAppear { focused = focusesWords }
     }
 }

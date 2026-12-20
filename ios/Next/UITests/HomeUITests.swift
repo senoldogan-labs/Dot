@@ -78,6 +78,47 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(againFourth.exists, "the row behind Show more shows after a relaunch")
     }
 
+    /// Item 3577: the debug search shows one message result and one file result, VoiceOver reads each one's kind, a
+    /// message opens its chat at its message with Find in chat open on the search's words, and a file opens its chat
+    /// at the message carrying the file.
+    func testASearchMessageOpensAtItsMessageAndAFileOpensItsChat() {
+        let messageApp: XCUIApplication = launch("n2-search-finds")
+        let message: XCUIElement = messageApp.buttons["search.message"]
+        let file: XCUIElement = messageApp.buttons["search.file"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "the message find")
+        XCTAssertTrue(file.waitForExistence(timeout: 15), "the file find")
+        XCTAssertTrue(message.label.hasPrefix("Message, "), "VoiceOver reads the kind first: \(message.label)")
+        XCTAssertTrue(file.label.hasPrefix("File, "), "VoiceOver reads the kind first: \(file.label)")
+        let shot: XCTAttachment = XCTAttachment(screenshot: messageApp.screenshot())
+        shot.name = "search-finds"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        message.tap()
+        let words: XCUIElement = messageApp.textFields["find.words"]
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "Find in chat opens with the find")
+        XCTAssertEqual(words.value as? String, "afternoons", "the search's words fill the find bar")
+        let owner: XCUIElement = messageApp.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You: Book me the dentist for next week, afternoons")).firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 10), "the chat opened at the message")
+        let window: CGRect = messageApp.windows.firstMatch.frame
+        XCTAssertTrue(owner.isHittable && owner.frame.minY > 0 && owner.frame.maxY < window.maxY, "the message is on screen: \(owner.frame) in \(window)")
+        let messageShot: XCTAttachment = XCTAttachment(screenshot: messageApp.screenshot())
+        messageShot.name = "search-message-find"
+        messageShot.lifetime = .keepAlways
+        add(messageShot)
+        messageApp.terminate()
+
+        let fileApp: XCUIApplication = launch("n2-search-finds")
+        let fileResult: XCUIElement = fileApp.buttons["search.file"]
+        XCTAssertTrue(fileResult.waitForExistence(timeout: 15), "the file find on the second launch")
+        fileResult.tap()
+        XCTAssertTrue(fileApp.scrollViews["chat.transcript"].waitForExistence(timeout: 10), "a file opens its chat")
+        let answer: XCUIElement = fileApp.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ci-notes.md")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the chat opened at the message carrying the file")
+        let fileWindow: CGRect = fileApp.windows.firstMatch.frame
+        XCTAssertTrue(answer.isHittable && answer.frame.minY > 0 && answer.frame.maxY < fileWindow.maxY, "its message is on screen: \(answer.frame) in \(fileWindow)")
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []

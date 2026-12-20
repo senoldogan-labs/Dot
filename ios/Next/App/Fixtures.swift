@@ -117,6 +117,8 @@
         /// The chats list with eight chats in one section (item 3572): one working and one unread counted first, six at
         /// rest, so folded it shows three rows behind "Show more (5)".
         case chatsFold = "n2-chats-fold"
+        /// The home's search open on "afternoons" (item 3577): one message find and one file find of the fixture chat.
+        case searchFinds = "n2-search-finds"
         /// An edit cut off before its answer, recovered when the chat opened again (item 3531): the rewind had
         /// landed on the Mac, so its words stand in the composer and the toast says the chat went back. A fixture
         /// keeps no draft or rewind note, so the screen is handed the words as recovery would leave them.

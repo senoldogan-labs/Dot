@@ -50,6 +50,28 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(findMatches([.work(fold)], words: "friday"), ["f:run_a"], "a finished run's folded thought is found, at its fold")
     }
 
+    /// Item 3577: a message find lands at the block the snippet came from, not merely the first block holding the
+    /// search's word; a file find lands at the message carrying it, else at its run's answer or owner message.
+    func testAFindLandsAtItsMessageAndAFileAtTheMessageCarryingIt() {
+        let items: [TranscriptItem] = [
+            .answer(id: "r:1", text: "Your Tuesday and Thursday afternoons are free", writing: false, endedAt: nil),
+            .owner(id: "u:2", text: "Book me the dentist for next week, afternoons if you can.", delivery: nil, files: []),
+        ]
+        XCTAssertEqual(
+            findBlock(items, word: "afternoons", snippet: "Book me the dentist for next week, [afternoons] if you can."), "u:2",
+            "the snippet picks its own message, not the first block holding the word")
+        XCTAssertNil(findBlock(items, word: "afternoons", snippet: "An older message that [afternoons] was in."), "no loaded block holds the message")
+        XCTAssertEqual(fileFindAnchors(runId: "run_a", attachmentId: nil, items: items), ["r:run_a", "u:run_a"], "a made file opens at its run's answer")
+        let attached: AttachedFile = try! JSONDecoder().decode(AttachedFile.self, from: Data(#"{"id":"att_1","name":"a.pdf","kind":"file","size":5}"#.utf8))
+        let withFile: [TranscriptItem] = [
+            .answer(id: "r:run_a", text: "Done", writing: false, endedAt: nil),
+            .owner(id: "s:7", text: "Here it is", delivery: nil, files: [attached]),
+        ]
+        XCTAssertEqual(
+            fileFindAnchors(runId: "run_a", attachmentId: "att_1", items: withFile), ["s:7", "r:run_a", "u:run_a"],
+            "an attachment opens at the message carrying it first")
+    }
+
     func testConsecutiveStepsStackAsOneTightBlock() {
         let tool: (String) -> TranscriptItem = { id in
             .tool(ToolEntry(id: id, tool: "shell", kind: .command, target: "ls", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil))
