@@ -1,12 +1,12 @@
 import DotEngine
 import SwiftUI
 
-// The day in a new chat with Dot (item 3553, slice 1; the web's `dot.homeDay`, items 72, 124, 364 and 640):
+// The day in a new chat with Dot (item 3553; the web's `dot.homeDay`, items 72, 124, 364 and 640):
 // Settings › Chat › Messages › Show the day in a new chat, off until turned on and kept on this phone, puts one
-// line of now over the composer and the Today strip under it (what waits, works, is due and ended today), read
-// from the activity the Activity tab already reads (`GET /api/activity`); no new route. It stands only where the
+// line of now over the composer and, under it, While you were away over the Today strip (what waits, works, is
+// due and ended today), read as the Activity tab already reads them; no new route. It stands only where the
 // mascot greeting stands (a new chat with Dot alone, Show Dot in chats on), and with the switch off nothing is
-// built and nothing is read. While you were away under the composer is slice 2 of the item.
+// built, nothing is read and nothing is marked.
 
 /// Whether a new chat shows the day: the switch on, and the mascot greeting's own gate (Dot alone, the mascot
 /// shown) holding too.
@@ -54,10 +54,10 @@ func homeDayNowLine(_ view: ActivityView) -> String {
         : parts.joined(separator: " · ")
 }
 
-/// The day's one read, made only while the day shows: with the switch off (or the greeting's gate shut) `read`
-/// is never called, so no activity (and, in slice 2, no away) is read and nothing is marked.
+/// The day's reads, made only while the day shows: with the switch off (or the greeting's gate shut) `read` is
+/// never called, so no activity and no away is read and the away moment is not marked either.
 @MainActor
-func loadHomeDay(shown: Bool, read: () async -> ActivityView?) async -> ActivityView? {
+func loadHomeDay<Value>(shown: Bool, read: () async -> Value) async -> Value? {
     guard shown else { return nil }
     return await read()
 }

@@ -126,7 +126,7 @@
         /// "Worked for" fold stand; the yolo step draws no line either way.
         case lines = "n2-lines"
         /// A new chat with Dot showing the day (item 3553): with `-showHomeDay YES`, the now line over the composer
-        /// and the capped Today strip under it, from the sample handed to the view (`homeDaySample`).
+        /// and, under it, the away card over the capped Today strip, from the samples handed to the view.
         case homeDay = "n2-home-day"
 
         static let thread: String = "thr_fixture"
@@ -589,6 +589,26 @@
                 working: [row("run_a1", "working", "run", "Find out why the site's build fails on CI", "running", now - 600)],
                 endedDelegated: [], recent: [row("run_r1", "recent", "run", "Summarise yesterday's meeting", "done", now - 7200)],
                 due: [row("run_d1", "due", "schedule", "The morning brief", "scheduled", now + 3600)], generatedAt: now)
+        }
+
+        /// The away card `n2-home-day` shows over the strip (item 3553, slice 2): three runs of its own (the card
+        /// caps at two), one with decisions made for the owner and a draft waiting.
+        static func homeDayAwaySample(now: Double) -> AwayView {
+            func run(_ id: String, _ title: String, _ status: String, _ finished: Double, _ answer: String) -> AwayRun {
+                AwayRun(
+                    runId: id, title: title, source: "schedule", agentId: nil, status: status, createdAt: finished - 600,
+                    finishedAt: finished, answer: answer, threadId: nil)
+            }
+            return AwayView(
+                since: now - 86400, until: now, done: 2, failed: 1, cancelled: 0, working: 0,
+                runs: [
+                    run("run_away1", "Check the inbox for invoices", "done", now - 3600, "Two invoices, both paid."),
+                    run("run_away2", "Back up the photos", "failed", now - 7200, ""),
+                    run("run_away3", "Summarise the week's calendar", "done", now - 10800, "Three meetings, one clash."),
+                ],
+                decisions: AwayDecisions(reviewerApproved: 2, reviewerDenied: 1, yoloApproved: 1, yoloDenied: 0),
+                decisionRuns: [AwayDecisionRun(runId: "run_away1", title: "Check the inbox for invoices", reviewer: 3, yolo: 1, denied: 1)],
+                drafts: 1)
         }
 
         /// The team whose group chat `n2-group` is.
