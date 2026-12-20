@@ -351,7 +351,7 @@ struct ActivityHome: View {
             return
         }
         async let activity = model.read { api throws(DaemonRequestError) in try await api.activity() }
-        async let away = readAway()
+        async let away = model.awayCard()
         async let drafts = model.read { api throws(DaemonRequestError) in try await api.waitingDrafts(limit: draftsRead) }
         async let brief = model.read { api throws(DaemonRequestError) in try await api.brief() }
         async let checkin = model.read { api throws(DaemonRequestError) in try await api.checkin() }
@@ -363,19 +363,6 @@ struct ActivityHome: View {
         guard !Task.isCancelled else { return }
         picture = picture.merged(with: fresh)
         problem = fresh.failure
-    }
-
-    private func readAway() async -> Loadable<AwayView?> {
-        switch await model.awayMoment() {
-        case .loaded(let since):
-            switch await model.read({ api throws(DaemonRequestError) in try await api.away(since: since) }) {
-            case .loaded(let view): return .loaded(view)
-            case .loading: return .loading
-            case .failed(let failure): return .failed(failure)
-            }
-        case .loading: return .loading
-        case .failed(let failure): return .failed(failure)
-        }
     }
 
     /// "While you were away" from the moment a device marked, or nothing before any did: it never marks the moment.

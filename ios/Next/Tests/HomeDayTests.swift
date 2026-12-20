@@ -3,8 +3,8 @@ import XCTest
 
 @testable import DotNext
 
-/// The day in a new chat (item 3553, slice 1): its gate, its sections and cap, its now line, and the off state
-/// reading nothing.
+/// The day in a new chat (item 3553): its gate, its sections and cap, its now line, and the off state reading
+/// and marking nothing.
 final class HomeDayTests: XCTestCase {
     private func row(_ id: String, section: String, parent: String? = nil) -> ActivityRow {
         ActivityRow(
@@ -49,21 +49,25 @@ final class HomeDayTests: XCTestCase {
         XCTAssertEqual(homeDayNowLine(view(waiting: 2)), "2 waiting for you")
     }
 
-    /// The pin slice 2 extends to the away read: off, the day makes no read at all, so nothing is marked either.
+    /// Off, the day makes no read at all: no activity and no away, so the away moment is not marked either (the
+    /// away read marks it on the first visit from any device). On, both reads are made once.
     @MainActor
-    func testOffTheDayReadsNothing() async {
-        var reads: Int = 0
-        let off: ActivityView? = await loadHomeDay(shown: false) {
-            reads += 1
-            return self.view(waiting: 1)
+    func testOffTheDayReadsAndMarksNothing() async {
+        var activityReads: Int = 0
+        var awayReads: Int = 0
+        func reads() async -> (ActivityView?, Int) {
+            activityReads += 1
+            awayReads += 1
+            return (self.view(waiting: 1), awayReads)
         }
+        let off = await loadHomeDay(shown: false) { await reads() }
         XCTAssertNil(off)
-        XCTAssertEqual(reads, 0, "with the switch off no activity (and no away) read is made")
-        let on: ActivityView? = await loadHomeDay(shown: true) {
-            reads += 1
-            return self.view(waiting: 1)
-        }
-        XCTAssertEqual(on?.waiting.count, 1)
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(activityReads, 0, "with the switch off no activity read is made")
+        XCTAssertEqual(awayReads, 0, "with the switch off no away read is made, so nothing is marked")
+        let on = await loadHomeDay(shown: true) { await reads() }
+        XCTAssertEqual(on?.0?.waiting.count, 1)
+        XCTAssertEqual(on?.1, 1)
+        XCTAssertEqual(activityReads, 1)
+        XCTAssertEqual(awayReads, 1)
     }
 }

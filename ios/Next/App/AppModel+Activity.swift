@@ -47,6 +47,21 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// The whole "while you were away" card, as Activity's tab and a new chat's day read it (items 466, 3553): from
+    /// `awayMoment()`, so the first visit from any device marks the moment and shows nothing.
+    func awayCard() async -> Loadable<AwayView?> {
+        switch await awayMoment() {
+        case .loaded(let since):
+            switch await read({ api throws(DaemonRequestError) in try await api.away(since: since) }) {
+            case .loaded(let view): return .loaded(view)
+            case .loading: return .loading
+            case .failed(let failure): return .failed(failure)
+            }
+        case .loading: return .loading
+        case .failed(let failure): return .failed(failure)
+        }
+    }
+
     /// The moment any device last marked "while you were away" read, without marking it: `nil` before any did (an
     /// agent's profile, which shows a part of the card, never writes the Dot-wide moment).
     func awayMarked() async -> Loadable<Double?> {
