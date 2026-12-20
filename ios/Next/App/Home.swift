@@ -580,6 +580,10 @@ struct HomeList: View {
     /// When the write button's long press last opened the picker, so the tap that ends it does not also open Dot.
     @State private var writePressedAt: Date?
     @FocusState private var searchFocused: Bool
+    /// Today on Home (item 3604), off until turned on in Settings; off, Home is exactly today's Home.
+    @AppStorage(PrefKey.showToday) private var showToday: Bool = false
+    /// Which side of the Today | Chats switch stands, while the switch is on: Today first.
+    @State private var todaySide: Bool = true
 
     private var bots: [Bot] { model.bots }
 
@@ -630,7 +634,7 @@ struct HomeList: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s) {
-                if !searching, model.homeFilter == .all { unreadPill }
+                if !searching, model.homeFilter == .all, !showToday || !todaySide { unreadPill }
                 bottomBar
             }
         }
@@ -745,6 +749,25 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         offlineLine
+        if showToday {
+            Picker(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch"), selection: $todaySide) {
+                Text(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")).tag(true)
+                Text(String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")).tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, Space.gutter).padding(.top, Space.s)
+            .accessibilityIdentifier("home.todaySwitch")
+        }
+        if showToday, todaySide {
+            TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
+        } else {
+            chats
+        }
+    }
+
+    /// Today's full list, moved whole behind the Chats side of the switch (item 3604), and Home itself while
+    /// the switch is off: the filter words, the waiting band, the first steps and every row, as they stand.
+    @ViewBuilder private var chats: some View {
         filterChips
         if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
             waitingStrip
