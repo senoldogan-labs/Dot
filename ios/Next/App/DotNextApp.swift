@@ -167,7 +167,7 @@ struct RootView: View {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
-                            || fixture == .homeWrite || fixture == .homeWaiting
+                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
@@ -175,7 +175,8 @@ struct RootView: View {
                             // with the compact row density (item 3554); `n2-home-filters-empty` opens on Working with
                             // no chats, the empty state of item 3562; `n2-search-finds` opens the search on "afternoons"
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
-                            // the owner over the list, the band's first two (item 3590).
+                            // the owner over the list, the band's first two (item 3590); `n2-home-offline` is the same home
+                            // with no link, so the quiet line stands over the band (item 3593).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil)
@@ -221,6 +222,13 @@ struct RootView: View {
                         // The group chat's Chats sheet lists the team's chats from the teams the model has read.
                         if fixture == .group { model.teams = [ChatFixture.groupTeam] }
                         if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
+                        if fixture == .homeFirstSteps {
+                            model.fixtureFirstSteps = FirstStepsView(fresh: true, steps: [
+                                .init(id: "name", done: true), .init(id: "passwords", done: false),
+                                .init(id: "imessage", done: false), .init(id: "phone", done: true),
+                                .init(id: "apps", done: false), .init(id: "chat", done: false),
+                            ])
+                        }
                     }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.

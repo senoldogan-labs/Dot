@@ -21,6 +21,8 @@ struct HomeShell: View {
     @State private var selection: BotRoute?
     /// The settings sheet's opening (item 3556): a fresh one each time, so ⌥⌘A retargets an open sheet to Appearance.
     @State private var settingsOpening: SettingsOpening?
+    /// The settings sheet's closings, counted (item 3595): Home's first steps card reads again on each return.
+    @State private var settingsReturns: Int = 0
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
     /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
@@ -54,7 +56,7 @@ struct HomeShell: View {
             HomeList(
                 selection: $selection, searchFocusRequest: searchFocusRequest,
                 slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
-                openSettings: { settingsOpening = SettingsOpening(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) },
+                openSettings: { settingsOpening = SettingsOpening(start: $0) }, settingsReturns: settingsReturns,
                 newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
                 openWritePicker: { showsWritePicker = true; Task { await model.loadAgents() } },
                 startsSearch: startsSearch)
@@ -76,6 +78,7 @@ struct HomeShell: View {
         .sheet(item: $settingsOpening) { opening in
             SettingsSheet(start: opening.start, close: { settingsOpening = nil })
         }
+        .onChange(of: settingsOpening == nil) { _, closed in if closed { settingsReturns += 1 } }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
@@ -540,7 +543,10 @@ struct HomeList: View {
     let searchFocusRequest: Int
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
-    let openSettings: () -> Void
+    /// Opens the settings sheet at a start (item 3595: a first step names its page).
+    let openSettings: (SettingsStart) -> Void
+    /// The settings sheet's closings, counted, for the first steps card's fresh read (item 3595).
+    let settingsReturns: Int
     let newBot: () -> Void
     let newTeam: () -> Void
     let openApps: () -> Void
@@ -580,14 +586,10 @@ struct HomeList: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if let problem = problem ?? model.agentsProblem {
-                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: {
-                        self.problem = nil
-                        Task {
-                            await model.loadAgents()
-                            await model.loadTeams()
-                        }
-                    })
+                if let problem = problem ?? model.agentsProblem,
+                    homeLink.bannerShows || (searching && !query.trimmingCharacters(in: .whitespaces).isEmpty)
+                {
+                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: retryHome)
                         .padding(.horizontal, Space.gutter)
                 }
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -648,7 +650,9 @@ struct HomeList: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: openSettings) { AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body) }
+                Button { openSettings(SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) } label: {
+                    AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body)
+                }
                     .accessibilityIdentifier("home.settings")
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
@@ -740,9 +744,16 @@ struct HomeList: View {
     // MARK: The list
 
     @ViewBuilder private var list: some View {
+        offlineLine
         filterChips
         if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
             waitingStrip
+        }
+        // Below the waiting band (and the offline line, item 3593): the first steps of a fresh Dot (item 3595).
+        if model.homeFilter == .all, !searching {
+            FirstStepsCard(
+                settingsReturns: settingsReturns, openSettings: openSettings,
+                openChat: { open(BotRoute(bot: dotAgentId, thread: nil, find: nil)) })
         }
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
@@ -758,6 +769,45 @@ struct HomeList: View {
             filteredChats(chats, filter: model.homeFilter)
         } else {
             everyRow
+        }
+    }
+
+    /// The one quiet line while the Mac is out of reach (item 3593), above the filter words in every filter state,
+    /// and whether the failure banner shows instead: `homeLinkLine` decides both. While the line takes the
+    /// banner's place it keeps the banner's one small Try again; Diagnose stays in Settings › Mac.
+    private var homeLink: HomeLinkLine {
+        homeLinkLine(
+            transport: model.transport, visibleLink: model.visibleLink, lastContact: model.lastContact,
+            failure: problem ?? model.agentsProblem)
+    }
+
+    /// The banner's retry, kept by the line while it stands in the banner's place (item 3593).
+    private func retryHome() {
+        problem = nil
+        Task {
+            await model.loadAgents()
+            await model.loadTeams()
+        }
+    }
+
+    @ViewBuilder private var offlineLine: some View {
+        if let line = homeLink.words {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(line)
+                    .textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .accessibilityIdentifier("home.linkLine")
+                if !homeLink.bannerShows, problem ?? model.agentsProblem != nil {
+                    Button(
+                        String(localized: "Try again", comment: "Settings: repeats a read or write that failed"),
+                        action: retryHome)
+                        .textRole(.footnote).fontWeight(.medium)
+                        .buttonStyle(.plain)
+                        .frame(minHeight: Metric.hit, alignment: .leading)
+                        .accessibilityIdentifier("home.linkLine.retry")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.gutter).padding(.top, Space.s)
         }
     }
 
@@ -845,9 +895,6 @@ struct HomeList: View {
     @ViewBuilder private var everyRow: some View {
         if let dot = bots.first {
             featured(dot).id(dot.id)
-        }
-        if let line = listStatus(model) {
-            Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).padding(.bottom, Space.s)
         }
         // A new chat still in the outbox (not yet taken by the Mac) shows at once, with where it stands.
         ForEach(model.pendingChats) { pending in

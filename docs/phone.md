@@ -408,6 +408,11 @@ with nothing waiting the band draws nothing. `waitingCount` (`Sync/Bots.swift`) 
 band, the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
 **N unread** pill count `unreadCount`. The band reads `ask` from the list response already read: no new route or launch request.
 
+Below the waiting band, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
+titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
+opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
+`GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
+
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
 its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals
 and actions are changed on the Mac, under **Advanced** on the bot’s page in Agents, where long instructions stand
@@ -466,7 +471,13 @@ folded to their first four lines behind **Show all** (item 3565).
 
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
-   using the time of the last successful contact. Messages and supported queue changes go into a durable outbox and
+   using the time of the last successful contact. Home says it once at its top, above the filter words in every
+   filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
+   open, and what you write waits here. Check that your Mac is awake and Dot is open.* It waits the same five
+   seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
+   because the Mac could not be reached (or something else answered at its address), the line takes Home's failure
+   banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Mac. Any other failure
+   (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
    already sending a message, the phone checks for a receipt instead of posting it again. Stops and answers to cards
    can pass that message; other messages stay in order. If there is still no receipt after two minutes, the phone

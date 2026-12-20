@@ -4196,6 +4196,17 @@
         }
       }
     },
+    "Bring your passwords": {
+      "comment": "Home first steps: import passwords into the vault",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parolalarını getir"
+          }
+        }
+      }
+    },
     "Brown": {
       "comment": "Bot colour",
       "localizations": {
@@ -5619,6 +5630,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yukarıdan Mac'ine bağlan, ardından Tekrar denetle'ye dokun."
+          }
+        }
+      }
+    },
+    "Connect your apps": {
+      "comment": "Home first steps: connect an app in Connect apps",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamalarını bağla"
           }
         }
       }
@@ -9580,6 +9602,17 @@
         }
       }
     },
+    "First steps": {
+      "comment": "Home: the first steps card's heading",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İlk adımlar"
+          }
+        }
+      }
+    },
     "First word of an answer": {
       "comment": "Speed: the time to a model's first token",
       "localizations": {
@@ -11082,6 +11115,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Talimatlar"
+          }
+        }
+      }
+    },
+    "Introduce yourself": {
+      "comment": "Home first steps: write to Dot who you are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kendini tanıt"
           }
         }
       }
@@ -16572,6 +16616,17 @@
         }
       }
     },
+    "Pair your phone": {
+      "comment": "Home first steps: pair a phone in Settings › Devices",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonunu eşleştir"
+          }
+        }
+      }
+    },
     "Paired %@. Approve with Face ID.": {
       "comment": "This Mac: when a device's payment key came, and how to approve it",
       "localizations": {
@@ -17825,6 +17880,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çalıştırıldı: %@"
+          }
+        }
+      }
+    },
+    "Reach Dot from iMessage": {
+      "comment": "Home first steps: pair an iMessage handle in Settings › Channels",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a iMessage'dan ulaş"
           }
         }
       }
@@ -19482,6 +19548,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaydedilenler"
+          }
+        }
+      }
+    },
+    "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.": {
+      "comment": "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac’inin uyanık ve Dot’un açık olduğunu kontrol et."
           }
         }
       }
@@ -22780,6 +22857,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'a kendinden bahset"
+          }
+        }
+      }
+    },
+    "Tell Dot your name": {
+      "comment": "Home first steps: the owner gives their name in Settings › General",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a adını söyle"
           }
         }
       }
