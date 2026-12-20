@@ -84,6 +84,36 @@ final class ChatSwitcherTests: XCTestCase {
         XCTAssertEqual(otherChatsAttention(botChatRows([listed("open", updated: 1), listed("rest", updated: 2)], open: "open", group: false, muted: false)), 0)
     }
 
+    /// Item 3596 (findings 7 and 13): the Chats entry stands on the owner's screen, on a task pushed over it and in a
+    /// helper's sheet, counting the owner's other chats exactly as the owner's screen counts them; nowhere else, and
+    /// not while the owner has no other chat to go to. A group's chats all count, as its sheet lists them.
+    func testTheChatsEntryStandsOnAPushedTaskAndAHelperCountingAsTheOwnersScreen() {
+        let rows: [ThreadRow] = [
+            listed("open", status: "running", updated: 1), listed("work", status: "running", updated: 2),
+            listed("unread", updated: 3, unread: true), listed("rest", updated: 4),
+        ]
+        XCTAssertEqual(chatsEntryPlace(open: "open", thread: "open", pushedFrom: nil, helperCurrent: nil), .ownerScreen)
+        XCTAssertEqual(chatsEntryPlace(open: "open", thread: "lane", pushedFrom: "open", helperCurrent: nil), .pushedTask)
+        XCTAssertEqual(chatsEntryPlace(open: "open", thread: "helper", pushedFrom: nil, helperCurrent: "helper"), .helperSheet)
+        XCTAssertEqual(
+            chatsEntryPlace(open: "open", thread: "helper", pushedFrom: "open", helperCurrent: "helper"), .helperSheet,
+            "a helper's sheet over a pushed task is the sheet")
+        XCTAssertEqual(chatsEntryPlace(open: "open", thread: "elsewhere", pushedFrom: nil, helperCurrent: nil), .elsewhere)
+        XCTAssertEqual(chatsEntryPlace(open: nil, thread: "lane", pushedFrom: "open", helperCurrent: nil), .elsewhere, "no owner on screen, no entry")
+        for place in [ChatsEntryPlace.ownerScreen, .pushedTask, .helperSheet] {
+            XCTAssertEqual(
+                chatsEntryCount(place: place, ownerChats: rows, open: "open", group: false, muted: false), 2,
+                "\(place): the open chat at work is not counted, as on the owner's screen")
+        }
+        XCTAssertNil(chatsEntryCount(place: .elsewhere, ownerChats: rows, open: "open", group: false, muted: false))
+        XCTAssertNil(
+            chatsEntryCount(place: .pushedTask, ownerChats: [listed("open", updated: 1)], open: "open", group: false, muted: false),
+            "no other chat to go to")
+        let groupRows: [ThreadRow] = [listed("open", updated: 1), listed("work", updated: 2, unread: true, source: "schedule")]
+        XCTAssertEqual(chatsEntryCount(place: .helperSheet, ownerChats: groupRows, open: "open", group: true, muted: false), 1, "a group's work chat counts")
+        XCTAssertNil(chatsEntryCount(place: .helperSheet, ownerChats: groupRows, open: "open", group: false, muted: false), "a bot's own work is no chat to go to")
+    }
+
     func testTheHelpersOfTheNewestRunAreOfferedEachChatOnceInTheOrderTheyStarted() {
         let helpers: [HelperView] = [
             helper("h3", thread: "t-sales", agent: "sales", status: "blocked", started: 3, parent: "r2"),

@@ -1454,12 +1454,16 @@ struct HelperChatRef: Identifiable, Hashable {
 /// chat's closes it (item 2241).
 struct HelperChatSheet: View {
     let parent: String
+    /// The owner's chats, handed in by the screen beneath: the helper's chat keeps its Chats entry, and choosing a
+    /// chat there closes this sheet and opens it on the owner's screen (item 3596).
+    let chatSwitch: ChatSwitch?
     let close: () -> Void
     /// The helper's chat on show: the one opened first, then the one a chip chose.
     @State private var current: String
 
-    init(parent: String, thread: String, close: @escaping () -> Void) {
+    init(parent: String, thread: String, chatSwitch: ChatSwitch?, close: @escaping () -> Void) {
         self.parent = parent
+        self.chatSwitch = chatSwitch
         self.close = close
         _current = State(initialValue: thread)
     }
@@ -1468,8 +1472,7 @@ struct HelperChatSheet: View {
         NavigationStack {
             ChatScreen(thread: current, initialPanel: nil, editsFirstQueued: false, find: nil)
                 .id(current)
-                // The bot's Chats button is the screen beneath's; this sheet's strip is the helpers'.
-                .environment(\.chatSwitch, nil)
+                .environment(\.chatSwitch, chatSwitch?.leaving { close() })
                 .environment(\.helperHop, HelperHop(parent: parent, current: current, select: { current = $0 }, back: { close() }))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

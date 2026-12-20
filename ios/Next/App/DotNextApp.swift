@@ -233,6 +233,7 @@ struct RootView: View {
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.
                     .modifier(FixtureDotChat(shows: fixture != .group && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
                     .modifier(FixtureGroupChat(shows: fixture == .group))
+                    .modifier(FixtureTaskChats(shows: fixture == .taskChats))
                 case .settingsFixture(let fixture):
                     paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start))
                         .onAppear { model.showSettingsFixture(fixture) }
@@ -318,24 +319,46 @@ struct RootView: View {
     /// hands its chat (item 2758).
     struct FixtureGroupChat: ViewModifier {
         let shows: Bool
-        @Environment(AppModel.self) private var model: AppModel
 
         func body(content: Content) -> some View {
-            content
-                .environment(\.botChat, shows ? header : nil)
-                .environment(
-                    \.chatSwitch,
-                    shows
-                        ? ChatSwitch(
-                            open: ChatFixture.thread, scope: .groupChats(team: ChatFixture.groupTeam.record.id),
-                            chats: botChatRows(model.list.rows, open: ChatFixture.thread, group: true, muted: false), select: { _ in })
-                        : nil)
+            // Only its own scene is handed anything: a modifier that set `nil` outside it would override the scene
+            // modifiers inside it, whose values stand closer to the chat.
+            if shows {
+                content
+                    .environment(\.botChat, header)
+                    .environment(
+                        \.chatSwitch,
+                        ChatSwitch(
+                            open: ChatFixture.thread, scope: .groupChats(team: ChatFixture.groupTeam.record.id), select: { _ in }))
+            } else {
+                content
+            }
         }
 
         private var header: BotChat {
             BotChat(
                 record: AppModel.fallbackDot, team: ChatFixture.groupTeam, back: {}, openProfile: {},
                 menu: { _ in }, freshOffer: nil)
+        }
+    }
+
+    /// The `n2-task-chats` scene: the fixture's chat as Dot's, with the header and the chats a `BotChatScreen` hands
+    /// its chat, so a task pushed from its tasks sheet keeps the Chats segment (item 3596). Choosing a chat there
+    /// goes back to this chat; the fixture's select has nowhere else to show it.
+    struct FixtureTaskChats: ViewModifier {
+        let shows: Bool
+
+        func body(content: Content) -> some View {
+            if shows {
+                content
+                    .environment(\.botChat, WarmChat.header)
+                    .environment(
+                        \.chatSwitch,
+                        ChatSwitch(
+                            open: ChatFixture.thread, scope: .botChats(bot: dotAgentId, agent: nil), select: { _ in }))
+            } else {
+                content
+            }
         }
     }
 

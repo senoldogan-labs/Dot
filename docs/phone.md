@@ -317,6 +317,9 @@ check from the simulator with no Google key. The same by hand:
    at the end of **Hidden**, whose rows fold to three with **Show more (N)** and **Show less** like a section's, remembered
    on the phone. A search's **Hidden (N)** row counts the hidden chats it matches and opens those alone, with **Unhide**;
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
+   The same button stands on a task pushed over a bot's or a group chat and in a helper's sheet over it (item 3596),
+   counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
+   choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
    are the capsule's Helpers. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
