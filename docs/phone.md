@@ -305,6 +305,7 @@ check from the simulator with no Google key. The same by hand:
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
+   At the end of a root list the last row clears the visible floating bar; a hidden bar reserves no gap. On pages pushed from Settings and on a bot's profile, the back button keeps its glass without shading the full width of the page (item 3630).
    At the foot of Chats and Today stand Connect apps and the search, over the floating bar; beside the bar the
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its

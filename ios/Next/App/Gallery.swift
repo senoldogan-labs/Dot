@@ -31,9 +31,10 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct GalleryIndex: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     var body: some View {
         List(GalleryPage.allCases) { page in
-            NavigationLink(page.title) { GalleryPageView(page: page) }
+            NavigationLink(page.title) { GalleryPageView(page: page).pushedPageChrome(clearPushes) }
                 .listRowBackground(Tone.card)
         }
         .pageGround()

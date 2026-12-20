@@ -66,6 +66,7 @@ struct ConnectAppsSheet: View {
                     if page == .plugins { InstalledPluginsPage(startsOn: .all) }
                 }
         }
+        .environment(\.clearNestedPushes, false)
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)
         .tint(Tone.text)

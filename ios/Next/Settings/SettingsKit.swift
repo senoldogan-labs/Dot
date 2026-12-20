@@ -207,6 +207,25 @@ struct FailureBanner: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Only opted-in destination builders read this. It never changes the chrome of a root by itself.
+    @Entry var clearNestedPushes: Bool = false
+}
+
+extension View {
+    /// Let the page show through the navigation bar; its native controls still own their glass and hit targets.
+    @ViewBuilder func pushedPageChrome(_ pushed: Bool) -> some View {
+        if pushed {
+            self
+                .environment(\.clearNestedPushes, true)
+                .scrollEdgeEffectHidden(true, for: .top)
+                .toolbarBackground(.hidden, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+}
+
 /// A page of grouped sections on the ground, as every Settings page is drawn.
 struct SettingsScroll<Content: View>: View {
     let title: String

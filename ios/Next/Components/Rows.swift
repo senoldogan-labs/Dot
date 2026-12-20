@@ -323,9 +323,10 @@ struct NavigationRow<Destination: View>: View {
     let description: String?
     let detail: String?
     @ViewBuilder let destination: () -> Destination
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
 
     var body: some View {
-        NavigationLink(destination: destination) {
+        NavigationLink { destination().pushedPageChrome(clearPushes) } label: {
             ListRow(
                 systemImage: systemImage, title: title, description: description,
                 accessory: detail.map { RowAccessory.detailAndChevron($0) } ?? .chevron)

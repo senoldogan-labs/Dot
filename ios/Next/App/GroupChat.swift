@@ -180,6 +180,7 @@ struct TeamProfile: View {
     let id: String
     let open: (String) -> Void
     let startedFresh: () -> Void
+    var clearPushes: Bool = true
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<TeamDetail> = .loading
 
@@ -193,6 +194,7 @@ struct TeamProfile: View {
                 }
             }
         }
+        .pushedPageChrome(clearPushes)
         .task(id: model.heard) { await load() }
     }
 

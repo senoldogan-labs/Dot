@@ -52,7 +52,10 @@ struct SettingsSheet: View {
             Group {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty { root } else { results }
             }
-            .navigationDestination(for: SettingsPage.self) { page in SettingsDestination(page: page, start: start) }
+            .clearHomeBarAtScrollEnd(!showsClose)
+            .navigationDestination(for: SettingsPage.self) { page in
+                SettingsDestination(page: page, start: start).pushedPageChrome(!showsClose)
+            }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search settings", comment: "Settings: the search field's placeholder"))
             .toolbar {
                 if showsClose {
@@ -63,6 +66,7 @@ struct SettingsSheet: View {
                 }
             }
         }
+        .environment(\.clearNestedPushes, !showsClose)
         #if DEBUG
             .overlay(alignment: .topTrailing) { if VaultOpenMeter.enabled { VaultOpenReadout() } }
         #endif
@@ -165,6 +169,7 @@ struct SettingsSheet: View {
                     NavigationRow(systemImage: "square.grid.2x2", title: String(localized: "Gallery", comment: "Settings row of debug builds: the component gallery"), description: nil, detail: nil) {
                         GalleryIndex()
                     }
+                    .accessibilityIdentifier("settings.gallery")
                 }
             #endif
         }

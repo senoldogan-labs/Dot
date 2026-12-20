@@ -11,6 +11,7 @@ private var agentsMacPlace: String { String(localized: "Agents", comment: "Where
 
 /// Dot, bots and group chats in Home's order, with their profiles and the ready-made bots below.
 struct AgentsHome: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[AgentSummary]> = .loading
     /// A chat a team's page opened.
@@ -40,7 +41,7 @@ struct AgentsHome: View {
                                 }
                             } else {
                                 NavigationLink {
-                                    AgentProfilePage(id: bot.id)
+                                    AgentProfilePage(id: bot.id).pushedPageChrome(clearPushes)
                                 } label: {
                                     FaceRow(title: bot.record.name, description: agentLine(bot.record), chevron: true) {
                                         BotFace(id: bot.id, look: bot.record.look, size: agentFaceSize)
@@ -51,7 +52,7 @@ struct AgentsHome: View {
                             }
                         case .group(let group):
                             NavigationLink {
-                                TeamProfile(id: group.id, open: { thread in chat = thread }, startedFresh: {})
+                                TeamProfile(id: group.id, open: { thread in chat = thread }, startedFresh: {}, clearPushes: clearPushes)
                             } label: {
                                 FaceRow(title: group.team.record.name, description: teamLine(group.team), chevron: true) {
                                     TeamFaces(members: group.team.members ?? [], size: agentFaceSize * 0.8, most: 2)
@@ -118,7 +119,7 @@ struct AgentsHome: View {
             }
         }
         .navigationDestination(item: $chat) { thread in ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil) }
-        .navigationDestination(item: $madeBot) { id in AgentProfilePage(id: id) }
+        .navigationDestination(item: $madeBot) { id in AgentProfilePage(id: id).pushedPageChrome(clearPushes) }
         .task { await load() }
         .refreshable { await load() }
     }

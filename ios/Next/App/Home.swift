@@ -214,10 +214,8 @@ struct HomeShell: View {
         if tab == .settings {
             SettingsSheet(start: settingsStart, close: {}, showsClose: false)
                 .id(settingsEpoch)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if homeTabBarShows(chatPushed: false, keyboardUp: keyboardUp) {
-                        HomeTabBar(tab: $tab) { writeButton }
-                    }
+                .floatingHomeBar(visible: homeTabBarShows(chatPushed: false, keyboardUp: keyboardUp)) {
+                    HomeTabBar(tab: $tab) { writeButton }
                 }
         } else {
             chatsAndToday
@@ -233,10 +231,8 @@ struct HomeShell: View {
                 openApps: { showsApps = true },
                 startsSearch: startsSearch)
                 .textArea(.list)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp) {
-                        HomeTabBar(tab: $tab) { writeButton }
-                    }
+                .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
+                    HomeTabBar(tab: $tab) { writeButton }
                 }
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
@@ -768,6 +764,7 @@ struct HomeList: View {
                 bottomBar
             }
         }
+        .clearHomeBarAtScrollEnd()
         // No filter sticks (item 3127): the Unread list is left for every chat once nothing is unread (item 2840),
         // and every narrower filter is left when the app comes back to the front, so the home the owner returns to
         // is every chat, never a narrowed list left behind. Within one stay, opening a chat and coming back keeps

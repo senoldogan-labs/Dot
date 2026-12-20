@@ -26,6 +26,7 @@ func groupLine(_ team: TeamDetail) -> String {
 /// bot alone (its pause, the manager review of all the bots, its instructions) is not a group's; and a group has no
 /// model of its own (item 2734): its chats take the model chosen in the composer, else Dot's main one.
 struct GroupProfile: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     let team: TeamDetail
     /// Opens a chat of the team.
     let open: (String) -> Void
@@ -62,7 +63,7 @@ struct GroupProfile: View {
             await reload()
             await loadSchedules()
         }
-        .navigationDestination(isPresented: $editing) { TeamEditPage(team: team, saved: reload) }
+        .navigationDestination(isPresented: $editing) { TeamEditPage(team: team, saved: reload).pushedPageChrome(clearPushes) }
     }
 
     /// Start fresh with the team (item 2650): its main chat stays among its chats, and its group chat shows an empty chat.
@@ -113,6 +114,7 @@ struct GroupProfile: View {
 
 /// A group chat's bots, in its order, each with its face, name and role; one opens its own profile, whose chats open here.
 struct TeamBotsPage: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     let team: TeamDetail
     @State private var chat: String?
 
@@ -125,7 +127,7 @@ struct TeamBotsPage: View {
                 ForEach(team.members) { agent in
                     NavigationLink {
                         // A bot's own profile, not under the group's header: its new chat is the bot's.
-                        BotProfile(botId: agent.id, open: { chat = $0 }, startedFresh: {}).environment(\.botChat, nil)
+                        BotProfile(botId: agent.id, open: { chat = $0 }, startedFresh: {}, clearPushes: clearPushes).environment(\.botChat, nil)
                     } label: {
                         HStack(spacing: Space.s) {
                             BotFace(id: agent.id, look: agent.look, size: 32).accessibilityHidden(true)
@@ -389,6 +391,7 @@ func templateCategoryName(_ category: String) -> String {
 /// The bots to start from (item 2286): Dot's own first, then the catalogue's by category, with a search over both; each
 /// with its face, name and job, and a catalogue bot with where it comes from; one opens its page.
 struct BotTemplatesPage: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     let made: (AgentRecord) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var templates: Loadable<TemplateShelf> = .loading
@@ -427,7 +430,7 @@ struct BotTemplatesPage: View {
 
     private func row(_ template: BotTemplate) -> some View {
         NavigationLink {
-            BotTemplatePage(template: template, made: made)
+            BotTemplatePage(template: template, made: made).pushedPageChrome(clearPushes)
         } label: {
             HStack(spacing: Space.s) {
                 BotFace(id: template.id, look: template.look, size: 32).accessibilityHidden(true)
