@@ -42,9 +42,11 @@ public enum CacheRules {
 public struct SyncCache: Sendable {
     public let folder: URL
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "cache")
+    private let beforeWrite: (@Sendable (URL) -> Void)?
 
-    public init(folder: URL) {
+    public init(folder: URL, beforeWrite: (@Sendable (URL) -> Void)?) {
         self.folder = folder
+        self.beforeWrite = beforeWrite
     }
 
     private var chats: URL { folder.appending(path: "chats", directoryHint: .isDirectory) }
@@ -128,6 +130,7 @@ public struct SyncCache: Sendable {
 
     private func write(_ value: some Encodable, to file: URL) {
         do {
+            beforeWrite?(file)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(value).write(to: file, options: [.atomic])
         } catch {

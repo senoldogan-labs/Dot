@@ -45,6 +45,9 @@ public actor Supervisor {
     private let waker: Waker = Waker()
     private var loops: [Key: Task<Void, Never>] = [:]
     private var readers: [Key: Task<DaemonRequestError?, Never>] = [:]
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+    private(set) var isStopped: Bool = false
+    private(set) var isAwaitingTasks: Bool = false
     private var beats: [Key: Heartbeat] = [:]
     private var immediate: Set<Key> = []
     private var viewFailures: [String: Int] = [:]
@@ -54,7 +57,6 @@ public actor Supervisor {
     private var backgroundAt: Double?
     private var lastLink: LinkState
     private var halted: Bool = false
-    private var watchers: [Task<Void, Never>] = []
     /// The revision of each open chat's row it was last marked seen at (item 1905).
     private var seenSent: [String: Int] = [:]
     /// An explicit unread mark on a chat behind its list survives automatic reads until the owner opens it again.
@@ -80,34 +82,55 @@ public actor Supervisor {
 
     /// Starts the list's stream, the outbox (which sends nothing before the daemon was heard) and the watch on the link.
     public func start() async {
-        guard loops[.list] == nil else { return }
+        guard !isStopped, loops[.list] == nil else { return }
         let outbox: Outbox = outbox
         let store: SyncStore = store
-        watchers.append(Task { for await items in await outbox.changes() { await store.outbox(items) } })
-        watchers.append(Task { for await outcome in await outbox.outcomes() { await store.outcome(outcome) } })
-        watchers.append(Task { [weak self, link] in
+        spawn { for await items in await outbox.changes() { await store.outbox(items) } }
+        spawn { for await outcome in await outbox.outcomes() { await store.outcome(outcome) } }
+        spawn { [weak self, link] in
             for await state in link.updates() { await self?.linkChanged(state) }
-        })
+        }
         await store.set(online: link.state.online)
+        guard !isStopped else { return }
         run(.list)
         await outbox.start()
     }
 
-    /// Ends every stream and the outbox's sending, returning once the outbox is quiet (the key was forgotten, the app is
-    /// torn down, the connection or the model is replaced).
+    /// Ends every stream and the outbox's sending, returning once every task it started has ended and the outbox is
+    /// quiet (the key was forgotten, the app is torn down, the connection or the model is replaced).
     public func stop() async {
-        for task in loops.values { task.cancel() }
-        for task in readers.values { task.cancel() }
-        for task in watchers { task.cancel() }
+        isStopped = true
+        let runningLoops: [Task<Void, Never>] = Array(loops.values)
+        let runningReaders: [Task<DaemonRequestError?, Never>] = Array(readers.values)
+        let runningTasks: [Task<Void, Never>] = Array(tasks.values)
         loops = [:]
         readers = [:]
         beats = [:]
-        watchers = []
+        tasks = [:]
+        for task in runningLoops { task.cancel() }
+        for task in runningReaders { task.cancel() }
+        for task in runningTasks { task.cancel() }
         await phoneAsks?.stop()
+        for task in runningLoops { await task.value }
+        for task in runningReaders { _ = await task.value }
+        isAwaitingTasks = true
+        for task in runningTasks { await task.value }
+        isAwaitingTasks = false
         // Not `suspend`: the engine that replaces this one reads the outbox's file next, so what is on the wire is
         // cancelled and waited for, and no late answer writes a whole older picture of the file over a newer entry.
         await outbox.quiesce()
     }
+
+    private func spawn(_ work: @escaping @Sendable () async -> Void) {
+        guard !isStopped else { return }
+        let id: UUID = UUID()
+        tasks[id] = Task { [weak self] in
+            await work()
+            await self?.finished(id)
+        }
+    }
+
+    private func finished(_ id: UUID) async { tasks[id] = nil }
 
     /// Opens a chat: its picture from the cache, its stream and its view.
     public func openChat(_ thread: String) async {
@@ -192,6 +215,7 @@ public actor Supervisor {
     // MARK: Connections
 
     private func run(_ key: Key) {
+        guard !isStopped, loops[key] == nil else { return }
         loops[key] = Task { [weak self] in await self?.loop(key) }
     }
 
@@ -287,6 +311,7 @@ public actor Supervisor {
             reader.cancel()
         }
         watchdog.cancel()
+        await watchdog.value
         if readers[key] == reader { readers[key] = nil }
         if beats[key] === beat { beats[key] = nil }
         if key == .list {
@@ -440,9 +465,10 @@ public actor Supervisor {
     }
 
     private func perform(_ effects: [ListEffect]) async {
+        guard !isStopped else { return }
         for effect in effects {
             switch effect {
-            case .readList: Task { await self.readList() }
+            case .readList: spawn { [weak self] in await self?.readList() }
             // A new chat waits for a live list: it goes now rather than at its next look. Only the read that made the list
             // live asks this, once (issue 1865): a read of a list already live would cut short the wait after a failed
             // sending, and the doing would go again at once, as often as chats change.
@@ -452,9 +478,10 @@ public actor Supervisor {
     }
 
     private func perform(_ effects: [SyncEffect]) {
+        guard !isStopped else { return }
         for effect in effects {
             switch effect {
-            case .readView(let thread): Task { await self.readView(thread) }
+            case .readView(let thread): spawn { [weak self] in await self?.readView(thread) }
             case .closeStream(let thread): end(.chat(thread))
             }
         }
@@ -465,8 +492,9 @@ public actor Supervisor {
     /// row holds a lane, its chat's row carries it); never while the app is away from the screen. A mark that fails is
     /// tried again at the list's next look.
     private func seeOpenChats() async {
-        guard backgroundAt == nil else { return }
+        guard !isStopped, backgroundAt == nil else { return }
         let picture: EngineSnapshot = await store.snapshot
+        guard !isStopped else { return }
         let rows: [(String, Int)] = chatsToMarkSeen(rows: picture.list.rows, open: Set(picture.chats.keys), sent: seenSent).map {
             ($0.summary.id, $0.revision)
         }
@@ -478,17 +506,25 @@ public actor Supervisor {
             guard !keptUnread.contains(thread), seenSent[thread] != revision else { continue }
             seenSent[thread] = revision
             let previous = automaticSeen[thread]?.write
+            let id: UUID = UUID()
             let write = Task {
                 // A later revision must still be written if it arrived during the previous write.
                 await previous?.value
-                defer { if automaticSeen[thread]?.revision == revision { automaticSeen[thread] = nil } }
+                defer {
+                    if automaticSeen[thread]?.revision == revision { automaticSeen[thread] = nil }
+                    tasks[id] = nil
+                }
+                guard !isStopped, !Task.isCancelled else { return }
                 do throws(DaemonRequestError) {
                     try await api.markSeen(thread: thread)
                 } catch {
-                    logger.warning("a chat could not be marked seen thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
+                    if !isStopped, !Task.isCancelled {
+                        logger.warning("a chat could not be marked seen thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
+                    }
                     if seenSent[thread] == revision { seenSent[thread] = nil }
                 }
             }
+            tasks[id] = write
             automaticSeen[thread] = (revision, write)
         }
     }
@@ -526,19 +562,27 @@ public actor Supervisor {
 
     /// The list asks for the newest `limit` chats from now on, and reads again at once ("Show more" of the chats list).
     public func showMoreChats(limit: Int) {
-        guard limit != listLimit else { return }
+        guard !isStopped, limit != listLimit else { return }
         listLimit = limit
-        Task { await self.readList() }
+        spawn { [weak self] in await self?.readList() }
     }
 
     private func readList() async {
+        guard !isStopped, !Task.isCancelled else { return }
         let connection: Int = await store.listAsked()
+        guard !isStopped, !Task.isCancelled else { return }
         do {
+            let view: ThreadsView = try await api.threadsView(limit: listLimit)
+            // A read stopped on the wire leaves the store and its cache as they are (item 3606).
+            guard !isStopped, !Task.isCancelled else { return }
             // The list's end says whether this read is what made it live, and wakes the outbox then (issue 1865): a resync
             // may have put it into syncing while this read was on the wire, though the list was live before it.
-            await perform(await store.listLoaded(try await api.threadsView(limit: listLimit), connection: connection))
+            let effects: [ListEffect] = await store.listLoaded(view, connection: connection)
+            guard !isStopped, !Task.isCancelled else { return }
+            await perform(effects)
             await seeOpenChats()
         } catch {
+            guard !isStopped, !Task.isCancelled else { return }
             logger.warning("list read failed error=\(error.description, privacy: .public)")
             await store.listFailed()
             // The list's own loop asks the address again (item 2957); this read says why the list is not live meanwhile.
@@ -558,18 +602,26 @@ public actor Supervisor {
 
     /// Reads a chat's view; a read that fails while the chat is open is tried again with the streams' backoff.
     private func readView(_ thread: String) async {
+        guard !isStopped, !Task.isCancelled else { return }
         guard let connection: Int = await store.chatViewAsked(thread) else { return }
+        guard !isStopped, !Task.isCancelled else { return }
         do {
             let view: ThreadView = try await api.threadView(thread, tail: Self.tail)
+            guard !isStopped, !Task.isCancelled else { return }
             for event in view.shownEvents ?? view.newestEvents { warnAboutMalformedPage(event) }
             viewFailures[thread] = nil
-            perform(await store.chatViewLoaded(thread, view: view, connection: connection))
+            let effects: [SyncEffect] = await store.chatViewLoaded(thread, view: view, connection: connection)
+            guard !isStopped, !Task.isCancelled else { return }
+            perform(effects)
             // A task opened is seen once its view says it is a lane with an unseen end (item 2756).
             if laneToMarkSeen(view) != nil { await seeOpenChats() }
         } catch {
+            guard !isStopped, !Task.isCancelled else { return }
             logger.warning("view read failed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
             let missing: Bool = error.statusCode == 404
-            perform(await store.chatViewFailed(thread, missing: missing))
+            let effects: [SyncEffect] = await store.chatViewFailed(thread, missing: missing)
+            guard !isStopped, !Task.isCancelled else { return }
+            perform(effects)
             // The chat's stream asks the address again and reads the view once it proves itself (item 2957).
             if case .unproven = error { return }
             if case .daemonTooOld = error { return }
@@ -578,7 +630,7 @@ public actor Supervisor {
             viewFailures[thread] = failures
             let seen: Int = await waker.current
             await waker.wait(seconds: reconnectWait(attempt: failures, jitter: jitter()), clock: clock, seen: seen)
-            guard loops[.chat(thread)] != nil, beats[.chat(thread)] != nil else { return }
+            guard !isStopped, !Task.isCancelled, loops[.chat(thread)] != nil, beats[.chat(thread)] != nil else { return }
             await readView(thread)
         }
     }

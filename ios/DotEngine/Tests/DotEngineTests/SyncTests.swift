@@ -412,7 +412,7 @@ final class SyncTests: XCTestCase {
         }
         XCTAssertTrue(down.online, "the phone's network is still up")
         XCTAssertEqual(down.lastContact, lastContact, "the last heartbeat, not the break or a retry")
-        let restored: SyncStore = SyncStore(cache: SyncCache(folder: folder.appending(path: "cache")), clock: rig.clock)
+        let restored: SyncStore = SyncStore(cache: SyncCache(folder: folder.appending(path: "cache"), beforeWrite: nil), clock: rig.clock)
         let restoredContact: Double? = await restored.snapshot.lastContact
         XCTAssertEqual(restoredContact, lastContact)
 
