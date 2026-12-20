@@ -53,6 +53,10 @@ struct ComposerButton: View {
         .disabled(!buttons.enabled)
         .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(composerActionWords(buttons.primary))
+        .accessibilityHint(
+            buttons.primary == .stop
+                ? String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)")
+                : "")
         .accessibilityIdentifier("composer.send")
     }
 

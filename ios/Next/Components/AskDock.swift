@@ -109,7 +109,7 @@ struct AskDock: View {
                     AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .body).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(DestructiveButtonStyle())
-                    .accessibilityHint(String(localized: "Stops the task that waits for this answer", comment: "VoiceOver hint of Stop in the ask dock"))
+                    .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
             }
         }
         .padding(Space.m)
@@ -128,32 +128,36 @@ struct AskDock: View {
         .accessibilityIdentifier("ask.dock")
     }
 
-    /// The owner's shot (§21): a quiet uppercase eyebrow, then a bold title, the controls at the trailing edge.
+    /// The owner's shot (§21): a quiet uppercase eyebrow, then a bold title while a question shows, the controls at the
+    /// trailing edge. Any other card carries its one heading in the card itself (item 3586).
     @ViewBuilder private var header: some View {
         let eyebrow: some View = Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
             .dotRole(.sectionHeader).foregroundStyle(Tone.tertiary)
-        let title: some View = Text(
-            showsQuestion
-                ? String(localized: "Fill in the pending answers", comment: "Ask dock title while a question shows")
-                : entries.indices.contains(index) ? askTitle(entries[index].ask) : ""
-        )
-        .dotRole(.sheetTitle).foregroundStyle(Tone.text)
         if dynamicTypeSize.isAccessibilitySize {
             // At the accessibility sizes the words stand on their own lines, the controls under them.
             VStack(alignment: .leading, spacing: Space.xxs) {
                 eyebrow
-                title
+                headerTitle
                 controlsRow
             }
         } else {
             HStack(alignment: .top, spacing: Space.xs) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     eyebrow
-                    if !folded { title }
+                    if !folded { headerTitle }
                 }
                 Spacer(minLength: 0)
                 controlsRow
             }
+        }
+    }
+
+    /// The dock's one heading while a question shows (item 3586): an approval, secret or hand-off titles itself in its
+    /// own card above, never a second time in the dock's head.
+    @ViewBuilder private var headerTitle: some View {
+        if showsQuestion {
+            Text(String(localized: "Fill in the pending answers", comment: "Ask dock title while a question shows"))
+                .dotRole(.sheetTitle).foregroundStyle(Tone.text)
         }
     }
 
@@ -276,17 +280,18 @@ struct AskCard: View {
                 approve: { actions.decide(ask, true, "", false) }, extra: nil,
                 deny: (String(localized: "Skip", comment: "Ask dock: skips a question or a kept step"), { actions.decide(ask, false, "", false) }), primaryEnabled: true)
         case .approval:
-            // The owner's look of 2026-11-28: Not now beside Allow, whose arrow holds its other ways; stacked full width
-            // where one line does not fit (a small phone, the accessibility sizes).
+            // The owner's look of 2026-11-28, relabelled by item 3586: Deny this step beside Allow once, whose arrow
+            // holds the standing ways; stacked full width where one line does not fit (a small phone, the accessibility
+            // sizes).
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.xs) {
                     Spacer(minLength: 0)
-                    notNow.fixedSize()
+                    denyStep.fixedSize()
                     allowButton.fixedSize()
                 }
                 VStack(spacing: Space.xs) {
                     allowButton
-                    notNow
+                    denyStep
                 }
             }
         case .handoff:
@@ -519,22 +524,22 @@ struct AskCard: View {
         fileWords[field.name] = String(localized: "\(url.lastPathComponent) · \(data.count) bytes", comment: "Ask dock: the key file picked; the arguments are its name and size")
     }
 
-    /// Not now: refuses the step, as Deny did.
-    private var notNow: some View {
+    /// Denies the step, which is what Not now always did: the daemon resolves it as denied (item 3586).
+    private var denyStep: some View {
         Button { actions.decide(ask, false, "", false) } label: {
-            Text(String(localized: "Not now", comment: "Ask dock: refuses the step for now")).frame(maxWidth: .infinity)
+            Text(String(localized: "Deny this step", comment: "Ask dock: denies the step")).frame(maxWidth: .infinity)
         }
         .buttonStyle(SecondaryButtonStyle())
         .accessibilityIdentifier("ask.deny")
     }
 
-    /// Allow (once), in ink, and on a step that may hold the arrow beside it, a menu of Allow once, Always allow in this
-    /// chat (item 866) and, with other steps of the run waiting that may hold, Allow all, which sends each one's own
-    /// decision. Each of those steps is in the dock to page through before.
+    /// Allows once, in ink (item 3586: the label names the scope), and on a step that may hold the arrow beside it, a
+    /// menu of Always allow in this chat (item 866) and, with other steps of the run waiting that may hold, Allow all,
+    /// which sends each one's own decision. Each of those steps is in the dock to page through before.
     private var allowButton: some View {
         HStack(spacing: 0) {
             Button { actions.decide(ask, true, "", false) } label: {
-                Text(String(localized: "Allow", comment: "Ask dock: allows this step once"))
+                Text(String(localized: "Allow once", comment: "Ask dock: allows this step once"))
                     .padding(.leading, Space.xl).padding(.trailing, ask.rememberable ? Space.m : Space.xl)
                     .frame(maxWidth: .infinity, minHeight: Metric.hit)
                     .contentShape(Rectangle())
@@ -544,10 +549,6 @@ struct AskCard: View {
             if ask.rememberable {
                 Rectangle().fill(Tone.onAction.opacity(0.3)).frame(width: 1, height: 20).accessibilityHidden(true)
                 Menu {
-                    Button { actions.decide(ask, true, "", false) } label: {
-                        AppMenuLabel(String(localized: "Allow once", comment: "Ask dock: allows this step once"), systemImage: "checkmark")
-                        Text(String(localized: "Asks again next time", comment: "Ask dock menu: what Allow once does"))
-                    }
                     Button { actions.decide(ask, true, "", true) } label: {
                         AppMenuLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"), systemImage: "shield")
                         Text(String(localized: "Steps of this kind go without asking in this chat", comment: "Ask dock menu: what Always allow in this chat does"))
@@ -570,7 +571,7 @@ struct AskCard: View {
                     Image(systemName: "chevron.down").font(.system(.body, weight: .semibold))
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
-                .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Allow once, Always allow and Allow all"))
+                .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Always allow and Allow all"))
                 .accessibilityIdentifier("ask.allowMore")
             }
         }

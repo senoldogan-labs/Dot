@@ -45,6 +45,7 @@ final class MascotTests: XCTestCase {
         for now: WorkNow in [.tool(search), .waitingForYou, .waitingAway, .stopping, .writing] {
             XCTAssertTrue(MascotAtWork(now, line: .live).showsWords, "\(now)")
         }
+        XCTAssertFalse(MascotAtWork(.waitingForYou, line: .live, allowsWords: false).showsWords, "an open ask card hides the header's waiting word")
     }
 
     func testTheLineReflectsTheActualRowNotJustTheStepPreference() {
