@@ -19,8 +19,9 @@ from mcp.types import (
 from pydantic import JsonValue
 
 from dotagent.core.errors import DotError
-from dotagent.core.text import redact_known
+from dotagent.core.text import redact_json, redact_known
 from dotagent.core.types import JsonObject
+from dotagent.mcp.structured import answer_blocks, masked_record
 from dotagent.secrets import known_secrets
 
 # A segment of a URL's path that reads as a key rather than a word: 20 characters or more of those keys are written in,
@@ -53,11 +54,20 @@ def masked_mcp_text(text: str, url: str | None) -> str:
     return _masked_text(text, url, known_secrets(filled=True))
 
 
-def masked_mcp_result(result: CallToolResult) -> CallToolResult:
+def masked_mcp_result(result: CallToolResult) -> list[ContentBlock]:
     """The result of an MCP call with values Dot holds masked in its text fields."""
     known: tuple[str, ...] = known_secrets(filled=True)
+    content = _masked_blocks(result.content, known)
+    if "structured_content" not in result.model_fields_set:
+        return content
+    # Carry secret field names through nested lists/maps; then mask known values even when used as field names.
+    hidden = redact_json(result.structured_content, known)
+    return answer_blocks(result, content, masked_record(hidden, known))
+
+
+def _masked_blocks(blocks: list[ContentBlock], known: tuple[str, ...]) -> list[ContentBlock]:
     content: list[ContentBlock] = []
-    for block in result.content:
+    for block in blocks:
         if isinstance(block, TextContent):
             content.append(block.model_copy(update={"text": _masked_text(block.text, None, known)}))
         elif isinstance(block, ResourceLink):
@@ -83,10 +93,7 @@ def masked_mcp_result(result: CallToolResult) -> CallToolResult:
             content.append(block.model_copy(update={"resource": resource}))
         else:
             content.append(block)
-    structured: JsonValue | None = result.structured_content
-    if structured is not None:
-        structured = _hidden(structured, None, known)
-    return result.model_copy(update={"content": content, "structured_content": structured})
+    return content
 
 
 def _hidden(value: JsonValue, url: str | None, known: tuple[str, ...]) -> JsonValue:

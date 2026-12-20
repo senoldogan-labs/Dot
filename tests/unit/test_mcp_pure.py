@@ -260,7 +260,9 @@ def test_a_server_cannot_close_the_fence_early() -> None:
 
 
 async def _render(blocks: Sequence[ContentBlock], structured: JsonValue, is_error: bool) -> ToolResult:
-    result: CallToolResult = CallToolResult(content=list(blocks), structured_content=structured, is_error=is_error)
+    result = CallToolResult(content=list(blocks), is_error=is_error)
+    if structured is not None:
+        result.structured_content = structured
     return await render_call_result("srv", "tool", result, 4000, 512, 70, "n0nce", Path("/nonexistent/workspace"))
 
 
