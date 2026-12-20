@@ -151,10 +151,11 @@ struct RootView: View {
                             OpenMeterRoot(rounds: OpenMeter.rounds) {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
-                        } else if fixture == .homeFilters || fixture == .homeCompact {
+                        } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519). `n2-home-compact` draws the same rows
-                            // with the compact row density (item 3554).
+                            // with the compact row density (item 3554); `n2-home-filters-empty` opens on Working with
+                            // no chats, the empty state of item 3562.
                             HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil)
                                 .environment(\.listDensity, fixture == .homeCompact ? .compact : .comfortable)
                         } else {
@@ -182,6 +183,8 @@ struct RootView: View {
                     }
                     .onAppear {
                         model.showFixture(fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air")
+                        // A fixture scene opens on its filter, or on every chat (item 3562).
+                        model.homeFilter = fixture.homeFilter ?? .all
                         // The group chat's Chats sheet lists the team's chats from the teams the model has read.
                         if fixture == .group { model.teams = [ChatFixture.groupTeam] }
                     }
