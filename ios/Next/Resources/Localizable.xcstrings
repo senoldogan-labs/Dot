@@ -13049,6 +13049,17 @@
         }
       }
     },
+    "Moving faces": {
+      "comment": "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hareket eden yüzler"
+          }
+        }
+      }
+    },
     "Mute": {
       "comment": "Call screen: the label under the button that mutes the microphone\nHome: a bot's unread chats are not counted",
       "localizations": {
@@ -15099,6 +15110,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhone Ayarlarında kapalı"
+          }
+        }
+      }
+    },
+    "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.": {
+      "comment": "Description of the Moving faces switch (item 3548)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapalıyken Dot'un maskotu ve her botun yüzü, Hareketi Azalt açıkmış gibi sabit durur."
           }
         }
       }
