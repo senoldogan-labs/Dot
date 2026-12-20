@@ -17,7 +17,7 @@ struct ReportSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.groupedGutter) {
                     if let sent: ProblemReportView = draft.sent {
-                        sentView(sent)
+                        ReportSentView(id: sent.id, close: { draft.discard() })
                     } else {
                         words
                         pictures
@@ -104,19 +104,6 @@ struct ReportSheet: View {
             .accessibilityIdentifier("report.picture")
     }
 
-    private func sentView(_ sent: ProblemReportView) -> some View {
-        VStack(spacing: Space.s) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(Tone.live)
-            Text(String(localized: "Sent", comment: "Problem report: the report was kept on the Mac (item 3138)")).textRole(.headline)
-            Text(String(localized: "Report \(sent.id) saved on your Mac.", comment: "Problem report: the kept report's id (item 3138)"))
-                .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Space.xxl)
-        .accessibilityIdentifier("report.sent")
-    }
-
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button(String(localized: "Close", comment: "Problem report: closes the sheet and keeps the draft (item 3138)")) {
@@ -167,5 +154,77 @@ struct ReportSheet: View {
                 }
             }
         }
+    }
+}
+
+/// The report kept on the Mac (item 3560): a card that thanks the owner, names the report and says nothing more is
+/// needed, with its own full-width Close under the words (the toolbar's Close stays too). The check bounces once and
+/// the words fade up one after another; under Reduce Motion the card stands still, whole from the first frame.
+struct ReportSentView: View {
+    let id: String
+    let close: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var check: CGFloat = 48
+    @State private var shown: Bool = false
+    @State private var bounces: Int = 0
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: check))
+                .foregroundStyle(Tone.live)
+                .symbolEffect(.bounce, options: .speed(2), value: bounces)
+                .accessibilityHidden(true)
+            Text(String(localized: "Thank you.", comment: "Problem report: thanks after the report was kept on the Mac (item 3560)"))
+                .textRole(.headline).foregroundStyle(Tone.text)
+                .modifier(FadeUp(shown: shown, delay: 0, reduceMotion: reduceMotion))
+            Text(String(localized: "Report \(id) saved on your Mac.", comment: "Problem report: the kept report's id (item 3138)"))
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .textSelection(.enabled)
+                .modifier(FadeUp(shown: shown, delay: 0.08, reduceMotion: reduceMotion))
+            Text(
+                String(
+                    localized: "It stays on your Mac — nothing else is needed from you.",
+                    comment: "Problem report: the kept report needs nothing more from the owner (item 3560)")
+            )
+            .textRole(.footnote).foregroundStyle(Tone.secondary)
+            .modifier(FadeUp(shown: shown, delay: 0.16, reduceMotion: reduceMotion))
+            Button(action: close) {
+                Text(String(localized: "Close", comment: "Problem report: closes the sheet and keeps the draft (item 3138)"))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.top, Space.s)
+            .accessibilityIdentifier("report.close")
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(Space.xl)
+        .background(Tone.card, in: rounded(Radius.section))
+        .accessibilityIdentifier("report.sent")
+        .onAppear {
+            guard !reduceMotion else { return }
+            shown = true
+            bounces += 1
+        }
+    }
+}
+
+/// One line of the sent card fading up into place (item 3560): the enter token's 0.20 s after its stagger delay, or
+/// standing whole at once under Reduce Motion.
+private struct FadeUp: ViewModifier {
+    let shown: Bool
+    let delay: Double
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        let visible: Bool = shown || reduceMotion
+        content
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible ? 0 : Space.s)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: MotionToken.enter.seconds).delay(delay),
+                value: shown)
     }
 }
