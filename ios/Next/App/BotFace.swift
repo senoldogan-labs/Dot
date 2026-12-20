@@ -258,8 +258,9 @@ struct BotFaceDrawing: View {
 
 /// A bot's face that lives while a chat of it works (the owner's ask of 2026-11-27, after Grok's list): a short bob,
 /// a glance to one side every few seconds, a blink, and now and then a flip; still at rest (done, waiting on the owner,
-/// failed). Under Reduce Motion it does not move: it breathes in brightness. It draws only while on screen and while
-/// the app is in front, on the faces' shared clock (`FaceClock`), thirty frames a second at most.
+/// failed). Under Reduce Motion, or with Moving faces off (item 3548), it does not move: it breathes in brightness.
+/// It draws only while on screen and while the app is in front, on the faces' shared clock (`FaceClock`), thirty
+/// frames a second at most.
 struct LivingBotFace: View {
     let id: String
     let look: AgentLook?
@@ -335,6 +336,8 @@ struct LivingFace<Face: View>: View {
     @ViewBuilder let face: (FacePose) -> Face
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    /// Settings › Chat › Moving faces (item 3548): off holds every face still, as Reduce Motion does.
+    @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     @State private var onScreen: Bool = false
     @State private var joined: Bool = false
 
@@ -343,11 +346,12 @@ struct LivingFace<Face: View>: View {
     var body: some View {
         // Only a face that moves reads the clock, so only it is drawn again at each tick.
         let time: Double = moving ? FaceClock.shared.time : 0
-        let pose: FacePose = moving && !reduceMotion ? livingPose(at: time, seed: seed) : .rest
+        let still: Bool = !facesMove(movingFaces: movingFaces, reduceMotion: reduceMotion)
+        let pose: FacePose = moving && !still ? livingPose(at: time, seed: seed) : .rest
         face(pose)
             .rotation3DEffect(.degrees(pose.turn), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
             .offset(y: size * pose.bob)
-            .opacity(moving && reduceMotion ? stillPulse(at: time) : 1)
+            .opacity(moving && still ? stillPulse(at: time) : 1)
             .frame(width: size, height: size)
             .onAppear { onScreen = true }
             .onDisappear {

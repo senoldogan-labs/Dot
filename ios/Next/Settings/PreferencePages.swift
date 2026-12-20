@@ -580,6 +580,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.showMascot) private var showMascot: Bool = true
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
+    @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
@@ -617,6 +618,11 @@ struct ChatSettingsPage: View {
                         comment: "Description of the Show working time switch (item 3541)"),
                     isOn: $showWorkTime)
                 .accessibilityIdentifier("settings.showWorkTime")
+                ToggleRow(
+                    systemImage: "face.smiling", title: String(localized: "Moving faces", comment: "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)"),
+                    description: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"),
+                    isOn: $movingFaces)
+                .accessibilityIdentifier("settings.movingFaces")
             }
             if let problem = reactions.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
             LoadedPage(state: reactions.state, macPlace: macPlace, retry: { reactions.load(model) }) { config in

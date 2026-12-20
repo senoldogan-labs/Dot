@@ -663,7 +663,9 @@ name and state in the header. While a task works, a word under the name says wha
 "✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
 “Thinking” caption (item 3139). Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
-and leaves the live line in place.
+and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
+phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
+does; Reduce Motion holds them still whatever the switch says.
 
 A question card's whole life is on it in Dot Next too (item 2689, as on the web's item 2683): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;

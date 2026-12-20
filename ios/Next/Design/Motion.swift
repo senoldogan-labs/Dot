@@ -27,6 +27,13 @@ func motionAnimation(_ token: MotionToken, reduceMotion: Bool) -> Animation? {
     return token == .disclosure ? .spring(duration: 0.38, bounce: 0) : .easeOut(duration: token.seconds)
 }
 
+/// Whether a face may move (item 3548): the owner's Moving faces switch (Settings › Chat, on until turned off) and
+/// the system's Reduce Motion, which always wins, as on the web (`dot.characters`, item 103). Off, every face stands
+/// still as it does under Reduce Motion.
+func facesMove(movingFaces: Bool, reduceMotion: Bool) -> Bool {
+    movingFaces && !reduceMotion
+}
+
 /// The kinds of touch feedback (plan §3): selection for a disclosure, light for copy and list actions, medium for a
 /// full swipe, success and error for an outcome the owner waited for.
 enum Haptic: Sendable {

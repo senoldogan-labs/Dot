@@ -27,6 +27,9 @@ enum PrefKey {
     /// Whether a chat with Dot shows Dot's mascot in its header (item 3009, on until turned off); the web keeps its
     /// own under `dot.mascot`, in the browser.
     static let showMascot: String = "showMascot"
+    /// Whether Dot's mascot and the bots' faces move while they work (item 3548, on until turned off); the web keeps
+    /// its own under `dot.characters`, in the browser. This phone only: it never goes to the Mac.
+    static let movingFaces: String = "movingFaces"
     /// Whether the welcome of an empty Dot streamed already (item 2185): once, then at once, until a chat exists.
     static let welcomeStreamed: String = "welcomeStreamed"
     /// The theme the app draws in, an `AppTheme` id (item 2282).
