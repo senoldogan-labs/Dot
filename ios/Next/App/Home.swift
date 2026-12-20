@@ -21,6 +21,8 @@ struct HomeShell: View {
     @State private var selection: BotRoute?
     /// The settings sheet's opening (item 3556): a fresh one each time, so ⌥⌘A retargets an open sheet to Appearance.
     @State private var settingsOpening: SettingsOpening?
+    /// The settings sheet's closings, counted (item 3595): Home's first steps card reads again on each return.
+    @State private var settingsReturns: Int = 0
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
     /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
@@ -54,7 +56,7 @@ struct HomeShell: View {
             HomeList(
                 selection: $selection, searchFocusRequest: searchFocusRequest,
                 slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
-                openSettings: { settingsOpening = SettingsOpening(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) },
+                openSettings: { settingsOpening = SettingsOpening(start: $0) }, settingsReturns: settingsReturns,
                 newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
                 openWritePicker: { showsWritePicker = true; Task { await model.loadAgents() } },
                 startsSearch: startsSearch)
@@ -76,6 +78,7 @@ struct HomeShell: View {
         .sheet(item: $settingsOpening) { opening in
             SettingsSheet(start: opening.start, close: { settingsOpening = nil })
         }
+        .onChange(of: settingsOpening == nil) { _, closed in if closed { settingsReturns += 1 } }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
@@ -540,7 +543,10 @@ struct HomeList: View {
     let searchFocusRequest: Int
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
-    let openSettings: () -> Void
+    /// Opens the settings sheet at a start (item 3595: a first step names its page).
+    let openSettings: (SettingsStart) -> Void
+    /// The settings sheet's closings, counted, for the first steps card's fresh read (item 3595).
+    let settingsReturns: Int
     let newBot: () -> Void
     let newTeam: () -> Void
     let openApps: () -> Void
@@ -648,7 +654,9 @@ struct HomeList: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: openSettings) { AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body) }
+                Button { openSettings(SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) } label: {
+                    AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body)
+                }
                     .accessibilityIdentifier("home.settings")
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
@@ -743,6 +751,12 @@ struct HomeList: View {
         filterChips
         if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
             waitingStrip
+        }
+        // Below the waiting band (and the offline line, item 3593): the first steps of a fresh Dot (item 3595).
+        if model.homeFilter == .all, !searching {
+            FirstStepsCard(
+                settingsReturns: settingsReturns, openSettings: openSettings,
+                openChat: { open(BotRoute(bot: dotAgentId, thread: nil, find: nil)) })
         }
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.

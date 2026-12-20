@@ -408,6 +408,11 @@ with nothing waiting the band draws nothing. `waitingCount` (`Sync/Bots.swift`) 
 band, the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
 **N unread** pill count `unreadCount`. The band reads `ask` from the list response already read: no new route or launch request.
 
+Below the waiting band, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
+titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
+opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
+`GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
+
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
 its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals
 and actions are changed on the Mac, under **Advanced** on the bot’s page in Agents, where long instructions stand

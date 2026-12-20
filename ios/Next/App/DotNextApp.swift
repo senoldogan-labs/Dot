@@ -167,7 +167,7 @@ struct RootView: View {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
-                            || fixture == .homeWrite || fixture == .homeWaiting
+                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
@@ -221,6 +221,13 @@ struct RootView: View {
                         // The group chat's Chats sheet lists the team's chats from the teams the model has read.
                         if fixture == .group { model.teams = [ChatFixture.groupTeam] }
                         if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
+                        if fixture == .homeFirstSteps {
+                            model.fixtureFirstSteps = FirstStepsView(fresh: true, steps: [
+                                .init(id: "name", done: true), .init(id: "passwords", done: false),
+                                .init(id: "imessage", done: false), .init(id: "phone", done: true),
+                                .init(id: "apps", done: false), .init(id: "chat", done: false),
+                            ])
+                        }
                     }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.

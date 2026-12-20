@@ -148,6 +148,8 @@
         /// Two chats wait on the owner (item 3590): one approval, one question with its topic; the band shows both,
         /// Needs you counts two, Unread wears no number beside the "2 unread" pill.
         case homeWaiting = "n2-home-waiting"
+        /// Home with the first steps card (item 3595): name and phone done, the rest left, under the filter words.
+        case homeFirstSteps = "n2-home-first-steps"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(

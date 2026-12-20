@@ -72,6 +72,9 @@ enum PrefKey {
     /// Whether a finished run's steps start folded (item 3575, on until turned off; the web keeps its own under
     /// `dot.foldSteps`, in the browser). This phone only: it never goes to the Mac.
     static let foldSteps: String = "foldSteps"
+    /// Whether Home's first steps card was put away for good on this phone (item 3595); the web keeps its own
+    /// under `dot.firstSteps`, in the browser. This phone only: it never goes to the Mac.
+    static let firstStepsHidden: String = "firstStepsHidden"
 }
 
 /// The themes picked for a light screen and a dark one (item 3552, the web's `themePicks()`): the light pick always
