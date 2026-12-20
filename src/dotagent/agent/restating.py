@@ -3,6 +3,11 @@ to finish (the loop's note, item 460), and the finish writes the answer again, o
 2026-10-24 showed a screenshot's description twice, its every line reworded. The page drops a reply the answer restates;
 one that says what the answer does not (a warning the finish left out, the review of item 567) stays.
 
+A finish that rewrites such a reply and drops a line of it (the owner's phone report of 2026-12-20, item 3557) is
+not a restatement, so the reply used to stand over the answer and most of it showed twice; the run's end now keeps
+the dropped lines in the answer itself (:func:`missing_lines`, under :func:`rewrites`' gate) and names the reply
+restated, so the answer shows once and nothing the reply said is lost.
+
 A reply is restated when the answer is at least half its length (an answer that only points at it, "see above", leaves
 it to be read), when every line of it that holds words has most of its words in the answer (a reworded line keeps its
 names and the words that carry it, and a line the answer left out shares next to none), and when every number and every
@@ -66,26 +71,65 @@ def _words(text: str) -> list[str]:
     return [word for word in _tokens(text) if _number(word) or (len(word) > 2 and word not in _COMMON)]
 
 
+def _held_in(answer: str) -> tuple[set[str], set[str], set[str]]:
+    """What ``answer`` holds for the comparisons below: its words that tell a line apart, its numbers and its words
+    that turn a line's sense."""
+    tokens: list[str] = _tokens(answer)
+    return (
+        set(_words(answer)),
+        {_quantity(word) for word in tokens if _quantity(word)},
+        {word for word in tokens if word in _NOT},
+    )
+
+
+def _line_held(line: str, held: set[str], numbers: set[str], nots: set[str]) -> bool:
+    """Whether ``line`` is held in an answer with those words, numbers and "not"s: at least half of the line's
+    words are there, and so is every number and every "not" of it (a line whose "not" the answer lost says another
+    thing, however many of its other words stand). A line of marks alone asks nothing and is held."""
+    said: list[str] = _tokens(line)
+    if any(word in _NOT and word not in nots for word in said):
+        return False
+    if any(_quantity(word) and _quantity(word) not in numbers for word in said):
+        return False
+    words: list[str] = _words(line)
+    return not words or sum(word in held for word in words) >= _HELD * len(words)
+
+
 def restates(reply: str, answer: str) -> bool:
     """Whether ``answer`` restates ``reply``: it is at least half the reply's length, each of the reply's lines that
     holds words has at least half of them in the answer, and the answer holds every number and every "not" of the
     reply."""
     if len(answer.strip()) * 2 < len(reply.strip()):
         return False
-    tokens: list[str] = _tokens(answer)
+    held, numbers, nots = _held_in(answer)
+    return all(_line_held(line, held, numbers, nots) for line in reply.splitlines())
+
+
+def rewrites(reply: str, answer: str) -> bool:
+    """Whether ``answer`` is ``reply`` written again, a line of it dropped or not (item 3557): it is at least half
+    the reply's length and holds at least half of the reply's words. An answer that only points at the reply, and a
+    finish that says something else after a reply that announced a step, do not rewrite it: that reply stands."""
+    if len(answer.strip()) * 2 < len(reply.strip()):
+        return False
+    words: list[str] = _words(reply)
     held: set[str] = set(_words(answer))
-    numbers: set[str] = {_quantity(word) for word in tokens if _quantity(word)}
-    nots: set[str] = {word for word in tokens if word in _NOT}
-    for line in reply.splitlines():
-        said: list[str] = _tokens(line)
-        if any(word in _NOT and word not in nots for word in said):
-            return False
-        if any(_quantity(word) and _quantity(word) not in numbers for word in said):
-            return False
-        words: list[str] = _words(line)
-        if words and sum(word in held for word in words) < _HELD * len(words):
-            return False
-    return True
+    return bool(words) and sum(word in held for word in words) >= _HELD * len(words)
+
+
+def missing_lines(reply: str, answer: str) -> tuple[str, ...]:
+    """The lines of ``reply`` that ``answer`` does not hold (:func:`_line_held`), in their order and their own
+    words: what a finish that rewrote the reply left out, for the run's end to keep in the answer (item 3557). A line
+    that leads in to what follows it ("Two things to try:") is kept only with a line after it that is kept too: when
+    the answer holds what it introduces, it alone would stand at the answer's end with nothing under it (the owner's
+    run of 2026-12-20 dropped such a lead-in and kept its list)."""
+    held, numbers, nots = _held_in(answer)
+    lines: list[str] = [line for line in reply.splitlines() if _words(line)]
+    lost: list[bool] = [not _line_held(line, held, numbers, nots) for line in lines]
+    return tuple(
+        line
+        for index, line in enumerate(lines)
+        if lost[index] and not (line.rstrip().endswith(":") and not any(lost[index + 1 : index + 2]))
+    )
 
 
 def answer_words(result: str) -> str:
