@@ -119,6 +119,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "agent/owner_instructions.py:_checked": (False,),
     # A note a tool saves or a pin makes is refused for a secret it holds; saved, it has the values masked.
     "tools/memory.py:_secret_refusal": (False,),
+    # A memory correction offered for owner review (item 3600) is refused for a secret in the old snapshot or the new
+    # text; what could be saved has the values filled masked (``mask_filled``), never refused.
+    "memory/correction_offer.py:_canonical": (False,),
     # What one agent quotes of the others (item 890): every secret Dot holds is masked.
     "tools/office.py:_agents_now_tool.run": (True,),
     # A chat read by read_agent_chat or read_chat, and the list of chats (item 953).
