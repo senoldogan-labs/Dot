@@ -5,13 +5,18 @@ shows the page under "Dot's computer". The tabs Dot opens itself are created in 
 The applications are asked through AppKit, loaded by the functions that ask, so that the browser session loads where it
 is not, as on the Linux that runs a cloud agent's unit tests (item 1270)."""
 
+import asyncio
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotagent.browser.profile_lock import profile_holder_pid
-from dotagent.core.errors import DesktopError
+from dotagent.core.errors import DesktopError, FailSafeTriggered
 from dotagent.core.logs import get_logger
+from dotagent.desktop.call_stop import WorkerStop, check_call_stop, set_call_stop
 from dotagent.desktop.perms import check_permissions
+from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.types import AppInfo
 
 _log = get_logger(__name__)
@@ -55,45 +60,96 @@ def front_pid() -> int | None:
         return None
 
 
-def _taken(away_from: int, by: int | None) -> bool:
-    """Whether the front leaves ``away_from`` within :data:`_TAKEN_S`, for ``by`` when that is given."""
+def _taken(away_from: int, by: int) -> bool:
+    """Whether the front moves from ``away_from`` to ``by`` within :data:`_TAKEN_S`."""
     from dotagent.desktop import apps
 
     deadline: float = time.monotonic() + _TAKEN_S
     while time.monotonic() < deadline:
         front: int | None = apps.frontmost_pid()
-        if front is not None and front != away_from and (by is None or front == by):
+        if front != away_from and front == by:
             return True
         time.sleep(_POLL_S)
     return False
 
 
-def give_focus_back(app: AppInfo) -> None:
-    """Once Chrome took the front from ``app`` (within :data:`_TAKEN_S`), bring ``app`` back; a Chrome that never took
-    it leaves nothing to do. A desktop that refuses is logged, since the run goes on either way."""
+@dataclass(frozen=True)
+class FocusPermit:
+    hold: RemoteHold
+    epoch: int
+
+
+def focus_permit(hold: RemoteHold) -> FocusPermit | None:
+    try:
+        return FocusPermit(hold, hold.ticket())
+    except DesktopInputPaused:
+        _log.info("focus_return_skipped", reason="desktop_control")
+        return None
+
+
+def _can_restore(permit: FocusPermit, stop: WorkerStop) -> bool:
+    # Avoid polling native focus for a restore that is already stale. Actual activation still re-admits.
+    try:
+        if not stop.is_set() and permit.hold.ticket() == permit.epoch:
+            return True
+    except DesktopInputPaused:
+        pass
+    _log.info("focus_return_skipped", reason="desktop_control_or_stop")
+    return False
+
+
+async def run_focus(restore: Callable[[WorkerStop], None]) -> None:
+    stop = WorkerStop()
+    try:
+        await asyncio.to_thread(restore, stop)
+    except asyncio.CancelledError:
+        stop.set()  # The worker may still be returning from a native read.
+        raise
+
+
+def _activate(app: AppInfo, chrome_pid: int, permit: FocusPermit, stop: WorkerStop) -> None:
     from dotagent.desktop import apps
 
+    def send() -> None:
+        if apps.frontmost_pid() != chrome_pid:
+            return  # The owner may have switched apps since the last look.
+        check_call_stop()
+        apps.activate(app, _RETURN_S)
+        _log.info("focus_returned", app=app.name, pid=app.pid)
+
+    set_call_stop(stop)
     try:
-        if _taken(app.pid, None):
-            apps.activate(app, _RETURN_S)
-            _log.info("focus_returned", app=app.name, pid=app.pid)
+        permit.hold.send(permit.epoch, send, stop=stop)
+    except DesktopInputPaused:
+        _log.info("focus_return_skipped", reason="desktop_control")
+    except FailSafeTriggered:
+        _log.info("focus_return_skipped", reason="stopped")
+    finally:
+        set_call_stop(None)
+
+
+def give_focus_back(app: AppInfo, chrome_pid: int, permit: FocusPermit, stop: WorkerStop) -> None:
+    """Give focus back after our Chrome's launch, if it took the front and control has not changed."""
+    if not _can_restore(permit, stop):
+        return
+    try:
+        if _taken(app.pid, chrome_pid):
+            _activate(app, chrome_pid, permit, stop)
     except DesktopError as error:
         _log.warning("focus_not_returned", app=app.name, error=error.message, context=error.context)
 
 
-def return_front(pid: int, chrome_pid: int) -> None:
-    """Once the Chrome of ``chrome_pid`` took the front (within :data:`_TAKEN_S`), give it back to the application of
-    ``pid``; a front that went anywhere else is the owner's doing and stays. An application that is gone, or a desktop
-    that refuses, leaves the front where it is."""
+def return_front(pid: int, chrome_pid: int, permit: FocusPermit, stop: WorkerStop) -> None:
+    """Give focus back after a popup, if this Chrome took it from a still running app."""
+    if not _can_restore(permit, stop):
+        return
     from dotagent.desktop import apps
 
     try:
         if not _taken(pid, chrome_pid):
             return
         app: AppInfo | None = next((candidate for candidate in apps.list_apps() if candidate.pid == pid), None)
-        if app is None:
-            return
-        apps.activate(app, _RETURN_S)
-        _log.info("focus_returned", app=app.name, pid=app.pid)
+        if app is not None:
+            _activate(app, chrome_pid, permit, stop)
     except DesktopError as error:
         _log.warning("focus_not_returned", pid=pid, error=error.message, context=error.context)

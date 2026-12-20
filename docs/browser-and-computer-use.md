@@ -703,10 +703,13 @@ Both modes share what follows.
   came back for a tab whose failed navigation Chrome was still committing its error page in (item 960). A close that
   fails after the page was read is logged and no longer replaces the page with an error (item 1297): the tab is closed
   again at the next round of the idle reaper.
-  macOS brings a newly started Chrome to the front, and Chrome takes the front itself when a page opens a tab of its own
-  (a link to a new tab, `window.open`): the app that had the focus is brought back right after, as long as the program
-  that runs Dot has Accessibility. Switching tabs does not raise the window. With `true` the window comes to the front
-  at the start, with each new tab and on each tab switch. Take over brings the tab to the front either way.
+  macOS can bring a newly started Chrome to the front, and Chrome can do the same when a page opens its own tab.
+  With Accessibility, Dot gives focus back to the earlier app only while that Chrome is still in front. This explicit
+  restoration yields to a pending or live signed Mac hold; a skipped or stale restoration is never replayed, and the
+  browser session remains open. It cannot undo an issued activation or suppress other Chrome or macOS focus changes,
+  browser page actions, or
+  the separate visual raising behavior: with `true` the window comes to the front at start, with each new tab and on
+  tab switch. With `false` switching tabs does not raise the window. Take over brings the tab to the front either way.
 - `remote_input = true` (the default) lets you use the page of a run you hold from the screen that shows it, a phone's
   too (item 470): the run is held as for Take over, nothing comes to the front of the Mac, and your taps, scrolls and
   keys go to the page while the run waits. Nothing of what you type is kept. A tab a tap opens is not the one the

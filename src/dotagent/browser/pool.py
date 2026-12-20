@@ -16,6 +16,7 @@ from dotagent.browser.session import BrowserSession
 from dotagent.config import BrowserConfig, ServerConfig
 from dotagent.core.errors import BrowserError
 from dotagent.core.logs import get_logger
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.store.models import BrowserMode
 
 _log = get_logger("dotagent.browser.pool")
@@ -29,14 +30,23 @@ class BrowserPool:
         phone_ports: tuple[int, ...],
         downloads_dir: Path,
         kept: Callable[[], frozenset[str]],
+        *,
+        owner_hold: RemoteHold | None = None,
     ) -> None:
+        self._owner_hold = owner_hold if owner_hold is not None else RemoteHold(lambda *_: False)
         self._server: ServerConfig = server
         self._phone_ports: tuple[int, ...] = phone_ports
         self._downloads: Path = downloads_dir
         # The chats of the runs at work, whose tabs no session's idle reaper closes.
         self._kept: Callable[[], frozenset[str]] = kept
         self.main: BrowserSession = BrowserSession(
-            config, server, phone_ports, browser_data_dir(config.mode, config.profile), downloads_dir, kept
+            config,
+            server,
+            phone_ports,
+            browser_data_dir(config.mode, config.profile),
+            downloads_dir,
+            kept,
+            owner_hold=self._owner_hold,
         )
         # The chats whose run nobody watches (item 699): a schedule's, a watcher's and their helpers'.
         self._unattended: set[str] = set()
@@ -58,6 +68,7 @@ class BrowserPool:
                 browser_data_dir(mode, self.main.config.profile),
                 self._downloads,
                 self._kept,
+                owner_hold=self._owner_hold,
             )
             found.watch_for(self._unattended.__contains__)
             self._others[mode] = found

@@ -68,10 +68,17 @@ def macos_test_reason(nodeid: str) -> str | None:
 
 class _UnavailableDesktop:
     def __init__(
-        self, _config: object, _stop: Path, _browser_pids: object, pointer: PointerOverlay, *_: object
+        self,
+        _config: object,
+        _stop: Path,
+        _browser_pids: object,
+        pointer: PointerOverlay,
+        *_: object,
+        owner_hold: RemoteHold | None = None,
     ) -> None:
         self.pointer = pointer
-        self.remote_hold = RemoteHold(lambda *_: False)  # the real session's inert arbiter (item 3526)
+        # The real session's arbiter: the runtime's shared one, else an inert one (items 3526, 3550).
+        self.remote_hold = owner_hold if owner_hold is not None else RemoteHold(lambda *_: False)
 
     async def close(self) -> None:
         pass

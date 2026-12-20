@@ -632,8 +632,10 @@ class DesktopSession:
         pointer: PointerOverlay | None = None,
         presence: OwnerPresence | None = None,
         background: DriverStart | None = None,
+        *,
+        owner_hold: RemoteHold | None = None,
     ) -> None:
-        self.remote_hold = RemoteHold(lambda *_: False)
+        self.remote_hold = owner_hold if owner_hold is not None else RemoteHold(lambda *_: False)
         self._config: DesktopConfig = config
         # What starts the background driver of ``[desktop] background_driver`` (item 2007), on the first batch that
         # acts, and the driver it started; ``None`` when the setting is off: the steps take the Mac's own pointer.

@@ -169,7 +169,16 @@ from dotagent.browser.types import (
     Viewport,
 )
 from dotagent.browser.upstream import ignore_repeated_frame_detach
-from dotagent.browser.window import chrome_to_watch, focused_app, front_pid, give_focus_back, return_front
+from dotagent.browser.window import (
+    FocusPermit,
+    chrome_to_watch,
+    focus_permit,
+    focused_app,
+    front_pid,
+    give_focus_back,
+    return_front,
+    run_focus,
+)
 from dotagent.config import BrowserConfig, ServerConfig
 from dotagent.core.errors import (
     ApprovalNoted,
@@ -207,6 +216,7 @@ from dotagent.core.outcomes import (
 )
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.desktop.types import AppInfo
 from dotagent.policy.elements import Element
 from dotagent.store.models import BrowserMode
@@ -1244,6 +1254,13 @@ async def _close_given_up(launching: asyncio.Task[BrowserContext]) -> None:
     _log.info("browser_launch_given_up_closed")
 
 
+@dataclass(frozen=True)
+class _FrontBefore:
+    app_pid: int
+    chrome_pid: int
+    permit: FocusPermit
+
+
 class BrowserSession:
     """Owns the connection to Chrome. Every public method takes the id of the thread whose tabs it works on.
 
@@ -1260,7 +1277,10 @@ class BrowserSession:
         profile_dir: Path,
         downloads_dir: Path,
         kept: Callable[[], frozenset[str]],
+        *,
+        owner_hold: RemoteHold | None = None,
     ) -> None:
+        self._owner_hold = owner_hold if owner_hold is not None else RemoteHold(lambda *_: False)
         self._config: BrowserConfig = config
         # The ports of WebDriverAgent on the owner's iPhone, which the browser never reaches (item 2343).
         self._phone_ports: tuple[int, ...] = phone_ports
@@ -1327,7 +1347,7 @@ class BrowserSession:
         # The front of the Mac around Dot's own Chrome (item 118): Chrome's process, the application that had the front
         # when a thread last began to act, and the checks under way that give the front back after a page's own tab.
         self._chrome_pid: int | None = None
-        self._front_before: int | None = None
+        self._front_before: _FrontBefore | None = None
         self._front_returns: set[asyncio.Task[None]] = set()
         # What each chat's browser_act calls did that a site action can be saved from, and where a replay that missed
         # goes on (item 2638).
@@ -1436,6 +1456,18 @@ class BrowserSession:
         with held_for_start(self._profile):
             return await self._start_own()
 
+    async def _observe_startup_front(self) -> tuple[AppInfo, FocusPermit] | None:
+        if self._config.headless or self._config.raise_window or (permit := focus_permit(self._owner_hold)) is None:
+            return None
+        app = await asyncio.to_thread(focused_app)
+        return None if app is None else (app, permit)
+
+    async def _restore_startup_front(self, before: tuple[AppInfo, FocusPermit] | None) -> None:
+        chrome = self._chrome_pid
+        if before is not None and chrome is not None:
+            app, permit = before
+            await run_focus(lambda stop: give_focus_back(app, chrome, permit, stop))
+
     async def _start_own(self) -> _Opened:
         """Start Dot's own Chrome on its own profile, taking DevTools connections on ``[browser] debug_port`` when
         one is set (item 265): a port another program holds stops the start, so that a script told the address does not
@@ -1471,9 +1503,7 @@ class BrowserSession:
         keychain: KeychainMode = await asyncio.to_thread(read_keychain_mode, self._profile)
         playwright: Playwright = await self._driver()
         # With the window kept in the background (item 97), whoever has the focus now gets it back after the launch.
-        earlier: AppInfo | None = (
-            None if config.headless or config.raise_window else await asyncio.to_thread(focused_app)
-        )
+        earlier = await self._observe_startup_front()
         launching: asyncio.Task[BrowserContext] = asyncio.create_task(
             playwright.chromium.launch_persistent_context(
                 user_data_dir=str(self._profile),
@@ -1529,8 +1559,7 @@ class BrowserSession:
             # Before any page of it is used: the rules read every request of this Chrome (``_EVERY_URL``).
             await context.route(_EVERY_URL, self._on_request)
             self._chrome_pid = None if config.headless else await asyncio.to_thread(chrome_to_watch, self._profile)
-            if earlier is not None:
-                await asyncio.to_thread(give_focus_back, earlier)
+            await self._restore_startup_front(earlier)
         except BaseException:
             self._chrome_pid = None
             await context.close()
@@ -2182,11 +2211,11 @@ class BrowserSession:
             guarding: asyncio.Task[None] = asyncio.create_task(self._guard_quietly(page))
             self._answering.add(guarding)
             guarding.add_done_callback(self._answering.discard)
-        task: asyncio.Task[None] = asyncio.create_task(self._adopt_popup(page))
+        task: asyncio.Task[None] = asyncio.create_task(self._adopt_popup(page, self._front_before))
         self._adopting.add(task)
         task.add_done_callback(self._adopting.discard)
 
-    async def _adopt_popup(self, page: Page) -> None:
+    async def _adopt_popup(self, page: Page, front: _FrontBefore | None) -> None:
         """A page that a tab of ours opened belongs to the same thread; any other new page is not ours to touch. A popup
         that closes itself while this runs (a sign-in callback) is a note on its opener, not an error. One taken in on
         a URL the rules forbid is reset at once (:meth:`_leave_refused_popup`)."""
@@ -2200,7 +2229,7 @@ class BrowserSession:
         owner: tuple[ThreadTabs, Tab] | None = self._owner_of(opener)
         if owner is None:
             return
-        self._return_front()
+        self._return_front(front)
         thread, opener_tab = owner
         tab: Tab = Tab(page=page)
         # Whatever becomes of it, the tab is no longer on its way to the opener's thread: a step that waits for it ends
@@ -2261,20 +2290,26 @@ class BrowserSession:
         return config.mode == "own" and not config.headless and not config.raise_window and self._chrome_pid is not None
 
     async def _note_front(self) -> None:
-        """Remember the application that has the front as a thread begins to act, Dot's own Chrome included (the owner
-        may be looking at it), for :meth:`_return_front`."""
-        if self._keeps_front():
-            self._front_before = await asyncio.to_thread(front_pid)
-
-    def _return_front(self) -> None:
-        """A tab a page opens itself brings Chrome to the front by Chrome's own doing: the application that had the
-        front when the thread began to act gets it back, unless that was Dot's Chrome itself. The check runs beside
-        the step, which does not wait for it."""
-        before: int | None = self._front_before
-        chrome: int | None = self._chrome_pid
-        if not self._keeps_front() or before is None or chrome is None or before == chrome:
+        """Bind the application we see before acting to the owner-control generation of that observation."""
+        self._front_before = None
+        chrome = self._chrome_pid
+        if not self._keeps_front() or chrome is None or (permit := focus_permit(self._owner_hold)) is None:
             return
-        task: asyncio.Task[None] = asyncio.create_task(asyncio.to_thread(return_front, before, chrome))
+        if (pid := await asyncio.to_thread(front_pid)) is not None:
+            self._front_before = _FrontBefore(pid, chrome, permit)
+
+    def _return_front(self, before: _FrontBefore | None) -> None:
+        """Give focus back beside popup adoption, using only the intent captured when the page arrived."""
+        if (
+            before is None
+            or not self._keeps_front()
+            or before.chrome_pid != self._chrome_pid
+            or before.app_pid == before.chrome_pid
+        ):
+            return
+        task = asyncio.create_task(
+            run_focus(lambda stop: return_front(before.app_pid, before.chrome_pid, before.permit, stop))
+        )
         self._front_returns.add(task)
         task.add_done_callback(self._front_returns.discard)
 
