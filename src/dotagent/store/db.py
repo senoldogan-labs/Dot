@@ -8146,8 +8146,8 @@ class Store:
     async def set_memory_tags(self, memory_id: str, tags: Sequence[str]) -> MemoryRecord:
         """Replace the tags of a memory; its text, its vector and ``updated_at`` stay: what the note says did not
         change, so a retag (the nightly ``rest``, merged tags) makes it no newer than its correction, nor a change a
-        running run is handed (item 157). It is not fenced against a correction's marker (item 3610): its callers are the
-        nightly ``rest`` and merges, while a resave retags through :meth:`resave_memory_match`, which is."""
+        running run is handed (item 157). It is not fenced against a correction's marker (item 3610): its callers
+        are the nightly ``rest`` and merges, while a resave retags through :meth:`resave_memory_match`, which is."""
         await self._retag_memory_in(memory_id, ",".join(tags))
         await self._db.commit()
         return await self.get_memory(memory_id)
