@@ -108,6 +108,22 @@ from dotagent.agent.question_cards import (
 )
 from dotagent.agent.question_cards import HOP_CARD_KEY as HOP_CARD_KEY
 from dotagent.agent.questions import OwnerAnswer, owner_answer, stored_options
+from dotagent.agent.queue_follow import (
+    FailedFollowAction,
+    FollowAction,
+    after_failed_retry,
+    another_end_waits,
+    drain_blocked,
+    end_waits_to_follow,
+    failed_moves_queue,
+    follow_queue_action,
+    free_task_order,
+    held_for_free_task,
+    holds_for_free_task,
+    late_message_text,
+    several_chat_tasks,
+    task_at_work,
+)
 from dotagent.agent.reaction_words import ANSWER as ANSWER_MESSAGE
 from dotagent.agent.reaction_words import RELEASE_NOTE, follow_up_goal, queued_reaction_note
 from dotagent.agent.reported_back import ReportedBack, report_words
@@ -227,7 +243,6 @@ from dotagent.store.endings import (
     RESULT_STOPPED,
     Ending,
     classify_ending,
-    queue_moves_on,
 )
 from dotagent.store.models import (
     COMMAND_MODEL,
@@ -4019,7 +4034,7 @@ class RunManager:
     async def hold_for_free_task(self, thread_id: str) -> None:
         """Hold the queue of ``thread_id`` for a free task (item 2012) when a message put there would start a task of a
         chat that has ``[agent] chat_tasks`` at work: the way a message goes where it was sent, as before."""
-        if self._runtime.config.agent.chat_tasks <= 1:
+        if not several_chat_tasks(self._runtime.config.agent.chat_tasks):
             return
         await self._hold_if_full(await self._chat_of(thread_id), thread_id)
 
@@ -4031,9 +4046,9 @@ class RunManager:
         past the cap once the close finishes (item 3458)."""
         store: Store = self._runtime.store
         holder: RunHandle | None = self._active_on(task_thread)
-        if holder is not None and (await store.get_run(holder.run_id)).status in WORKING_STATUSES:
+        if task_at_work(None if holder is None else (await store.get_run(holder.run_id)).status):
             return
-        if await store.chat_tasks_at_work(chat_id) >= self._runtime.config.agent.chat_tasks:
+        if holds_for_free_task(await store.chat_tasks_at_work(chat_id), self._runtime.config.agent.chat_tasks):
             await store.hold_queue(task_thread, "tasks")
 
     async def _free_tasks(self, thread_id: str) -> None:
@@ -4042,19 +4057,19 @@ class RunManager:
         store: Store = self._runtime.store
         chat_id: str = await self._chat_of(thread_id)
         cap: int = self._runtime.config.agent.chat_tasks
-        for task_thread in (chat_id, *await store.lanes_of(chat_id)):
+        for task_thread in free_task_order(chat_id, await store.lanes_of(chat_id)):
             # A thread whose last end is recorded but not followed yet keeps its wait: that end decides its queue
             # first, and may hold it for the owner instead of letting this end start it (item 3454).
-            if task_thread in self._ends_to_follow.values():
+            if end_waits_to_follow(task_thread, self._ends_to_follow):
                 continue
-            if await store.queue_hold_reason(task_thread) != "tasks":
+            if not held_for_free_task(await store.queue_hold_reason(task_thread)):
                 continue
-            if await store.chat_tasks_at_work(chat_id) >= cap:
+            if holds_for_free_task(await store.chat_tasks_at_work(chat_id), cap):
                 return
             # The reads above await: an end of this thread may have been recorded meanwhile and wait to be
             # followed, though none did when this freeing began. Its check is stale then, and letting go would
             # start what that end is about to hold for the owner (item 3458).
-            if task_thread in self._ends_to_follow.values():
+            if end_waits_to_follow(task_thread, self._ends_to_follow):
                 continue
             # The count above is stale by the time the release runs: another task may have taken the free place
             # meanwhile, and a failed end whose following raised leaves no mark for the check above to see. The
@@ -4065,7 +4080,7 @@ class RunManager:
             # The release awaited too: an end of this thread may have been recorded while it waited and wait to
             # be followed now, though none did at the check above. That end decides the queue first, so the wait
             # this freeing let go is put back and nothing is drained here (item 3530).
-            if task_thread in self._ends_to_follow.values():
+            if end_waits_to_follow(task_thread, self._ends_to_follow):
                 await store.hold_queue(task_thread, "tasks")
                 continue
             await self._queue_changed(task_thread, None, None, None)
@@ -6714,30 +6729,32 @@ class RunManager:
         message, however it ended."""
         sent_now: bool = run.id in self._sent_now
         self._sent_now.discard(run.id)
-        if run.parent_run_id is not None or self._leaves_queues:
+        action: FollowAction | FailedFollowAction = follow_queue_action(
+            status, sent_now, run.parent_run_id is not None, self._leaves_queues
+        )
+        if action == "leave":
             return
         store: Store = self._runtime.store
-        if sent_now and status != "done":
-            # Stopped for the queue's first message (:meth:`send_queued_now`): it starts now.
-            await self._drain(run.thread_id, run.id, following=run.id)
-        elif status == "failed" and await self._retry_transient(run):
+        if action == "retry_failed":
             # Tried once more on its own (item 3251): the queue moves on as that run ends, by the same rule.
-            pass
-        elif status == "done" or (status == "failed" and await self._failed_moves_queue(run)):
+            retried: bool = await self._retry_transient(run)
+            action = after_failed_retry(retried, False if retried else await self._failed_moves_queue(run))
+        if action in ("drain_sent_now", "drain_done", "drain_failed"):
             # A crash held the queue until this continuation ended. An owner hold stays until the owner resumes it:
-            # the drain claims nothing while the queue is held.
-            if run.source == RESUME_SOURCE:
+            # the drain claims nothing while the queue is held. A run stopped for a message sent now
+            # (:meth:`send_queued_now`) starts that message, and releases nothing.
+            if action != "drain_sent_now" and run.source == RESUME_SOURCE:
                 await store.release_hold(run.thread_id, "crash")
             await self._drain(run.thread_id, run.id, following=run.id)
-            if status == "done":
+            if action == "drain_done":
                 await self._tell_ended_commands(run.thread_id)
                 await self._tell_helper_reports(run.thread_id)
-        elif await store.list_queued(run.thread_id):
+        elif action == "hold_if_queued" and await store.list_queued(run.thread_id):
             await store.hold_queue(run.thread_id)
             await self._queue_changed(run.thread_id, None, None, None)
         # This end has decided its queue, so freeing a task's wait may go on, this thread's own included (item 3454).
         self._ends_to_follow.pop(run.id, None)
-        if self._runtime.config.agent.chat_tasks > 1:
+        if several_chat_tasks(self._runtime.config.agent.chat_tasks):
             await self._free_tasks(run.thread_id)
 
     async def _failed_moves_queue(self, run: RunRecord) -> bool:
@@ -6749,10 +6766,7 @@ class RunManager:
         ended: RunRecord = await store.get_run(run.id)
         finished: EventRecord | None = await store.last_event(run.id, "run_finished")
         error: JsonValue = None if finished is None else finished.data.get("error")
-        kind: JsonValue = error.get("kind") if isinstance(error, dict) else None
-        return queue_moves_on(
-            classify_ending(ended.status, ended.result, ended.end_reason), kind if isinstance(kind, str) else None
-        )
+        return failed_moves_queue(ended.status, ended.result, ended.end_reason, error)
 
     async def _retry_transient(self, run: RunRecord) -> bool:
         """Try ``run`` once more on its own when its end is one a try helps (item 3251,
@@ -6796,12 +6810,12 @@ class RunManager:
         the queue, and the pages are told why. A cancellation waits for the claim to end (:func:`_uncancelled`): a
         claim left open would keep the chat's queue from moving."""
         async with self._draining:
-            if (
-                self._stopping
-                or thread_id in self._claimed
-                or self._active_on(thread_id) is not None
-                or self._ending_on(thread_id)
-                or any(waited == thread_id and run_id != following for run_id, waited in self._ends_to_follow.items())
+            if drain_blocked(
+                self._stopping,
+                thread_id in self._claimed,
+                self._active_on(thread_id) is not None,
+                self._ending_on(thread_id),
+                another_end_waits(thread_id, following, self._ends_to_follow),
             ):
                 return
             run: RunRecord | None = await _uncancelled(self._start_next(thread_id))
@@ -7432,14 +7446,14 @@ class RunManager:
         delegated run's thread is no chat and takes no queue, so a message to a helper is logged and dropped, as
         before. Nothing here asks the router or a provider: one that fails must not lose the message nor keep
         the end from being recorded."""
-        if run.parent_run_id is not None:
+        text: str | None = late_message_text(run.parent_run_id, sent.owner_text, sent.text)
+        if text is None:
             log.warning(
                 "late_message_dropped",
                 run_id=run.id,
                 reason="the thread of a delegated run takes no queue",
             )
             return
-        text: str = sent.owner_text if sent.owner_text != "" else sent.text
         waiting: QueuedMessage = await self._runtime.store.add_queued(
             run.thread_id,
             text,
