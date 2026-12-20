@@ -291,17 +291,20 @@ struct AskCard: View {
                 approve: { actions.decide(ask, true, "", false) }, extra: nil,
                 deny: (String(localized: "Skip", comment: "Ask dock: skips a question or a kept step"), { actions.decide(ask, false, "", false) }), primaryEnabled: true)
         case .approval:
-            // The owner's look of 2026-11-28, relabelled by item 3586: Deny this step beside Allow once, whose arrow
-            // holds the standing ways; stacked full width where one line does not fit (a small phone, the accessibility
-            // sizes).
+            // Item 3620 slice C1: the card offers its three choices in the open — Allow once, Deny and, where policy
+            // lets the step hold, Always allow — instead of hiding the standing way in the arrow menu (the owner's
+            // look of 2026-11-28, relabelled by item 3586). Stacked full width where one line does not fit (a small
+            // phone, Turkish, the accessibility sizes).
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.xs) {
                     Spacer(minLength: 0)
                     denyStep.fixedSize()
+                    if ask.rememberable { alwaysButton.fixedSize() }
                     allowButton.fixedSize()
                 }
                 VStack(spacing: Space.xs) {
                     allowButton
+                    if ask.rememberable { alwaysButton }
                     denyStep
                 }
             }
@@ -538,51 +541,57 @@ struct AskCard: View {
     /// Denies the step, which is what Not now always did: the daemon resolves it as denied (item 3586).
     private var denyStep: some View {
         Button { actions.decide(ask, false, "", false) } label: {
-            Text(String(localized: "Deny this step", comment: "Ask dock: denies the step")).frame(maxWidth: .infinity)
+            Text(String(localized: "Deny", comment: "Ask dock: denies the step")).frame(maxWidth: .infinity)
         }
         .buttonStyle(SecondaryButtonStyle())
         .accessibilityIdentifier("ask.deny")
     }
 
-    /// Allows once, in ink (item 3586: the label names the scope), and on a step that may hold the arrow beside it, a
-    /// menu of Always allow in this chat (item 866) and, with other steps of the run waiting that may hold, Allow all,
-    /// which sends each one's own decision. Each of those steps is in the dock to page through before.
+    /// Always allow (item 3620 slice C1): the standing way as its own button, shown only where policy lets the step
+    /// hold (`rememberable`); its spoken label keeps the scope the short words drop — steps of this kind go without
+    /// asking in this chat (item 866).
+    private var alwaysButton: some View {
+        Button { actions.decide(ask, true, "", true) } label: {
+            Text(String(localized: "Always allow", comment: "Ask dock: allows steps of this kind in this chat without asking")).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"))
+        .accessibilityIdentifier("ask.always")
+    }
+
+    /// Allows once, in ink (item 3586: the label names the scope), and with other steps of the run waiting that may
+    /// hold, the arrow beside it holds Allow all, which sends each one's own decision. Each of those steps is in the
+    /// dock to page through before.
     private var allowButton: some View {
         HStack(spacing: 0) {
             Button { actions.decide(ask, true, "", false) } label: {
                 Text(String(localized: "Allow once", comment: "Ask dock: allows this step once"))
-                    .padding(.leading, Space.xl).padding(.trailing, ask.rememberable ? Space.m : Space.xl)
+                    .padding(.leading, Space.xl).padding(.trailing, allowAll.isEmpty ? Space.xl : Space.m)
                     .frame(maxWidth: .infinity, minHeight: Metric.hit)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ask.primary")
-            if ask.rememberable {
+            if !allowAll.isEmpty {
                 Rectangle().fill(Tone.onAction.opacity(0.3)).frame(width: 1, height: 20).accessibilityHidden(true)
                 Menu {
-                    Button { actions.decide(ask, true, "", true) } label: {
-                        AppMenuLabel(String(localized: "Always allow in this chat", comment: "Ask dock: allows steps of this kind in this chat without asking"), systemImage: "shield")
-                        Text(String(localized: "Steps of this kind go without asking in this chat", comment: "Ask dock menu: what Always allow in this chat does"))
+                    Button {
+                        for each in allowAll { actions.decide(each, true, "", false) }
+                    } label: {
+                        AppMenuLabel(String(localized: "Allow all", comment: "Ask dock menu: allows every waiting step of the run that may hold"), systemImage: "checkmark.circle")
+                        Text(String(localized: "Approve \(allowAll.count) actions", comment: "Ask dock menu: how many steps Allow all approves; the argument is the count"))
                     }
-                    if !allowAll.isEmpty {
-                        Button {
-                            for each in allowAll { actions.decide(each, true, "", false) }
-                        } label: {
-                            AppMenuLabel(String(localized: "Allow all", comment: "Ask dock menu: allows every waiting step of the run that may hold"), systemImage: "checkmark.circle")
-                            Text(String(localized: "Approve \(allowAll.count) actions", comment: "Ask dock menu: how many steps Allow all approves; the argument is the count"))
-                        }
-                        // The subtitle is drawn but iOS 26 leaves a menu item's subtitle out of the accessibility tree:
-                        // VoiceOver hears the count in the label before it allows them all.
-                        .accessibilityLabel(
-                            String(
-                                localized: "Allow all, approve \(allowAll.count) actions",
-                                comment: "VoiceOver: the ask dock menu's Allow all with how many steps it approves; the argument is the count"))
-                    }
+                    // The subtitle is drawn but iOS 26 leaves a menu item's subtitle out of the accessibility tree:
+                    // VoiceOver hears the count in the label before it allows them all.
+                    .accessibilityLabel(
+                        String(
+                            localized: "Allow all, approve \(allowAll.count) actions",
+                            comment: "VoiceOver: the ask dock menu's Allow all with how many steps it approves; the argument is the count"))
                 } label: {
                     Image(systemName: "chevron.down").font(.system(.body, weight: .semibold))
                         .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
                 }
-                .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Always allow and Allow all"))
+                .accessibilityLabel(String(localized: "More ways to allow", comment: "Ask dock: opens Allow all"))
                 .accessibilityIdentifier("ask.allowMore")
             }
         }

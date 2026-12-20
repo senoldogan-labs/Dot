@@ -17,7 +17,7 @@
         /// card folds to No longer open with no buttons, and the capsule has no Waiting for you.
         case stoppedAsk = "n2-stopped-ask"
         /// Seven posts on X of one run waiting and a payment of it (the owner's look of 2026-11-28): one card that pages,
-        /// Allow once with Always allow / Allow all in its arrow menu, and an answer that links accounts on X.
+        /// Allow once and Always allow on the card, Allow all in its arrow menu (item 3620 slice C1), and an answer that links accounts on X.
         case posts = "n2-posts"
         /// Two questions answered with one Submit (PLAN §21).
         case question = "n2-question"
