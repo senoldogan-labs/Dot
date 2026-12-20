@@ -233,6 +233,9 @@ struct SettingsScroll<Content: View>: View {
                 .padding(.vertical, Space.groupedGutter)
                 .readableColumn()
         }
+        // The hard scroll-edge effect at the top (item 3570), as the system bars draw it: a page scrolled under
+        // its title stops at a clear band instead of mixing with the title, in light and dark alike.
+        .scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
 
