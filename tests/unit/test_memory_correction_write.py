@@ -51,7 +51,7 @@ def _proof(old, text, event, scope=_SCOPE, *, prior=None):
 
 async def _commit(store, proof, vector=_VECTOR):
     return await store.commit_memory_correction(
-        proof, [proof.draft.previous], vector, max_chars=_MEMORY.max_chars, run_tainted=False
+        proof, [proof.draft.previous], vector, max_chars=_MEMORY.max_chars, run_tainted=False, guard=None
     )
 
 
