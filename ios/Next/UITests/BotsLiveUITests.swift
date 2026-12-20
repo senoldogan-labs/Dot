@@ -49,7 +49,7 @@ final class BotsLiveUITests: XCTestCase {
     /// tap stands on the Settings root itself — selected, with no sheet and no close button.
     func testSettingsIsARootOfTheFloatingBar() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 60), "Dot, featured on the home")
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 60), "Dot's plain row pinned at the top of All")
         let settings: XCUIElement = app.buttons["home.tab.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Settings root of the floating bar")
         XCTAssertEqual(settings.label, "Settings")
@@ -111,7 +111,7 @@ final class BotsLiveUITests: XCTestCase {
 
     func testABotMadeFromTheHomeGreetsAndItsMenuProfileAndTheSettingsSheetOpen() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot, featured on the home")
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot's plain row pinned at the top of All")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no tab bar")
         shot(app, "home")
 
@@ -302,7 +302,7 @@ final class BotsLiveUITests: XCTestCase {
     /// and every action off. Nothing is made.
     func testTheTemplatesShowTheCatalogueAndImportFillsTheNewBotForm() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot, featured on the home")
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot's plain row pinned at the top of All")
         openWritePicker(app)
         app.buttons["home.newBot"].tap()
 
@@ -343,7 +343,7 @@ final class BotsLiveUITests: XCTestCase {
     /// and this test never presses it: the script checks none was made. The scripted fast model answers the match.
     func testASentenceAtTheHeadOfTheTemplatesFindsBotsAndOpensTheNewBotFilled() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot, featured on the home")
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot's plain row pinned at the top of All")
         openWritePicker(app)
         app.buttons["home.newBot"].tap()
         let templates: XCUIElement = app.buttons["newBot.templates"]
@@ -393,7 +393,7 @@ final class BotsLiveUITests: XCTestCase {
     /// chat of Scribe, the seeded bot, whose box starts a chat with the team. The script reads both on the daemon's side.
     func testTheWritePickerMakesABotFromATemplateAndAGroupChat() throws {
         let app: XCUIApplication = try launch()
-        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot, featured on the home")
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 20), "Dot's plain row pinned at the top of All")
         openWritePicker(app)
         app.buttons["home.newBot"].tap()
         let templates: XCUIElement = app.buttons["newBot.templates"]
