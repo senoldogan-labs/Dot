@@ -1968,8 +1968,11 @@ An **alert** (`alert_payload`):
   **Allow once** (`.authenticationRequired`) and **Refuse this step** (`.authenticationRequired` and
   `.destructive`); an action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
   only a retryable error after 1, 2 and 4 seconds, and a local notification then says the step was allowed,
-  refused, no longer waiting (409 or 404, answered already or expired, and nothing more is sent), or that the
-  answer could not be sent. A tap still opens the chat, as a question alert does.
+  refused, no longer waiting (a first attempt's 409 or any 404, answered already or expired), or that the
+  answer could not be sent. A 409 on a retry is read back once through `GET /api/approvals/{id}` inside the
+  same 20-second budget (item 3608), as the earlier attempt may have counted before its reply was lost: a
+  matching stored decision says allowed or refused, any other or none says no longer waiting, and a read that
+  fails says the answer could not be confirmed. A tap still opens the chat, as a question alert does.
 
 The **Live Activity** (`DotFleetAttributes` of `ios/Shared`) is told with `live_update_payload` (`"event": "update"`,
 `content-state`, `stale-date`), ended with `live_end_payload` (`"event": "end"`, the last `content-state`,
