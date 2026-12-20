@@ -2027,6 +2027,17 @@
         }
       }
     },
+    "A line for each action the reviewer approved. Off, as it starts, the chat leaves them out; a refusal still shows, and a step let through without asking shows no line. Kept on this phone.": {
+      "comment": "Description of the Show what ran without asking switch (item 3541)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İnceleyicinin onayladığı her eylem için bir satır. Kapalıyken, başlangıçta olduğu gibi, sohbet onları dışarıda bırakır; bir ret yine görünür ve sormadan geçirilen bir adım satır göstermez. Bu telefonda saklanır."
+          }
+        }
+      }
+    },
     "A new chat each time": {
       "comment": "Schedule edit: starts in a fresh chat for every firing",
       "localizations": {
@@ -10671,6 +10682,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'ta var"
+          }
+        }
+      }
+    },
+    "In Hide all, a finished task keeps its \"Worked for 2m 14s\" line, which opens the steps. Off, as it starts, the answer stands alone. Kept on this phone.": {
+      "comment": "Description of the Show working time switch (item 3541)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü gizle'de biten bir görev, adımları açan \"2 dk 14 sn çalıştı\" satırını korur. Kapalıyken, başlangıçta olduğu gibi, cevap tek başına durur. Bu telefonda saklanır."
           }
         }
       }
@@ -20691,6 +20713,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un sorduklarını göster"
+          }
+        }
+      }
+    },
+    "Show what ran without asking": {
+      "comment": "Settings switch: a line for each action the reviewer approved (item 3541)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sormadan çalışanları göster"
+          }
+        }
+      }
+    },
+    "Show working time": {
+      "comment": "Settings switch: a finished task keeps its Worked for line in Hide all (item 3541)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma süresini göster"
           }
         }
       }

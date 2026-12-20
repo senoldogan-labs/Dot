@@ -637,7 +637,12 @@ behind it, and the conversation scrolls under the dock, its last line kept clear
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task).
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
-under that line, drawn open when one failed. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
+under that line, drawn open when one failed. Settings › Chat › Messages has the web's two switches, each off until
+turned on and kept on the phone (item 3541): **Show working time** keeps the "Worked for" line, as a closed fold of
+the hidden steps, on a finished task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide
+successful fold keeps its header either way), and **Show what ran without asking** draws a line for each action the
+reviewer approved, in every way of showing the steps, as a refusal already shows; a step let through without asking
+draws none. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
