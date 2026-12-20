@@ -52,5 +52,8 @@ final class StringCatalogTests: XCTestCase {
         let turkish: Bundle = try XCTUnwrap(Bundle(path: path))
         XCTAssertEqual(turkish.localizedString(forKey: "Send", value: nil, table: nil), "Gönder")
         XCTAssertEqual(turkish.localizedString(forKey: "Waiting on you", value: nil, table: nil), "Seni bekliyor")
+        XCTAssertEqual(turkish.localizedString(forKey: "Allow once", value: nil, table: nil), "Bir kez izin ver")
+        XCTAssertEqual(turkish.localizedString(forKey: "Deny this step", value: nil, table: nil), "Bu adımı reddet")
+        XCTAssertEqual(turkish.localizedString(forKey: "Stops the whole task", value: nil, table: nil), "Tüm görevi durdurur")
     }
 }

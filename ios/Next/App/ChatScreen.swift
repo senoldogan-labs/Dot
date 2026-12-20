@@ -337,14 +337,19 @@ struct ChatScreen: View {
     private func activeWork(transcriptShown: Bool) -> ActiveWork? {
         guard let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id) else { return nil }
         let line: ChatWorkLine = transcriptShown
-            ? chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown && showsSteps)
+            ? (asksOpen && now == .waitingForYou
+                ? .none
+                : chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown && showsSteps))
             : .none
         return ActiveWork(run: run, now: now, line: line)
     }
 
     /// Keep the initial Thinking word before there is a live line, including while the owner's message is on its way.
+    /// While the ask dock is open its card says the wait, so the mascot header keeps back its waiting word too.
     private func mascotAtWork(_ work: ActiveWork?) -> MascotAtWork? {
-        if let work { return MascotAtWork(work.now, line: work.line) }
+        if let work {
+            return MascotAtWork(work.now, line: work.line, allowsWords: !(asksOpen && work.now == .waitingForYou))
+        }
         guard startingSince != nil || activeRun != nil else { return nil }
         return MascotAtWork(.typing, line: .none)
     }
@@ -403,6 +408,9 @@ struct ChatScreen: View {
     }
 
     private var dock: [DockEntry] { dockedEntries(dockWithChoices) }
+    /// Whether the ask dock is open and holds the floor: its card says the wait, so the header, the live line and the
+    /// capsule stay quiet until it folds (item 3586).
+    private var asksOpen: Bool { !dock.isEmpty && !dockFolded }
 
     /// What the dock's cards do, which the live screen's card (item 2936) does as well.
     private var askActions: AskDockActions {
@@ -1055,7 +1063,7 @@ struct ChatScreen: View {
                 FloatingWorkingControl(
                     summary: WorkingSummary(
                         // A run that simply works or starts has no segment (item 2105): the live line says it.
-                        status: model.visibleLink == nil && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
+                        status: model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
                         activity: model.visibleLink == nil ? activityWords : nil,
                         since: activityWords == nil ? activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince : nil,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
@@ -1559,7 +1567,13 @@ struct ChatScreen: View {
         }
         if stopping, activeRun != nil { return String(localized: "Stopping…", comment: "Helper state: the owner pressed Stop and it has not ended yet") }
         switch phase {
-        case .waitingOnYou: return ChatStatus.waitingOnYou.word
+        case .waitingOnYou:
+            // An open ask card names the wait itself; the title keeps the bot and the Mac instead (item 3586).
+            if asksOpen {
+                let who: String = view?.thread.agentId ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle")
+                return [who, model.macName].compactMap { $0 }.joined(separator: " · ")
+            }
+            return ChatStatus.waitingOnYou.word
         // The clock is the capsule's, which ticks on its own; a title drawn with the screen would freeze between events.
         case .working: return ChatStatus.working.word
         case .starting: return ChatStatus.starting.word

@@ -561,8 +561,9 @@ note has its row, and Not now and Allow share the next one. While a note is writ
 1140): the step waits until Dot read the note, and is taken only if the note still calls for it
 ([Safety](safety.md#safety)).
 
-A step's answers are **Not now**, which refuses it, and **Allow**, which allows it once (the owner's look of 2026-11-28,
-the same on the iPhone app's dock). On a step that may hold for the chat (not money, a credential, a login from the
+A step's answers are **Not now**, which refuses it, and **Allow**, which allows it once (the owner's look of 2026-11-28).
+The iPhone app's dock names the outcome instead: **Deny this step** and **Allow once**, and its arrow holds only
+**Always allow in this chat** and **Allow all** (item 3586). On a step that may hold for the chat (not money, a credential, a login from the
 password manager, Dot's own files, a step of a chat Dot opened on its own initiative, a kept step) an arrow beside
 Allow opens **Allow once** ("Asks again next time"), **Always allow in this chat** (item 866's yes for the step's kind)
 and, while two or more such steps of the same run wait in the panel (the one in view among them), **Allow all**

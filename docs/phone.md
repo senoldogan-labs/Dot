@@ -738,6 +738,14 @@ buttons, and the card leaves the asks dock the moment it ends. A stopped run wai
 cards fold to **No longer open** with no buttons and leave the dock, and the capsule drops **Waiting for you** as soon
 as the run's stopped event arrives, also after a relaunch.
 
+The asks dock of Dot Next names what each button does (item 3586): a waiting step offers **Allow once** and
+**Deny this step**, which refuses the step, while the standing choices stay in the arrow menu beside it (**Always
+allow in this chat**, and **Allow all** when other steps of the run wait). An open card has one heading: an approval,
+secret or hand-off titles itself in the card, never again in the dock's head, and a question shows its title there.
+While the card is open the waiting words stay back in the header, the chat's live line and the capsule's clock;
+folding the dock brings them back. **Stop** in the dock and **Stop** over an empty composer box both say in their
+VoiceOver hint that they stop the whole task.
+
 Once a run ended, the pictures it made (`generate_image`, its helpers' too in Dot Next and on the web run's own page;
 an earlier turn on the web shows the run's own alone) stand in one strip of thumbnails under its answer, in the web UI
 and in Dot Next alike (item 2432): a finished run folded its steps under "Worked for", and the

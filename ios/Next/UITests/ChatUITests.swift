@@ -318,11 +318,15 @@ final class ChatUITests: XCTestCase {
     }
 
     /// The owner's report of 2026-11-25, kept for the one status the capsule still has with a clock (item 2105): while the
-    /// run waits on the owner the clock goes on every second though no event comes (`n2-asks`: two asks, no events).
+    /// run waits on the owner the clock goes on every second though no event comes (`n2-asks`: two asks, no events). The
+    /// open ask card holds the wait and the clock; folded, both are back (item 3586).
     func testTheWaitingOnYouClockTicksWithNoEvents() {
         let app: XCUIApplication = launch("n2-asks")
+        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
         let status: XCUIElement = app.buttons["capsule.status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertFalse(status.exists, "the open ask card carries the wait, not the capsule")
+        app.buttons["Fold what Dot asked"].tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "folded, the capsule says the run waits on the owner")
         let first: String = status.label
         XCTAssertTrue(first.hasPrefix("Waiting on you, "), "the capsule says the run waits on the owner, with its clock: \(first)")
         let second: String = nextLabel(of: status, after: first, within: 2.5)
@@ -840,7 +844,10 @@ final class ChatUITests: XCTestCase {
     /// does; a tap shows the steps and a second folds them back.
     func testTheLiveLineSaysTheWorkAndATapShowsTheSteps() {
         let app: XCUIApplication = launch("n2-asks", defaults: ["-toolCallMode", "hideAll"])
+        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
         let line: XCUIElement = app.buttons["work.line"]
+        XCTAssertFalse(line.exists, "the open ask card carries the wait; the live line stays back")
+        app.buttons["Fold what Dot asked"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         // The line is drawn again as its words settle: the label is waited for rather than read once, which threw
         // "No matches found for work.line" when the read met the redraw (run 47201544881).
@@ -1450,12 +1457,23 @@ final class ChatUITests: XCTestCase {
         let app: XCUIApplication = launch("n2-asks")
         XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["1 / 2"].exists, "a count for several asks")
-        XCTAssertTrue(app.buttons["Allow"].exists)
-        XCTAssertTrue(app.buttons["Not now"].exists)
-        // The arrow beside Allow holds its other ways (the owner's look of 2026-11-28); a lone step has no Allow all.
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Approval needed")).count, 1, "one heading on the open card")
+        let allow: XCUIElement = app.buttons["ask.primary"]
+        XCTAssertTrue(allow.exists)
+        XCTAssertEqual(allow.label, "Allow once", "the main button says it allows this step once")
+        XCTAssertFalse(app.buttons["Allow"].exists)
+        let deny: XCUIElement = app.buttons["ask.deny"]
+        XCTAssertTrue(deny.exists)
+        XCTAssertEqual(deny.label, "Deny this step", "the other button says it denies this step")
+        XCTAssertFalse(app.buttons["Not now"].exists)
+        // The open card holds the waiting signs, so the capsule and the live line stay quiet until the dock folds.
+        let status: XCUIElement = app.buttons["capsule.status"]
+        let line: XCUIElement = app.buttons["work.line"]
+        XCTAssertFalse(status.exists, "the open card carries the wait, not the capsule")
+        XCTAssertFalse(line.exists, "nor the live line")
+        // The arrow beside Allow once holds the standing ways (the owner's look of 2026-11-28); a lone step has no Allow all.
         app.buttons["More ways to allow"].tap()
-        XCTAssertTrue(app.buttons["Allow once"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Always allow in this chat"].exists)
+        XCTAssertTrue(app.buttons["Always allow in this chat"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow all")).firstMatch.exists, "one step of the run that may hold is no group")
         // A tap beside the menu closes it, choosing nothing.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
@@ -1466,10 +1484,14 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop"].exists, "Stop stays reachable")
         app.buttons["Fold what Dot asked"].tap()
         XCTAssertTrue(app.textFields["composer.field"].waitForExistence(timeout: 3), "folded, the composer is back")
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "folded, the waiting clock is back")
+        XCTAssertTrue(status.label.hasPrefix("Waiting on you, "), status.label)
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "folded, the live line says the wait")
+        XCTAssertEqual(line.label, "Waiting for you")
     }
 
     /// The owner's look of 2026-11-28: seven posts on X of one run and a payment of it wait in one card that pages; the
-    /// card names X and asks "Allow Dot to post on X?", and the arrow beside Allow offers Allow all for the seven posts,
+    /// card names X and asks "Allow Dot to post on X?", and the arrow beside Allow once offers Allow all for the seven posts,
     /// never for the payment, which has no arrow. Paging through all eight is measured (the render cost of the card).
     func testSevenPostsOnXPageInOneCardAndAllowAllCountsThePostsAlone() {
         let app: XCUIApplication = launch("n2-posts")
@@ -1477,7 +1499,7 @@ final class ChatUITests: XCTestCase {
         let hidePicture: XCUIElement = app.buttons["Hide the live picture"]
         if hidePicture.waitForExistence(timeout: 3) { hidePicture.tap() }
         XCTAssertTrue(app.staticTexts["Allow Dot to post on X?"].exists)
-        XCTAssertTrue(app.buttons["Not now"].exists)
+        XCTAssertTrue(app.buttons["Deny this step"].exists)
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "posts-card"
         shot.lifetime = .keepAlways

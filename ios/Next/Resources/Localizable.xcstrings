@@ -3002,7 +3002,7 @@
       }
     },
     "Allow": {
-      "comment": "Ask dock: allows this step once\nHandover sheet: hands the phone over after Face ID",
+      "comment": "Handover sheet: hands the phone over after Face ID",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -3763,17 +3763,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kamera izni isteniyor…"
-          }
-        }
-      }
-    },
-    "Asks again next time": {
-      "comment": "Ask dock menu: what Allow once does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir dahaki sefere yeniden sorar"
           }
         }
       }
@@ -6628,6 +6617,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reddet"
+          }
+        }
+      }
+    },
+    "Deny this step": {
+      "comment": "Ask dock: denies the step",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu adımı reddet"
           }
         }
       }
@@ -13186,7 +13186,7 @@
       }
     },
     "More ways to allow": {
-      "comment": "Ask dock: opens Allow once, Always allow and Allow all",
+      "comment": "Ask dock: opens Always allow and Allow all",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14669,17 +14669,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taşınamadı: %@"
-          }
-        }
-      }
-    },
-    "Not now": {
-      "comment": "Ask dock: refuses the step for now",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Şimdi değil"
           }
         }
       }
@@ -21958,13 +21947,13 @@
         }
       }
     },
-    "Stops the task that waits for this answer": {
-      "comment": "VoiceOver hint of Stop in the ask dock",
+    "Stops the whole task": {
+      "comment": "VoiceOver hint of Stop: stops the whole task (ask dock and composer)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu yanıtı bekleyen görevi durdurur"
+            "value": "Tüm görevi durdurur"
           }
         }
       }
