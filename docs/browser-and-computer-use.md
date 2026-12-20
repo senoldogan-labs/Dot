@@ -868,10 +868,14 @@ why, on the web (`timeline.js`) and in Dot Next (`TranscriptItem.jobReplay`).
 
 ## Computer use
 
-The live Mac control routes validate signed hold requests but do not send phone input. The hold can reserve priority
-for the same signed request for two minutes without spending the proof on a busy reply; this is not yet connected
-to desktop actions. Shell and terminal-tool calls and daemon scripts for drafts, channels and notifications are
-outside this guard. A failsafe file written outside the Stop route does not revoke a lease; its expiry still applies.
+A signed request for live Mac control pauses new daemon desktop actions while existing actions finish.
+The same phone can retry the same signed request for two minutes without spending the proof on a busy reply.
+Releasing control never replays input. If a managed script's process group cannot be confirmed gone after a short
+wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.
+This is not exclusive control of the whole Mac: a lingering or detached process may still act, and a restart is
+not proof it stopped. Actions already handed to apps, shell and terminal-tool calls, and daemon scripts for drafts,
+channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
+a lease; its expiry still applies. These routes never send phone input.
 
 The desktop tools see and drive any application through the accessibility tree and, where an application has none,
 through screenshots and coordinates. macOS must grant the app that runs Dot three permissions: **Accessibility**,

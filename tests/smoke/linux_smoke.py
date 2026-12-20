@@ -16,6 +16,7 @@ from dotagent import runtime
 from dotagent.channels import pictures
 from dotagent.config import AppConfig
 from dotagent.desktop.pointer import PointerOverlay
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy import paths
 from dotagent.policy.sandbox import Sandbox
 from dotagent.tools.shell import read_login_env
@@ -70,6 +71,7 @@ class _UnavailableDesktop:
         self, _config: object, _stop: Path, _browser_pids: object, pointer: PointerOverlay, *_: object
     ) -> None:
         self.pointer = pointer
+        self.remote_hold = RemoteHold(lambda *_: False)  # the real session's inert arbiter (item 3526)
 
     async def close(self) -> None:
         pass

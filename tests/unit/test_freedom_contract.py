@@ -299,6 +299,11 @@ class _Items:
 class _Desk:
     """The desktop as ``desktop_act`` reads it before it acts: the application and control each step lands on."""
 
+    def __init__(self) -> None:
+        from dotagent.desktop.remote_hold import RemoteHold
+
+        self.remote_hold = RemoteHold(lambda *_: False)
+
     async def preview(self, thread_id: str, app: str | None, steps: Sequence[Any]) -> tuple[Any, ...]:
         from dotagent.desktop.safety import Element, StepContext
 

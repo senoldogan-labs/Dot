@@ -20,6 +20,7 @@ from dotagent.policy.shell import ShellAssessment, assess_applescript, script_re
 from dotagent.policy.types import ActionInfo, ActionKind, Flag, Risk
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_live_tool, mark_untrusted, ok
 from dotagent.tools.context import ToolContext, run_sandbox
+from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.shell import refuse_long_line
 
 APPLE_SCRIPT_TOOL: str = "apple_script"
@@ -240,6 +241,7 @@ def build_apple_tool() -> RegisteredTool:
             timeout_s,
             ctx.runtime.shell_env,
             script_apps(args.script),
+            owner_hold=ctx.runtime.desktop.remote_hold,
         )
         # Keys or clicks the script sends are Dot's, not the owner's return to the Mac (item 2221): a desktop step
         # after it would otherwise wait for the owner to step away from input that was Dot's own.
@@ -250,7 +252,7 @@ def build_apple_tool() -> RegisteredTool:
             ok("\n".join((header, fence_screen("script result", body, secrets.token_hex(_NONCE_BYTES)))))
         )
 
-    return make_live_tool(
+    tool = make_live_tool(
         name=APPLE_SCRIPT_TOOL,
         description=(
             "Run AppleScript or JXA via osascript and return its text. More reliable than UI automation for scriptable "
@@ -267,3 +269,4 @@ def build_apple_tool() -> RegisteredTool:
         classify=classify,
         run=run,
     )
+    return planned_input(tool)

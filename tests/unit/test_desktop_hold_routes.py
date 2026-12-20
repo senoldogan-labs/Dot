@@ -17,7 +17,7 @@ from structlog.testing import capture_logs
 from dotagent import desktop
 from dotagent.core.errors import DesktopError, ToolSteer
 from dotagent.core.paths import failsafe_path
-from dotagent.desktop.remote_hold import TargetFacts
+from dotagent.desktop.remote_hold import RemoteHold, TargetFacts
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import held_phone_refusal
@@ -51,6 +51,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
                  "pending": [{"phone_id": other.id, "public_key": _point(other_face), "added_at": 1.0}]}  # fmt: skip
     (tmp_path / "dot_home" / "payment_keys.json").write_text(json.dumps(keys_file), encoding="utf-8")
     runtime = MagicMock()
+    runtime.desktop.remote_hold = RemoteHold(lambda *_: False)
     runtime.config.server.reach, runtime.config.voice.live, runtime.phone = (), False, None
     runtime.accounts.come_back = AsyncMock(return_value=None)
     for name in ("kv_delete", "delete_apns_device", "delete_phone_push_subscriptions"):
@@ -208,11 +209,11 @@ async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: p
     with _client(env) as client:
         hold_id = _live_hold(client, env)
         with pytest.raises(ToolSteer):
-            env.ctx.remote_hold.ticket()
+            env.ctx.runtime.desktop.remote_hold.ticket()
         removed = client.delete(f"/api/phone/phones/{env.owner_id}", headers={"Authorization": f"Bearer {TOKEN}"})
         assert removed.status_code == 204, removed.text
         assert env.ctx.remote_hold.lease is None
-        env.ctx.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
+        env.ctx.runtime.desktop.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
         assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 401
 
 
@@ -222,11 +223,11 @@ async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch:
     with _client(env) as client:
         hold_id = _live_hold(client, env)
         with pytest.raises(ToolSteer):
-            env.ctx.remote_hold.ticket()
+            env.ctx.runtime.desktop.remote_hold.ticket()
         engaged = client.post("/api/failsafe", headers={"Authorization": f"Bearer {TOKEN}"})
         assert engaged.status_code == 200 and engaged.json()["engaged"] is True, engaged.text
         assert env.ctx.remote_hold.lease is None
-        env.ctx.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
+        env.ctx.runtime.desktop.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
         assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 409
 
 

@@ -1,5 +1,8 @@
 """Item 3499 slice 1: the inert guard layer for live Mac control from the phone."""
 
+import time
+from unittest.mock import MagicMock
+
 import pytest
 
 from dotagent.desktop.remote_hold import Challenge, HoldRefused, RemoteHold, Scope, TargetFacts, refused_reason
@@ -45,7 +48,17 @@ def test_enable_and_challenge_message_and_scope_hash_are_exact() -> None:
         Scope("main", SCOPE.input_classes, 901)
 
 
-def test_start_refuses_replay_scope_mismatch_and_a_second_hold() -> None:
+def test_enable_and_challenge_share_the_hold_mutex(monkeypatch: pytest.MonkeyPatch) -> None:
+    hold = _hold()
+    mutex = MagicMock()
+    monkeypatch.setattr(hold, "mutex", mutex)
+    _enabled(hold)
+    hold.challenge("phone-a", SCOPE, NOW)
+    assert mutex.__enter__.call_count == mutex.__exit__.call_count == 3
+
+
+def test_start_refuses_replay_scope_mismatch_and_a_second_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: NOW)
     hold = _hold()
     _enabled(hold)
     _enabled(hold, "phone-b")

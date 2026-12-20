@@ -55,4 +55,8 @@ class ServerContext:
     # What makes a Talk session's conversations (item 2652): ``None`` for Cadence's Gemini Live; a test gives its own.
     talk: FactoryMaker | None = None
     preview_keys: PreviewKeys = field(default_factory=PreviewKeys)
-    remote_hold: RemoteHold = field(default_factory=lambda: RemoteHold(lambda *_: False))  # item 3501, inert
+
+    @property
+    def remote_hold(self) -> RemoteHold:
+        """One arbiter per daemon for every run, worker and phone route."""
+        return self.runtime.desktop.remote_hold

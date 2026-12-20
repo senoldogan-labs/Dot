@@ -69,6 +69,7 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.batch import batch_cut_note, first_steps
 from dotagent.tools.context import OwnerWords, ToolContext
+from dotagent.tools.desktop_hold import planned_input
 
 _NONCE_BYTES: int = 8
 _HEADROOM_CHARS: int = 3500  # room next to the window body for steps, notes and the fence lines
@@ -775,11 +776,11 @@ def _clipboard_write_tool() -> RegisteredTool:
 def build_desktop_tools() -> tuple[RegisteredTool, ...]:
     return (
         _apps_tool(),
-        _open_app_tool(),
+        planned_input(_open_app_tool()),
         _snapshot_tool(),
         _screenshot_tool(),
-        _act_tool(),
+        planned_input(_act_tool()),
         _read_tool(),
         _clipboard_read_tool(),
-        _clipboard_write_tool(),
+        planned_input(_clipboard_write_tool()),
     )

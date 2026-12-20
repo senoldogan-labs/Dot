@@ -4,20 +4,23 @@ of them at the next step, and the batch goes on once they stepped away. A fake i
 accessibility calls and the events are replaced, so nothing reaches the screen."""
 
 import asyncio
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from tests.unit.test_agent_desktop_hold import _start
 
 from dotagent.config import DesktopConfig, load_default_config
-from dotagent.core.errors import OwnerAtTheMac, RunCancelled
+from dotagent.core.errors import OwnerAtTheMac, RunCancelled, ToolSteer
 from dotagent.core.outcomes import StepReport
 from dotagent.desktop import actions, ax, session
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import Effect, Inspection, StepEnv
 from dotagent.desktop.presence import OWN_INPUT_SLACK_S, OwnerPresence, OwnInput, is_away, owner_input_at
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.desktop.safety import StepContext
 from dotagent.desktop.session import DesktopSession, StepReview, no_browser_chrome
 from dotagent.desktop.types import ActOutcome, AppInfo, DisplayInfo, Rect, Step
@@ -427,3 +430,28 @@ def test_a_joined_outcome_keeps_the_steps_before_the_wait() -> None:
     both: ActOutcome = joined(before, after, 2)
     assert [(report.index, report.outcome) for report in both.steps] == [(1, "done"), (2, "done")]
     assert both.stopped is None and both.waits_from is None
+
+
+@pytest.mark.parametrize("step", [Step(action="click", x=1, y=2), Step(action="type", text="test")])
+async def test_held_mac_sends_no_click_or_text(step: Step, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    desktop, sent = _batch_session(tmp_path, monkeypatch, _Mac(), lambda _: None)
+    monkeypatch.setattr(session, "_front_or_none", lambda: _MAIL.pid)
+    hold = desktop.remote_hold = RemoteHold(lambda *_: True)
+    marks: list[float] = []
+    monkeypatch.setattr(OwnerPresence, "note_own_input", lambda _, began, end: marks.append(end))
+
+    try:
+        lease = _start(hold)
+        with pytest.raises(ToolSteer):
+            await desktop._on_the_mac(_env(tmp_path, False), step, lambda: pytest.fail("unexpected dispatch"))
+        with pytest.raises(ToolSteer):
+            await desktop.own_input(asyncio.to_thread(hold.ticket))
+        assert not marks, "a refused worker or script must not mask a real touch as Dot's"
+        with pytest.raises(ToolSteer, match="paused"):
+            await _act(desktop, [step], 1)
+        assert sent == []
+        hold.end("phone-a", lease.hold_id, time.time(), "drop")
+        outcome = await _act(desktop, [step], 1)
+        assert sent == [step] and outcome.steps[0].dispatched == "sent"
+    finally:
+        await desktop.close()

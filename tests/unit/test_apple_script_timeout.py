@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import DesktopError
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.tools.apple import MAX_SCRIPT_TIMEOUT_S, AppleScriptArgs, build_apple_tool, script_timeout_s
 from dotagent.tools.context import ToolContext
@@ -29,6 +30,7 @@ def _ctx() -> ToolContext:
         ToolContext,
         SimpleNamespace(
             runtime=SimpleNamespace(
+                desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
                 config=config,
                 shell_env={"PATH": "/usr/bin:/bin"},
                 protected=(),
