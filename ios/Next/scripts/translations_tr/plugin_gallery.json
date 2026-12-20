@@ -1,11 +1,14 @@
 {
   "%@\n\nSource: %@": "%@\n\nKaynak: %@",
+  "Development": "Geliştirme",
   "Install %@ on your Mac?": "%@ Mac’ine kurulsun mu?",
+  "Official": "Resmî",
   "Installed": "Kurulu",
   "Not from the gallery": "Galeriden değil",
   "Older version": "Eski sürüm",
   "Search plugins": "Eklentilerde ara",
   "That name is already in use.": "Bu ad zaten kullanılıyor.",
   "The Mac did not provide a source.": "Mac bir kaynak belirtmedi.",
-  "The gallery changed. Check the plugin again.": "Galeri değişti. Eklentiyi tekrar kontrol et."
+  "The gallery changed. Check the plugin again.": "Galeri değişti. Eklentiyi tekrar kontrol et.",
+  "plugin.category.writing": "Yazı"
 }

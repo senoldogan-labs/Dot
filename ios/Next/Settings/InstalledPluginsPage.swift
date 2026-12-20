@@ -1,25 +1,64 @@
 import DotEngine
 import SwiftUI
 
-private struct PluginRemoval: Sendable {
+struct PluginRemoval: Sendable {
     let name: String
     let label: String
     let connectedApps: Bool
 }
 
-private enum PluginAction: Sendable {
+enum PluginAction: Sendable {
     case install(GalleryPlugin, source: String)
     case revert(GalleryPlugin)
     case remove(PluginRemoval)
 }
 
+/// The gallery's read and its install, revert and remove writes, shared by the gallery list and a plugin's page
+/// (item 3614): one confirmation dialog and one behaviour, never a second copy.
+@MainActor @Observable
+final class PluginGalleryStore {
+    var state: Loadable<InstalledPlugins> = .loading
+    var pending: PluginAction?
+    var problem: SettingsFailure?
+    private(set) var busy: Bool = false
+    private var readVersion = 0
+    func load(_ model: AppModel) async {
+        readVersion += 1; let version = readVersion
+        let latest = await model.read { api throws(DaemonRequestError) in try await api.installedPlugins() }
+        if readVersion == version { state = latest }
+    }
+    func install(_ plugin: GalleryPlugin, _ model: AppModel) async {
+        guard !busy else { return }
+        guard let latest = state.value?.plugins.first(where: { $0.id == plugin.id }), plugin.pinnedSource != nil, latest.pinnedSource == plugin.pinnedSource, latest.does == plugin.does, latest.name == plugin.name else {
+            problem = .other(String(localized: "The gallery changed. Check the plugin again.", comment: "Plugins: an install confirmation no longer matches the gallery")); return
+        }
+        busy = true; defer { busy = false }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.installGalleryPlugin(plugin.id) }) {
+        case .success(let latest): readVersion += 1; state = .loaded(latest); problem = nil
+        case .failure(let box): problem = box.failure
+        }
+    }
+    func revert(_ plugin: GalleryPlugin, _ model: AppModel) async {
+        guard !busy else { return }
+        busy = true; defer { busy = false }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.revertInstalledPlugin(plugin.id) }) {
+        case .success(let latest): readVersion += 1; state = .loaded(latest); problem = nil
+        case .failure(let box): problem = box.failure
+        }
+    }
+    func remove(_ removal: PluginRemoval, _ model: AppModel) async {
+        guard !busy else { return }
+        busy = true; defer { busy = false }
+        switch await model.write({ api throws(DaemonRequestError) in try await api.removeInstalledPlugin(removal.name) }) {
+        case .success: problem = nil; await load(model)
+        case .failure(let box): problem = box.failure
+        }
+    }
+}
+
 struct InstalledPluginsPage: View {
     @Environment(AppModel.self) private var model: AppModel
-    @State private var state: Loadable<InstalledPlugins> = .loading
-    @State private var pending: PluginAction?
-    @State private var busy: Bool = false
-    @State private var readVersion = 0
-    @State private var problem: SettingsFailure?
+    @State private var store: PluginGalleryStore = PluginGalleryStore()
     @State private var filter: GalleryFilter
     @State private var query: String = ""
     @State private var searching: Bool = false
@@ -29,9 +68,9 @@ struct InstalledPluginsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+                if let problem = store.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
                 if searching { searchField }
-                LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { gallery in
+                LoadedPage(state: store.state, macPlace: macPlace, retry: { Task { await store.load(model) } }) { gallery in
                     galleryList(gallery)
                 }
             }
@@ -48,40 +87,12 @@ struct InstalledPluginsPage: View {
                 .accessibilityIdentifier("plugins.search")
             }
         }
-        .disabled(busy)
-        .task { await load() }
-        .refreshable { await load() }
-        .confirmationDialog(
-            dialogTitle, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-            titleVisibility: .visible, presenting: pending
-        ) { action in
-            switch action {
-            case .install(let plugin, _):
-                Button(String(localized: "Install", comment: "Plugin proposal: installs it")) { Task { await install(plugin) } }
-                    .accessibilityIdentifier("plugins.install.confirm")
-                Button(String(localized: "Cancel", comment: "Cancels the confirmation"), role: .cancel) {}
-                    .accessibilityIdentifier("plugins.install.cancel")
-            case .revert(let plugin):
-                Button(String(localized: "Revert", comment: "Plugins: restores the earlier version")) { Task { await revert(plugin) } }
-            case .remove(let removal):
-                Button(String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), role: .destructive) {
-                    Task { await remove(removal) }
-                }
-            }
-        } message: { action in
-            switch action {
-            case .install(let plugin, let source):
-                Text(String(localized: "\(plugin.does)\n\nSource: \(source)", comment: "Plugins: explains what the plugin adds and identifies its pinned source"))
-            case .revert:
-                Text(String(localized: "The updated version goes to the Trash.", comment: "Plugins: explains reverting"))
-            case .remove(let removal):
-                if removal.connectedApps {
-                    Text(String(localized: "Its connected apps stop now and its skills leave new tasks.", comment: "Plugins: explains removing a connected plugin"))
-                } else {
-                    Text(String(localized: "Its skills leave new tasks.", comment: "Plugins: explains removing a plugin"))
-                }
-            }
-        }
+        .disabled(store.busy)
+        // Read on every appearance, the first and each return from a plugin's page, whose own store may have
+        // installed, reverted or removed it (item 3614): the rows never show the state from before.
+        .onAppear { Task { await store.load(model) } }
+        .refreshable { await store.load(model) }
+        .pluginActionDialogs(store)
     }
 
     @ViewBuilder private func galleryList(_ gallery: InstalledPlugins) -> some View {
@@ -124,7 +135,7 @@ struct InstalledPluginsPage: View {
     }
     private func toggleSearch() { searching.toggle(); if !searching { query = ""; searchFocused = false } }
     private func pluginRow(_ plugin: GalleryPlugin) -> some View {
-        GalleryRow(systemImage: "puzzlepiece", title: plugin.name, subtitle: pluginSubtitle(plugin)) {
+        GalleryRow(systemImage: "puzzlepiece", title: plugin.name, subtitle: pluginSubtitle(plugin), destination: .plugin(plugin.id), identifier: "plugins.row.\(plugin.id)") {
             if plugin.official == true { stateMark("checkmark.seal", label: String(localized: "Verified", comment: "Plugins: an official plugin, from its publisher"), warn: false) }
             switch plugin.state {
             case .installed, .updated: stateMark("checkmark.circle.fill", label: String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac"), warn: false)
@@ -133,17 +144,17 @@ struct InstalledPluginsPage: View {
             case .available: if plugin.installSource == nil { stateMark("questionmark.circle", label: String(localized: "The Mac did not provide a source.", comment: "Plugins: cannot confirm where installation would come from"), warn: false) }
             }
             if plugin.installed {
-                if plugin.revertible { iconButton(systemImage: "arrow.uturn.backward", label: String(localized: "Revert", comment: "Plugins: restores the earlier version"), identifier: "plugins.revert.\(plugin.id)") { pending = .revert(plugin) } }
-                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(plugin.id)") { pending = .remove(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false)) }
+                if plugin.revertible { iconButton(systemImage: "arrow.uturn.backward", label: String(localized: "Revert", comment: "Plugins: restores the earlier version"), identifier: "plugins.revert.\(plugin.id)") { store.pending = .revert(plugin) } }
+                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(plugin.id)") { store.pending = .remove(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false)) }
             } else if plugin.state == .available, let source = plugin.installSource {
-                iconButton(systemImage: "square.and.arrow.down", label: String(localized: "Install", comment: "Plugin proposal: installs it"), identifier: "plugins.install.\(plugin.id)") { pending = .install(plugin, source: source) }
+                iconButton(systemImage: "square.and.arrow.down", label: String(localized: "Install", comment: "Plugin proposal: installs it"), identifier: "plugins.install.\(plugin.id)") { store.pending = .install(plugin, source: source) }
             }
         }
     }
     private func otherRow(_ other: OtherPlugin) -> some View {
-        GalleryRow(systemImage: "puzzlepiece", title: other.name, subtitle: other.description ?? (other.own ? String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac") : String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration"))) {
+        GalleryRow(systemImage: "puzzlepiece", title: other.name, subtitle: other.description ?? (other.own ? String(localized: "Installed", comment: "Plugins: the plugin is installed on the Mac") : String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration")), destination: nil, identifier: nil) {
             if other.own {
-                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(other.name)") { pending = .remove(PluginRemoval(name: other.name, label: other.name, connectedApps: other.servers > 0)) }
+                iconButton(systemImage: "trash", label: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), identifier: "plugins.remove.\(other.name)") { store.pending = .remove(PluginRemoval(name: other.name, label: other.name, connectedApps: other.servers > 0)) }
             } else { stateMark("desktopcomputer", label: String(localized: "Managed on your Mac", comment: "Plugins: set up in the Mac's configuration"), warn: false) }
         }
     }
@@ -158,8 +169,46 @@ struct InstalledPluginsPage: View {
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier(identifier)
     }
 
+}
+
+struct PluginActionDialogs: ViewModifier {
+    let store: PluginGalleryStore
+    @Environment(AppModel.self) private var model: AppModel
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            dialogTitle, isPresented: Binding(get: { store.pending != nil }, set: { if !$0 { store.pending = nil } }),
+            titleVisibility: .visible, presenting: store.pending
+        ) { action in
+            switch action {
+            case .install(let plugin, _):
+                Button(String(localized: "Install", comment: "Plugin proposal: installs it")) { Task { await store.install(plugin, model) } }
+                    .accessibilityIdentifier("plugins.install.confirm")
+                Button(String(localized: "Cancel", comment: "Cancels the confirmation"), role: .cancel) {}
+                    .accessibilityIdentifier("plugins.install.cancel")
+            case .revert(let plugin):
+                Button(String(localized: "Revert", comment: "Plugins: restores the earlier version")) { Task { await store.revert(plugin, model) } }
+            case .remove(let removal):
+                Button(String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), role: .destructive) {
+                    Task { await store.remove(removal, model) }
+                }
+            }
+        } message: { action in
+            switch action {
+            case .install(let plugin, let source):
+                Text(String(localized: "\(plugin.does)\n\nSource: \(source)", comment: "Plugins: explains what the plugin adds and identifies its pinned source"))
+            case .revert:
+                Text(String(localized: "The updated version goes to the Trash.", comment: "Plugins: explains reverting"))
+            case .remove(let removal):
+                if removal.connectedApps {
+                    Text(String(localized: "Its connected apps stop now and its skills leave new tasks.", comment: "Plugins: explains removing a connected plugin"))
+                } else {
+                    Text(String(localized: "Its skills leave new tasks.", comment: "Plugins: explains removing a plugin"))
+                }
+            }
+        }
+    }
     private var dialogTitle: String {
-        switch pending {
+        switch store.pending {
         case .install(let plugin, _):
             String(localized: "Install \(plugin.name) on your Mac?", comment: "Plugins: confirms installing this plugin on the paired Mac")
         case .revert(let plugin):
@@ -170,58 +219,31 @@ struct InstalledPluginsPage: View {
             String(localized: "Installed plugins", comment: "Settings: installed plugins and their versions")
         }
     }
+}
 
-    private func load() async {
-        readVersion += 1
-        let version = readVersion
-        let latest = await model.read { api throws(DaemonRequestError) in try await api.installedPlugins() }
-        if readVersion == version { state = latest }
-    }
-
-    private func install(_ plugin: GalleryPlugin) async {
-        guard !busy else { return }
-        guard let latest = state.value?.plugins.first(where: { $0.id == plugin.id }),
-              plugin.pinnedSource != nil, latest.pinnedSource == plugin.pinnedSource, latest.does == plugin.does, latest.name == plugin.name else {
-            problem = .other(String(localized: "The gallery changed. Check the plugin again.", comment: "Plugins: an install confirmation no longer matches the gallery"))
-            return
-        }
-        busy = true
-        defer { busy = false }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.installGalleryPlugin(plugin.id) }) {
-        case .success(let latest): readVersion += 1; state = .loaded(latest); problem = nil
-        case .failure(let box): problem = box.failure
-        }
-    }
-
-    private func revert(_ plugin: GalleryPlugin) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.revertInstalledPlugin(plugin.id) }) {
-        case .success(let latest): readVersion += 1; state = .loaded(latest); problem = nil
-        case .failure(let box): problem = box.failure
-        }
-    }
-
-    private func remove(_ removal: PluginRemoval) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.removeInstalledPlugin(removal.name) }) {
-        case .success: problem = nil; await load()
-        case .failure(let box): problem = box.failure
-        }
-    }
+extension View {
+    func pluginActionDialogs(_ store: PluginGalleryStore) -> some View { modifier(PluginActionDialogs(store: store)) }
 }
 
 private struct GalleryRow<Trailing: View>: View {
     let systemImage: String
     let title: String
     let subtitle: String
+    let destination: SettingsPage?
+    let identifier: String?
     @Environment(\.listDensity) private var density
     @ViewBuilder let trailing: () -> Trailing
     var body: some View {
         let row: ListRowMetrics = density.metrics
+        HStack(spacing: Space.xs) {
+            if let destination {
+                NavigationLink(value: destination) { label }.buttonStyle(RowPressStyle()).accessibilityIdentifier(identifier ?? "")
+            } else { label }
+            trailing()
+        }
+        .padding(.horizontal, Space.groupedGutter).padding(.vertical, row.padding).frame(minHeight: row.describedHeight)
+    }
+    private var label: some View {
         HStack(spacing: Space.xs) {
             Symbol(name: systemImage, context: .row).foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot)
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -229,8 +251,6 @@ private struct GalleryRow<Trailing: View>: View {
                 Text(subtitle).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1)
             }.accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
-            trailing()
-        }
-        .padding(.horizontal, Space.groupedGutter).padding(.vertical, row.padding).frame(minHeight: row.describedHeight)
+        }.contentShape(Rectangle())
     }
 }
