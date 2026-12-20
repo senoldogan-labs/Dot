@@ -18,7 +18,14 @@ from dotagent.evals.memory_bench import SHOWN, ScriptedEmbedder, case_vectors
 from dotagent.evals.memory_cases import CASES
 from dotagent.memory.correction import CorrectionDraft, FactScope, ObservedFact, OwnerConfirmation
 from dotagent.memory.service import REST_TAG, MemoryIndex, recall_for, save_memory
-from dotagent.store.correction_receipts import OwnerUndoConfirmation, correction_request
+from dotagent.memory.supersede import save_replacing
+from dotagent.store.correction_receipts import (
+    CORRECTION_RETIRED_PREFIX,
+    CorrectedMemoryResave,
+    CorrectionFollowupSkipped,
+    OwnerUndoConfirmation,
+    correction_request,
+)
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryRecord
 
@@ -109,6 +116,7 @@ async def test_partial_writes_roll_back_before_later_commit_and_reopen(tmp_path,
             elif failure_point == "receipt":
                 await store._db.execute(
                     "CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON kv "
+                    "WHEN NEW.key LIKE 'memory-correction:v1:%' "
                     "BEGIN SELECT RAISE(FAIL, 'injected receipt failure'); END"
                 )
             else:
@@ -120,6 +128,7 @@ async def test_partial_writes_roll_back_before_later_commit_and_reopen(tmp_path,
         unrelated = await store.add_memory("A wholly unrelated fact.", [], "run_old", None, None, False)
     async with _store(tmp_path) as store:
         assert await store.memory_correction_receipt(proof.event_id) is None
+        assert await store.kv_get(CORRECTION_RETIRED_PREFIX + old.id) is None
         assert await store.get_memory(old.id) == old
         assert {note.id for note in await store.list_memories(10, 0)} == {old.id, unrelated.id}
         assert await _lookup(store, "Neovim", None) == []
@@ -357,7 +366,12 @@ async def test_undo_failure_rolls_back_both_rows_and_receipt(tmp_path, monkeypat
         assert await store.list_memories(10, 0) == before
         assert await _lookup(store, "Neovim", None) == [first.successor_id]
         assert await store.memory_correction_undo_receipt("undo") is None
+        old_key, new_key = (CORRECTION_RETIRED_PREFIX + mid for mid in (first.predecessor_id, first.successor_id))
+        assert await store.kv_get(old_key) == f"{first.successor_id}:first"
+        assert await store.kv_get(new_key) is None
         assert (await store.undo_memory_correction(undo)).correction_event_id == first.event_id
+        assert await store.kv_get(old_key) is None
+        assert await store.kv_get(new_key) == f"{first.predecessor_id}:undo"
 
 
 async def test_undo_retry_recovers_the_committed_receipt_after_lost_reply(tmp_path, monkeypatch):
@@ -458,3 +472,149 @@ async def test_two_connections_race_undo_against_a_fresh_chain(tmp_path):
             expected = {before.id: next_note.id, next_note.id: current, current: None}
         assert {note.id: note.replaced_by for note in await store.list_memories(10, 0)} == expected
         assert await _lookup(store, "editor", None) == [current]
+
+
+@pytest.mark.parametrize("phase", ["matched", "matched-tainted", "insert-conflict", "subject", "supersede", "target"])
+async def test_exact_resave_cannot_change_a_correction_that_lands_during_it(tmp_path, monkeypatch, phase):
+    async with _store(tmp_path) as first, _store(tmp_path) as second:
+        text = "My default editor is Helix." if phase == "subject" else "My default editor is Vim."
+        if phase == "subject":
+            old = await second.add_memory(text, [], "run_old", None, None, False)
+        else:
+            old = None if phase in ("insert-conflict", "target") else await _predecessor(second)
+        other = await second.add_memory("My editor for travel is Nano.", [], "run_other", None, None, False)
+        await second.set_memory_subject(other.id, "default-editor")
+        found, proceed = asyncio.Event(), asyncio.Event()
+        operation = {"insert-conflict": "add_memory_once", "subject": "set_memory_subject"}.get(phase)
+        operation = operation or (
+            "memories_with_subject" if phase in ("supersede", "target") else "find_memory_by_content"
+        )
+        before_write = phase in ("insert-conflict", "subject")
+        original = getattr(first, operation)
+
+        async def hold(*args):
+            result = None if before_write else await original(*args)
+            found.set()
+            await proceed.wait()
+            return await original(*args) if before_write else result
+
+        monkeypatch.setattr(first, operation, hold)
+
+        async def late_enrichment_failure(_limit):
+            raise sqlite3.OperationalError("synthetic failure after primary save")
+
+        if phase == "target":
+            monkeypatch.setattr(first, "memories_without_vectors", late_enrichment_failure)
+        embedder = (
+            ScriptedEmbedder({text: _VECTOR, other.content: _VECTOR})
+            if phase in ("insert-conflict", "target")
+            else None
+        )
+        index = MemoryIndex(store=first, config=_MEMORY, embedder=embedder)
+        async with asyncio.timeout(5):
+            pending = asyncio.create_task(
+                save_replacing(index, text, ["extra"], "run_repeat", None, phase == "matched-tainted", "default-editor")
+            )
+            try:
+                await found.wait()
+                if old is None:
+                    old = (
+                        await second.find_memory_by_content(text, None)
+                        if phase == "target"
+                        else await _predecessor(second)
+                    )
+                assert old is not None
+                target = other if phase == "target" else old
+                receipt = await _commit(second, _proof(await second.get_memory(target.id), _NEXT, "owner-correction"))
+                snapshot = {row.id: row for row in await second.list_memories(10, 0)}
+            finally:
+                proceed.set()
+            finished = phase in ("subject", "supersede", "target")
+            with pytest.raises(CorrectionFollowupSkipped if finished else CorrectedMemoryResave) as refused:
+                await pending
+            assert bool(refused.value.context.get("save_completed")) is finished
+        assert {row.id: row for row in await second.list_memories(10, 0)} == snapshot
+        stale = snapshot[receipt.predecessor_id]
+        assert stale.replaced_by == receipt.successor_id and REST_TAG in stale.tags
+        assert snapshot[other.id].replaced_by == (receipt.successor_id if phase == "target" else None)
+    async with _store(tmp_path) as reopened:
+        assert {row.id: row for row in await reopened.list_memories(10, 0)} == snapshot
+        assert other.id not in dict(await reopened.all_memory_vectors())
+        assert await _lookup(reopened, text.split()[-1].rstrip("."), None) == ([old.id] if phase == "target" else [])
+
+
+@pytest.mark.parametrize("state", ["forward", "undone", "legacy-before-index", "legacy-after-index"])
+async def test_legacy_correction_receipts_restore_exact_edges_on_open(tmp_path, monkeypatch, state):
+    undone, legacy = state == "undone", state.startswith("legacy")
+    async with _store(tmp_path) as store:
+        old = await _predecessor(store)
+        receipt = await _commit(store, _proof(old, _NEXT, "older-correction"))
+        new = await store.get_memory(receipt.successor_id)
+        if undone:
+            await store.undo_memory_correction(
+                OwnerUndoConfirmation(event_id="older-undo", at=time.time(), correction=receipt)
+            )
+        stale, active = (new, old) if undone else (old, new)
+        ordinary = await store.add_memory("I also use a paper calendar.", [], "run_other", None, None, False)
+        await store.retire_memory(ordinary.id, (REST_TAG,), active.id)
+        if legacy:
+            await store.wake_memory(old.id, old.tags, time.time(), None)
+            await store.retire_memory(old.id, (*old.tags, REST_TAG), new.id)
+        if state != "legacy-after-index":
+            await store._db.execute("DELETE FROM kv WHERE key LIKE 'memory-correction-retir%'")
+            await store._db.commit()
+    async with _store(tmp_path) as reopened:
+        index = MemoryIndex(store=reopened, config=_MEMORY, embedder=None)
+        if legacy:
+            assert (
+                await save_memory(index, stale.content, [], "run_new", None, None, False)
+            ).record.replaced_by is None
+        else:
+            with pytest.raises(CorrectedMemoryResave):
+                await save_memory(index, stale.content, [], "run_new", None, None, False)
+            assert (await reopened.get_memory(stale.id)).replaced_by == active.id
+        assert (await save_memory(index, active.content, [], "run_new", None, None, False)).record.id == active.id
+        awake = (await save_memory(index, ordinary.content, [], "run_new", None, None, False)).record
+        assert awake.id == ordinary.id and awake.replaced_by is None and REST_TAG not in awake.tags
+        assert await reopened.memory_correction_receipt(receipt.event_id) == receipt
+
+    from dotagent.store import correction_receipts
+
+    monkeypatch.setattr(
+        correction_receipts, "_old_correction_edge", lambda *_: pytest.fail("history was scanned again")
+    )
+    async with _store(tmp_path) as again:
+        assert await again.memory_correction_receipt(receipt.event_id) == receipt
+
+
+async def test_exact_resave_prefers_active_correction_back_to_the_same_words(tmp_path):
+    async with _store(tmp_path) as store:
+        old = await _predecessor(store)
+        first = await _commit(store, _proof(old, _NEXT, "forward"))
+        last = await _commit(
+            store, _proof(await store.get_memory(first.successor_id), old.content, "back", prior=first.event_id)
+        )
+        index = MemoryIndex(store=store, config=_MEMORY, embedder=None)
+        saved = await save_memory(index, old.content, [], "run_current", None, None, False)
+        assert not saved.created and saved.record.id == last.successor_id
+        assert (await store.get_memory(old.id)).replaced_by == first.successor_id
+        assert len(await store.list_memories(10, 0)) == 3
+
+
+async def test_corrected_shared_text_does_not_change_or_block_an_agents_own_exact_note(tmp_path):
+    async with _store(tmp_path) as store:
+        old = await _predecessor(store)
+        own = await store.add_memory(old.content, ["mine"], "agent_run", "test_agent", None, False)
+        own = await store.set_memory_pin(own.id, time.time())
+        receipt = await _commit(store, _proof(old, _NEXT, "shared"))
+        index = MemoryIndex(store=store, config=_MEMORY, embedder=None)
+        again = await save_memory(index, old.content, ["extra"], "agent_run", "test_agent", time.time() + 40, False)
+        assert not again.created and again.record.id == own.id
+        assert (again.record.tags, again.record.pinned_at, again.record.expires_at) == (
+            ("mine", "extra"),
+            own.pinned_at,
+            None,
+        )
+        with pytest.raises(RunConflict, match="previously corrected"):
+            await save_memory(index, old.content, [], "shared_run", None, None, False)
+        assert (await store.get_memory(old.id)).replaced_by == receipt.successor_id

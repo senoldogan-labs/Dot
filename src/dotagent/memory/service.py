@@ -25,6 +25,7 @@ import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from sqlite3 import Error as SQLiteError
 from typing import Protocol
 
 from pydantic import ConfigDict, ValidationError
@@ -277,11 +278,12 @@ async def reindex(index: MemoryIndex) -> int:
     return await backfill(index)
 
 
-async def _similar_notes(index: MemoryIndex, vector: Vector) -> tuple[MemoryHit, ...]:
+async def _similar_notes(index: MemoryIndex, vector: Vector, saved_id: str) -> tuple[MemoryHit, ...]:
+    candidates = await index.store.memory_vectors_for_search()
     close: list[Similar] = await asyncio.to_thread(
         most_similar,
         vector,
-        await index.store.memory_vectors_for_search(),
+        ((mid, vec) for mid, vec in candidates if mid != saved_id),
         index.config.similar_threshold,
         _SIMILAR_SHOWN,
     )
@@ -313,32 +315,33 @@ async def save_memory(
     clean_tags: tuple[str, ...] = normalize_tags(tags)
     existing: MemoryRecord | None = await index.store.find_memory_by_content(text, agent_id)
     if existing is not None:
-        return await _saved_again(index.store, existing, clean_tags, expires_at, tainted)
+        return await _saved_again(index.store, text, agent_id, clean_tags, expires_at, tainted)
     vector: Vector | None = None
     similar: tuple[MemoryHit, ...] = ()
     if index.embedder is not None:
         try:
-            await backfill(index, batches=_REQUEST_BATCHES)
             vector = (await _embed(index.store, index.embedder, [text]))[0]
         except ProviderError as error:
             _embedding_down("save", error)
-        else:
-            similar = tuple(hit for hit in await _similar_notes(index, vector) if visible_to(hit.record, agent_id))
     record, created = await index.store.add_memory_once(text, clean_tags, run_id, agent_id, vector, expires_at, tainted)
     if not created:
         # Another save of the text, by another run or process, added it meanwhile.
-        return await _saved_again(index.store, record, clean_tags, expires_at, tainted)
+        return await _saved_again(index.store, text, agent_id, clean_tags, expires_at, tainted)
+    if vector is not None:
+        try:
+            # A resave refused after the exact-match race must not backfill unrelated notes.
+            await backfill(index, batches=_REQUEST_BATCHES)
+            similar = tuple(
+                hit for hit in await _similar_notes(index, vector, record.id) if visible_to(hit.record, agent_id)
+            )
+        except ProviderError as error:
+            _embedding_down("save", error)
+        except (StoreError, SQLiteError) as error:
+            log.warning("memory_save_enrichment_failed", error=type(error).__name__)
     return SavedMemory(record=record, created=True, similar=similar)
 
 
-def _tags_taken(existing: MemoryRecord, tags: tuple[str, ...], tainted: bool) -> tuple[str, ...]:
-    """The tags of a save of ``existing``'s text that it takes: none from a run that read content third parties can
-    author into a note that is not marked so (item 979, the security audit of 2026-11-05). Its tags are its words, and
-    an unmarked note is handed to every run as trusted; a ``core`` tag would hand an owner's note to every run."""
-    return () if tainted and not existing.tainted else tags
-
-
-def _merged_tags(own: Sequence[str], saved: Sequence[str]) -> tuple[str, ...]:
+def merged_resave_tags(own: Sequence[str], saved: Sequence[str]) -> tuple[str, ...]:
     """The tags of a note saved again: its own, then the ones saved now, at most :data:`_MAX_TAGS`, or as many as it
     had: a note made by a merge holds the tags of every source (item 584), and saving its words again keeps them."""
     both: tuple[str, ...] = tuple(dict.fromkeys([*own, *normalize_tags(saved)]))
@@ -347,34 +350,13 @@ def _merged_tags(own: Sequence[str], saved: Sequence[str]) -> tuple[str, ...]:
 
 async def _saved_again(
     store: Store,
-    existing: MemoryRecord,
+    content: str,
+    agent_id: str | None,
     tags: tuple[str, ...],
     expires_at: float | None,
     tainted: bool,
 ) -> SavedMemory:
-    """The note ``existing``, whose text was saved again with ``tags``, holding until ``expires_at``: the tags are
-    merged into its own, and a note that rested (tagged ``rest``), or whose time ran out or changes, is
-    awake, written anew now, since a run found it worth saving again. A note a merge put aside (item 584) is saved
-    again as the note it was merged into: that says it, unless it was forgotten since. A run that read content third
-    parties can author changes nothing of a note not marked so (item 2375): it would wake a note a newer one replaced,
-    which every run is then handed as trusted beside it, or cut the time of a lasting one short."""
-    if existing.merged_into is not None:
-        standing: list[MemoryRecord] = await store.get_memories([existing.merged_into])
-        existing = standing[0] if standing else existing
-    if tainted and not existing.tainted:
-        return SavedMemory(record=existing, created=False, similar=())
-    # Judged on the note that takes the tags, the one a merge put the saved words into (the pre-push review of item
-    # 979).
-    merged: tuple[str, ...] = _merged_tags(existing.tags, _tags_taken(existing, tags, tainted))
-    # The owner's note or a pinned one keeps its time: a run that saves its words again with a few days' validity does
-    # not make a note that never rests run out (the review of 2026-11-01).
-    if existing.pinned_at is not None or existing.source_run is None:
-        expires_at = existing.expires_at
-    if REST_TAG in existing.tags or existing.expires_at != expires_at:
-        awake: tuple[str, ...] = tuple(tag for tag in merged if tag != REST_TAG)
-        woken: MemoryRecord = await store.wake_memory(existing.id, awake, time.time(), expires_at)
-        return SavedMemory(record=woken, created=False, similar=())
-    record: MemoryRecord = existing if merged == existing.tags else await store.set_memory_tags(existing.id, merged)
+    record = await store.resave_memory_match(content, agent_id, tags, expires_at, tainted)
     return SavedMemory(record=record, created=False, similar=())
 
 

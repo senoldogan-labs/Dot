@@ -120,7 +120,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - A note can hold for a while (item 306): memory save takes `valid_days` for a fact that is true only so long (a
   trip, a deadline, an offer). The model is told until when it holds ("holds until 2026-10-20"); once that day passes
   the note rests, whoever wrote it, and neither a run nor a search is handed it; the Memory page says "Holds until …",
-  then "Ran out …". Saving the same note again wakes it with the new time. memory update takes `valid_days` too, counted from the correction
+  then "Ran out …". Saving the same note again wakes it with the new time, unless a correction you confirmed put it aside: then the save
+  is refused with "Not saved: this note was previously corrected." (item 3610). memory update takes `valid_days` too, counted from the correction
   (item 1143); without it a corrected note keeps the time it had, and your notes and pinned ones always keep theirs. Under each note the page says how the runs it was handed to
   ended ("Handed to 5 runs, 4 done"); every use is recorded with the run's end, which `dotx stats` reads.
 - What you tell Dot about yourself opens the memory part of every prompt: a short section of your own lines (your
@@ -223,7 +224,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
   expires sooner than an older note leaves the older note in place. A note saved
   again with the words of one that rests is said now: it wakes, takes the subject when it has none (a note keeps the
   subject it was given), and the other notes of its subject rest (the city that was Oulu, then Helsinki, said to be
-  Oulu again is Oulu); a run that read outside content gives a clean note no subject and puts no clean note aside,
+  Oulu again is Oulu). The words of a note a correction you confirmed put aside are the exception: saving them again
+  is refused and the note stays put, and taking its `rest` tag off by hand still wakes it (item 3610); a run that read outside content gives a clean note no subject and puts no clean note aside,
   whatever the mark of the note it saved again. A value filled into a page is masked in
   the subject as in the note's words. With no subject,
   a save replaces a note close to it (`similar_threshold`, so only with embeddings on) only when its words say the
