@@ -257,7 +257,8 @@ final class ChatSettingsUITests: XCTestCase {
     }
 
     /// The owner's report of 2026-11-27: fast mode shows only for a model that has it (no greyed switch), the level is a
-    /// menu of the chosen model's own levels in full words, the approvals open their page.
+    /// menu of the chosen model's own levels in full words, and the approvals are an inline menu in the same card
+    /// (item 3568 slice 2: no page is pushed).
     func testFastModeShowsOnlyForAModelWithItAndTheLevelAndApprovalsArePicked() {
         let app: XCUIApplication = launch("n2-model")
         XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10))
@@ -281,13 +282,14 @@ final class ChatSettingsUITests: XCTestCase {
         high.tap()
         XCTAssertEqual(reasoning.value as? String, "High", "the row says the level picked")
 
-        let approvals: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Approvals")).firstMatch
+        let approvals: XCUIElement = any(app, "chatSettings.approvals").firstMatch
         for _ in 0..<3 where !approvals.isHittable { app.swipeUp() }
         approvals.tap()
-        any(app, "chatSettings.approval.yolo").firstMatch.tap()
-        app.navigationBars["Approvals"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(approvals.waitForExistence(timeout: 3))
-        XCTAssertTrue(approvals.label.contains("Ask only to pay"), approvals.label)
+        let yolo: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask only to pay")).firstMatch
+        XCTAssertTrue(yolo.waitForExistence(timeout: 3), "the approvals menu opened in place")
+        yolo.tap()
+        XCTAssertFalse(app.navigationBars["Approvals"].exists, "no approvals page is pushed")
+        XCTAssertEqual(approvals.value as? String, "Ask only to pay", "the row says the approval mode picked")
         XCTAssertTrue(app.buttons["chatSettings.done"].isEnabled)
     }
 
@@ -376,7 +378,20 @@ final class ChatSettingsUITests: XCTestCase {
         let stars = any(app, "modelCatalog.star").allElementsBoundByIndex.filter { $0.isHittable }
         XCTAssertEqual(stars.count, rows.count)
         XCTAssertTrue(stars.allSatisfy { $0.frame.width >= 44 && $0.frame.height >= 44 })
+        XCTAssertGreaterThanOrEqual(panel.frame.height, 140, "the panel fills the height the card and search leave: \(panel.frame)")
+        let approvals: XCUIElement = any(app, "chatSettings.approvals").firstMatch
+        let hidden: XCUIElement = any(app, "chatSettings.manageHidden").firstMatch
+        XCTAssertTrue(approvals.exists && hidden.exists, "approvals and hidden models stand in the Options card")
+        XCTAssertGreaterThan(approvals.frame.minY, panel.frame.maxY - 1, "the card stands below the panel")
+        XCTAssertGreaterThan(hidden.frame.minY, approvals.frame.maxY - 1, "hidden models are the card's last row")
         let search: XCUIElement = app.textFields["modelCatalog.search"]
+        for _ in 0..<3 where !hidden.isHittable {
+            // A short sheet scrolls as a whole: drag the card itself, not the panel's list.
+            let from: XCUICoordinate = approvals.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(hidden.isHittable, "the card's last row can be reached")
+        XCTAssertLessThan(hidden.frame.maxY, search.frame.minY, "the card never stands under the search")
         let filter: XCUIElement = app.buttons["modelCatalog.filter"]
         print("design-bar search: \(search.frame) filter \(filter.frame)")
         XCTAssertLessThanOrEqual(abs(search.frame.midY - filter.frame.midY), 1, "the filter and the search field share a centre line")

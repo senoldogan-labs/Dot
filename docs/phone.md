@@ -748,9 +748,14 @@ filled, and a star; tap the star to save the model on this phone without changin
 only where the lane's heading does not: in favourites, recent, free and the search results, not in a provider's own
 lane. The search at the foot searches across providers while retaining a favourites or free filter. Its menu also
 opens recent picks.
-Below the list, Options offers Reasoning, **This message only** (Ultrathink or Ultracode, when the model has their level;
-the word ultrathink or ultracode in the message arms it too), supported Fast mode, Mode (Auto, Task, Chat or Research),
-Goal mode and Plan first (except in Chat mode). These controls require developer mode; Approvals does not. Done keeps the mode, model, level, speed, approvals and goal
+The panel fills the sheet's height above one Options card and the search at the foot; the sheet's head keeps its
+grabber, Cancel, title and Done, and a pick is kept only when Done is tapped. Below the list, the Options card offers
+Reasoning and Approvals as inline menu rows (a tap opens the menu in place; Approvals names the Mac's own mode under
+**Dot's setting** and says what each mode does), **This message only** (Ultrathink or Ultracode, when the model has
+their level; the word ultrathink or ultracode in the message arms it too), supported Fast mode, Mode (Auto, Task, Chat
+or Research), Goal mode and Plan first (except in Chat mode), and **Manage hidden models** as the card's last row.
+Free mode is switched for all of Dot in Settings › Permissions, said under the card. The developer controls require
+developer mode; Approvals and hidden models do not. Done keeps the mode, model, level, speed, approvals and goal
 mode for the chat's next follow-up, and the chip names the mode when one is chosen. A chat with none kept starts
 from what its own last run ran on, in a helper's own chat the helper's run (item 2290). In Chat mode the list also offers
 models without tools, marked "Chat only, no actions". The conversation scrolls up and down only
