@@ -117,6 +117,9 @@
         /// The chats list with eight chats in one section (item 3572): one working and one unread counted first, six at
         /// rest, so folded it shows three rows behind "Show more (5)".
         case chatsFold = "n2-chats-fold"
+        /// The chats list at its end (item 3583): a full first window of a hundred chats, five of them hidden, open
+        /// on a search only the hidden chats match, so Hidden (5) and Show more chats stand at its end.
+        case chatsEnd = "n2-chats-end"
         /// The home's search open on "afternoons" (item 3577): one message find and one file find of the fixture chat.
         case searchFinds = "n2-search-finds"
         /// An edit cut off before its answer, recovered when the chat opened again (item 3531): the rewind had
@@ -512,6 +515,7 @@
             if self == .homeFilterEmpty { return "[]" }
             if self == .chatsFold { return Self.chatFoldRowsJSON(now: now) }
             if self == .recoveredAll { return Self.recoveredAllRowsJSON(now: now) }
+            if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
@@ -554,6 +558,26 @@
                     + "\"latest_status\":\"done\",\"latest_created_at\":\(at),\"unread\":false,\"actor_id\":null,"
                     + "\"last_message\":\"\(row.2)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
             }.joined(separator: ",") + "]"
+        }
+
+        /// The rows of `n2-chats-end` (item 3583): ninety-five chats in sight and five hidden (`hidden_at`), a full
+        /// first window, so the Mac may hold older ones. The hidden chats are the harbour ones a search finds; the
+        /// last of them is unread, so Hidden's fold keeps it among its three rows.
+        private static func chatEndRowsJSON(now: Double) -> String {
+            func row(id: String, title: String, age: Double, hidden: Bool, unread: Bool) -> String {
+                let at: Double = now - age
+                return "{\"summary\":{\"id\":\"\(id)\",\"title\":\"\(title)\",\"source\":\"phone\",\"created_at\":\(at - 3600),"
+                    + "\"updated_at\":\(at),\"pinned_at\":null,\"hidden_at\":\(hidden ? "\(at)" : "null"),\"run_count\":1,"
+                    + "\"latest_run_id\":\"run_\(id)\",\"latest_status\":\"done\",\"latest_created_at\":\(at),\"unread\":\(unread),"
+                    + "\"actor_id\":null,\"last_message\":\"\(hidden ? "By the harbour" : "An older chat")\",\"last_role\":\"assistant\"},"
+                    + "\"revision\":1,\"asks\":0}"
+            }
+            var rows: [String] = (1...95).map { row(id: "thr_end_\($0)", title: "Older chat \($0)", age: Double($0 * 60), hidden: false, unread: false) }
+            let harbour: [String] = ["one", "two", "three", "four", "five"]
+            rows += harbour.enumerated().map { index, word in
+                row(id: "thr_hidden_harbour\(index + 1)", title: "Hidden harbour \(word)", age: Double(600 + index * 60), hidden: true, unread: index == 4)
+            }
+            return "[" + rows.joined(separator: ",") + "]"
         }
 
         /// The rows of `n2-home-write` (item 3573): Dot one unread and one working, Scout two unread and one

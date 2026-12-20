@@ -238,7 +238,7 @@ Web and Next columns are relative to W and N unless otherwise indicated.
   Web: sidebar.js:289,310,331,1217,1267,1318 · Next: App/Home.swift:238–242,440; App/Live.swift:336–356,444; Activity/ActivityHome.swift:220–235 · Remaining: split across Home, scoped Chats and Activity.
 
 - **Show more/less per section; fold working, message channel and hidden** — P
-  Web: sidebar.js:85–97,520–547,561–563,599,1406,1447–1463 · Next: remembered three-row caps with Show more (N) / Show less per section on Home and the chats list (item 3572): App/Home.swift:352–423,772–822; App/Live.swift:373–377,553–608 · Remaining: hidden lists and pagination, not a dedicated channel group.
+  Web: sidebar.js:85–97,520–547,561–563,599,1406,1447–1463 · Next: remembered three-row caps with Show more (N) / Show less per section on Home and the chats list (item 3572): App/Home.swift:383–460,808–835; App/Live.swift:580–635. The hidden chats fold the same way, Show more chats stands during a search and at Hidden's end, a search's Hidden row counts and opens its matches, and a full window at the Mac's 500 says only the latest stand here (item 3583): App/Live.swift:202–225,411–428,654–758 · Remaining: not a dedicated channel group.
 
 - **Bot/group pin or unpin, hide by swipe/menu, undo, unhide, delete bot/remove group** — E
   Web: sidebar.js:935–953,988–1044 · Next: App/Home.swift:503–510,524–531,559–621,700–723,751–781 · Remaining: Dot itself is protected. Pins are local, unlike chat pins.

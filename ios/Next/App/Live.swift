@@ -199,6 +199,30 @@ enum ChatListScope: Equatable, Sendable {
     }
 }
 
+/// Whether a chat matches a search's words, by its title or its last line: the one match the list and Hidden share.
+func chatMatches(_ row: ThreadRow, _ words: String) -> Bool {
+    row.summary.title.localizedStandardContains(words) || row.summary.lastMessage.localizedStandardContains(words)
+}
+
+/// What stands at a chats list's end (item 3583, pure): the Hidden row and its count, Show more chats while the Mac
+/// may hold older ones, or the note at the most it answers. A search keeps both: Hidden counts its matches alone, and
+/// Show more reads older chats the search has not seen. Select mode shows none of them.
+struct ChatListFooter: Equatable {
+    let hiddenCount: Int?
+    let showsMoreChats: Bool
+    let showsCapNote: Bool
+}
+
+func chatListFooter(query: String, hidden: Int, hiddenMatches: Int, shown: Int, limit: Int, selecting: Bool) -> ChatListFooter {
+    guard !selecting else { return ChatListFooter(hiddenCount: nil, showsMoreChats: false, showsCapNote: false) }
+    let searching: Bool = !query.trimmingCharacters(in: .whitespaces).isEmpty
+    let count: Int = searching ? hiddenMatches : hidden
+    return ChatListFooter(
+        hiddenCount: count > 0 ? count : nil,
+        showsMoreChats: ChatListWindow.mayHaveMore(shown: shown, limit: limit),
+        showsCapNote: shown >= ChatListWindow.most && limit == ChatListWindow.most)
+}
+
 /// A list of chats, self-contained so it can stand in a tab or in a bot's profile (PLAN §23, §27): the Pinned and
 /// Needs you heads on top, then the other chats flowing with no head, and Dot's own work last (item 3519); search;
 /// swipes and a context menu per row; Select mode with Pin and Delete for several chats at once. No New chat
@@ -208,6 +232,8 @@ struct ChatListView: View {
     let scope: ChatListScope
     @Binding var selection: String?
     var showsTitle: Bool = true
+    /// The search the list opens on (the `n2-chats-end` scene, item 3583); empty in the app.
+    var startsSearch: String = ""
     @Environment(AppModel.self) private var model: AppModel
     @State private var query: String = ""
     @State private var renaming: ThreadRow?
@@ -223,8 +249,10 @@ struct ChatListView: View {
     @State private var toast: ToastMessage?
     /// The chat each Hidden toast brings back on its Undo (item 2465).
     @State private var undoHides: [UUID: String] = [:]
-    /// The Hidden list, pushed from its row at the list's foot (item 2465).
+    /// The Hidden list, pushed from its row at the list's foot (item 2465), with the search it was opened under
+    /// (item 3583: a search's Hidden row opens its matches alone; no search opens every hidden chat).
     @State private var showsHidden: Bool = false
+    @State private var hiddenQuery: String = ""
 
     var body: some View {
         list
@@ -260,7 +288,8 @@ struct ChatListView: View {
         .toastHost($toast, seconds: 5) { message in
             if let thread = undoHides.removeValue(forKey: message.id) { model.perform(.hide(thread: thread, hidden: false)) }
         }
-        .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope) }
+        .navigationDestination(isPresented: $showsHidden) { HiddenChatsList(scope: scope, query: hiddenQuery) }
+        .onAppear { if query.isEmpty { query = startsSearch } }
         .onChange(of: selection) { _, thread in
             if let thread { Task { await model.engine?.supervisor.pickedChat(thread) } }
         }
@@ -348,7 +377,17 @@ struct ChatListView: View {
         let pending: [String: Bool] = model.hidesOnTheirWay
         let all: [ThreadRow] = model.list.ordered.filter { scope.holds($0, bots: bots, groups: groups) && !standsHidden($0, pending: pending) }
         guard !words.isEmpty else { return all }
-        return all.filter { $0.summary.title.localizedStandardContains(words) || $0.summary.lastMessage.localizedStandardContains(words) }
+        return all.filter { chatMatches($0, words) }
+    }
+
+    /// The list's end as it stands now (`chatListFooter`): Hidden, Show more chats, or the cap's note.
+    private var footer: ChatListFooter {
+        let words: String = query.trimmingCharacters(in: .whitespaces)
+        let hidden: [ThreadRow] = hiddenRows
+        return chatListFooter(
+            query: words, hidden: hidden.count,
+            hiddenMatches: words.isEmpty ? 0 : hidden.filter { chatMatches($0, words) }.count,
+            shown: model.list.rows.count, limit: model.chatLimit, selecting: selecting)
     }
 
     private var list: some View {
@@ -375,9 +414,12 @@ struct ChatListView: View {
             // What works and the rest flow together with no head (item 3519): a head stands only where it acts.
             section(nil, grouped.working + grouped.recent, key: "recent", identifier: nil)
             section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, key: "dotsWork", identifier: "chats.section.dotsWork")
-            let hidden: Int = hiddenRows.count
-            if hidden > 0, !selecting, query.isEmpty {
-                Button { showsHidden = true } label: {
+            // The list's end (items 2465, 2983, 3583): Hidden, then Show more chats or the cap's note, in a search too.
+            if let hidden: Int = footer.hiddenCount {
+                Button {
+                    hiddenQuery = query.trimmingCharacters(in: .whitespaces)
+                    showsHidden = true
+                } label: {
                     HiddenRowLabel(count: hidden)
                 }
                 .buttonStyle(.plain)
@@ -386,28 +428,16 @@ struct ChatListView: View {
                 .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
                 .accessibilityIdentifier("chats.hidden")
             }
-            // The Mac answers its newest chats; the list that came back full can ask for the next ones (item 2983).
-            if model.mayHaveMoreChats, !selecting, query.isEmpty {
-                Button { model.showMoreChats() } label: {
-                    Text(String(localized: "Show more chats", comment: "Chats list: reads the next older chats from the Mac"))
-                        .textRole(.body).foregroundStyle(Tone.text)
-                        .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .center)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .listRowBackground(Tone.ground)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
-                .accessibilityIdentifier("chats.showMore")
-            }
+            if footer.showsMoreChats || footer.showsCapNote { ChatListEnd(footer: footer, prefix: "chats") }
         }
         .listStyle(.plain)
         .focusEffectDisabled()
         .pageGround()
         .overlay {
-            if rows.isEmpty && !query.isEmpty {
+            // No empty state over a foot that acts: a search's hidden matches, or older chats still to read (item 3583).
+            if rows.isEmpty && !query.isEmpty && footer.hiddenCount == nil && !footer.showsMoreChats {
                 SearchEmptyState(query: query)
-            } else if rows.isEmpty, model.list.freshness == .live {
+            } else if rows.isEmpty, model.list.freshness == .live, footer.hiddenCount == nil, !footer.showsMoreChats {
                 EmptyState(
                     title: String(localized: "Nothing here yet", comment: "Chat list empty state title"), systemImage: "bubble.left.and.bubble.right",
                     detail: String(localized: "Your first chat with Dot will show up here.", comment: "Chat list empty state detail"), actionTitle: nil,
@@ -624,17 +654,55 @@ struct HiddenRowLabel: View {
     }
 }
 
+/// A chats list's last row (item 3583): Show more chats while the Mac may hold older ones (item 2983), else, at the
+/// most it answers, a quiet note that only the latest stand here. The chats list and Hidden share it; `prefix`
+/// names its identifiers (`chats.showMore`, `hidden.showMore`, and the cap note's).
+struct ChatListEnd: View {
+    let footer: ChatListFooter
+    let prefix: String
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        if footer.showsMoreChats {
+            Button { model.showMoreChats() } label: {
+                Text(String(localized: "Show more chats", comment: "Chats list: reads the next older chats from the Mac"))
+                    .textRole(.body).foregroundStyle(Tone.text)
+                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .center)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Tone.ground)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+            .accessibilityIdentifier(prefix + ".showMore")
+        } else if footer.showsCapNote {
+            Text(String(localized: "Showing your latest \(ChatListWindow.most) chats.", comment: "Chats list end: the Mac answers no more chats than the argument, so only the latest stand here"))
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .center)
+                .listRowBackground(Tone.ground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+                .accessibilityIdentifier(prefix + ".latestCap")
+        }
+    }
+}
+
 /// The chats the owner hid (item 2465), each with Unhide (a swipe, its menu, or its button). Nothing of them went: their
-/// asks and notifications still come, and a chat that waits on the owner stands back in the list until answered.
+/// asks and notifications still come, and a chat that waits on the owner stands back in the list until answered. Opened
+/// under a search, it holds that search's matches alone (item 3583); its rows fold to three like a section's, and its
+/// end reads older chats as the chats list's does.
 struct HiddenChatsList: View {
     let scope: ChatListScope
+    var query: String = ""
     @Environment(AppModel.self) private var model: AppModel
 
     private var rows: [ThreadRow] {
         let bots: [Bot] = model.bots
         let groups: [GroupChat] = model.groups
         let pending: [String: Bool] = model.hidesOnTheirWay
-        return model.list.ordered.filter { scope.holds($0, bots: bots, groups: groups) && standsHidden($0, pending: pending) }
+        let hidden: [ThreadRow] = model.list.ordered.filter { scope.holds($0, bots: bots, groups: groups) && standsHidden($0, pending: pending) }
+        let words: String = query.trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? hidden : hidden.filter { chatMatches($0, words) }
     }
 
     var body: some View {
@@ -642,12 +710,17 @@ struct HiddenChatsList: View {
             Text(String(localized: "Hidden chats stay on your Mac. Their questions and notifications still reach you.", comment: "Hidden chats list: what hiding does"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary)
                 .listRowBackground(Tone.ground).listRowSeparator(.hidden)
-            ForEach(rows, id: \.summary.id) { row in
+            FoldedRows(
+                section: "chats.hidden", items: rows, id: \.summary.id,
+                kept: { row in rowState(row) != .rest || row.summary.unread || row.asks > 0 },
+                current: { _ in false },
+                showsAll: !query.trimmingCharacters(in: .whitespaces).isEmpty
+            ) { row in
                 HStack(spacing: Space.s) {
                     ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
                     Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(row) }
                         .buttonStyle(.bordered)
-                        .accessibilityIdentifier("hidden.unhide")
+                        .accessibilityIdentifier("hidden.unhide." + row.summary.id)
                 }
                 .listRowBackground(Tone.ground)
                 .listRowSeparatorTint(Tone.separator)
@@ -659,13 +732,17 @@ struct HiddenChatsList: View {
                 .contextMenu {
                     Button { unhide(row) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                 }
-                .accessibilityIdentifier("hidden.row")
+                .accessibilityIdentifier("hidden.row." + row.summary.id)
             }
+            let end: ChatListFooter = chatListFooter(
+                query: query, hidden: rows.count, hiddenMatches: rows.count,
+                shown: model.list.rows.count, limit: model.chatLimit, selecting: false)
+            if end.showsMoreChats || end.showsCapNote { ChatListEnd(footer: end, prefix: "hidden") }
         }
         .listStyle(.plain)
         .pageGround()
         .overlay {
-            if rows.isEmpty {
+            if rows.isEmpty, query.trimmingCharacters(in: .whitespaces).isEmpty {
                 EmptyState(
                     title: String(localized: "Nothing hidden", comment: "Hidden chats list: empty state title"), systemImage: "eye",
                     detail: String(localized: "Swipe a chat to the left to hide it from the list.", comment: "Hidden chats list: empty state detail"),
