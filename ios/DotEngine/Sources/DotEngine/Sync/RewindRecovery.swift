@@ -64,7 +64,7 @@ public func joinedRewindWords(held: String, cut: String) -> String {
     if cut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return held }
     let heldTrimmed = held.trimmingCharacters(in: .whitespacesAndNewlines)
     if heldTrimmed.isEmpty { return cut }
-    if heldTrimmed == cut.trimmingCharacters(in: .whitespacesAndNewlines) { return held }
+    if heldTrimmed == cut.trimmingCharacters(in: .whitespacesAndNewlines) { return cut }
     if held.hasPrefix(cut + "\n\n") || held.hasSuffix("\n" + cut) { return held }
     return cut + "\n\n" + held
 }

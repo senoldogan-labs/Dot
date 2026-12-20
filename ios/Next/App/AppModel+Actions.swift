@@ -36,7 +36,7 @@ extension AppModel {
             notes?.answered(run: run.id, cut: cut)
             return .success(cut)
         } catch {
-            if unknownWhetherRewound(error), let cut = try? await api.rewindReceipt(run: run.id), let cut {
+            if unknownWhetherRewound(error), let cut = try? await api.rewindReceipt(run: run.id) {
                 notes?.answered(run: run.id, cut: cut)
                 return .success(cut)
             }
