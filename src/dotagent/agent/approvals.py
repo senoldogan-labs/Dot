@@ -16,7 +16,7 @@ from dotagent.payments.keys import is_payment
 from dotagent.payments.proof import PaymentProof
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.store.db import Store
-from dotagent.store.models import ApprovalRecord
+from dotagent.store.models import ApprovalRecord, EventRecord
 
 log = get_logger(__name__)
 
@@ -547,6 +547,8 @@ class ApprovalBroker:
         """Expire the questions a stopped run left for the owner and tell their pages (item 3580): a stopped run waits
         for nobody, so its open cards fold and leave the dock, and Continue or Retry starts without them."""
         note: str = f"run {run_id} stopped waiting"
-        for event in await self._store.expire_left_approvals(run_id, note):
+        events: list[EventRecord] = await self._store.expire_left_approvals(run_id, note)
+        for event in events:
             self._bus.publish(event)
-        log.info("run_left_asks_expired", run_id=run_id, note=note)
+        if events:
+            log.info("run_left_asks_expired", run_id=run_id, count=len(events), note=note)

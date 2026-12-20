@@ -592,9 +592,12 @@ async def test_the_run_an_answer_started_waits_for_the_owner_while_another_quest
             assert "Large" in playbook.sent[-1] and SIZE in playbook.sent[-1]
 
 
-async def test_an_answer_after_the_owner_stopped_the_run_starts_a_run_that_reads_it(login_env: dict[str, str]) -> None:
-    """Item 2720, path (e): the owner stops the run while its question is open. The run ends stopped, not done; the
-    card still waits, and the answer, when it comes, starts a run that reads the question and the answer."""
+async def test_an_answer_after_the_owner_stopped_the_run_is_refused_and_starts_nothing(
+    login_env: dict[str, str],
+) -> None:
+    """Item 2720, path (e), as item 3580 changed it: the owner stops the run while its question is open. The run ends
+    stopped, not done, and waits for nobody: its card expires (decided by the system), so an answer posted to it is
+    refused with 409 and starts no run."""
     hold: asyncio.Event = asyncio.Event()
     playbook: _Playbook = _Playbook(_PROVIDER, [_asking(COLOUR, COLOURS), _finish("Green it is.")], {2: hold})
     with scratch_home() as home, eval_environment(home, {}):
@@ -609,11 +612,12 @@ async def test_an_answer_after_the_owner_stopped_the_run_starts_a_run_that_reads
                 stopped: httpx.Response = await client.post(f"/api/runs/{run.id}/cancel")
                 assert stopped.status_code in (200, 202), stopped.text
                 assert (await _ended(manager, run.id)).status == "cancelled"
-                assert (await runtime.store.get_approval(card.id)).status == "left"
-                assert (await _answer(client, card, "Green")).status_code == 200
-                follow: RunRecord = await _next_run(runtime, run.thread_id, run)
-                assert (await _ended(manager, follow.id)).status == "done"
-                assert COLOUR in playbook.sent[-1] and "Green" in playbook.sent[-1]
+                closed: ApprovalRecord = await runtime.store.get_approval(card.id)
+                assert (closed.status, closed.decided_by) == ("expired", "system")
+                late: httpx.Response = await _answer(client, card, "Green")
+                assert late.status_code == 409, late.text
+                assert (await runtime.store.get_approval(card.id)).status == "expired"
+                assert [one.id for one in await runtime.store.list_runs(5, run.thread_id)] == [run.id]
             finally:
                 hold.set()
 
