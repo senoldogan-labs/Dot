@@ -225,6 +225,16 @@ final class AppModel {
             // The models and defaults the chip and the chat's settings read, from the Settings fixture's daemon.
             fixtureAPI = SettingsFixture.root.api()
             phase = .ready
+            // Home's first reads can run before this (its `.task` fires as the scene is drawn, this from the
+            // parent's `onAppear`), and with no fixture daemon yet they fail as unreachable and leave a false
+            // banner on a linked scene (item 3597). Read once more now the fixture daemon stands; a scene that
+            // means to be out of reach keeps its failure, and with it its quiet line and Try again.
+            if fixture.transport == .up {
+                Task {
+                    await loadAgents()
+                    await loadTeams()
+                }
+            }
         }
     #endif
 

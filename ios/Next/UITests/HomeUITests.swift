@@ -245,6 +245,26 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(line.exists, "the line stands in a narrower filter too")
     }
 
+    /// Item 3597: a linked home scene shows no failure banner. Home's first reads can run before the fixture
+    /// daemon stands and fail as unreachable; the fixture reads once more, so no false "could not be reached"
+    /// stands over a scene whose link is up (the offline scene above keeps its line and Try again).
+    func testALinkedHomeSceneShowsNoFailureBanner() {
+        let app: XCUIApplication = launch("n2-home-waiting")
+        let band: XCUIElement = app.descendants(matching: .any)["home.waitingBand"].firstMatch
+        XCTAssertTrue(band.waitForExistence(timeout: 15), "the waiting band shows (item 3590)")
+        let banner: XCUIElement = app.staticTexts["Your Mac could not be reached."]
+        let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: banner)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "no false banner on a linked scene")
+        XCTAssertFalse(app.buttons["Diagnose"].exists, "no Diagnose under a banner that is not there")
+        XCTAssertFalse(app.descendants(matching: .any)["home.linkLine"].firstMatch.exists, "no quiet line while linked")
+        XCTAssertFalse(app.buttons["home.linkLine.retry"].exists, "no Try again while linked")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "home-waiting-linked"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []
