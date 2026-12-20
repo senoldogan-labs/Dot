@@ -673,6 +673,14 @@ While you were away under the composer is the item's second slice; until it land
 If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
+In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
+line's place (item 1909): the terminal's mark and **Waiting ·** what it waits on. The step's own words stand when they
+say what it waits on; a generic line such as "Working" is ignored and what the wait checks names it — the command,
+address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
+A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
+**Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
+the X stand centred on one row (item 3559; the X floated above the line before, issue #2881).
+
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
 than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).
 The header itself has no background colour or material, scrolled or unscrolled, in light and dark alike; only the

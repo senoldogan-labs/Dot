@@ -10570,6 +10570,18 @@
         }
       }
     },
+    "Hides what it waits for": {
+      "comment": "VoiceOver hint of the waiting line: a tap folds what the wait was asked back",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neyi beklediğini gizler"
+          }
+        }
+      }
+    },
     "High": {
       "comment": "Reasoning level",
       "localizations": {
@@ -21054,6 +21066,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neler yapabildiğini gösterir"
+          }
+        }
+      }
+    },
+    "Shows what it waits for": {
+      "comment": "VoiceOver hint of the waiting line: a tap opens what the wait was asked under it",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neyi beklediğini gösterir"
           }
         }
       }

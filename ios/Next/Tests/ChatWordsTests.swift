@@ -230,6 +230,27 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(toolLine(waiting.waitingAway(nil)), toolLine(captionEntry(HelperStep(tool: "desktop_act", target: "Relay Chat", line: "", at: 0))))
     }
 
+    /// Item 3559 (issue #2879): the waiting line names what the wait checks. A step's own meaningful line stands; a
+    /// generic one ("Working") or none falls to the call's target, cut to 90 characters from the middle; with neither
+    /// the line says it waits for a condition.
+    func testAWaitNamesWhatItWaitsOnNeverJustWorking() {
+        let line: (String) -> String = { String(localized: "Waiting · \($0)", comment: "Waiting line: the run waits on something; the argument says on what") }
+        let working: String = String(localized: "Working", comment: "Status word: a run is at work")
+        for generic in ["", working, working + "…", "Working", "Working…"] {
+            let step: HelperStep = HelperStep(tool: "wait_until", target: "test -f /tmp/export.done", line: generic, at: 0)
+            XCTAssertEqual(waitingWords(step), line("test -f /tmp/export.done"), "a generic line (\(generic)) names its command")
+        }
+        let named: HelperStep = HelperStep(tool: "wait_until", target: "test -f /tmp/export.done", line: "Watching pull request #554", at: 0)
+        XCTAssertEqual(waitingWords(named), line("Watching pull request #554"), "the step's own line stands when it says what it waits on")
+        let condition: String = String(localized: "Waiting for a condition", comment: "Tool row: a wait_until step at work")
+        XCTAssertEqual(
+            waitingWords(HelperStep(tool: "wait_until", target: "", line: "", at: 0)), condition,
+            "with nothing to name it says it waits for a condition, once")
+        XCTAssertNil(waitingWords(HelperStep(tool: "shell", target: "ls", line: "", at: 0)), "only a wait puts the waiting line")
+        let long: String = String(repeating: "a", count: 120)
+        XCTAssertEqual(waitingWords(HelperStep(tool: "wait_until", target: long, line: working, at: 0)), line(middleCut(long, 90)))
+    }
+
     func testCompactWorkLineKeepsTheCommandInTheSteps() {
         let step = HelperStep(tool: "shell", target: "sleep 20", line: "", at: 0)
         XCTAssertEqual(
