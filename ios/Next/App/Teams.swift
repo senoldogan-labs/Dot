@@ -292,7 +292,7 @@ struct NewTeamSheet: View {
                         : nil
                 ) {
                     ForEach(bots) { bot in
-                        ToggleRow(systemImage: nil, title: bot.name, description: bot.role.isEmpty ? nil : bot.role, isOn: member(bot.id))
+                        ToggleRow(systemImage: nil, title: bot.name, description: bot.role.isEmpty ? nil : bot.role, isOn: member(bot.id), footnote: nil)
                             .accessibilityIdentifier("newTeam.bot.\(bot.name)")
                     }
                 }
@@ -513,7 +513,7 @@ struct BotTemplatePage: View {
                     ToggleRow(
                         systemImage: "calendar",
                         title: String(localized: "Add its schedule", comment: "Template: also adds the schedule it suggests"),
-                        description: template.schedule, isOn: $schedule)
+                        description: template.schedule, isOn: $schedule, footnote: nil)
                 }
             }
             Button(String(localized: "Make this bot", comment: "Template: makes the bot")) { make() }

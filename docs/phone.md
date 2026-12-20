@@ -79,6 +79,12 @@ headerless group — you, **Access**, **Usage**, **Saved** — then **General** 
 **System** (Maintenance, Backups, and developer mode's rows), the headers small, secondary and sentence case as
 written, as every grouped section's header now is. Every row is one line: an outline symbol, the title, a short
 value where the list already has one (the Mac's name by yours, the notes to check on Access) and a chevron.
+The preference pages follow the list (item 3618, slice 1: **Chat**): small titled groups of one to three one-line
+switch rows — Chat's are **Feel**, **Steps**, **Messages**, **Today** and **Reactions** — with a switch's long
+explanation as a footnote under its row in secondary ink instead of squeezed beside the switch, so no explanation
+is lost and the row stays one line. The list's bell, paintbrush, gear and clock (**Notifications**, **Appearance**,
+**General**, **Scheduled tasks**) draw as outline system symbols, as those names do wherever they stand in the
+app, and **Channels** wears an envelope, so no two rows share a glyph and none reads filled beside the rest.
 
 On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
 Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines

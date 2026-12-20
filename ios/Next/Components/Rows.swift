@@ -257,17 +257,32 @@ struct RadioRow: View {
     }
 }
 
-/// A row with a system switch, tinted with the ink (no hue, D5); the description is VoiceOver's hint.
+/// A row with a system switch, tinted with the ink (no hue, D5); the description is VoiceOver's hint. A long
+/// explanation stands as the footnote under the row instead (item 3618), full width in secondary ink, so the row
+/// itself stays one line; VoiceOver reads the footnote after the switch. Every call site says its footnote, nil
+/// where the row needs none, so a long description cannot creep back beside the switch unnoticed.
 struct ToggleRow: View {
     let systemImage: String?
     let title: String
     let description: String?
     @Binding var isOn: Bool
+    let footnote: String?
     var experimental: Bool = false
     @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
         let row: ListRowMetrics = density.metrics
+        VStack(alignment: .leading, spacing: 0) {
+            toggle(row)
+            if let footnote {
+                Text(footnote).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .padding(.horizontal, Space.groupedGutter)
+                    .padding(.bottom, row.padding)
+            }
+        }
+    }
+
+    private func toggle(_ row: ListRowMetrics) -> some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: Space.s) {
                 if let systemImage {

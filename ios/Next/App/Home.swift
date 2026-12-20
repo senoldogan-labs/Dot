@@ -1925,7 +1925,7 @@ struct NewBotSheet: View {
                             ToggleRow(
                                 systemImage: "bolt",
                                 title: String(localized: "Give it every action", comment: "New bot: lifts an imported bot's bounds"),
-                                description: nil, isOn: $everyAction)
+                                description: nil, isOn: $everyAction, footnote: nil)
                             .accessibilityIdentifier("newBot.everyAction")
                         }
                     }

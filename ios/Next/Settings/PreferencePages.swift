@@ -143,14 +143,14 @@ struct GeneralPage: View {
                 }
             }
             GroupedSection(header: String(localized: "Confirmations", comment: "General section: which actions ask first"), footer: nil) {
-                ToggleRow(systemImage: "trash", title: String(localized: "Ask before deleting a chat", comment: "General: confirm deleting a chat"), description: nil, isOn: $confirmDelete)
+                ToggleRow(systemImage: "trash", title: String(localized: "Ask before deleting a chat", comment: "General: confirm deleting a chat"), description: nil, isOn: $confirmDelete, footnote: nil)
             }
             GroupedSection(header: String(localized: "Problems", comment: "General section: reporting a problem (item 3138)"), footer: nil) {
                 ToggleRow(
                     systemImage: "iphone.radiowaves.left.and.right",
                     title: String(localized: "Shake to report a problem", comment: "General: shaking opens a problem report (item 3138)"),
                     description: String(localized: "Shaking the iPhone opens a report with a picture of the screen.", comment: "General: what shake to report does (item 3138)"),
-                    isOn: $shakeToReport)
+                    isOn: $shakeToReport, footnote: nil)
                     .accessibilityIdentifier("general.shakeToReport")
             }
             GroupedSection(
@@ -170,7 +170,7 @@ struct GeneralPage: View {
                     description: String(
                         localized: "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac, for the web and this iPhone alike.",
                         comment: "General: what developer mode shows (item 3020)"),
-                    isOn: Binding(get: { model.developerMode }, set: { on in switchDeveloperMode(on) }))
+                    isOn: Binding(get: { model.developerMode }, set: { on in switchDeveloperMode(on) }), footnote: nil)
                     .disabled(switchingDeveloper)
                     .accessibilityIdentifier("general.developerMode")
             }
@@ -291,7 +291,7 @@ struct AppearancePage: View {
                 ToggleRow(
                     systemImage: "text.word.spacing", title: String(localized: "Response streaming", comment: "Settings switch: answers appear word by word as written"),
                     description: String(localized: "On: words appear as Dot writes them. Off: an answer appears once it is whole.", comment: "Description of the response streaming switch"),
-                    isOn: $streaming)
+                    isOn: $streaming, footnote: nil)
             }
             GroupedSection(
                 header: String(localized: "Reading width", comment: "Appearance section: how wide prose runs on iPad"),
@@ -362,7 +362,7 @@ struct AppearancePage: View {
             customSize(systemImage: "chevron.left.forwardslash.chevron.right", points: $codeSize)
             ToggleRow(
                 systemImage: "text.alignleft", title: String(localized: "Word break", comment: "Appearance: long lines of code wrap"),
-                description: String(localized: "On: a long line wraps. Off: it scrolls sideways.", comment: "Appearance: what word break does"), isOn: $wordBreak)
+                description: String(localized: "On: a long line wraps. Off: it scrolls sideways.", comment: "Appearance: what word break does"), isOn: $wordBreak, footnote: nil)
         }
     }
 
@@ -370,7 +370,7 @@ struct AppearancePage: View {
     @ViewBuilder private func customSize(systemImage: String, points: Binding<Double>) -> some View {
         ToggleRow(
             systemImage: systemImage, title: String(localized: "Custom font size", comment: "Appearance: a monospaced size of its own"), description: nil,
-            isOn: Binding(get: { points.wrappedValue > 0 }, set: { points.wrappedValue = $0 ? 13 : 0 }))
+            isOn: Binding(get: { points.wrappedValue > 0 }, set: { points.wrappedValue = $0 ? 13 : 0 }), footnote: nil)
         if points.wrappedValue > 0 {
             HStack(spacing: Space.s) {
                 Text(verbatim: "A").font(.system(size: 12, design: .monospaced)).foregroundStyle(Tone.secondary).accessibilityHidden(true)
@@ -403,7 +403,7 @@ struct AppearancePage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.groupedGutter)
             .animation(.default, value: sizeRaw)
-            ToggleRow(systemImage: "iphone", title: String(localized: "Use the iPhone's text size", comment: "Appearance: follow Dynamic Type"), description: nil, isOn: followsPhone)
+            ToggleRow(systemImage: "iphone", title: String(localized: "Use the iPhone's text size", comment: "Appearance: follow Dynamic Type"), description: nil, isOn: followsPhone, footnote: nil)
             if size != .system {
                 VStack(spacing: Space.xs) {
                     HStack {
@@ -655,58 +655,65 @@ struct ChatSettingsPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Chat", comment: "Settings row: chat preferences"), opensAtEnd: opensAtReactions) {
+            // Small titled groups of one to three one-line rows (item 3618): each switch's long explanation is its
+            // footnote under the row, not a description squeezed beside the switch. No explanation is lost, only moved.
             GroupedSection(header: String(localized: "Feel", comment: "Chat settings section: haptics"), footer: nil) {
                 ToggleRow(
                     systemImage: "hand.tap", title: String(localized: "Haptics", comment: "Chat settings: touch feedback"),
-                    description: String(localized: "A light tap when you copy, swipe or send, and when an answer comes", comment: "Chat settings: what haptics do"), isOn: $haptics)
+                    description: nil, isOn: $haptics,
+                    footnote: String(localized: "A light tap when you copy, swipe or send, and when an answer comes", comment: "Chat settings: what haptics do"))
             }
             GroupedSection(
-                header: String(localized: "Messages", comment: "Chat settings section: what a chat shows"),
+                header: String(localized: "Steps", comment: "Chat settings section: a task's steps in a chat"),
                 footer: String(localized: "Override Show steps in This chat.", comment: "Chat settings: footer of Show steps (item 1915)")
             ) {
                 ToggleRow(
                     systemImage: "list.bullet.indent", title: String(localized: "Show steps", comment: "Settings switch: a chat shows its runs' tool calls and thoughts (item 1915)"),
-                    description: String(localized: "Off: hide steps during and after tasks. Messages and status stay visible.", comment: "Description of the Show steps switch (item 1915)"),
-                    isOn: $showSteps)
+                    description: nil, isOn: $showSteps,
+                    footnote: String(localized: "Off: hide steps during and after tasks. Messages and status stay visible.", comment: "Description of the Show steps switch (item 1915)"))
                 .accessibilityIdentifier("settings.showSteps")
                 ToggleRow(
                     systemImage: "chevron.up.chevron.down", title: String(localized: "Fold steps", comment: "Settings switch: a finished task's steps start folded (item 3575)"),
-                    description: String(
+                    description: nil, isOn: $foldSteps,
+                    footnote: String(
                         localized: "A finished task's steps start folded under its \"Worked for …\" line; off, they start open. A stretch with a failed step starts open either way. Kept on this phone.",
-                        comment: "Description of the Fold steps switch (item 3575)"),
-                    isOn: $foldSteps)
+                        comment: "Description of the Fold steps switch (item 3575)"))
                 .accessibilityIdentifier("settings.foldSteps")
                 ToggleRow(
+                    systemImage: "clock", title: String(localized: "Show working time", comment: "Settings switch: a finished task keeps its Worked for line in Hide all (item 3541)"),
+                    description: nil, isOn: $showWorkTime,
+                    footnote: String(
+                        localized: "In Hide all, a finished task keeps its \"Worked for 2m 14s\" line, which opens the steps. Off, as it starts, the answer stands alone. Kept on this phone.",
+                        comment: "Description of the Show working time switch (item 3541)"))
+                .accessibilityIdentifier("settings.showWorkTime")
+            }
+            GroupedSection(header: String(localized: "Messages", comment: "Chat settings section: what a chat shows"), footer: nil) {
+                ToggleRow(
                     systemImage: "face.smiling", title: String(localized: "Show Dot in chats", comment: "Settings switch: Dot's mascot in the header of a chat with Dot (item 3009)"),
-                    description: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"),
-                    isOn: $showMascot)
+                    description: nil, isOn: $showMascot,
+                    footnote: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"))
                 .accessibilityIdentifier("settings.showMascot")
                 ToggleRow(
                     systemImage: "checkmark.shield", title: String(localized: "Show what ran without asking", comment: "Settings switch: a line for each action the reviewer approved (item 3541)"),
-                    description: String(
+                    description: nil, isOn: $showAutoLines,
+                    footnote: String(
                         localized: "A line for each action the reviewer approved. Off, as it starts, the chat leaves them out; a refusal still shows, and a step let through without asking shows no line. Kept on this phone.",
-                        comment: "Description of the Show what ran without asking switch (item 3541)"),
-                    isOn: $showAutoLines)
+                        comment: "Description of the Show what ran without asking switch (item 3541)"))
                 .accessibilityIdentifier("settings.showAutoLines")
                 ToggleRow(
-                    systemImage: "clock", title: String(localized: "Show working time", comment: "Settings switch: a finished task keeps its Worked for line in Hide all (item 3541)"),
-                    description: String(
-                        localized: "In Hide all, a finished task keeps its \"Worked for 2m 14s\" line, which opens the steps. Off, as it starts, the answer stands alone. Kept on this phone.",
-                        comment: "Description of the Show working time switch (item 3541)"),
-                    isOn: $showWorkTime)
-                .accessibilityIdentifier("settings.showWorkTime")
+                    systemImage: "face.smiling", title: String(localized: "Moving faces", comment: "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)"),
+                    description: nil, isOn: $movingFaces,
+                    footnote: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"))
+                .accessibilityIdentifier("settings.movingFaces")
+            }
+            GroupedSection(header: String(localized: "Today", comment: "Chat settings section: the day in a new chat and on Home"), footer: nil) {
                 ToggleRow(
                     systemImage: "sun.max", title: String(localized: "Show the day in a new chat", comment: "Settings switch: a new chat with Dot shows the day (item 3553)"),
-                    description: String(
+                    description: nil, isOn: $showHomeDay,
+                    footnote: String(
                         localized: "Over the composer of a new chat with Dot, one line of what is going on today; under it, what Dot did while you were away, then what waits for you, what works, what is due today and what ended. Off, as it starts, a new chat is Dot's greeting and the composer alone. Kept on this phone.",
-                        comment: "Description of the Show the day in a new chat switch (item 3553)"),
-                    isOn: $showHomeDay)
+                        comment: "Description of the Show the day in a new chat switch (item 3553)"))
                 .accessibilityIdentifier("settings.showHomeDay")
-                ToggleRow(
-                    systemImage: "face.smiling", title: String(localized: "Moving faces", comment: "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)"),
-                    description: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"),
-                    isOn: $movingFaces)
-                .accessibilityIdentifier("settings.movingFaces")
             }
             if let problem = reactions.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
             LoadedPage(state: reactions.state, macPlace: macPlace, retry: { reactions.load(model) }) { config in
@@ -717,7 +724,7 @@ struct ChatSettingsPage: View {
                     ToggleRow(
                         systemImage: "arrowshape.turn.up.left", title: String(localized: "Reactions start a follow-up", comment: "Chat settings: reactions make Dot act"),
                         description: nil,
-                        isOn: Binding(get: { reactions.state.value?.followUps ?? config.followUps }, set: { reactions.setFollowUps($0, model: model) }))
+                        isOn: Binding(get: { reactions.state.value?.followUps ?? config.followUps }, set: { reactions.setFollowUps($0, model: model) }), footnote: nil)
                         .accessibilityIdentifier("reactions.followUps")
                         .disabled(reactions.busy)
                     ForEach(ReactionSettingsKey.allCases, id: \.self) { key in
