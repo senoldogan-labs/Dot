@@ -121,7 +121,7 @@ Both registries enumerate 22, not the historic 25 (#1961): W/settingstabs.js:12�
 
 - **Plugins — settingstabs.js:30, views/plugins.js:499–507,536–564** — Partial
   Next: Settings/InstalledPluginsPage.swift lists what each gallery plugin adds, asks before installing from its pinned source,
-  and shows the Mac’s reason when it refuses. Installed plugins still offer revert or remove as applicable. This is not the full web gallery or its scouting controls.
+  and shows the Mac’s reason when it refuses. Installed plugins still offer revert or remove as applicable. Item 3614 slice 1 widens the engine's gallery read (publisher, category, skills, licence, stars, featured mark, source fields and the pure search, filter and order rules); search, filters and the plugin page are still to come, and this is not the full web gallery or its scouting controls.
 
 - **AI services — settingstabs.js:31, views/settings.js:33** — Exists
   Next: Settings/KeysPages.swift:144,173; SettingsRoot.swift:234–235.
