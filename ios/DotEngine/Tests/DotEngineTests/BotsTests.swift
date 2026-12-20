@@ -249,6 +249,40 @@ final class BotsTests: XCTestCase {
         XCTAssertEqual(long.instructions.count, AgentRequest.instructionsLimit)
     }
 
+    func testChangingApprovalsLeavesEveryOtherFieldByteIdentical() throws {
+        let saved: AgentRecordView = AgentRecordView(
+            id: "a1", name: "Scout", role: "Watch", instructions: "Watch it.", effort: "high", approvals: "ask",
+            tools: ["web_fetch", "message_agent"], madeBy: "owner", pausedAt: nil, refuses: "Never pays\nNever posts",
+            look: AgentLook(shape: "pebble", expression: "happy", colour: "teal"))
+        let unchanged: AgentRequest = AgentRequest.changing(saved, approvals: saved.approvals, effort: saved.effort)
+        let changed: AgentRequest = AgentRequest.changing(saved, approvals: "auto", effort: saved.effort)
+        XCTAssertEqual(changed.approvals, "auto")
+        XCTAssertEqual(changed.effort, "high")
+        XCTAssertEqual(changed.tools, ["web_fetch", "message_agent"], "tools go back verbatim, never nil")
+        XCTAssertEqual(changed.refuses, saved.refuses)
+        // Byte-identical but for approvals: the encoded bodies, sorted, differ only in that one field.
+        func body(_ request: AgentRequest) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        }
+        var before: [String: Any] = try body(unchanged)
+        var after: [String: Any] = try body(changed)
+        XCTAssertEqual(before["approvals"] as? String, "ask")
+        XCTAssertEqual(after["approvals"] as? String, "auto")
+        before["approvals"] = nil
+        after["approvals"] = nil
+        XCTAssertEqual(
+            try JSONSerialization.data(withJSONObject: before, options: [.sortedKeys]),
+            try JSONSerialization.data(withJSONObject: after, options: [.sortedKeys]))
+        // Default is nil for both, written as null; an empty tool list goes back empty, keeping every action.
+        let every: AgentRecordView = AgentRecordView(
+            id: "a1", name: "Scout", role: "Watch", instructions: "Watch it.", effort: "high", approvals: "ask",
+            tools: [], madeBy: "owner", pausedAt: nil, refuses: "", look: nil)
+        let cleared: [String: Any] = try body(AgentRequest.changing(every, approvals: nil, effort: nil))
+        XCTAssertTrue(cleared["approvals"] is NSNull)
+        XCTAssertTrue(cleared["effort"] is NSNull)
+        XCTAssertEqual(cleared["tools"] as? [String], [], "never nil: nil would name every tool anew")
+    }
+
     func testTheAgentsListDecodesAsTheDaemonWritesIt() throws {
         let json: String = """
             [{"record":{"id":"dot","name":"Dot","role":"","instructions":"","effort":null,"approvals":null,"tools":[],
