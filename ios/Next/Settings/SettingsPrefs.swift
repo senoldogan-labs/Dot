@@ -66,6 +66,9 @@ enum PrefKey {
     /// Whether a new chat with Dot shows the day (item 3553, off until turned on; the web keeps its own under
     /// `dot.homeDay`, in the browser). This phone only: it never goes to the Mac.
     static let showHomeDay: String = "showHomeDay"
+    /// The sections opened past their three rows on Home and in the chats list (item 3572), one key a section:
+    /// `sectionOpened.` and the section's id; the web keeps its own under `dot.sideOpened`, in the browser.
+    static func sectionOpened(_ section: String) -> String { "sectionOpened." + section }
 }
 
 /// The themes picked for a light screen and a dark one (item 3552, the web's `themePicks()`): the light pick always

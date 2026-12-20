@@ -279,4 +279,26 @@ final class ChatListTests: XCTestCase {
             row: try row("b", status: "done", asks: 0, pinned: false, actor: nil), now: .now, bots: bots, owner: "agt_1", groups: groups)
         XCTAssertEqual(botChat.face, .bot(id: "agt_1", look: nil), "the bot's face, though no actor names it")
     }
+
+    /// Item 3572: a section shows three rows at rest and puts the rest behind "Show more (N)". Rows running, waiting
+    /// or unread count first and never fold, and so does the row open on screen; open, every row shows.
+    func testASectionFoldsToThreeRowsKeepingAttentionRows() {
+        let plain: [Int] = Array(0..<8)
+        let closed = foldedSection(plain, open: false, kept: { _ in false }, current: { _ in false })
+        XCTAssertEqual(closed.shown, [0, 1, 2], "the first three rows while folded")
+        XCTAssertEqual(closed.hidden, 5, "the other five stand behind Show more")
+        let opened = foldedSection(plain, open: true, kept: { _ in false }, current: { _ in false })
+        XCTAssertEqual(opened.shown, plain, "open, every row shows")
+        XCTAssertEqual(opened.hidden, 0)
+        let attention = foldedSection(plain, open: false, kept: { $0 == 5 }, current: { _ in false })
+        XCTAssertEqual(attention.shown, [0, 1, 5], "the row running, waiting or unread counts first and never folds")
+        XCTAssertEqual(attention.hidden, 5)
+        let fourKept = foldedSection(Array(0..<5), open: false, kept: { $0 < 4 }, current: { _ in false })
+        XCTAssertEqual(fourKept.shown, [0, 1, 2, 3], "four attention rows never fold behind three")
+        XCTAssertEqual(fourKept.hidden, 1)
+        XCTAssertEqual(foldedSection(Array(0..<5), open: false, kept: { _ in false }, current: { $0 == 4 }).shown, [0, 1, 4], "the row open on screen stays")
+        let short = foldedSection(Array(0..<3), open: false, kept: { _ in false }, current: { _ in false })
+        XCTAssertEqual(short.shown, [0, 1, 2], "three rows have no Show more")
+        XCTAssertEqual(short.hidden, 0)
+    }
 }
