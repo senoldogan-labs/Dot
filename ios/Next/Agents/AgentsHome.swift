@@ -26,12 +26,6 @@ struct AgentsHome: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Agents", comment: "Title of the agents list")) {
-            GroupedSection(header: nil, footer: nil) {
-                NavigationRow(systemImage: "arrow.left.arrow.right", title: HandoffsPage.title, description: nil, detail: nil) {
-                    HandoffsPage()
-                }
-                .accessibilityIdentifier("agents.handoffs")
-            }
             LoadedPage(state: state, macPlace: agentsMacPlace, retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,

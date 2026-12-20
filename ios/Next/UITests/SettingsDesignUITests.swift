@@ -64,6 +64,7 @@ final class SettingsDesignUITests: XCTestCase {
             app.launch()
             let scout = app.buttons["Scout, Finds leads and checks them"]
             XCTAssertTrue(scout.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["agents.handoffs"].exists, "the bot directory has no daily handoffs link")
             scout.tap()
             XCTAssertTrue(app.staticTexts["Advanced"].waitForExistence(timeout: 10), "the bot's page in Agents")
             for identifier in ["profile.apps", "profile.skills", "profile.model"] {
@@ -75,22 +76,6 @@ final class SettingsDesignUITests: XCTestCase {
             shot(app, "agents-bot-page-\(scheme)")
             app.terminate()
         }
-    }
-
-    func testTodaysHandoffOpensItsOriginatingChat() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-DotNextScene", "settings-agents", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        let open = app.buttons["agents.handoffs"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
-        open.tap()
-        let row = app.buttons["handoff.run_h1"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        waitForLabel(row, containing: "Dot to Scout")
-        waitForLabel(row, containing: "Done")
-        row.tap()
-        let chat = app.descendants(matching: .any).matching(identifier: "handoff.chat.thr_desk1").firstMatch
-        XCTAssertTrue(chat.waitForExistence(timeout: 10), "the receiving run opened the lead's chat, not the helper's")
     }
 
     /// Item 2289: a group chat's profile has a bot's sections, in a bot's order, each from the Mac's data: its faces, name
