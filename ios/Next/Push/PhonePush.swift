@@ -141,7 +141,7 @@ final class PhonePush {
 
     /// How answering from the notification ended, for the notice the owner is told with.
     enum ApprovalOutcome: Equatable {
-        case approved, refused, stale, failed
+        case approved, refused, stale, failed, unconfirmed
     }
 
     /// Registers the approval category once at launch, before any pairing or fixture guard: a push that wakes the
@@ -194,6 +194,21 @@ final class PhonePush {
         error.statusCode == 409 || error.statusCode == 404 ? .stale : .failed
     }
 
+    /// Whether a refused answer is read back before it is told (item 3608): a 409 on a retry may be this phone's
+    /// own earlier attempt, which reached the daemon before its reply was lost, so only the stored record says
+    /// whether the answer counted. A first attempt's 409, and any 404, is no longer waiting as it stands.
+    nonisolated static func readsStored(error: DaemonRequestError, retried: Bool) -> Bool {
+        retried && error.statusCode == 409
+    }
+
+    /// The outcome of that read, by the same rule as an answer the daemon took: a matching stored decision says
+    /// allowed or refused, and any other decision, or none yet, says no longer waiting. A read that failed
+    /// (`nil`) confirms neither, so the owner is told that instead of a guess.
+    nonisolated static func outcome(approve: Bool, storedStatus: String?) -> ApprovalOutcome {
+        guard let storedStatus else { return .unconfirmed }
+        return outcome(approve: approve, status: storedStatus)
+    }
+
     /// How long to wait before trying an answer again, or `nil` to stop: 1, 2 and 4 seconds, and only while the
     /// error is one a retry can change. A stale or refused answer is never sent again.
     nonisolated static func retryDelay(attempt: Int, error: DaemonRequestError) -> Int? {
@@ -242,7 +257,17 @@ final class PhonePush {
                 guard let delay: Int = Self.retryDelay(attempt: attempt, error: error) else {
                     Self.log.warning(
                         "approval answer not taken status=\(error.statusCode ?? 0, privacy: .public) attempts=\(attempt + 1, privacy: .public)")
-                    return Self.outcome(error: error)
+                    // One read of the stored record, still inside `answerApproval`'s budget (item 3608).
+                    guard Self.readsStored(error: error, retried: attempt > 0) else { return Self.outcome(error: error) }
+                    let stored: String?
+                    do throws(DaemonRequestError) {
+                        stored = try await api.approval(approval).status
+                    } catch {
+                        Self.log.warning(
+                            "approval answer read back failed status=\(error.statusCode ?? 0, privacy: .public)")
+                        stored = nil
+                    }
+                    return Self.outcome(approve: approve, storedStatus: stored)
                 }
                 attempt += 1
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return .failed }
@@ -264,6 +289,10 @@ final class PhonePush {
                     comment: "Approval notification: the approval was already answered or expired")
             case .failed:
                 String(localized: "Your answer could not be sent.", comment: "Approval notification: the answer failed")
+            case .unconfirmed:
+                String(
+                    localized: "Your answer could not be confirmed.",
+                    comment: "Approval notification: whether the answer counted could not be read back")
             }
         content.body = String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
         content.sound = .default

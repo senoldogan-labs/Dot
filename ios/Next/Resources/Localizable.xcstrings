@@ -27824,6 +27824,17 @@
         }
       }
     },
+    "Your answer could not be confirmed.": {
+      "comment": "Approval notification: whether the answer counted could not be read back",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtını doğrulayamadık."
+          }
+        }
+      }
+    },
     "Your answer could not be sent.": {
       "comment": "Approval notification: the answer failed",
       "localizations": {

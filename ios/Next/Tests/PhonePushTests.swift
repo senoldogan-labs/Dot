@@ -44,6 +44,31 @@ final class PhonePushTests: XCTestCase {
         }
     }
 
+    /// Item 3608: a first attempt's 409 is no longer waiting and is never read back; a 409 after a retryable
+    /// attempt may be that attempt, so the stored record is read once before anything is told.
+    func testAConflictIsReadBackOnlyAfterARetry() {
+        let conflict: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: 409, body: "")
+        XCTAssertFalse(PhonePush.readsStored(error: conflict, retried: false))
+        XCTAssertEqual(PhonePush.outcome(error: conflict), .stale)
+        XCTAssertTrue(PhonePush.readsStored(error: conflict, retried: true))
+        let gone: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: 404, body: "")
+        XCTAssertFalse(PhonePush.readsStored(error: gone, retried: true))
+    }
+
+    func testAReadBackAnswerSaysWhatWasStored() {
+        XCTAssertEqual(PhonePush.outcome(approve: true, storedStatus: "approved"), .approved)
+        XCTAssertEqual(PhonePush.outcome(approve: false, storedStatus: "denied"), .refused)
+        XCTAssertEqual(PhonePush.outcome(approve: true, storedStatus: "denied"), .stale)
+        XCTAssertEqual(PhonePush.outcome(approve: false, storedStatus: "approved"), .stale)
+        XCTAssertEqual(PhonePush.outcome(approve: true, storedStatus: "pending"), .stale)
+        XCTAssertEqual(PhonePush.outcome(approve: false, storedStatus: "expired"), .stale)
+    }
+
+    func testAReadBackThatFailedConfirmsNothing() {
+        XCTAssertEqual(PhonePush.outcome(approve: true, storedStatus: nil), .unconfirmed)
+        XCTAssertEqual(PhonePush.outcome(approve: false, storedStatus: nil), .unconfirmed)
+    }
+
     func testRetryableErrorsWaitOneTwoFourSecondsThenFail() {
         let busy: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: 503, body: "")
         XCTAssertEqual(PhonePush.retryDelay(attempt: 0, error: busy), 1)
