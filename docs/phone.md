@@ -743,16 +743,17 @@ the X stand centred on one row (item 3559; the X floated above the line before, 
 chat scrolls its end above the floating capsule and the composer, so the whole box stays clear of them at every text
 size (item 3569).
 
-In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
-than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).
-The header itself has no background colour of its own, scrolled or unscrolled, in light and dark alike; only the
-back button and the ⋯ menu sit in their own glass over the chat, and the mascot stands on the chat itself. What
-separates the name and its status word from the chat scrolled under them is the system's hard scroll-edge effect
-at the top, as on the system bars: the scrolled text stops at a clear band under the header instead of mixing
-with the title (item 3570). The band covers the whole header — the mascot, its name and status word, and the
-row of chat chips under them — so its dividing line sits under the chips and nothing of the header crosses it.
-The pages of Settings draw the same hard edge under their titles. In an empty chat with Dot, the mascot appears
-above the composer instead, and after the first message it moves to the header. Tap the header to open Dot's
+In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character at
+64 pt, standing 8 pt lower, on a transparent ground, with no glass circle under it, and the bot's name under it
+(items 3504 and 3605). The header itself has no background colour of its own, scrolled or unscrolled, in light
+and dark alike; only the back button and the ⋯ menu sit in their own glass over the chat, and the mascot stands
+on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
+(item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
+header keeps the row of chat chips clear of the head. Other chats, and the pages of Settings, keep the system's
+hard scroll-edge effect at the top (item 3570): the scrolled text stops at a clear band under the title instead
+of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
+nothing sent, nothing pending, no run starting — the mascot appears above the composer instead; in every other
+state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
 profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
 live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
 finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its

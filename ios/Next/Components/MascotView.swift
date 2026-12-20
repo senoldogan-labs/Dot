@@ -244,6 +244,25 @@ func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool 
     }
 }
 
+/// Where Dot's one live mascot player stands in Dot's chat (items 3067 and 3605, pure): the transcript's
+/// hero only while the chat is truly empty — loaded, with no items, no pending message, no run starting and
+/// no placeholder standing in for the transcript — and the header in every other state, so a chat that holds
+/// a message (or a notice) never shows no mascot anywhere.
+/// `none` where the mascot is off or the chat is not Dot's own; those chats wear their own faces.
+enum MascotPlacement: Equatable {
+    case hero
+    case header
+    case none
+}
+
+func mascotPlacement(
+    showsMascot: Bool, withDot: Bool, loaded: Bool, hasItems: Bool, hasPending: Bool, starting: Bool,
+    hasPlaceholder: Bool
+) -> MascotPlacement {
+    guard showsMascot, withDot else { return .none }
+    return loaded && !hasItems && !hasPending && !starting && !hasPlaceholder ? .hero : .header
+}
+
 /// What the header says of Dot while a run works: its status word, and whether to show it; `nil` when no run works.
 /// The clip itself follows the engine's state (`MascotSession`), not this.
 struct MascotAtWork: Equatable, Sendable {
@@ -291,6 +310,10 @@ struct MascotHead: View {
         // The header button around this head keeps its 44 pt target even while the hero holds the player, and
         // the whole head answers the tap, transparent ground and all.
         .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+        // The whole head stands a little lower while it holds the player (item 3605); the name alone keeps
+        // the bar's centre, the layout and the 44 pt target stay where they were, and the chat reserves the
+        // drop under the bar (`headerClearance`).
+        .offset(y: showsPlayer ? Metric.headerMascotDrop : 0)
         .contentShape(Rectangle())
         .animation(.easeInOut(duration: 0.25), value: atWork)
         .accessibilityElement(children: .ignore)

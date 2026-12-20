@@ -301,12 +301,20 @@ struct ChatScreen: View {
         return chat.flatMap { lineNow(of: $0, run: run.id) } ?? .typing
     }
 
-    /// Whether the empty chat's hero shows the large mascot (item 3067): Dot's chat, loaded and with no run yet,
-    /// the mascot on. A chat still loading has no runs only because its history has not arrived, so the hero waits
-    /// for the load rather than flashing the large mascot before the history replaces it. While the hero shows,
-    /// the header keeps Dot's name and status word alone, so one player lives at a time; once the first message
-    /// exists the hero goes and the header's small mascot is the character.
-    private var mascotHero: Bool { showsMascot && withDot && view != nil && ownRuns.isEmpty }
+    /// Whether the empty chat's hero shows the large mascot (items 3067 and 3605): only while the transcript
+    /// is truly empty — loaded, no items, no pending message, no run starting (`mascotPlacement`). A chat
+    /// still loading has no items only because its history has not arrived, so the hero waits for the load
+    /// rather than flashing the large mascot before the history replaces it; the header holds the player
+    /// meanwhile. While the hero shows, the header keeps Dot's name and status word alone, so one player
+    /// lives at a time; once a message exists the hero goes and the header's mascot is the character, never
+    /// no mascot anywhere (the owner's report, issue #2939: the first message's run had not arrived as a run
+    /// yet, so the old no-runs test kept the player in a hero the transcript no longer drew).
+    private func mascotHero(items: [TranscriptItem], placeholder: Bool) -> Bool {
+        mascotPlacement(
+            showsMascot: showsMascot, withDot: withDot, loaded: view != nil, hasItems: !items.isEmpty,
+            hasPending: !model.pending(in: thread).isEmpty, starting: startingSince != nil,
+            hasPlaceholder: placeholder) == .hero
+    }
 
     /// What this chat feeds the mascot (item 3067), from what the screen already holds: the link, Talk's real
     /// microphone, the asks waiting, the live line's work (a routine's run as scheduled work), the answer streaming
@@ -366,11 +374,11 @@ struct ChatScreen: View {
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened
     /// from elsewhere (Activity, an agent's page) keeps the plain header, which names the chat itself. While Talk
     /// covers the chat the call screen's mascot is the one player, so the header's stands down.
-    private func mascotHead(_ work: ActiveWork?) -> MascotHead? {
+    private func mascotHead(_ work: ActiveWork?, hero: Bool) -> MascotHead? {
         guard showsMascot, withDot, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: mascotAtWork(work), session: mascot, feed: mascotFeed,
-            showsPlayer: !mascotHero && talk.phase == .idle)
+            showsPlayer: !hero && talk.phase == .idle)
     }
 
     /// How far the header's mascot head stands below the navigation bar (item 3570): the principal item — the
@@ -378,13 +386,14 @@ struct ChatScreen: View {
     /// so its lower half, the status word included, hangs below the bar's bottom. The transcript's top bar reserves
     /// this much clear room under the bar, sized for the head at its tallest (status word shown) so the chip row
     /// under it never moves as work starts and stops, and the hard scroll-edge band covers the whole head instead
-    /// of its dividing line running through the status word. No room where the head is the name alone (the hero
+    /// of its dividing line running through the status word. The head also stands `headerMascotDrop` lower
+    /// (item 3605), and the room grows by the drop. No room where the head is the name alone (the hero
     /// holds the player) or the pill stands instead: both fit inside the bar.
-    private func headerClearance(_ work: ActiveWork?) -> CGFloat {
-        guard mascotHead(work)?.showsPlayer == true else { return 0 }
+    private func headerClearance(_ work: ActiveWork?, hero: Bool) -> CGFloat {
+        guard mascotHead(work, hero: hero)?.showsPlayer == true else { return 0 }
         let head: CGFloat = Metric.headerMascot + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
             + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight
-        return max(0, (head - 52) / 2) + Space.xs
+        return max(0, (head - 52) / 2) + Metric.headerMascotDrop + Space.xs
     }
 
     /// The transcript and its blocks, built once per change of what they are made of (item 2633: `ChatShown`); `body`
@@ -460,7 +469,7 @@ struct ChatScreen: View {
                 }
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
-            .toolbar { chrome(work) }
+            .toolbar { chrome(work, hero: mascotHero(items: items, placeholder: placeholder != nil)) }
             // No bar of its own colour over the chat, scrolled or not (items 3273 and 3504): only the header
             // icons sit in their own glass, and the mascot stands on the chat itself. What separates the title
             // from text scrolled under it is the transcript's scroll-edge effect (item 3570), not a bar.
@@ -625,12 +634,12 @@ struct ChatScreen: View {
                 }
                 // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                 // block is the first one drawn; a group chat's faces stand beside its messages.
-                if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero {
+                if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero(items: items, placeholder: false) {
                     ChatHero(
                         id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look,
                         name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                         // While Talk covers the chat the call screen's mascot is the one player.
-                        mascot: mascotHero && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
+                        mascot: mascotHero(items: items, placeholder: false) && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
                 }
                 // A chat started from an answer says where from, at its very top (item 2864).
                 if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {
@@ -728,8 +737,13 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.transcript")
         // The hard scroll-edge effect at the top (item 3570), as the system bars draw it: text scrolled under
         // the header stops at a clear band instead of mixing with the title and the header glass, in light and
-        // dark alike. The bar itself still draws no background of its own colour (items 3273 and 3504).
+        // dark alike. The bar itself still draws no background of its own colour (items 3273 and 3504). In
+        // Dot's own chat the band itself is the background the owner asked away (item 3605, issue #2939): no
+        // lighter bar and no hairline over the chat, in light and dark alike; the mascot stands on the chat
+        // and the transcript's own top room (`headerClearance`) keeps the chips clear of the head. Other
+        // chats keep the band 3570 gave them.
         .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectHidden(showsMascot && withDot, for: .top)
         .overlay {
             if items.isEmpty, chat?.freshness != .deleted {
                 LoadingState(message: String(localized: "Syncing…", comment: "Chat subtitle: the chat is being brought up to date"))
@@ -780,7 +794,8 @@ struct ChatScreen: View {
         // and the chips.
         .safeAreaBar(edge: .top) {
             VStack(spacing: 0) {
-                let clearance: CGFloat = headerClearance(work)
+                // The transcript is drawn only when no placeholder stands in for it, so `placeholder` is false here.
+                let clearance: CGFloat = headerClearance(work, hero: mascotHero(items: items, placeholder: false))
                 if clearance > 0 {
                     Color.clear.frame(height: clearance).accessibilityHidden(true)
                 }
@@ -1506,7 +1521,7 @@ struct ChatScreen: View {
     // MARK: Header
 
     /// A bot's header in a bot's chat, the plain chat's otherwise.
-    @ToolbarContentBuilder private func chrome(_ work: ActiveWork?) -> some ToolbarContent {
+    @ToolbarContentBuilder private func chrome(_ work: ActiveWork?, hero: Bool) -> some ToolbarContent {
         if let botChat {
             BotHeader(
                 chat: botChat,
@@ -1514,7 +1529,7 @@ struct ChatScreen: View {
                 find: {
                     findIndex = 0
                     finding = ""
-                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work),
+                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
                 stopTask: activeRun != nil && !stopping ? { stop() } : nil)
         } else {
             header

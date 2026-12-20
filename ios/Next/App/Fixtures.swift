@@ -161,6 +161,10 @@
         case homeFirstSteps = "n2-home-first-steps"
         /// A home row with two unseen lanes (item 3602): Dot's row opens the parent chat with its Tasks sheet on arrival.
         case homeTasks = "n2-home-tasks"
+        /// Dot's chat right after its first message and Dot's answer (item 3605, issue #2939): one sent message,
+        /// one answer, nothing else. With `-DotNextBotChat YES` the header holds the mascot, larger and lower,
+        /// over no bar background; the look is checked in dark (`-colorScheme dark`) and light.
+        case firstMessage = "n2-first-message"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -344,8 +348,23 @@
             """
         }
 
+        /// `n2-first-message` (item 3605): the one run of a chat that has just begun, done, its answer kept.
+        private func firstMessageViewJSON(now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"A first chat","source":"phone","created_at":\(now - 300),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[{"id":"run_a","thread_id":"thr_fixture","goal":"Hello Dot, what can you do for me?","mode":"task","model":"claude_code:opus","status":"done","created_at":\(now - 240),"finished_at":\(now - 180),"result":"Hello! I can keep an eye on your Mac, run tasks while you are away, and answer here whenever you write.","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
+        /// The one event of `n2-first-message`: the answer, as the run finished with it.
+        private func firstMessageEventsJSON(now: Double) -> String {
+            """
+            [{"id":1,"run_id":"run_a","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"Hello! I can keep an eye on your Mac, run tasks while you are away, and answer here whenever you write."}}]
+            """
+        }
+
         private func viewJSON(now: Double) -> String {
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
+            if self == .firstMessage { return firstMessageViewJSON(now: now) }
             let queue: String =
                 panel == .queue || self == .editing || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
@@ -395,6 +414,7 @@
 
         private func eventsJSON(now: Double) -> String {
             if self == .failedEnds { return failedEndsEventsJSON(now: now) }
+            if self == .firstMessage { return firstMessageEventsJSON(now: now) }
             let a: Double = now - 3000
             let b: Double = now - 2475
             var events: [String] = [
