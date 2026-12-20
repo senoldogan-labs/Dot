@@ -38,7 +38,7 @@ struct SkillsElsewherePage: View {
                                     systemImage: nil,
                                     title: String(localized: "Add to Dot", comment: "Skills elsewhere: the switch that adds a skill to Dot or takes it back"),
                                     description: nil,
-                                    isOn: Binding(get: { skill.added || skill.used }, set: { on in Task { await change(skill, added: on) } })
+                                    isOn: Binding(get: { skill.added || skill.used }, set: { on in Task { await change(skill, added: on) } }), footnote: nil
                                 )
                                 .disabled(busy || skill.used || (!skill.added && skill.refusal != nil))
                                 .accessibilityIdentifier("elsewhere.skill")
@@ -57,7 +57,7 @@ struct SkillsElsewherePage: View {
                             if server.added {
                                 ToggleRow(
                                     systemImage: nil, title: server.name, description: "\(server.agent) · \(server.reaches)",
-                                    isOn: Binding(get: { true }, set: { on in if !on { Task { await takeBack(server) } } })
+                                    isOn: Binding(get: { true }, set: { on in if !on { Task { await takeBack(server) } } }), footnote: nil
                                 )
                                 .disabled(busy)
                             } else {

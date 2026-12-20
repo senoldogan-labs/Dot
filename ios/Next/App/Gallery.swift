@@ -161,8 +161,8 @@ private struct RowsGallery: View {
             ListRow(systemImage: "iphone", title: String(localized: "Ask me each time", comment: "Handover rule: ask"), description: nil, accessory: .none)
         }
         GroupedSection(header: String(localized: "Toggles", comment: "Component gallery (debug builds): a heading or sample text"), footer: nil) {
-            ToggleRow(systemImage: "bell.badge", title: String(localized: "Needs you", comment: "Component gallery (debug builds): a heading or sample text"), description: String(localized: "An approval or a question waits.", comment: "Component gallery (debug builds): a heading or sample text"), isOn: $notify)
-            ToggleRow(systemImage: "hand.tap", title: String(localized: "Haptics while text streams", comment: "Component gallery (debug builds): a heading or sample text"), description: nil, isOn: $haptics)
+            ToggleRow(systemImage: "bell.badge", title: String(localized: "Needs you", comment: "Component gallery (debug builds): a heading or sample text"), description: String(localized: "An approval or a question waits.", comment: "Component gallery (debug builds): a heading or sample text"), isOn: $notify, footnote: nil)
+            ToggleRow(systemImage: "hand.tap", title: String(localized: "Haptics while text streams", comment: "Component gallery (debug builds): a heading or sample text"), description: nil, isOn: $haptics, footnote: nil)
         }
         GroupedSection(header: String(localized: "Appearance", comment: "Component gallery (debug builds): a heading or sample text"), footer: String(localized: "Only the checkmark marks the chosen row.", comment: "Component gallery (debug builds): a heading or sample text")) {
             ForEach([String(localized: "System", comment: "Component gallery (debug builds): a heading or sample text"), String(localized: "Light", comment: "Component gallery (debug builds): a heading or sample text"), String(localized: "Dark", comment: "Component gallery (debug builds): a heading or sample text")], id: \.self) { option in

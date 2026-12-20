@@ -189,7 +189,7 @@ struct ConnectAppsSheet: View {
                     ),
                     isOn: Binding(
                         get: { builtin.isOn },
-                        set: { on in Task { await switchBuiltin(builtin, on) } })
+                        set: { on in Task { await switchBuiltin(builtin, on) } }), footnote: nil
                 )
                 .disabled(switchingBuiltin || builtin.isBusy)
                 .accessibilityIdentifier("connect.webResearch")
@@ -1041,7 +1041,7 @@ private struct ConnectAppDetail: View {
                             readOnlyProblem = await setReadOnly(readOnly, on)
                             working = false
                         }
-                    })
+                    }), footnote: nil
             )
             .disabled(working || readOnly.on)
         }

@@ -554,7 +554,7 @@ private struct VaultCardSheet: View {
                 }
             }
             GroupedSection(header: nil, footer: nil) {
-                ToggleRow(systemImage: nil, title: String(localized: "Billing address", comment: "Vault form: whether a card has a billing address"), description: nil, isOn: $billed)
+                ToggleRow(systemImage: nil, title: String(localized: "Billing address", comment: "Vault form: whether a card has a billing address"), description: nil, isOn: $billed, footnote: nil)
                 if billed {
                     ForEach(vaultBillingFields, id: \.self) { field in detailField(field) }
                 }

@@ -155,12 +155,12 @@ struct ChatSettingsSheet: View {
                 ToggleRow(
                     systemImage: nil, title: String(localized: "Goal mode", comment: "Chat settings row: Dot keeps working until the goal is reached"),
                     description: String(localized: "Keep working until the goal is reached", comment: "Chat settings: what goal mode does"),
-                    isOn: Binding(get: { goalModeShown }, set: { draft.choices = draft.choices.with(goalMode: $0) }))
+                    isOn: Binding(get: { goalModeShown }, set: { draft.choices = draft.choices.with(goalMode: $0) }), footnote: nil)
                     .accessibilityIdentifier("chatSettings.goalMode")
                 ToggleRow(
                     systemImage: nil, title: String(localized: "Plan first", comment: "Chat settings row: the next message writes its plan and asks before it changes anything"),
                     description: String(localized: "The next message writes its plan and asks before it changes anything.", comment: "Chat settings: what plan first does"),
-                    isOn: $draft.planFirst)
+                    isOn: $draft.planFirst, footnote: nil)
                     .accessibilityIdentifier("chatSettings.planFirst")
             }
         }
@@ -192,7 +192,7 @@ struct ChatSettingsSheet: View {
                     description: managesHidden
                         ? String(localized: "Tap the eye of a model to hide it from this list or show it again.", comment: "Chat settings: how hiding a model works")
                         : nil,
-                    isOn: $managesHidden)
+                    isOn: $managesHidden, footnote: nil)
                     .accessibilityIdentifier("chatSettings.manageHidden")
             }
             Text(String(localized: "Free mode is switched for all of Dot in Settings › Permissions.", comment: "Chat settings: free mode is not a chat's choice"))
@@ -228,7 +228,7 @@ struct ChatSettingsSheet: View {
         if chosen?.fastMode == true {
             ToggleRow(
                 systemImage: nil, title: String(localized: "Fast mode", comment: "Chat settings row: the model's fast mode"), description: nil,
-                isOn: Binding(get: { draft.choices.speed == "fast" }, set: { draft.choices = draft.choices.with(speed: $0 ? "fast" : "standard") }))
+                isOn: Binding(get: { draft.choices.speed == "fast" }, set: { draft.choices = draft.choices.with(speed: $0 ? "fast" : "standard") }), footnote: nil)
                 .accessibilityIdentifier("chatSettings.fast")
         }
     }

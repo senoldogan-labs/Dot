@@ -24,7 +24,7 @@ struct InitiativePage: View {
                 GroupedSection(header: nil, footer: lead(view)) {
                     ToggleRow(
                         systemImage: "wand.and.stars", title: String(localized: "Work on its own while the Mac is idle", comment: "Own initiative: the switch"),
-                        description: initiativeLine(view), isOn: Binding(get: { view.enabled }, set: { on in Task { await setEnabled(view, on) } })
+                        description: initiativeLine(view), isOn: Binding(get: { view.enabled }, set: { on in Task { await setEnabled(view, on) } }), footnote: nil
                     )
                     .disabled(busy)
                 }

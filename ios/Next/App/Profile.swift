@@ -71,7 +71,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
         GroupedSection(header: nil, footer: notificationsFooter) {
             ToggleRow(
                 systemImage: nil, title: String(localized: "Notifications", comment: "Settings row"), description: nil,
-                isOn: Binding(get: { !model.mutedBots.contains(muteKey) }, set: { _ in model.toggleMute(muteKey) }))
+                isOn: Binding(get: { !model.mutedBots.contains(muteKey) }, set: { _ in model.toggleMute(muteKey) }), footnote: nil)
             .accessibilityIdentifier("profile.notifications")
         }
         more()
