@@ -55,6 +55,7 @@ class HoldView(FrozenModel):  # one answer shape for the five routes; unanswered
     expires_at: int | None = None
     scope_hash: str | None = None
     accepted: int | None = None
+    warning: str | None = None
 
 
 @asynccontextmanager
@@ -145,7 +146,8 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             facts = await deps.facts()
             deps.refuse_failsafe()
             lease: Lease = deps.hold.start(phone, body.hold_id, scope, body.signature, facts, time.time())
-            return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at))
+            return HoldView(hold_id=lease.hold_id, expires_at=int(lease.expires_at),
+                            warning=deps.hold.shell_restart_warning)  # fmt: skip
 
     @router.post("/desktop/hold/{hold_id}/input")
     async def record(hold_id: str, body: InputBody, http: Request) -> HoldView:

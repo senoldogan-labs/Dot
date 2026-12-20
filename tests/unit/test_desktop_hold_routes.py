@@ -138,10 +138,12 @@ async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
         _, bad_start = start()
         bad_start["signature"] = _sign(env.other_face, "not the hold message")
         assert client.post("/api/desktop/hold", headers=env.owner, json=bad_start).status_code == 403
+        env.ctx.remote_hold.fence_shell_restart()
         hold, start_body = start()
         started = client.post("/api/desktop/hold", headers=env.owner, json=start_body)
         assert started.status_code == 200, started.text
         assert started.json()["hold_id"] == hold["hold_id"] and started.json()["expires_at"]
+        assert started.json()["warning"] == env.ctx.remote_hold.shell_restart_warning
 
         path = f"/api/desktop/hold/{hold['hold_id']}"
         accepted = client.post(f"{path}/input", headers=env.owner, json=INPUT)
@@ -150,6 +152,7 @@ async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
         assert client.delete(path, headers=env.other).status_code == 403
         assert client.delete(path, headers=env.owner).status_code == 204
         assert client.delete(path, headers=env.owner).status_code == 404
+        assert not env.ctx.remote_hold.agent_may_send_input
         # The spent challenge and its signature answer nothing a second time.
         assert client.post("/api/desktop/hold", headers=env.owner, json=start_body).status_code == 403
         assert not client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": False}).json()[

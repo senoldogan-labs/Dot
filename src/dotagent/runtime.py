@@ -8,7 +8,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo
 
 from dotagent.agent.approvals import ApprovalBroker
@@ -151,6 +151,7 @@ from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
 from dotagent.tools.shell import build_shell_tool, child_env, read_login_env
+from dotagent.tools.shell_journal import unresolved as managed_shell_recovery_unresolved
 from dotagent.tools.skill import build_skill_tool
 from dotagent.tools.skill_save import build_skill_save_tool
 from dotagent.tools.team import build_team_tools
@@ -586,7 +587,7 @@ def _call_recorder(store: Store, bus: EventBus) -> CallRecorder:
     return record
 
 
-async def build_runtime(config: AppConfig) -> Runtime:
+async def build_runtime(config: AppConfig, *, shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:
     """Read the environment of the login shell, then open every service (:func:`open_runtime`). The login shell runs
     its startup files, which a run's commands may change, so it starts in the sandbox of a run's commands: what a run
     put there reaches no further at Dot's start than the run could. The services take the same sandbox, so it is
@@ -596,7 +597,7 @@ async def build_runtime(config: AppConfig) -> Runtime:
     login_env: dict[str, str] = await read_login_env(
         config.shell.login_env_timeout_s, confinement.sandbox.current().commands
     )
-    return await _open_services(config, login_env, confinement)
+    return await _open_services(config, login_env, confinement, shell_startup)
 
 
 def _added_servers(config: AppConfig, plugins: PluginCatalog) -> tuple[McpServerConfig, ...]:
@@ -656,7 +657,14 @@ def _startup_keys(config: AppConfig) -> tuple[bool, bool, bool]:
     )
 
 
-async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement) -> Runtime:
+async def reconcile_shell_startup(hold: RemoteHold) -> None:
+    if await asyncio.to_thread(managed_shell_recovery_unresolved):
+        hold.fence_shell_restart()
+        log.warning("managed_shell_restart_unresolved")
+
+
+async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
+                         shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
     from dotagent.desktop.session import DesktopSession
     from dotagent.desktop.snapshots import SnapshotService
@@ -711,6 +719,8 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         peers: Peers = Peers()
         owner_hold = RemoteHold(lambda *_: False)
+        if shell_startup == "standalone":
+            await reconcile_shell_startup(owner_hold)
         browsers: BrowserPool = BrowserPool(
             config.browser,
             config.server,
