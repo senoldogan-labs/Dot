@@ -56,3 +56,15 @@ public func rewindRecovery(receipt: Result<RewindView?, DaemonRequestError>, ask
     case .failure(let error): .unknown(error)
     }
 }
+
+/// The composer's words with a recovered rewind's words put back (the web's `joinedDraft`, words only): ahead of what
+/// the box already holds, and not twice when the box already holds them, so a recovery after the words were put back
+/// but before the note was let go changes nothing. Pure.
+public func joinedRewindWords(held: String, cut: String) -> String {
+    if cut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return held }
+    let heldTrimmed = held.trimmingCharacters(in: .whitespacesAndNewlines)
+    if heldTrimmed.isEmpty { return cut }
+    if heldTrimmed == cut.trimmingCharacters(in: .whitespacesAndNewlines) { return held }
+    if held.hasPrefix(cut + "\n\n") || held.hasSuffix("\n" + cut) { return held }
+    return cut + "\n\n" + held
+}

@@ -23854,6 +23854,17 @@
         }
       }
     },
+    "This message is already being taken back.": {
+      "comment": "Edit from here or Retry while the same rewind is already in flight",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu mesaj zaten geri alınıyor."
+          }
+        }
+      }
+    },
     "This message only": {
       "comment": "Chat settings row: a choice for the next message alone (Ultrathink, Ultracode)",
       "localizations": {

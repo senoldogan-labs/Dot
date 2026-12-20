@@ -19,7 +19,7 @@ struct RunEndCard: View {
     let item: String
     let ending: Ending
     let thread: String
-    let toComposer: (String) -> Void
+    let toComposer: (String) -> Bool
     let tell: (ToastMessage) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var busy: Bool = false
@@ -264,8 +264,8 @@ struct RunEndCard: View {
             switch outcome {
             case .success(.sent):
                 tell(ToastMessage(id: UUID(), text: String(localized: "Sent again", comment: "Toast: Retry sent the message again"), systemImage: "checkmark", actionTitle: nil))
-            case .success(.leftInComposer(let cut, let reason)):
-                toComposer(cut.text)
+            case .success(.leftInComposer(let rewound, let cut, let reason)):
+                if toComposer(cut.text) { model.endRewind(run: rewound) } else { model.releaseRewind(run: rewound) }
                 tell(
                     ToastMessage(
                         id: UUID(), text: String(localized: "Your message waits in the box: \(failureWords(reason, macPlace: macPlace))", comment: "Toast: Retry rewound but could not send; the argument is why"),

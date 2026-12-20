@@ -446,6 +446,14 @@ struct ChatScreen: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { talk.leftTheScreen() }
+                if phase == .active { Task { await recoverRewinds() } }
+            }
+            .task(id: thread) {
+                await recoverRewinds()
+                // A note still waiting, or a Mac unreachable at the opening, is settled once the wait is over
+                // without the owner leaving and reopening the chat (item 3531).
+                try? await Task.sleep(for: .seconds(rewindWaitForAnswer + 5))
+                await recoverRewinds()
             }
             // A new chat keeps this screen when the daemon names it (item 2025): the outbox key's opening is closed and the
             // named thread opened, so its stream and its answer reach the screen; the words typed meanwhile go with it.
@@ -834,7 +842,7 @@ struct ChatScreen: View {
             ShownActionCard(action: action)
         case .posts(_, let posts):
             ShownPostsCard(
-                posts: posts, use: toComposer,
+                posts: posts, use: { _ = toComposer($0) },
                 copied: {
                     toast = ToastMessage(id: UUID(), text: String(localized: "Copied", comment: "Code block header after a copy"), systemImage: "checkmark", actionTitle: nil)
                 })
@@ -1001,6 +1009,18 @@ struct ChatScreen: View {
         composer.text = draft.words
         quoted = draft.quote
         attachments = files
+    }
+
+    /// An edit or retry cut off before its answer (item 3531): settle its note now the chat is open, and put the
+    /// recovered words in the box. A queue edit in progress keeps the note for the next opening, so its own words
+    /// cannot overwrite the recovered ones.
+    private func recoverRewinds() async {
+        guard composer.edit == nil else { return }
+        if loadedDraft != thread { recoverDraft(thread) }
+        let cuts = await model.recoverRewinds(thread: thread)
+        guard let cut = cuts.first, composer.edit == nil, loadedDraft == thread else { return }
+        composer.text = model.draft(of: thread)
+        toast = ToastMessage(id: UUID(), text: rewoundWords(cut), systemImage: "arrow.uturn.backward", actionTitle: nil)
     }
 
     private func keepExtras() {
@@ -1186,10 +1206,14 @@ struct ChatScreen: View {
 
     /// Words a message action hands back (Edit from here, a Retry that could not send): after the newer draft, never
     /// over it (plan §13 B3).
-    private func toComposer(_ words: String) {
+    /// Whether the words were kept in the chat's draft for good: while a queue edit stands in the composer's place
+    /// they are only in the hidden text, which the edit's end overwrites, so a rewind's note must stay (item 3531).
+    @discardableResult
+    private func toComposer(_ words: String) -> Bool {
         composer.text = composer.text.isEmpty ? words : composer.text + "\n" + words
         // Kept at once also while an ask stands in the composer's place, where the composer that keeps its words is not drawn.
-        if composer.edit == nil { model.keep(draft: composer.text, of: thread) }
+        guard composer.edit == nil else { return false }
+        return model.keep(draft: composer.text, of: thread)
     }
 
     /// A refused message's words and files (Edit): the words as ``toComposer(_:)`` puts them, the files joining those already
@@ -1210,6 +1234,7 @@ struct ChatScreen: View {
         guard let edit = composer.edit else { return }
         composer.text = edit.liveDraft
         composer.edit = nil
+        Task { await recoverRewinds() }
     }
 
     private func confirmEdit() {
@@ -1228,6 +1253,7 @@ struct ChatScreen: View {
                 systemImage: "info.circle", actionTitle: nil)
         }
         composer.edit = nil
+        Task { await recoverRewinds() }
     }
 
     // MARK: The model chip
