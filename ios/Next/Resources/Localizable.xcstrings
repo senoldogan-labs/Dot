@@ -5313,6 +5313,17 @@
         }
       }
     },
+    "Color scheme: %@": {
+      "comment": "Toast: the colour scheme ⇧⌥⌘A moved to (item 3556)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renk düzeni: %@"
+          }
+        }
+      }
+    },
     "Colour": {
       "comment": "Bot avatar page: the section of body colours",
       "localizations": {
@@ -13424,7 +13435,7 @@
       }
     },
     "New chat": {
-      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nChat list toolbar: starts a new chat\nComponent gallery (debug builds): a heading or sample text",
+      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nChat list toolbar: starts a new chat\nComponent gallery (debug builds): a heading or sample text\nKeyboard: starts a new chat (item 3556)",
       "localizations": {
         "tr": {
           "stringUnit": {
