@@ -49,11 +49,13 @@ struct DestructiveButtonStyle: ButtonStyle {
     }
 }
 
-/// A chip (a filter, a model): a capsule at least 28 pt tall drawn inside a 44 pt target; chosen = ink fill.
+/// A chip (a filter, a model): a capsule at least 28 pt tall drawn inside a 44 pt target; chosen = ink fill. A
+/// count, when there is one, stands inside the capsule after the title (item 3616).
 struct Chip: View {
     let title: String
     let systemImage: String?
     let isSelected: Bool
+    var count: Int? = nil
     let action: () -> Void
 
     var body: some View {
@@ -61,6 +63,9 @@ struct Chip: View {
             HStack(spacing: Space.xxs + 1) {
                 if let systemImage { Symbol(name: systemImage, context: .tool) }
                 Text(title).textRole(.footnote).fontWeight(.medium).lineLimit(1)
+                if let count, count > 0 {
+                    Text(verbatim: "\(count)").textRole(.footnote).fontWeight(.medium).tabularNumbers().opacity(0.65)
+                }
             }
             .foregroundStyle(isSelected ? Tone.onAction : Tone.secondary)
             .padding(.horizontal, Space.s)
