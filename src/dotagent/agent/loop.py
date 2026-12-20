@@ -3855,6 +3855,24 @@ class _WaitState:
     asked_again: int
 
 
+_NOT_WAITING = _WaitState(unreachable_since=None, spent_since=None, asked_again=0)
+
+
+async def _after_model_reply(
+    agent: AgentRun, ref: ModelRef, step: int, routed: _Candidate | None, state: _WaitState | None
+) -> _WaitState | None:
+    """Only a reply from the run's own model completes its takeover or ends a wait for it."""
+    if routed is not None:
+        return state
+    if state is not None and state.unreachable_since is not None:
+        waited_s = round(time.monotonic() - state.unreachable_since, 1)
+        log.info("model_reached_again", run_id=agent.run.id, model=ref.label, step=step, waited_s=waited_s)
+        await agent.runtime.bus.emit(
+            agent.run.id, MODEL_BACK_EVENT, {"model": ref.label, "waited_s": waited_s, "step": step}, True
+        )
+    return _NOT_WAITING
+
+
 def _wait_budget(
     error: DotError,
     ref: ModelRef,
@@ -3891,9 +3909,11 @@ async def _wait_unreachable_model(
     steps: int,
     config: AgentConfig,
     sink: StreamMask,
-    state: _WaitState,
+    state: _WaitState | None,
 ) -> _WaitState:
-    """Wait through a spent quota (item 713) or unreachable model (item 769), emitting status events, or re-raise."""
+    """Wait through a spent quota or lost connection, but not for a standby that never took the step."""
+    if state is None:
+        raise error
     spent: str | None = _spent(error)
     if not (spent is not None or _connection_broke(error)):
         raise error
@@ -4433,12 +4453,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     retry_after_compaction: bool = False
     retry_routed: _Candidate | None = None
     learned_windows: dict[str, int] = {}
-    # Since when (monotonic seconds) the run's model could not be reached, and how often the step was asked again since.
-    unreachable_since: float | None = None
-    # When the run began to wait for a spent quota (item 713): a connection that breaks while it waits counts towards
-    # that wait, not towards model_wait_s from the start of the whole wait (the code review of item 713).
-    spent_since: float | None = None
-    asked_again: int = 0
+    # None while a newly announced standby still owes the first reply. It must take the step itself,
+    # move it to the next eligible model, or report its error rather than park an unstarted takeover.
+    model_wait: _WaitState | None = _NOT_WAITING
 
     async def show(delta: StreamDelta) -> None:
         said: Said = said_in_loop(run.mode, used_tools, past_limit is not None, nudges < config.finish_nudges)
@@ -4540,7 +4557,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             agent,
             candidates,
             history,
-            route_skip,
+            route_skip or model_wait is None,
             steps + 1,
             failures,
             failures_in_a_row,
@@ -4691,18 +4708,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             if standby is None and isinstance(error, ProviderEmptyError):
                 return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
             if standby is None:
-                waited = await _wait_unreachable_model(
-                    agent, ref, error, steps, config, sink, _WaitState(unreachable_since, spent_since, asked_again)
-                )
-                unreachable_since, spent_since, asked_again = (
-                    waited.unreachable_since,
-                    waited.spent_since,
-                    waited.asked_again,
-                )
+                model_wait = await _wait_unreachable_model(agent, ref, error, steps, config, sink, model_wait)
                 steps -= 1
                 continue
-            unreachable_since = None
-            spent_since = None
+            model_wait = None if model_wait is None or unavailable_reason(error) is not None else _NOT_WAITING
             refusal_from: RefusalGrounds | None = (
                 _grounds_of(standby.agent) if isinstance(error, ProviderRefusalError) else None
             )
@@ -4740,15 +4749,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             # A step that ended without its stream's end (it failed, or the run stopped) leaves no words heard for a
             # timer to show after it (item 2198); after a step that ended well there are none.
             sink.drop()
-        # The run's own model is back once it answers; a step routed to another model meanwhile says nothing of it.
-        if unreachable_since is not None and routed is None:
-            waited_s: float = round(time.monotonic() - unreachable_since, 1)
-            log.info("model_reached_again", run_id=run.id, model=step_ref.label, step=steps, waited_s=waited_s)
-            await runtime.bus.emit(
-                run.id, MODEL_BACK_EVENT, {"model": step_ref.label, "waited_s": waited_s, "step": steps}, True
-            )
-            unreachable_since = None
-            spent_since = None
+        model_wait = await _after_model_reply(agent, step_ref, steps, routed, model_wait)
         allowed = None
         step_seconds: float = time.monotonic() - asked_at
         if reply.usage.input_tokens > 0 and estimated > 0:

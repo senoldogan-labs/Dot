@@ -230,6 +230,10 @@ and the result names the wait and the error. A refused request ends the run at o
 Anthropic's prepaid balance, OpenCode's `CreditsError`) move it to a standby model or end it at once; a key or access
 error, a model the plan does not include or a missing key ends it at once.
 
+When a limit moves a run to a standby, the named model takes that step. If it cannot answer, Dot uses the next
+eligible standby or ends the run with the provider's error. It does not leave the chat waiting for a model that
+has not yet answered. After the standby has answered, later steps keep the usual waits below.
+
 **A spent quota** (item 713). When the run's model cannot answer for a while that comes back by itself and no standby
 model can take the run over, the run waits instead of failing: a rate limit, or a subscription's usage window (OpenCode
 Go's "Go usage limit exceeded", its five hours or its week). It asks the same step again at the time the provider named,

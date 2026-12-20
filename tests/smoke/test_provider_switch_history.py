@@ -15,13 +15,21 @@ from contextlib import asynccontextmanager
 import pytest
 import pytest_asyncio
 
+from dotagent.agent.judge import JudgeService
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import ProviderQuotaError
+from dotagent.core.errors import (
+    ProviderEmptyError,
+    ProviderError,
+    ProviderQuotaError,
+    ProviderRateLimitError,
+    ProviderWindowError,
+)
 from dotagent.core.types import JsonObject
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import eval_config, eval_environment, scratch_home
 from dotagent.llm.codec_chat import ChatOptions, encode_messages
+from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.types import (
     ChatProvider,
     ChatRequest,
@@ -30,6 +38,7 @@ from dotagent.llm.types import (
     Message,
     ModelInfo,
     ModelReply,
+    StreamDelta,
     ToolCall,
     Usage,
     assistant_message,
@@ -93,10 +102,10 @@ class FakeProvider:
     """A provider whose models answer from a script, keeping the wire messages of every request. A script entry
     that is an error is raised instead of answered. ``vision`` names the models that can see pictures."""
 
-    def __init__(self, name: str, vision: frozenset[str], script: Sequence[ModelReply | ProviderQuotaError]) -> None:
+    def __init__(self, name: str, vision: frozenset[str], script: Sequence[ModelReply | ProviderError]) -> None:
         self._name: str = name
         self._vision: frozenset[str] = vision
-        self._script: list[ModelReply | ProviderQuotaError] = list(script)
+        self._script: list[ModelReply | ProviderError] = list(script)
         self.wires: list[list[JsonObject]] = []
 
     @property
@@ -105,9 +114,11 @@ class FakeProvider:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         self.wires.append(encode_messages(request.messages, _OPTIONS, f"{self._name}:{request.model}"))
-        answer: ModelReply | ProviderQuotaError = self._script.pop(0)
-        if isinstance(answer, ProviderQuotaError):
+        answer: ModelReply | ProviderError = self._script.pop(0)
+        if isinstance(answer, ProviderError):
             raise answer
+        if answer.text:
+            await sink(StreamDelta(kind="text", text=answer.text))
         return answer.model_copy(update={"model": request.model})
 
     async def model_info(self, model: str) -> ModelInfo:
@@ -127,10 +138,21 @@ async def login_env() -> dict[str, str]:
 
 @asynccontextmanager
 async def _session(
-    login_env: dict[str, str], standby: Sequence[str], providers: Mapping[str, ChatProvider]
+    login_env: dict[str, str],
+    standby: Sequence[str],
+    providers: Mapping[str, ChatProvider],
+    *,
+    helper: str | None = None,
 ) -> AsyncIterator[tuple[Runtime, RunManager]]:
     config: AppConfig = eval_config(load_default_config())
-    models: JsonObject = {"helpers": [], "standby": list(standby)}
+    models: JsonObject = {"helpers": [helper] if helper else [], "standby": list(standby)}
+    if helper:
+        config = config.model_copy(
+            update={
+                "agent": config.agent.model_copy(update={"step_router": True}),
+                "judge": config.judge.model_copy(update={"provider": "gemini"}),
+            }
+        )
     config = config.model_copy(update={"models": config.models.model_copy(update=models)})
     with scratch_home() as home, eval_environment(home, {config.providers.anthropic.api_key_env: _STAND_IN_KEY}):
         runtime: Runtime = await open_runtime(config, login_env)
@@ -224,3 +246,160 @@ async def test_a_picture_from_an_earlier_turn_is_left_out_for_a_model_that_canno
         # The chat itself keeps the picture: only what the text-only model was sent left it out.
         stored: list[Message] = await runtime.store.load_messages(thread.id, 1)
         assert any(message.images for message in stored)
+
+
+@pytest.mark.parametrize("team", [False, True], ids=["solo", "team"])
+@pytest.mark.parametrize("answered", [True, False], ids=["answers", "also-limited"])
+async def test_a_routine_handover_finishes_on_the_new_model_or_reports_its_failure(
+    login_env: dict[str, str], team: bool, answered: bool
+) -> None:
+    primary_model = "opencode_go:glm-5.3-flash"
+    next_model = "anthropic:claude-sonnet-5-5"
+    first = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Go usage limit exceeded", 429, None, {})])
+    final_error = ProviderRateLimitError("provider answered HTTP 429: the request rate is limited", 429, None, {})
+    text = "I checked the reminder."
+    reply = _finish().model_copy(update={"text": text})
+    standby = FakeProvider("anthropic", frozenset(), [reply if answered else final_error])
+    goal = "Read the routine reminder."
+    async with _session(login_env, [next_model], {"opencode_go": first, "anthropic": standby}) as (runtime, manager):
+        team_id: str | None = None
+        if team:
+            member = await runtime.store.create_agent("Scout", "Scout", "", None, None, (), None, None)
+            desk = await runtime.store.create_team("Desk", "Review reminders", [member.id], None)
+            team_id = desk.id
+        thread = await runtime.store.create_thread("Reminders", "ui", team_id)
+        async with runtime.bus.subscribe(None) as subscription, asyncio.timeout(_TIME_LIMIT_S):
+            run = await manager.start_firing(
+                goal, goal, "task", primary_model, thread.id, None, "standard", "ask", False, (), (), spoken=False
+            )
+            streamed: list[str] = []
+            while True:
+                event = await subscription.queue.get()
+                if event.run_id == run.id and event.kind == "delta":
+                    streamed.append(str(event.data.get("text", "")))
+                if event.run_id == run.id and event.kind in ("run_finished", "model_waiting"):
+                    assert event.kind == "run_finished", event.data
+                    break
+            ended = await manager.wait(run.id)
+        assert (text in "".join(streamed)) is answered
+        assert len(first.wires) == 1
+        assert not await runtime.store.chat_has_working_run(thread.id)
+        assert ended.model == next_model
+        assert (ended.status, ended.result) == (("done", "Done.") if answered else ("failed", final_error.message))
+        [wire] = standby.wires
+        assert any(goal in str(entry.get("content")) for entry in wire)
+        assert any('You lead the team "Desk"' in str(entry.get("content")) for entry in wire) is team
+        events = await runtime.store.list_events(run.id, 0, 1000)
+        [switched] = [e for e in events if e.kind == "model_switched"]
+        assert (switched.data["from"], switched.data["to"]) == (primary_model, next_model)
+        [finished] = [e for e in events if e.kind == "run_finished"]
+        assert finished.id > switched.id
+
+
+async def test_another_available_standby_can_take_over_when_the_first_two_are_limited(
+    login_env: dict[str, str],
+) -> None:
+    primary = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Window spent", 429, None, {})])
+    limited = FakeProvider("anthropic", frozenset(), [ProviderRateLimitError("Rate limited", 429, None, {})])
+    last = FakeProvider("ollama", frozenset(), [_finish()])
+    models = ["anthropic:standby", "ollama:last"]
+    providers = {"opencode_go": primary, "anthropic": limited, "ollama": last}
+    async with _session(login_env, models, providers) as (runtime, manager):
+        ended = await _run(manager, "Continue this task.", "opencode_go:first", None)
+        assert ended.model == "ollama:last"
+        events = await runtime.store.list_events(ended.id, 0, 1000)
+        assert [e.data["to"] for e in events if e.kind == "model_switched"] == models
+        assert [len(adapter.wires) for adapter in providers.values()] == [1, 1, 1]
+
+
+async def test_a_standby_that_has_already_answered_gets_the_normal_wait_on_a_later_step(
+    login_env: dict[str, str],
+) -> None:
+    primary = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Window spent", 429, None, {})])
+    limited = ProviderRateLimitError("Rate limited", 429, None, {})
+    standby = FakeProvider("anthropic", frozenset(), [_plan_then_finish()[0], limited])
+    async with _session(login_env, ["anthropic:standby"], {"opencode_go": primary, "anthropic": standby}) as (
+        runtime,
+        manager,
+    ):
+        async with runtime.bus.subscribe(None) as subscription, asyncio.timeout(_TIME_LIMIT_S):
+            run = await manager.start(
+                "Continue this task.",
+                "task",
+                "opencode_go:first",
+                None,
+                EVAL_SOURCE,
+                None,
+                None,
+                "standard",
+                None,
+                "ask",
+                False,
+                (),
+            )
+            while True:
+                event = await subscription.queue.get()
+                if event.run_id == run.id and event.kind in ("run_finished", "model_waiting"):
+                    assert event.kind == "model_waiting", event.data
+                    break
+            manager.cancel(run.id)
+            assert (await manager.wait(run.id)).status == "cancelled"
+        assert len(standby.wires) == 2
+
+
+async def test_a_standby_that_never_replied_cannot_park_the_next_standbys_first_step(
+    login_env: dict[str, str],
+) -> None:
+    primary = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Window spent", 429, None, {})])
+    empty = FakeProvider("anthropic", frozenset(), [ProviderEmptyError("Empty replies", {})])
+    limited = ProviderRateLimitError("Rate limited", 429, None, {})
+    last = FakeProvider("ollama", frozenset(), [limited])
+    models = ["anthropic:standby", "ollama:last"]
+    providers = {"opencode_go": primary, "anthropic": empty, "ollama": last}
+    async with _session(login_env, models, providers) as (runtime, manager):
+        async with runtime.bus.subscribe(None) as subscription, asyncio.timeout(_TIME_LIMIT_S):
+            run = await manager.start(
+                "Continue this task.",
+                "task",
+                "opencode_go:first",
+                None,
+                EVAL_SOURCE,
+                None,
+                None,
+                "standard",
+                None,
+                "ask",
+                False,
+                (),
+            )
+            while True:
+                event = await subscription.queue.get()
+                if event.run_id == run.id and event.kind in ("run_finished", "model_waiting"):
+                    assert event.kind == "run_finished", event.data
+                    break
+            ended = await manager.wait(run.id)
+            assert (ended.model, ended.status, ended.result) == ("ollama:last", "failed", limited.message)
+        assert [len(adapter.wires) for adapter in providers.values()] == [1, 1, 1]
+
+
+async def test_the_announced_standby_takes_the_first_step_before_routing_resumes(
+    login_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Window spent", 429, None, {})])
+    standby = FakeProvider("anthropic", frozenset(), [_plan_then_finish()[0]])
+    helper = FakeProvider("ollama", frozenset(), [_finish()])
+
+    async def choose(*_args: object) -> dict[str, ChoiceAnswer]:
+        pick = "helper" if primary.wires else "main"
+        return {"step_model": ChoiceAnswer(choice=pick, probabilities={pick: 1.0}, confidence=1.0)}
+
+    # Only the outside judge is a stand-in. Real model selection, routing, and the step loop run below.
+    monkeypatch.setattr(JudgeService, "choices", choose)
+    providers = {"opencode_go": primary, "anthropic": standby, "ollama": helper}
+    async with _session(login_env, ["anthropic:standby"], providers, helper="ollama:helper") as (runtime, manager):
+        ended = await _run(manager, "Continue this task.", "opencode_go:first", None)
+        assert ended.model == "anthropic:standby"
+        assert [len(adapter.wires) for adapter in providers.values()] == [1, 1, 1]
+        routed = await runtime.store.events_of_kind(ended.id, "step_routed", 10)
+        assert [(e.data["step"], e.data["model"]) for e in routed] == [(2, "ollama:helper")]
