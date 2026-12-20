@@ -441,6 +441,20 @@ async def test_a_finish_that_rewords_the_reply_before_it_names_that_step_as_rest
     assert finished[0].data.get("restated") == replied, finished[0].data
 
 
+async def test_a_finish_that_drops_a_line_of_the_reply_keeps_it_in_the_answer(room: Room) -> None:
+    """Item 3557: the model answers in a plain reply with a warning line, is told to call finish, and its finish
+    rewords the answer and drops the warning, as the owner's phone showed twice on 2026-12-20. The run's answer
+    keeps the warning once, and its end names the reply's step as restated, as Dot's own loop does."""
+    ended: RunRecord = await _run(room, "Write a note, then finish dropping a line.")
+    assert ended.status == "done" and ended.result.startswith("All finished:"), ended.result
+    assert ended.result.count("But the backup step failed: the disk is full.") == 1, ended.result
+    steps: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
+    replied: list[int] = [int(str(step.data["step"])) for step in steps if "the disk is full" in str(step.data["text"])]
+    assert len(replied) == 1, [step.data for step in steps]
+    finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
+    assert finished[0].data.get("restated") == replied, finished[0].data
+
+
 async def test_a_finish_in_goal_mode_goes_to_the_goal_check_which_sends_the_run_back(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:

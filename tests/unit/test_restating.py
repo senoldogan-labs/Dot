@@ -3,7 +3,7 @@ description twice, as a reply and as the answer the finish wrote again in other 
 does not (the review of item 567) stays."""
 
 from dotagent.agent.loop import RunOutcome, _said_last, restating_at_finish, with_restated
-from dotagent.agent.restating import restates, said_again
+from dotagent.agent.restating import missing_lines, restates, said_again
 
 # The owner's run, a reply and the finish after the loop's note, as their chat showed them (shortened to three lines).
 _REPLY: str = """Ekran görüntüsünü yukarıda attım, bir kopyasını da kaydettim:
@@ -108,3 +108,99 @@ def test_a_run_ends_naming_the_step_whose_text_its_finish_says_again() -> None:
     # A finish that says something else leaves the text alone, and a step the loop sent back to finish is kept as is.
     assert restating_at_finish([], said, "Bitti.") == ()
     assert restating_at_finish([(5, report)], said, report) == ((5, report),)
+
+
+# Item 3557: the finish rewrites the reply and drops a line of it, as the owner's phone showed on 2026-12-20.
+_DROPPED_REPLY: str = (
+    "Both accounts are connected and answered just now.\n"
+    "Gmail holds three unread messages from the school.\n"
+    "Outlook holds one unread message from the bank.\n"
+    "The school message asks for a reply before Friday.\n"
+    "But the backup step failed: the disk is full."
+)
+_DROPPED_FINISH: str = (
+    "Both accounts are connected: they answered just now.\n"
+    "Gmail has three unread messages from the school, and Outlook one from the bank.\n"
+    "The school asks for a reply before Friday."
+)
+
+
+def test_a_finish_that_drops_a_line_keeps_it_in_the_answer_and_names_the_reply() -> None:
+    """The chat shows the answer once, the dropped warning with it, and the reply's step is named restated."""
+    assert not restates(_DROPPED_REPLY, _DROPPED_FINISH)
+    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=_DROPPED_FINISH, needs=""))
+    assert ended.restated == (2,)
+    assert ended.result.count("But the backup step failed: the disk is full.") == 1
+    assert ended.result.startswith(_DROPPED_FINISH)
+    assert restates(_DROPPED_REPLY, ended.result)
+
+
+def test_a_line_whose_number_or_not_the_finish_lost_is_kept_whole() -> None:
+    """Most of a line's words held is not held when what turns its sense is gone: the line stands in its own words."""
+    reply = "The backup did not finish before midnight on Friday.\nThe tests ran: 41 passed and 2 failed today."
+    finish = "The backup finished before midnight on Friday.\nThe tests ran: 41 passed and failed today."
+    ended = with_restated([(3, reply)], RunOutcome(status="done", result=finish, needs=""))
+    assert ended.restated == (3,)
+    assert "The backup did not finish before midnight on Friday." in ended.result
+    assert "The tests ran: 41 passed and 2 failed today." in ended.result
+
+
+def test_what_the_finish_adds_stays_and_what_it_dropped_joins_it() -> None:
+    finish = f"{_DROPPED_FINISH}\nNothing else waits on you today."
+    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=finish, needs=""))
+    assert ended.restated == (2,)
+    assert "Nothing else waits on you today." in ended.result
+    assert ended.result.count("the disk is full") == 1
+
+
+def test_a_pointer_and_an_announcement_leave_the_reply_standing() -> None:
+    """A finish that only points at the reply, and one that says something else after a step announced, rewrite
+    nothing: the reply stays and the answer is as the finish wrote it."""
+    pointer = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result="See above.", needs=""))
+    assert pointer.restated == () and pointer.result == "See above."
+    announced = with_restated(
+        [(2, "I check both accounts and their calendars now, then I tell you what waits.")],
+        RunOutcome(status="done", result=_DROPPED_FINISH, needs=""),
+    )
+    assert announced.restated == () and announced.result == _DROPPED_FINISH
+
+
+def test_a_kept_line_stands_in_the_answer_over_the_goal_checks_note() -> None:
+    """Words that stand only in the check's note do not hold a line, and the line joins the answer, not the note."""
+    result = f"{_DROPPED_FINISH}\n\n---\nGoal check: achieved, the backup step and the disk were read."
+    ended = with_restated([(2, _DROPPED_REPLY)], RunOutcome(status="done", result=result, needs=""))
+    assert ended.restated == (2,)
+    kept, _, note = ended.result.partition("\n\n---\nGoal check: ")
+    assert "But the backup step failed: the disk is full." in kept
+    assert note == "achieved, the backup step and the disk were read."
+
+
+def test_two_replies_the_finish_rewrites_are_named_and_nothing_stands_twice() -> None:
+    """A weak model says the answer twice before it finishes: both steps go, the dropped line stands once."""
+    ended = with_restated(
+        [(2, _DROPPED_REPLY), (3, _DROPPED_REPLY)], RunOutcome(status="done", result=_DROPPED_FINISH, needs="")
+    )
+    assert ended.restated == (2, 3)
+    assert ended.result.count("the disk is full") == 1
+
+
+def test_a_dropped_lead_in_whose_list_the_finish_kept_does_not_dangle() -> None:
+    """The owner's run of 2026-12-20: the finish dropped "two things to try:" and kept both items, so the lead-in is
+    not kept alone at the answer's end; a lead-in whose next line was dropped too stays with it."""
+    reply = (
+        "The invite was sent to the team's address.\n"
+        "There are two things you can try now:\n"
+        "1. Open TestFlight with the account that owns the team.\n"
+        "2. Ask for a new public link once the review passes."
+    )
+    finish = (
+        "The invite was sent to the team's address.\n"
+        "1. Open TestFlight with the account that owns the team.\n"
+        "2. Ask for a new public link once the review passes."
+    )
+    assert missing_lines(reply, finish) == ()
+    assert missing_lines(reply, "The invite was sent to the team's address.") == (
+        "There are two things you can try now:",
+        "1. Open TestFlight with the account that owns the team.",
+        "2. Ask for a new public link once the review passes.",
+    )

@@ -782,8 +782,11 @@ the finish wrote again in other words, each line reworded, goes too (item 620): 
 right after its note on that reply and nothing else did, and the run's end names it (the reply's step, in `restated` of
 its `run_finished` event; a run on the Claude plan names it the same way, item 3503). It goes when the answer is at least half its length, each of its lines has at least half of
 its words in the answer (a reworded line keeps its names and the words that carry it), and the answer holds each of its
-numbers and each word that turns its sense ("not", "değil"); a reply the run went on working after, one the answer only
-points at ("see above"), or one with a line, a number or a "not" the answer left out, stays. The last words a run
+numbers and each word that turns its sense ("not", "değil"). A finish that rewrites the reply and drops a line of it
+(item 3557: the owner's phone showed the answer twice, two of the reply's six lines left out of the finish) keeps
+that line: the answer is at least half the reply's length and holds at least half of its words, so the lines it left
+out stand at the answer's end in their own words and the reply goes with the rest, the answer shown once and nothing
+the reply said lost. A reply the run went on working after, or one the answer only points at ("see above"), stays. The last words a run
 said go the same way when its answer holds them whole, in the same words in a row whatever the spacing and marks
 (a text beside the finish, or a reply that ended a chat run and was sent back before the finish wrote it again), and the
 end names that step in `restated` too. The goal check's note under a result is no part of the answer in any of these
