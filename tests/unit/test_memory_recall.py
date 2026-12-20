@@ -12,7 +12,8 @@ import pytest
 
 from dotagent.config import AppConfig, load_config
 from dotagent.memory.ranking import Vector
-from dotagent.memory.service import REST_TAG, MemoryHit, MemoryIndex, recall, recall_for
+from dotagent.memory.service import REST_TAG, MemoryHit, MemoryIndex, prompt_memories, recall, recall_for
+from dotagent.store import db as db_module
 from dotagent.store.db import Store
 
 AWAKE: str = "Github deploy keys live in the Vault folder."
@@ -104,3 +105,22 @@ async def test_the_counts_of_all_terms_are_read_together_and_match_the_notes(
         empty: dict[str, int] = await index.store.memory_term_counts(())
     assert counts == {"deploy": 2, "vault": 1, "github": 1, "absent": 0}
     assert empty == {}
+
+
+async def test_a_runs_start_builds_only_the_notes_it_takes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _index(tmp_path, monkeypatch, None) as index:
+        for number in range(12):
+            await index.store.add_memory(
+                f"Note {number}: the owner keeps project file {number} in the work folder.", (), None, None, None, False
+            )
+        built: list[str] = []
+        original = db_module._memory
+
+        def counted(row: object) -> object:
+            built.append(str(row["id"]))  # type: ignore[index]
+            return original(row)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(db_module, "_memory", counted)
+        remembered = await prompt_memories(index, "deploy keys", 100, None)
+    assert len(remembered.records) == 3
+    assert built == [record.id for record in remembered.records]

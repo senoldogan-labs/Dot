@@ -25,6 +25,7 @@ import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from pydantic import ConfigDict, ValidationError
 
@@ -38,8 +39,8 @@ from dotagent.memory.embedder import Embedder, build_embedder
 from dotagent.memory.ranking import Similar, Vector, fused_scores, most_similar, ranked_by_use
 from dotagent.memory.words import lowercase, search_terms
 from dotagent.secrets import mask_filled
-from dotagent.store.db import Store
-from dotagent.store.kinds import REVIEW_PLAN, KindPlan, NoteKind, kind_rank
+from dotagent.store.db import MemoryBrief, Store
+from dotagent.store.kinds import REVIEW_PLAN, KindPlan, MemoryKind, NoteKind, kind_rank
 from dotagent.store.models import AwakeNotes, MemoryRecord, MemoryRewrite, MemoryScore
 
 log = get_logger("dotagent.memory")
@@ -103,6 +104,38 @@ class MemoryHit(FrozenModel):
     similarity: float | None
 
 
+class PromptNote(Protocol):
+    """A note as the start of a run reads it to choose and fit notes (item 3538): a built note (:class:`MemoryRecord`)
+    or a stored note's brief (:class:`~dotagent.store.db.MemoryBrief`), which builds its record only when taken."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def content(self) -> str: ...
+
+    @property
+    def tags(self) -> tuple[str, ...]: ...
+
+    @property
+    def updated_at(self) -> float: ...
+
+    @property
+    def expires_at(self) -> float | None: ...
+
+    @property
+    def tainted(self) -> bool: ...
+
+    @property
+    def kind(self) -> MemoryKind | None: ...
+
+    @property
+    def agent_id(self) -> str | None: ...
+
+    @property
+    def subject(self) -> str | None: ...
+
+
 def stands(record: MemoryRecord) -> bool:
     """Whether ``record`` stands for every run (item 613): tagged ``core`` and the owner's own, a note they wrote or one
     they pinned. A run may tag a note ``core`` to ask that it stand, and it stands once the owner pins it: until then it
@@ -111,7 +144,7 @@ def stands(record: MemoryRecord) -> bool:
     return CORE_TAG in record.tags and (record.source_run is None or record.pinned_at is not None)
 
 
-def visible_to(record: MemoryRecord, agent_id: str | None) -> bool:
+def visible_to(record: PromptNote, agent_id: str | None) -> bool:
     """Whether a run of the agent ``agent_id`` (``None`` for Dot) may be handed ``record`` (item 94): Dot's notes go
     to every run, an agent's own notes to its own runs alone. A note of the kind ``lesson`` goes to none: the automatic
     lessons are gone, and the ones they left stay in the notes without being handed (item 2726)."""
@@ -345,7 +378,7 @@ async def _distinctive_terms(store: Store, terms: tuple[str, ...], total: int) -
     return tuple(term for term in terms if counts[term] <= total * _MAX_NOTE_SHARE)
 
 
-def expired(record: MemoryRecord, now: float) -> bool:
+def expired(record: PromptNote, now: float) -> bool:
     """Whether the time a note was saved for has run out (item 306)."""
     return record.expires_at is not None and record.expires_at <= now
 
@@ -452,11 +485,9 @@ async def _recall(
     return [MemoryHit(record=record, similarity=similarities.get(record.id)) for record in ranked]
 
 
-def _closest_first(notes: Sequence[MemoryRecord], similarities: dict[str, float], limit: int) -> list[MemoryRecord]:
+def _closest_first[T: PromptNote](notes: Sequence[T], similarities: dict[str, float], limit: int) -> list[T]:
     """``limit`` of ``notes``: the ones closest to the query first, then the most recently changed."""
-    ranked: list[MemoryRecord] = sorted(
-        notes, key=lambda record: (-similarities.get(record.id, -1.0), -record.updated_at)
-    )
+    ranked: list[T] = sorted(notes, key=lambda record: (-similarities.get(record.id, -1.0), -record.updated_at))
     return ranked[:limit]
 
 
@@ -535,16 +566,16 @@ _NOTE_LINE_TOKENS: int = 12
 _FETCH_NOTES: int = 200
 
 
-def note_tokens(record: MemoryRecord) -> int:
+def note_tokens(record: PromptNote) -> int:
     """The tokens a note takes in the prompt, estimated: its text, its tags and the line around them."""
     about: str = "" if record.subject is None else f" about {record.subject}"
     return estimate_text_tokens(record.content + "".join(f" #{tag}" for tag in record.tags) + about) + _NOTE_LINE_TOKENS
 
 
-def fit_notes(notes: Sequence[MemoryRecord], budget: int, spent: int) -> tuple[list[MemoryRecord], int]:
+def fit_notes[T: PromptNote](notes: Sequence[T], budget: int, spent: int) -> tuple[list[T], int]:
     """``notes`` in order, each taken when it still fits ``budget`` after ``spent`` tokens; a note that does not fit
     is passed over, a shorter one after it may still fit. Returns the taken notes and the tokens spent in all."""
-    taken: list[MemoryRecord] = []
+    taken: list[T] = []
     for note in notes:
         cost: int = note_tokens(note)
         if spent + cost <= budget:
@@ -553,7 +584,7 @@ def fit_notes(notes: Sequence[MemoryRecord], budget: int, spent: int) -> tuple[l
     return taken, spent
 
 
-def fit_groups(groups: Sequence[Sequence[MemoryRecord]], budget: int) -> tuple[list[MemoryRecord], int]:
+def fit_groups[T: PromptNote](groups: Sequence[Sequence[T]], budget: int) -> tuple[list[T], int]:
     """The notes of ``groups`` that fit ``budget`` tokens (:func:`fit_notes`), group by group in their order: first
     each group within its own share (an equal part of the budget), then, in the same order, the notes left over in what
     is left, so that a long group cannot crowd out the ones after it (item 154). Returns the taken notes and the tokens
@@ -592,12 +623,12 @@ CODE_TAGS: frozenset[str] = frozenset(
 )
 
 
-def about_code(record: MemoryRecord) -> bool:
+def about_code(record: PromptNote) -> bool:
     """Whether ``record`` is tagged as a note about code (:data:`CODE_TAGS`)."""
     return not CODE_TAGS.isdisjoint(record.tags)
 
 
-def any_note(record: MemoryRecord) -> bool:
+def any_note(record: PromptNote) -> bool:
     """Every note may be among a run's starting notes, as far as its subject goes."""
     return True
 
@@ -621,13 +652,13 @@ async def planned_memories(
     return await _starting_notes(index, query, budget, agent_id, any_note, plan)
 
 
-def _stands_in(record: MemoryRecord, plan: KindPlan | None) -> bool:
+def _stands_in(record: PromptNote, plan: KindPlan | None) -> bool:
     """Whether a standing or owner-written note is handed whatever the goal under ``plan``: always without a plan,
     and with one when its kind is one the plan keeps standing, or is not told yet (it is not left out unread)."""
     return plan is None or record.kind is None or record.kind in plan.standing
 
 
-def _by_kind(notes: Sequence[MemoryRecord], plan: KindPlan | None) -> list[MemoryRecord]:
+def _by_kind[T: PromptNote](notes: Sequence[T], plan: KindPlan | None) -> list[T]:
     """``notes`` in ``plan``'s order of kinds, keeping their order within a kind; as they are without a plan."""
     if plan is None:
         return list(notes)
@@ -639,7 +670,7 @@ async def _starting_notes(
     query: str,
     budget: int,
     agent_id: str | None,
-    admits: Callable[[MemoryRecord], bool],
+    admits: Callable[[PromptNote], bool],
     plan: KindPlan | None,
 ) -> Remembered:
     """The notes a run of the agent ``agent_id`` (``None`` for Dot) starts with, of those ``admits`` takes, without
@@ -666,7 +697,7 @@ async def _starting_notes(
     tagged, candidates, written = await asyncio.gather(
         index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES),
         recall_for(index, query, config.candidate_pool, agent_id),
-        index.store.user_memories(_FETCH_NOTES),
+        index.store.user_memory_briefs(_FETCH_NOTES),
     )
     standing: list[MemoryRecord] = [
         record
@@ -675,7 +706,7 @@ async def _starting_notes(
     ]
     similarities: dict[str, float] = {hit.record.id: hit.similarity for hit in candidates if hit.similarity is not None}
     known: set[str] = {record.id for record in standing}
-    users: list[MemoryRecord] = _closest_first(
+    users: list[MemoryBrief] = _closest_first(
         [
             record
             for record in written
@@ -704,17 +735,21 @@ async def _starting_notes(
     ]
     own: list[MemoryRecord] = [record for record in fresh if record.agent_id is not None]
     shared: list[MemoryRecord] = [record for record in fresh if record.agent_id is None]
-    groups: tuple[list[MemoryRecord], ...] = (standing, users, own, shared)
-    groups = tuple(_by_kind([record for record in group if admits(record)], plan) for group in groups)
-    tainted: int = sum(1 for group in groups for record in group if record.tainted)
-    taken, spent = fit_groups(tuple([record for record in group if not record.tainted] for group in groups), budget)
+    groups: tuple[Sequence[MemoryRecord | MemoryBrief], ...] = (standing, users, own, shared)
+    filtered = tuple(_by_kind([record for record in group if admits(record)], plan) for group in groups)
+    tainted: int = sum(1 for group in filtered for record in group if record.tainted)
+    taken, spent = fit_groups(tuple([record for record in group if not record.tainted] for group in filtered), budget)
+    # Only the notes taken are built: the user-written ones were read as briefs, of their rows (item 3538).
+    records: tuple[MemoryRecord, ...] = tuple(
+        record.record() if isinstance(record, MemoryBrief) else record for record in taken
+    )
     return Remembered(
-        records=tuple(taken),
+        records=records,
         tokens=spent,
         tainted_left_out=tainted,
-        similarities={note.id: round(similarities[note.id], 3) for note in taken if note.id in similarities},
+        similarities={note.id: round(similarities[note.id], 3) for note in records if note.id in similarities},
         plan=None if plan is None else plan.name,
-        untold=sum(1 for note in taken if note.kind is None),
+        untold=sum(1 for note in records if note.kind is None),
     )
 
 

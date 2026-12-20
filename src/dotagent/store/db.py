@@ -21,6 +21,7 @@ import struct
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Concatenate, Literal, cast, get_args
@@ -1328,6 +1329,47 @@ def _proposed_change(row: aiosqlite.Row) -> ProposedChange | None:
         tainted=bool(row["proposed_tainted"]),
         at=row["proposed_at"],
     )
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryBrief:
+    """A note the user wrote, as the start of a run reads it (item 3538): the fields a start filters and fits notes by,
+    taken once from its row; the note itself (:meth:`record`) is built only when it is taken. The row of that read is
+    kept, so the record is of the same snapshot and the note is not read again."""
+
+    id: str
+    content: str
+    tags: tuple[str, ...]
+    updated_at: float
+    expires_at: float | None
+    tainted: bool
+    kind: MemoryKind | None
+    agent_id: str | None
+    subject: str | None
+    _row: aiosqlite.Row = field(repr=False, compare=False)
+
+    @classmethod
+    def of_row(cls, row: aiosqlite.Row) -> "MemoryBrief":
+        """The brief of a note's stored row."""
+        identifier: str = str(row["id"])
+        tags: str = row["tags"]
+        expires_at: float | None = row["expires_at"]
+        return cls(
+            id=identifier,
+            content=str(row["content"]),
+            tags=tuple(tag for tag in tags.split(",") if tag),
+            updated_at=float(row["updated_at"]),
+            expires_at=None if expires_at is None else float(expires_at),
+            tainted=bool(row["tainted"]),
+            kind=_memory_kind(row["kind"], identifier),
+            agent_id=row["agent_id"],
+            subject=row["subject"],
+            _row=row,
+        )
+
+    def record(self) -> MemoryRecord:
+        """The note itself, built from the row it was read from."""
+        return _memory(self._row)
 
 
 def _merged_source(note: MemoryRecord) -> MergedSource:
@@ -8516,12 +8558,13 @@ class Store:
         )
         return [_memory(row) for row in rows]
 
-    async def user_memories(self, limit: int) -> list[MemoryRecord]:
-        """The most recently changed notes the user wrote (no run saved them)."""
+    async def user_memory_briefs(self, limit: int) -> list[MemoryBrief]:
+        """The most recently changed notes the user wrote (no run saved them), as briefs: a run's start filters and
+        fits them without building each note, and builds only the ones it takes (item 3538)."""
         rows = await self._all(
             "SELECT * FROM memories WHERE source_run IS NULL ORDER BY updated_at DESC LIMIT ?", (limit,)
         )
-        return [_memory(row) for row in rows]
+        return [MemoryBrief.of_row(row) for row in rows]
 
     async def memories_changed_since(self, since: float, run_id: str) -> list[MemoryRecord]:
         """Notes written or changed after ``since`` that the run ``run_id`` did not write itself, oldest first. A note
