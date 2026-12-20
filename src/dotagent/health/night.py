@@ -19,7 +19,7 @@ from dotagent.proactive import NOTICE_SOURCE
 from dotagent.repair.look import LOG_NAME
 from dotagent.runtime import Runtime
 from dotagent.scheduler.timing import daily_due
-from dotagent.store.health import SkippedSchedules, WindowFacts, read_health, read_skipping
+from dotagent.store.health import SkippedSchedules, WindowFacts, read_health, read_memory_store_footprint, read_skipping
 
 log = get_logger(__name__)
 
@@ -49,9 +49,10 @@ def report_of(database: Path, log_file: Path, now: float, zone: ZoneInfo) -> Hea
 
 
 def summary_of(database: Path, log_file: Path, now: float) -> HealthSummary:
-    """Read the same rolling windows as :func:`report_of`, returning only totals and the read timestamp. Blocking."""
+    """Read the rolling totals and current memory footprint for Diagnostics, not the nightly report. Blocking."""
     current, earlier, skipping = _windows(database, log_file, now)
-    return summarize_health(current, earlier, skipping.total, now)
+    summary = summarize_health(current, earlier, skipping.total, now)
+    return summary.model_copy(update={"memory_store": read_memory_store_footprint(database)})
 
 
 def report_due(report_time: str, last_at: float, now: float, zone: ZoneInfo) -> bool:

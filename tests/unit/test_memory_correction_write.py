@@ -618,3 +618,43 @@ async def test_corrected_shared_text_does_not_change_or_block_an_agents_own_exac
         with pytest.raises(RunConflict, match="previously corrected"):
             await save_memory(index, old.content, [], "shared_run", None, None, False)
         assert (await store.get_memory(old.id)).replaced_by == receipt.successor_id
+
+
+async def test_correction_capacity_blocks_only_the_new_writer_never_exact_replay_or_undo(tmp_path):
+    async with _store(tmp_path) as first, _store(tmp_path) as second:
+        await first._db.executemany(
+            "INSERT INTO kv(key, value) VALUES(?, 'synthetic')",
+            [(f"memory-correction:v1:filler-{n}",) for n in range(4095)],
+        )
+        await first._db.commit()
+        old = await _predecessor(first)
+        other = await second.add_memory("My editor on trips is Helix.", [], "run_old", None, None, False)
+        proofs = (_proof(old, _NEXT, "one-forward"), _proof(other, "My editor on trips is Nano.", "two-forward"))
+        outcomes = await asyncio.gather(_commit(first, proofs[0]), _commit(second, proofs[1]), return_exceptions=True)
+        success = [i for i, result in enumerate(outcomes) if not isinstance(result, BaseException)]
+        assert len(success) == 1, outcomes
+        won = success[0]
+        receipt, refused = outcomes[won], outcomes[1 - won]
+        assert isinstance(refused, RunConflict) and refused.reason.value == "capacity"
+        assert await first.memory_correction_receipt(proofs[1 - won].event_id) is None
+        unchanged = (other, old)[won]
+        assert await first.get_memory(unchanged.id) == unchanged
+        assert await first.kv_get(CORRECTION_RETIRED_PREFIX + unchanged.id) is None
+        assert len(await first.list_memories(10, 0)) == 3
+        assert dict(await first.all_memory_vectors()) == {old.id: (1.0, 0.0), receipt.successor_id: _VECTOR}
+    async with _store(tmp_path) as reopened:
+        # A store of an older version can already hold more than the limit.
+        await reopened.kv_set("memory-correction:v1:legacy-over-cap", "synthetic")
+        assert await _commit(reopened, proofs[won]) == receipt
+        with pytest.raises(RunConflict, match="already used"):
+            await _commit(reopened, proofs[won].model_copy(update={"at": proofs[won].at + 1}))
+        undo = OwnerUndoConfirmation(event_id="new-undo", at=time.time(), correction=receipt)
+        assert await reopened.undo_memory_correction(undo) == await reopened.undo_memory_correction(undo)
+        assert await _commit(reopened, proofs[won]) == receipt
+        with pytest.raises(RunConflict, match="already used"):
+            await _commit(reopened, proofs[1 - won].model_copy(update={"event_id": undo.event_id}))
+        with pytest.raises(RunConflict, match="capacity"):
+            await _commit(reopened, proofs[1 - won])
+        assert await reopened.get_memory(unchanged.id) == unchanged
+        index = MemoryIndex(store=reopened, config=_MEMORY, embedder=None)
+        assert (await save_memory(index, "An unrelated synthetic fact.", [], "ordinary", None, None, False)).created

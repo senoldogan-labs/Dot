@@ -73,12 +73,16 @@ class CorrectionRefusal(StrEnum):
     UNAVAILABLE = "unavailable"
     UNKNOWN_RESULT = "unknown_result"
     EVENT_USED = "event_used"
+    CAPACITY = "capacity"
 
 
 class CorrectionWriteRefused(RunConflict):
     def __init__(self, reason: CorrectionRefusal, event_id: str) -> None:
         self.reason = reason
-        message = "confirmation already used" if reason is CorrectionRefusal.EVENT_USED else "correction refused"
+        message = {
+            CorrectionRefusal.EVENT_USED: "confirmation already used",
+            CorrectionRefusal.CAPACITY: "correction history is full",
+        }.get(reason, "correction refused")
         super().__init__(f"{message}: {reason.value}", {"event_id": event_id})
 
 

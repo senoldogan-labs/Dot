@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from dotagent.core.types import FrozenModel
 from dotagent.health.logread import LogFacts
-from dotagent.store.health import Counted, Skipping, WindowFacts
+from dotagent.store.health import Counted, MemoryStoreFootprint, Skipping, WindowFacts
 
 TITLE: str = "Dot'un gece sağlık raporu"
 RATE_FLOOR: float = 0.03
@@ -62,7 +62,7 @@ class HealthReport(FrozenModel):
 
 
 class HealthSummary(FrozenModel):
-    """Typed rolling 24-hour health summary (item 3395): counts and regression count only, no goals or paths."""
+    """Rolling 24-hour counts with an optional current memory footprint, no goals or paths."""
 
     read_at: float
     started: int
@@ -79,6 +79,7 @@ class HealthSummary(FrozenModel):
     log_errors: int
     outliers: int
     worse_count: int
+    memory_store: MemoryStoreFootprint | None = None
 
 
 def rose(now: int, before: int, floor: int) -> bool:

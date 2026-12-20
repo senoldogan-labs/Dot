@@ -139,3 +139,16 @@ async def test_exact_canonical_card_recovers_committed_reply_after_expiry(store,
     assert _NEW not in receipt.model_dump_json()
     assert (await store.get_memory(receipt.successor_id)).content == _NEW
     assert not await store.all_memory_vectors() and len(await store.list_memories(10, 0)) == 2
+
+
+async def test_offer_reports_typed_capacity_without_a_receipt_or_note_change(store, monkeypatch):
+    from dotagent.store import db as db_module
+
+    draft = await _draft(store)
+    offer = await _prepare(store, draft)
+    press = _press(offer)
+    monkeypatch.setattr(db_module, "CORRECTION_RECEIPT_LIMIT", 1)
+    await store.kv_set("memory-correction:v1:synthetic", "synthetic")
+    assert await _confirm(store, offer, press) is CorrectionRefusal.CAPACITY
+    assert await store.memory_correction_receipt(press.event_id) is None
+    assert await store.list_memories(10, 0) == [draft.previous.note]
