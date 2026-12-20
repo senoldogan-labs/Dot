@@ -2,18 +2,22 @@
 
 import asyncio
 import contextlib
+import json
 import os
 import signal
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
-from subprocess import DEVNULL, PIPE, STDOUT, Popen, TimeoutExpired
+from subprocess import PIPE, STDOUT, Popen, TimeoutExpired
+from tempfile import TemporaryFile
 
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.process_groups import forget_group, leader_only, record_group
+from dotagent.tools import shell_journal as journal
 
 log = get_logger(__name__)
 _tasks: set[asyncio.Task[None]] = set()
@@ -88,7 +92,7 @@ async def _after_pin_lost(child: Popen[bytes]) -> None:
     reported_denial = False
     while True:
         try:
-            os.killpg(child.pid, 0)  # Read-only. Without the pin, no nonzero signal or receipt removal.
+            os.killpg(child.pid, 0)  # Read-only. Without the pin, no nonzero signal.
         except ProcessLookupError:
             return
         except PermissionError:
@@ -121,6 +125,7 @@ async def _watch(
     eof: asyncio.Event,
     limit: float,
     cancelled: threading.Event,
+    receipt: journal.Receipt,
 ) -> None:
     now = asyncio.get_running_loop().time
     deadline, drain, lane, tries, retry = now() + limit, None, 0, 0, 0.0
@@ -138,6 +143,7 @@ async def _watch(
             clear = code is not None and leader_only(child.pid)
             if clear and reply.done():
                 forget()
+                receipt.retire()
                 child.wait(timeout=0)
                 return
         except ChildProcessError:
@@ -160,6 +166,35 @@ async def _watch(
         await asyncio.sleep(0.25 if reply.done() else 0.05)
 
 
+def _launch(interrupted: Callable[[], bool], argv: tuple[str, ...], cwd: Path, env: dict[str, str]) -> Popen[bytes]:
+    if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        raise ToolExecutionError("cannot safely own shell lifetime with a custom child reaper", {})
+    with TemporaryFile("w+b") as packet:  # Private and unnamed during use; passed only to the inert gate.
+        packet.write(json.dumps((argv, str(cwd), env)).encode("ascii"))
+        packet.seek(0)
+        if interrupted():
+            raise DesktopInputPaused("before launching a shell command")
+        return Popen(
+            (sys.executable, "-I", "-S", "-c", journal.GATE, str(packet.fileno())),
+            cwd="/", env={}, stdin=PIPE, stdout=PIPE, stderr=STDOUT, start_new_session=True,
+            pass_fds=(packet.fileno(),),
+        )  # fmt: skip
+
+
+def _release(child: Popen[bytes], failure: Exception | None, interrupted: Callable[[], bool], hold: RemoteHold) -> None:
+    assert child.stdin is not None
+    with child.stdin as gate:
+        if failure is not None:
+            raise ToolExecutionError("managed shell recovery receipt could not be committed", {}) from failure
+        fd = gate.fileno()
+        os.set_blocking(fd, False)
+        with hold.mutex:  # Only the single nonblocking commit byte is under the hold lock.
+            if interrupted():
+                raise DesktopInputPaused("before releasing a shell command")
+            if os.write(fd, b"\x01") != 1:
+                raise ToolExecutionError("managed shell activation was not delivered", {})
+
+
 async def managed_command(
     argv: tuple[str, ...],
     cwd: Path,
@@ -173,29 +208,29 @@ async def managed_command(
     stop, quarantine, cancelled = threading.Event(), threading.Event(), threading.Event()
     reply: Reply = asyncio.get_running_loop().create_future()
 
-    def launch() -> "Popen[bytes]":
-        if stop.is_set() or cancelled.is_set() or (caller is not None and caller.cancelling()):
-            raise DesktopInputPaused("before launching a shell command")
-        if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
-            raise ToolExecutionError("cannot safely own shell lifetime with a custom child reaper", {})
-        return Popen(argv, cwd=cwd, env=env, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
+    def interrupted() -> bool:
+        return stop.is_set() or cancelled.is_set() or (caller is not None and caller.cancelling() > 0)
 
     async def work() -> None:
-        child = None
+        child, receipt = None, None
         try:
             hold.admit_shell(epoch, stop, quarantine)
-            child = await asyncio.to_thread(launch)
+            child, receipt, bind_error = await asyncio.to_thread(
+                journal.start_gated,
+                lambda: _launch(interrupted, argv, cwd, env),
+                lambda pid: record_group(pid, run_id, "shell", argv[-1]),
+            )
             with contextlib.ExitStack() as resources:
                 eof = asyncio.Event()
                 try:
-                    await asyncio.to_thread(record_group, child.pid, run_id, "shell", argv[-1])
+                    _release(child, bind_error, interrupted, hold)
                     eof = resources.enter_context(_read(child, feed, reply))
                 except Exception as exc:  # noqa: BLE001 - resolve the call but still stop and reap the anchored group
                     cancelled.set()
                     assert child.stdout is not None  # Popen always reserves a pipe.
                     child.stdout.close()
                     _fail(reply, exc)
-                await _watch(child, stop, quarantine, reply, eof, limit, cancelled)
+                await _watch(child, stop, quarantine, reply, eof, limit, cancelled, receipt)
             hold.finish_shell(stop)
         except Exception as exc:  # noqa: BLE001 - unknown ownership keeps the take busy
             if child is None:
@@ -205,7 +240,12 @@ async def managed_command(
             _fail(reply, exc)
             if child is not None and isinstance(exc, ChildProcessError):
                 await _after_pin_lost(child)
+                if receipt is not None:
+                    receipt.retire()
                 hold.finish_shell(stop)
+        finally:
+            if receipt is not None:
+                receipt.file.close()
 
     _tasks.add(task := asyncio.create_task(work()))
     task.add_done_callback(_tasks.discard)

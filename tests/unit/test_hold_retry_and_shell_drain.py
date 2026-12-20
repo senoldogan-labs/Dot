@@ -83,9 +83,9 @@ async def test_watch_drain_and_owner_retry_observe_the_original_child(monkeypatc
     monkeypatch.setattr(owned_shell, "asyncio", SimpleNamespace(get_running_loop=lambda: clock, sleep=advance))
     monkeypatch.setattr(owned_shell, "exit_status", lambda _: 7)
     monkeypatch.setattr(owned_shell, "leader_only", lambda _: now[0] >= 30.0)
-    monkeypatch.setattr(owned_shell, "forget_group", lambda _: receipts.append(now[0]))
+    receipt = Mock(retire=lambda: receipts.append(now[0]))
     monkeypatch.setattr(owned_shell.os, "killpg", pretend_stop)
-    await owned_shell._watch(child, owner, quarantine, reply, eof, 90, cancelled)
+    await owned_shell._watch(child, owner, quarantine, reply, eof, 90, cancelled, receipt)
     if case == "owner":
         with pytest.raises(owned_shell.DesktopInputPaused):
             reply.result()
@@ -94,7 +94,7 @@ async def test_watch_drain_and_owner_retry_observe_the_original_child(monkeypatc
         assert attempts == [] and reply.result() == (7, False)
     else:
         assert attempts == [0.4] and reply.result() == (7, False)
-    assert receipts == ([0.39] if case == "eof" else [30.0])
+    assert receipts == [30.0]  # EOF alone is not group clearance.
     child.wait.assert_called_once_with(timeout=0)
 
 

@@ -225,6 +225,8 @@ struct ScheduleLink: Identifiable {
 /// deletes it; + makes a new one.
 struct SchedulesPage: View {
     let editsFirst: Bool
+    /// The debug scene opens the new-schedule sheet at once, scrolled to its run choices (item 3563).
+    var createsNew: Bool = false
     let scope: ScheduleScope
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[ScheduleView]> = .loading
@@ -306,7 +308,7 @@ struct SchedulesPage: View {
             }
         }
         .sheet(isPresented: $creating) {
-            ScheduleCreateSheet(agentId: scope.newAgentId) { body in
+            ScheduleCreateSheet(agentId: scope.newAgentId, opensAtRunChoices: createsNew) { body in
                 switch await model.write({ api throws(DaemonRequestError) in try await api.createSchedule(body) }) {
                 case .success(let made):
                     // A bot's Routines show only its own: one made for another agent goes to that agent's list.
@@ -329,6 +331,7 @@ struct SchedulesPage: View {
         .task {
             await load()
             if editsFirst, let first = state.value?.first { editing = first }
+            if createsNew { creating = true }
         }
         .refreshable { await load() }
     }
@@ -541,16 +544,17 @@ struct ScheduleRunChoicesSection: View {
         Set(presets + (saved.map { [$0] } ?? [])).sorted()
     }
 
+    /// One choice as the standard labelled row (item 3563): the title at the left, the chosen value (Default
+    /// written out with the Mac's configured choice) and the menu mark at the right, the card's full width.
     private func runChoice<Value: Hashable>(
         _ title: String, id: String, selection: Binding<Value?>, values: [Value], fallback: Value?, label: @escaping (Value) -> String
     ) -> some View {
-        let defaultLabel: String = scheduleDefaultWords(fallback.map(label), status: status)
-        return Picker(title, selection: selection) {
-            Text(defaultLabel).tag(nil as Value?)
-            ForEach(values, id: \.self) { value in Text(label(value)).tag(Optional(value)) }
-        }
-        .pickerRow()
-        .accessibilityIdentifier(id)
+        MenuPickerRow(
+            title: title,
+            choices: [MenuChoice(value: Value?.none, title: scheduleDefaultWords(fallback.map(label), status: status))]
+                + values.map { MenuChoice(value: Value?.some($0), title: label($0)) },
+            selection: selection)
+            .accessibilityIdentifier(id)
     }
 }
 

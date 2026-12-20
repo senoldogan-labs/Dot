@@ -886,7 +886,9 @@ wait, the owner can still obtain the signed hold, but new managed agent actions 
 The registered shell stops only its anchored group. After bounded cleanup the inert signed hold can start even if exit
 is unconfirmed; Dot stays paused until confirmed exit. If a command exits while its group still holds its output pipe open
 after the drain grace, Dot kills the group and returns the command's exit code: a background job meant to outlive its
-command redirects its output away from the pipe (for example `job > out.log 2>&1 &`). The fence does not survive restart.
+command redirects its output away from the pipe (for example `job > out.log 2>&1 &`).
+An unresolved new shell receipt pauses agent input on restart. A signed hold still returns a warning and sends no input.
+Dropping it does not clear the warning. Check the Mac and restart after the group exits; the check sends no stop signal.
 This is not exclusive control of the whole Mac: a lingering or detached process may still act, and a restart is
 not proof it stopped. Work in a new session (for example via `setsid`) or handed to an application via `open -a`
 is not part of the original group. The command check in `wait_until` uses a separate runner and is not covered.

@@ -20782,7 +20782,7 @@
       }
     },
     "Show all": {
-      "comment": "Home: leaves the list of unread chats for every chat\nTool calls setting: every tool call shows",
+      "comment": "Agents: unfolds an agent's long instructions\nHome: leaves the list of unread chats for every chat\nTool calls setting: every tool call shows",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20899,7 +20899,7 @@
       }
     },
     "Show less": {
-      "comment": "Under a long owner's message: folds it again",
+      "comment": "Agents: folds an agent's long instructions again\nUnder a long owner's message: folds it again",
       "localizations": {
         "tr": {
           "stringUnit": {

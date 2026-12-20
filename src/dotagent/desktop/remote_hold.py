@@ -161,6 +161,7 @@ class RemoteHold:
     def __init__(self, verify: Verify) -> None:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
+        self.shell_restart_warning: str | None = None
         self._writers = 0  # script or other admissions without a worker handover deadline
         self._shells: dict[threading.Event, threading.Event] = {}
         self._workers: dict[object, _WorkerAdmission] = {}
@@ -436,8 +437,16 @@ class RemoteHold:
     def agent_may_send_input(self) -> bool:
         return self._agent_pause_reason() is None
 
+    @_serialized
+    def fence_shell_restart(self) -> None:
+        if self.shell_restart_warning is None:
+            self.shell_restart_warning = "Managed shell work could not be confirmed clear after restart."
+            self._epoch += 1
+
     def _agent_pause_reason(self) -> str | None:
         self._expire(time.time())
+        if self.shell_restart_warning is not None:
+            return "until managed shell clearance after restart is confirmed"
         if self.lease is not None or self._pending is not None:
             return "for owner control"
         if any(stop.is_set() or q.is_set() for stop, q in self._shells.items()):

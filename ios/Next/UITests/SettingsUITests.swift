@@ -677,17 +677,29 @@ final class SettingsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the run's chat is pushed over the history")
     }
 
-    /// Item 3436: the new-schedule sheet carries the four run-choice rows, by identifier only.
+    /// Items 3436 and 3563: the new-schedule sheet carries the four run-choice rows as labelled rows (the title as
+    /// the label, Default with the Mac's configured choice as the value), and its scene opens scrolled to them.
     func testANewScheduleOffersTheFourRunChoices() {
-        let app: XCUIApplication = launch("settings-schedules")
-        XCTAssertTrue(app.staticTexts["Morning brief"].waitForExistence(timeout: 10))
-        app.buttons["schedules.new"].tap()
-        XCTAssertTrue(app.buttons["scheduleNew.add"].waitForExistence(timeout: 5))
-        for identifier in ["scheduleNew.historyRuns", "scheduleNew.sameChat", "scheduleNew.notify", "scheduleNew.stopAfterFailures"] {
+        let app: XCUIApplication = launch("settings-schedule-new")
+        XCTAssertTrue(app.buttons["scheduleNew.add"].waitForExistence(timeout: 10))
+        let rows: [(String, String, String)] = [
+            ("scheduleNew.historyRuns", "Earlier tasks it knows", "Default (The last 5 tasks)"),
+            ("scheduleNew.sameChat", "Chat", "Default (A new chat each time)"),
+            ("scheduleNew.notify", "Notifications", "Default (Always notify)"),
+            ("scheduleNew.stopAfterFailures", "Switch off after", "Default (5 failures in a row)"),
+        ]
+        for (identifier, title, value) in rows {
             let row: XCUIElement = app.descendants(matching: .any)[identifier].firstMatch
-            for _ in 0..<6 where !row.exists { app.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 5), identifier)
+            let hittable: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: row)
+            XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed, "\(identifier) stands on the opened sheet, scrolled to the section")
+            XCTAssertTrue(row.label.contains(title), "\(identifier): \(row.label)")
+            XCTAssertTrue(row.label.contains(value) || (row.value as? String) == value, "\(identifier): \(row.debugDescription)")
         }
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "schedule-new-run-choices"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     // MARK: AI services (item 2054)
