@@ -112,6 +112,9 @@
         /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
         /// working and unread all stand above none — and the "N unread" pill under them.
         case homeFilters = "n2-home-filters"
+        /// The home while the Mac is out of reach (item 3593): the one quiet line over the filter words, after the
+        /// same five seconds the capsule waits, with the last contact known.
+        case homeOffline = "n2-home-offline"
         /// The home of `n2-home-filters` with the rows in the compact density (item 3554): the same list with closer rows.
         case homeCompact = "n2-home-compact"
         /// The home with no chats at all, narrowed to Working (item 3562): the one empty state every filter shares, centred
@@ -184,10 +187,10 @@
         /// The snapshot the scene draws.
         func snapshot(now: Double) -> EngineSnapshot {
             var snapshot: EngineSnapshot = .empty
-            let linked: Bool = self != .offline && self != .offlineSaved && self != .offlineList && self != .queueOffline
+            let linked: Bool = self != .offline && self != .offlineSaved && self != .offlineList && self != .queueOffline && self != .homeOffline
             snapshot.transport = linked ? .up : .offline
             snapshot.online = linked
-            if self == .offlineSaved || self == .offlineList {
+            if self == .offlineSaved || self == .offlineList || self == .homeOffline {
                 snapshot.savedAt[Self.thread] = now - 240
                 snapshot.lastContact = Calendar.current.date(
                     bySettingHour: 14, minute: 5, second: 0, of: Date(timeIntervalSince1970: now)
@@ -238,7 +241,7 @@
                   "args":{"question":"Which plan shall I buy?","multiple":false,"mid_run":true,
                     "options":[{"label":"Basic","description":"9 € a month","recommended":true},{"label":"Pro","description":"29 € a month"}]}}]
                 """#
-            case .asks, .homeWaiting:
+            case .asks, .homeWaiting, .homeOffline:
                 #"""
                 [{"id":"apr_1","run_id":"run_b","created_at":1,"status":"pending","tool":"shell","severity":"medium",
                   "summary":"Run a command that deletes the build folder and rebuilds the app",
@@ -416,7 +419,7 @@
             case .thinking:
                 // The wait came back: the model is asked again and writes its thinking.
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ok"}}"#)
-            case .asks, .homeWaiting:
+            case .asks, .homeWaiting, .homeOffline:
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_1","severity":"medium","summary":"Run a command that deletes the build folder"}}"#)
             case .stoppedAsk:
                 events.append(contentsOf: [
@@ -525,7 +528,7 @@
              ],
              "older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
              "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
-             "asks":\(self == .homeWaiting ? Self.waitingQuestionAskJSON : "[]"),"helpers":[],"background":[],"reactions":[],"drafts":[]}
+             "asks":\(self == .homeWaiting || self == .homeOffline ? Self.waitingQuestionAskJSON : "[]"),"helpers":[],"background":[],"reactions":[],"drafts":[]}
             """
         }
 
@@ -551,7 +554,7 @@
             if self == .recoveredAll { return Self.recoveredAllRowsJSON(now: now) }
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
-            if self == .homeWaiting { return Self.waitingRowsJSON(now: now) }
+            if self == .homeWaiting || self == .homeOffline { return Self.waitingRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """

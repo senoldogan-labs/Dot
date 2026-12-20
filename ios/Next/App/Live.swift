@@ -92,6 +92,44 @@ func linkLine(transport: Transport, lastContact: Double?) -> LinkLine? {
 /// How long a link problem lasts before the capsule says it: a reconnection that mends within it shows nowhere.
 let linkLineDelay: Duration = .seconds(5)
 
+/// Home's one quiet line while the Mac is out of reach (item 3593), and whether Home's failure banner shows
+/// beside it: the two never pile up, and one of them always says why the home cannot be read fresh.
+struct HomeLinkLine: Equatable {
+    /// The line's words, `nil` when it stands back.
+    let words: String?
+    /// Whether the failure banner shows; it stands back only while the line takes its place.
+    let bannerShows: Bool
+}
+
+/// The pure rule (item 3593): what is unreachable, what still works and one next step, above the filter words in
+/// every filter state. With no failure it follows `visibleLink`, so it waits out `linkLineDelay` and goes at once
+/// when the link is back. While the transport is offline or reconnecting and the failure is `.unreachable` (or
+/// `.notDotsAnswer`), the failed read is proof enough, so the line takes the banner's place at once and the banner
+/// stands back; the line keeps the banner's Try again, and Diagnose stays in Settings › Mac. Any other failure
+/// (a refused key, a server error) keeps the banner, and the line stands back.
+func homeLinkLine(transport: Transport, visibleLink: LinkLine?, lastContact: Double?, failure: SettingsFailure?) -> HomeLinkLine {
+    let outOfReach: Bool
+    switch transport {
+    case .offline, .reconnecting: outOfReach = true
+    case .up, .connecting, .keyRefused, .daemonTooOld, .notYourDot: outOfReach = false
+    }
+    guard outOfReach else { return HomeLinkLine(words: nil, bannerShows: failure != nil) }
+    let link: LinkLine?
+    switch failure {
+    case .unreachable, .notDotsAnswer:
+        link = visibleLink ?? LinkLine(lastContact: lastContact)
+    case .keyRefused, .notForAPhone, .daemonTooOld, .unreadable, .notYourDot, .other:
+        return HomeLinkLine(words: nil, bannerShows: true)
+    case nil:
+        link = visibleLink
+    }
+    guard let link else { return HomeLinkLine(words: nil, bannerShows: false) }
+    let words: String = link.words + ". " + String(
+        localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.",
+        comment: "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words")
+    return HomeLinkLine(words: words, bannerShows: false)
+}
+
 /// Where an owner's message stands, in words (plan §13 B3).
 func deliveryWords(_ delivery: Delivery) -> String {
     switch delivery {

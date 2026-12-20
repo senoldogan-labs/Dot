@@ -217,6 +217,34 @@ final class HomeUITests: XCTestCase {
         XCTAssertEqual(pill.label, "Scout")
     }
 
+    /// Item 3593: with no link, one quiet line stands above the filter words — what is unreachable, what still
+    /// works, one next step — in every filter state, once the link line's delay has passed.
+    func testHomeSaysOneQuietLineWhileTheMacIsOutOfReach() {
+        let app: XCUIApplication = launch("n2-home-offline")
+        let line: XCUIElement = app.descendants(matching: .any)["home.linkLine"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 15), "the line shows once the delay has passed")
+        XCTAssertTrue(line.label.hasPrefix("Mac asleep or unreachable since "), line.label)
+        XCTAssertTrue(
+            line.label.contains("Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open."),
+            line.label)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "home.linkLine").count, 1, "one line, no pile-up")
+        XCTAssertFalse(app.staticTexts["Your Mac could not be reached."].exists, "the banner stands back behind the line")
+        XCTAssertTrue(app.buttons["home.linkLine.retry"].exists, "the line keeps the banner's Try again")
+        let all: XCUIElement = app.buttons["home.filter.all"]
+        XCTAssertTrue(all.exists)
+        XCTAssertLessThanOrEqual(line.frame.maxY, all.frame.minY + 0.5, "above the filter words: \(line.frame) over \(all.frame)")
+        let band: XCUIElement = app.descendants(matching: .any)["home.waitingBand"].firstMatch
+        XCTAssertTrue(band.exists, "the waiting band shows under the line (item 3590)")
+        XCTAssertLessThanOrEqual(line.frame.maxY, band.frame.minY + 0.5, "the line over the band: \(line.frame) over \(band.frame)")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "home-offline"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        app.buttons["home.filter.working"].tap()
+        XCTAssertTrue(line.exists, "the line stands in a narrower filter too")
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []
