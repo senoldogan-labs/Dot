@@ -35,13 +35,15 @@ test("content cards do not draw decorative separator outlines", () => {
 
 test("the chat header mascot stands on the chat, larger and lower, with no bar over Dot's chat (items 3504, 3570 and 3605)", () => {
   const head = source("Components/MascotView").split("struct MascotHead")[1].split("struct TypingBubble")[0];
-  assert.doesNotMatch(head, /interactiveGlass|glassEffect|\.background\(/);
+  // Only the name and status word stand on a glass capsule (item 3629); the face itself wears no glass or background.
+  assert.equal((head.match(/interactiveGlass|glassEffect|\.background\(/g) ?? []).length, 1);
+  assert.match(head, /\.interactiveGlass\(in: Capsule\(\)\)/);
   assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
   assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
   const tokens = source("Design/Tokens");
   const side = Number(tokens.match(/headerMascot: CGFloat = (\d+)/)[1]);
   assert.equal(side, 64, "the header mascot is 64 pt (item 3605), bigger than the 40 pt glass circle it was in");
-  assert.match(tokens, /headerMascotDrop: CGFloat = 8/, "and its head stands 8 pt lower");
+  assert.match(tokens, /headerMascotDrop: CGFloat = 28/, "and its head stands 28 pt lower (item 3629)");
   assert.match(head, /\.offset\(y: showsPlayer \? Metric\.headerMascotDrop : 0\)/);
   const chat = source("App/ChatScreen");
   assert.match(chat, /\.toolbarBackground\(\.hidden, for: \.navigationBar\)/);
