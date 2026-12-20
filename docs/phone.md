@@ -1063,7 +1063,12 @@ On the iPhone, **Edit** under a message that was *Not sent* claims it in one ste
 again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of
 an older build alike) back in the composer, and lets the message leave the outbox only once the composer has them. It is
 all or nothing: a file that cannot be read or copied leaves the composer untouched and the message whole under *Not
-sent*, with a notice, so that half of it is never in the composer and the whole of it queued (item 3075). `/loop` leaves
+sent*, with a notice, so that half of it is never in the composer and the whole of it queued (item 3075). **Edit from
+here** and a **Retry** that could not send put the message's words and files back in the composer the same way (item
+3535): the words at once, the files fetched from the Mac (`GET /api/attachments/{id}/download`, a video or a sound
+streamed to a file of the phone's) and joining when they arrive, kept with the draft as any pick is. A file that
+cannot be fetched, is past its kind's limit or finds no room in the box is left out and named in the toast, never
+dropped in silence; sent again, the files go as new attachments. `/loop` leaves
 the draft and its files in the composer until its first message is kept: a loop that is not made leaves them as they are,
 and after a loop that was made while its first send could not be kept, the same command sends again and makes no second
 loop, also after the owner left the chat and came back (the app model remembers it; closing the app forgets it, and the

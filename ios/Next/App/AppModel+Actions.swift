@@ -1,12 +1,12 @@
 import DotEngine
 import Foundation
 
-/// What Retry did: the message went again as a new run, or the rewind happened and the send failed, so its words wait
-/// in the composer (the web's `retry`: the message is never lost between the two calls).
+/// What Retry did: the message went again as a new run, or the rewind happened and the send failed, so its words and
+/// files wait in the composer (the web's `retry`: the message is never lost between the two calls, item 3535).
 enum RetryOutcome: Sendable {
     case sent(RunRecord)
     /// The rewind's run, its answer and why the send failed: the caller ends the rewind's note (item 3531) once the
-    /// words are in the composer.
+    /// words and files are in the composer for good, and releases it otherwise.
     case leftInComposer(String, RewindView, SettingsFailure)
 }
 
@@ -14,10 +14,12 @@ enum RetryOutcome: Sendable {
 // made once on the route the web uses; the screen says the result or the failure (`failureWords`) and offers the tap
 // again. They go to the paired Mac's daemon (or a debug fixture's), as Settings' reads and writes do.
 extension AppModel {
-    /// Edit from here (item 282): the chat goes back to before the run's message; the words come back for the composer.
+    /// Edit from here (item 282): the chat goes back to before the run's message; the words and files come back
+    /// for the composer (item 3535).
     /// A note of the rewind is kept before it is asked for (item 3531), as on the web: if the answer is lost, the
     /// daemon is asked for its receipt at once, and if that cannot be read either, the note stays for the recovery
-    /// when the chat next opens. The note is let go by `endRewind` only once the words are in a box for good, or sent.
+    /// when the chat next opens. The note is let go by `endRewind` only once the words and files are in a box for
+    /// good, or the message is sent again.
     func editFromHere(run: RunRecord, files: RewindFiles) async -> Result<RewindView, SettingsFailureBox> {
         guard let api: DaemonAPI = settingsAPI else {
             return .failure(SettingsFailureBox(failure: .unreachable))
@@ -30,7 +32,7 @@ extension AppModel {
         let alreadyHeld: Bool = notes?.begin(run: run.id, thread: run.threadId) ?? false
         rewindsInFlight.insert(run.id)
         // On success the ask keeps owning the note until `endRewind` or `releaseRewind`: Retry still has to send,
-        // and Edit still has to put the words in the composer, so recovery must not settle the note meanwhile.
+        // and Edit still has to put the words and files in the composer, so recovery must not settle it meanwhile.
         do throws(DaemonRequestError) {
             let cut: RewindView = try await api.rewind(run: run.id, files: files)
             notes?.answered(run: run.id, cut: cut)
@@ -48,20 +50,23 @@ extension AppModel {
         }
     }
 
-    /// The words of the rewind of `run` are in a box for good, or sent: its note is let go (item 3531).
+    /// The words and files of the rewind of `run` are in a box for good, or the message was sent again: its note is
+    /// let go (item 3531).
     func endRewind(run: String) {
         rewindsInFlight.remove(run)
         rewindNotes?.end(run: run)
     }
 
-    /// The words could not be kept for good now (a queue edit stands in the composer's place, or the chat is
+    /// The words and files could not be kept for good now (a queue edit stands in the composer's place, or the chat is
     /// deleted): the note stays for recovery, and this ask stops owning it so recovery can settle it.
     func releaseRewind(run: String) { rewindsInFlight.remove(run) }
 
     /// Settle this chat's held rewind notes (item 3531) when it opens: a note with the daemon's answer gives its words
     /// back into the chat's draft at once; a note without one is settled by the receipt — landed gives the words back,
     /// never made lets the note go (the message is still in the chat), and waiting or unknown keeps it untouched.
-    /// Words only: the answer's files are item 3535's. Returns the answers given back, for the screen's toast.
+    /// Words only: recovering the answer's files here is a follow-up slice (its item number is reserved when it
+    /// starts), so an interrupted restore brings back words only for now. Returns the answers given back, for the
+    /// screen's toast.
     func recoverRewinds(thread: String) async -> [RewindView] {
         guard rewindNotes != nil, draftShelf != nil, list.deleted[thread] == nil,
               !recoveringRewinds.contains(thread) else { return [] }
@@ -98,6 +103,34 @@ extension AppModel {
             givenBack.append(cut)
         }
         return givenBack
+    }
+
+    /// A rewound message's files as composer picks (item 3535), fetched from the Mac one by one: a video or a sound
+    /// streamed to a file of the phone's, any other as its bytes. What cannot come back — no room in the box, past
+    /// its kind's limit, no Mac to ask, or a fetch that failed — is left out and returned, for the toast to name;
+    /// a failure is logged, never silent. Returns only once every file is a pick or left out.
+    func rewoundPicks(_ files: [AttachedFile], room: Int) async -> (picks: [ComposerAttachment], left: [AttachedFile]) {
+        guard let api: DaemonAPI = settingsAPI else {
+            if !files.isEmpty { logger.warning("rewound files left out, no Mac to fetch them from count=\(files.count, privacy: .public)") }
+            return ([], files)
+        }
+        return await rewoundFiles(files, room: room) { file in
+            do {
+                if file.kind == "video" || file.kind == "audio" {
+                    let held: URL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("rewound-\(UUID().uuidString)").appendingPathExtension((file.name as NSString).pathExtension)
+                    try await api.saveAttachmentMedia(id: file.id, to: held, limit: OutgoingAttachment.maximumMediaBytes)
+                    let count: Int = (try? FileManager.default.attributesOfItem(atPath: held.path))?[.size] as? Int ?? file.size
+                    let pick: ComposerAttachment? = ComposerAttachment.rewound(file, at: held, byteCount: count)
+                    try? FileManager.default.removeItem(at: held)
+                    return pick
+                }
+                return ComposerAttachment.rewound(file, bytes: try await api.attachmentBytes(file.id))
+            } catch {
+                logger.warning("a rewound file could not be fetched name=\(file.name, privacy: .public) error=\(String(describing: error), privacy: .public)")
+                return nil
+            }
+        }
     }
 
     /// New chat from here (item 2864): a chat of its own that holds the chat up to and including the answer of `run`; the

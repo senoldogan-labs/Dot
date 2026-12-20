@@ -33,6 +33,8 @@
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
         case editing = "n2-editing"
+        /// The composer after an edit: the message's words and its file back in the box (item 3535).
+        case editedFile = "n2-edited-file"
         /// A run that failed, then one the usage limit stopped.
         case failed = "n2-failed"
         /// The phone offline with nothing saved of the chat.
@@ -236,7 +238,7 @@
         private var runB: String {
             switch self {
             case .failed: "failed"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle: "done"
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile: "done"
             default: "running"
             }
         }

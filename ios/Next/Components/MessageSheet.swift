@@ -57,12 +57,14 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
 /// dimmed chat (`MessageFocus`) with its menu under it: when it was sent, Quote, Copy, Select text, Read aloud and Edit
 /// from here (item 282). Edit from here asks first whether the files the later runs changed go back too, is offered only
 /// where the chat can go back to before the message, and is greyed while a run works (the daemon refuses a rewind then).
-/// The message's words come back to the composer.
+/// The message's words and files come back to the composer (item 3535); a file that cannot is named in the toast.
 struct OwnerMessageActions: ViewModifier {
     let item: String
     let text: String
     let thread: String
-    let toComposer: (String) -> Bool
+    /// Puts a rewound message's words and files in the composer (item 3535): whether they are in for good, so
+    /// the rewind's note may end (item 3531), and the names of the files left out, for the toast.
+    let toComposer: (RewindView) async -> (kept: Bool, leftOut: [String])
     /// Puts the message's words in the composer as a quote (item 1972).
     let quote: (String) -> Void
     let tell: (ToastMessage) -> Void
@@ -151,8 +153,9 @@ struct OwnerMessageActions: ViewModifier {
             rewinding = false
             switch outcome {
             case .success(let cut):
-                if toComposer(cut.text) { model.endRewind(run: run.id) } else { model.releaseRewind(run: run.id) }
-                tell(ToastMessage(id: UUID(), text: rewoundWords(cut), systemImage: "arrow.uturn.backward", actionTitle: nil))
+                let (kept, leftOut) = await toComposer(cut)
+                if kept { model.endRewind(run: run.id) } else { model.releaseRewind(run: run.id) }
+                tell(ToastMessage(id: UUID(), text: rewoundWords(cut) + leftOutWords(leftOut), systemImage: "arrow.uturn.backward", actionTitle: nil))
             case .failure(let box):
                 failure = failureWords(box.failure, macPlace: String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done"))
             }
@@ -281,4 +284,14 @@ func rewoundWords(_ cut: RewindView) -> String {
         return String(localized: "Back to before your message, the files put back.", comment: "Toast after Edit from here or Retry that put files back")
     }
     return String(localized: "Back to before your message.", comment: "Toast after Edit from here or Retry with no file to put back")
+}
+
+/// The sentence a rewind's toast gains when a file of the message could not be put back in the composer (item 3535),
+/// naming it; nothing when every file came back. It leads with its space, to stand after the toast's own words.
+func leftOutWords(_ names: [String]) -> String {
+    guard !names.isEmpty else { return "" }
+    if names.count == 1 {
+        return " " + String(localized: "One file could not be put back: \(names[0])", comment: "Toast after Edit from here or Retry: a file of the message was left out of the composer; the argument is its name")
+    }
+    return " " + String(localized: "These files could not be put back: \(names.joined(separator: ", "))", comment: "Toast after Edit from here or Retry: files of the message were left out of the composer; the argument is their names")
 }

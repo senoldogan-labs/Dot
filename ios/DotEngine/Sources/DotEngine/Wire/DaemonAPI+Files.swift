@@ -143,6 +143,19 @@ extension DaemonAPI {
         try await get("/api/attachments/\(id)/preview", query: [])
     }
 
+    /// The bytes of a file attached to a message as the Mac kept it (`GET /api/attachments/{id}/download`, item 3535):
+    /// Edit from here and a Retry left in the box put the message's files back in the composer, and a document had no
+    /// route that gave its bytes. A video or a sound goes by ``saveAttachmentMedia(id:to:limit:)``, never held whole.
+    public func attachmentBytes(_ id: String) async throws(DaemonRequestError) -> Data {
+        try await bytes("/api/attachments/\(id)/download", query: [], timeout: 120)
+    }
+
+    /// Copies a video or a sound attached to a message to `destination`, streamed and stopped at `limit` as
+    /// ``saveFileMedia(path:thread:to:limit:)`` is (item 3535).
+    public func saveAttachmentMedia(id: String, to destination: URL, limit: Int) async throws(MediaSaveFailure) {
+        try await saveFileTransfer(route: "/api/attachments/\(id)/download", query: [], to: destination, limit: limit)
+    }
+
     /// Copies the video or the sound at `path` to the file `destination` on the phone, for a copy kept for Save to Files
     /// (the player's own range reads keep none), item 2849: written to disk as it arrives in pieces of 64 KiB, never held
     /// whole in memory, and stopped at `limit` bytes whatever the Mac says its length is (a header may be absent or wrong).

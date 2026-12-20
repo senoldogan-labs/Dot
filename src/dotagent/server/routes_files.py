@@ -230,6 +230,15 @@ async def _attachment_media(home: Path, workspace: Path, attachment_id: str) -> 
     return FileResponse(found, media_type=_playable_type(found.name, stored.kind))
 
 
+async def _attachment_download(home: Path, workspace: Path, attachment_id: str) -> FileResponse:
+    """A file attached to a message as it was kept, whatever its kind (item 3535): Edit from here and a Retry left in
+    the box put the message's files back in the phone's composer, and a document had no route that gave its bytes."""
+    stored: StoredAttachment = await _attachment(workspace, attachment_id)
+    found: Path = await asyncio.to_thread(_located, home, workspace, str(stored.path))
+    # Served as a download, never inline under its own type: the phone takes the type from the name's ending.
+    return FileResponse(found, media_type="application/octet-stream", headers=download_name(stored.name))
+
+
 async def _open_file(store: Store, home: Path, workspace: Path, request: OpenRequest) -> None:
     found: Path = await _located_named(store, home, workspace, request.thread, request.path)
     if not opens_on_mac(found):
@@ -306,6 +315,11 @@ def _register_media_routes(router: APIRouter, store: Store, home: Path, workspac
     async def attachment_media(attachment_id: str) -> FileResponse:
         """A video or a sound attached to a message, served in ranges so that a player starts at once and seeks."""
         return await _attachment_media(home, workspace, attachment_id)
+
+    @router.get("/attachments/{attachment_id}/download")
+    async def attachment_download(attachment_id: str) -> FileResponse:
+        """A file attached to a message as it was kept, for the phone's composer after an edit (item 3535)."""
+        return await _attachment_download(home, workspace, attachment_id)
 
     @router.post("/files/open", status_code=204)
     async def open_file(request: OpenRequest) -> None:
