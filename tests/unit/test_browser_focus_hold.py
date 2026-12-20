@@ -1,6 +1,7 @@
 """Item 3550: optional native focus restoration only, with an inert driver and application adapter."""
 
 import asyncio
+import sys
 import threading
 import time
 from pathlib import Path
@@ -174,5 +175,39 @@ def test_focus_does_not_override_another_app_after_poll(
     permit = window.focus_permit(hold)
     assert permit is not None
     monkeypatch.setattr("dotagent.desktop.apps.frontmost_pid", lambda: 700)
+    window.give_focus_back(_APP, _CHROME, permit, call_stop.WorkerStop())
+    post.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="open_runtime uses the macOS kernel path checks")
+async def test_runtime_shares_owner_control_across_desktop_and_both_browser_modes() -> None:
+    from dotagent.evals.runner import eval_config, eval_environment, scratch_home
+    from dotagent.runtime import close_runtime, open_runtime
+
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime = await open_runtime(eval_config(load_default_config()), {})
+        try:
+            pool = runtime.browsers
+            assert pool.session_for("own")._owner_hold is runtime.desktop.remote_hold
+            assert pool.session_for("attach")._owner_hold is runtime.desktop.remote_hold
+        finally:
+            await close_runtime(runtime)
+
+
+def test_control_changed_during_the_real_focus_poll_skips_activation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # _taken runs; only the platform source of the foreground change is a fixture.
+    hold = _hold()
+    _enabled(hold)
+    post = Mock()
+
+    def foreground() -> int:
+        _start(hold)
+        return _CHROME
+
+    monkeypatch.setattr(
+        "dotagent.desktop.apps", SimpleNamespace(frontmost_pid=foreground, activate=post), raising=False
+    )
+    permit = window.focus_permit(hold)
+    assert permit is not None
     window.give_focus_back(_APP, _CHROME, permit, call_stop.WorkerStop())
     post.assert_not_called()

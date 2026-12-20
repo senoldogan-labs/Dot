@@ -219,8 +219,11 @@ class RemoteHold:
 
     @_serialized
     def quarantine_shell(self, stop: threading.Event) -> None:
-        self._shells[stop].set()
-        self._epoch += 1
+        # A late observation cannot recreate a finished claim or invalidate newer plans.
+        flag = self._shells.get(stop)
+        if flag is not None and not flag.is_set():
+            flag.set()
+            self._epoch += 1
 
     def send[T](self, epoch: int, work: Callable[[], T], *, stop: WorkerStop | None = None) -> T:
         signal = stop if stop is not None else WorkerStop()
@@ -316,19 +319,28 @@ class RemoteHold:
         pending = self._pending
         if pending is not None and (pending.phone_id, pending.hold_id) != (phone_id, hold_id):
             raise HoldRefused(409, "a signed hold request is already waiting")
-        challenge = self._challenges.pop(hold_id, None)
+        challenge = self._challenges.get(hold_id) if pending is not None else self._challenges.pop(hold_id, None)
         if challenge is None or challenge.nonce in self._spent or (pending is None and now > challenge.expires_at):
             raise HoldRefused(403, "the hold challenge is stale or spent")
         return challenge
 
+    def _refused_proof(self, phone_id: str, challenge: Challenge, scope: Scope, signature: str) -> str | None:
+        if challenge.scope_hash != scope.hash:
+            return "the scope does not match the challenge"
+        if not self._verify(phone_id, challenge.message(phone_id), signature):
+            return "the hold signature does not hold"
+        return None
+
     def _check_take(
         self, phone_id: str, challenge: Challenge, scope: Scope, signature: str, facts: TargetFacts
     ) -> None:
-        if challenge.scope_hash != scope.hash:
-            raise HoldRefused(403, "the scope does not match the challenge")
-        if not self._verify(phone_id, challenge.message(phone_id), signature):
-            raise HoldRefused(403, "the hold signature does not hold")
+        if (reason := self._refused_proof(phone_id, challenge, scope, signature)) is not None:
+            if self._pending is None:  # First attempts remain one-use. A rejected retry never owns the reservation.
+                self._spent.add(challenge.nonce)
+            raise HoldRefused(403, reason)
         if (reason := refused_reason(facts)) is not None:
+            self._spent.add(challenge.nonce)
+            self._clear_pending()
             raise HoldRefused(409, reason)
 
     @_serialized
@@ -339,12 +351,7 @@ class RemoteHold:
         if phone_id not in self._enabled:
             raise HoldRefused(403, "remote input is not enabled for this phone")
         challenge = self._take_challenge(phone_id, hold_id, now)
-        try:
-            self._check_take(phone_id, challenge, scope, signature, facts)
-        except HoldRefused:
-            self._spent.add(challenge.nonce)
-            self._clear_pending()
-            raise
+        self._check_take(phone_id, challenge, scope, signature, facts)
         if self._workers_still_draining() or self._writers:
             if self._pending is None:
                 self._pending = PendingHold(
@@ -360,7 +367,7 @@ class RemoteHold:
                 409,
                 "desktop work is finishing; check Mac jobs, then retry this signed hold within two minutes",
             )
-        self._pending = None
+        self._clear_pending()
         self._spent.add(challenge.nonce)
         self._epoch += 1
         self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s))

@@ -879,12 +879,18 @@ retired background driver's processes are gone (up to about four seconds), so a 
 keep typing, and a drag or key chord already held down still sends its remaining events. An owner copy between the paste
 restore's change-count check and write may still be replaced.
 The same phone can retry the same signed request for two minutes without spending the proof on a busy reply.
+A rejected proof or mismatched scope on a retry does not cancel the pending request or extend its original deadline.
+If a valid retry finds a blocked target, it ends the request.
 Releasing control never replays input. If a managed script's process group cannot be confirmed gone after a short
 wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.
 The registered shell stops only its anchored group. After bounded cleanup the inert signed hold can start even if exit
-is unconfirmed; Dot stays paused until confirmed exit. The fence does not survive restart.
+is unconfirmed; Dot stays paused until confirmed exit. If a command exits while its group still holds its output pipe open
+after the drain grace, Dot kills the group and returns the command's exit code: a background job meant to outlive its
+command redirects its output away from the pipe (for example `job > out.log 2>&1 &`). The fence does not survive restart.
 This is not exclusive control of the whole Mac: a lingering or detached process may still act, and a restart is
-not proof it stopped. Actions already handed to apps, `wait_until`, terminal and CLI calls, and daemon scripts for drafts,
+not proof it stopped. Work in a new session (for example via `setsid`) or handed to an application via `open -a`
+is not part of the original group. The command check in `wait_until` uses a separate runner and is not covered.
+Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
 channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
 a lease; its expiry still applies. These routes never send phone input.
 
