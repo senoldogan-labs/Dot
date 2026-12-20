@@ -143,7 +143,8 @@ chats again on the task's `chat_titled` event, which the lifecycle stream (`/api
 before it the sidebar showed a new title only after a reload), the iPhone's on the chat's `thread_changed` (a title moves its revision).
 A task your message starts in the app is told, in the note under your message, how its answer reads (items 2266 and
 2953): short by default, the outcome first in one plain sentence, then only what you must know or do next, in at most
-four short paragraphs or a short list, and one short offer when there is an optional next step beyond what you asked; no restating of your
+four short paragraphs or a short list, and one short offer when there is an optional next step beyond what you asked (in yolo
+and in free mode no offer: a next step Dot can take is taken and reported, item 3609); no restating of your
 request and no evidence dump, command output or file list, which the task's steps keep; details, file lists and proofs only
 when you ask for them or when they are the deliverable; a text you asked for (a report, an analysis, a draft, a list,
 code) whole. The goal check reads the task's record of what it ran and saw next to the answer, so the proof does not
