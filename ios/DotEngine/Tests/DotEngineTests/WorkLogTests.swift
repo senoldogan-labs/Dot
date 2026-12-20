@@ -589,14 +589,14 @@ final class WorkLogTests: XCTestCase {
             XCTAssertEqual(off, ["u:run_a", "ask:apr_no"], "off: the refusal alone (\(mode))")
             let on: [TranscriptItem] = transcript(
                 of: projection, pending: [], mode: mode, streaming: true, context: .none,
-                lines: TranscriptLines(autoLines: true, workTime: false))
+                lines: TranscriptLines(autoLines: true, workTime: false, foldSteps: true))
             XCTAssertEqual(on.map(\.id), ["u:run_a", "ask:apr_ok", "ask:apr_no", "ask:apr_kept"], "on: approved and refused, no yolo (\(mode))")
             let anchors: [AskAnchor] = on.compactMap { if case .decision(let anchor) = $0 { anchor } else { nil } }
             XCTAssertEqual(anchors.map(\.status), ["approved", "denied", "approved"])
             XCTAssertEqual(anchors.map(\.decider), [.automatic("review"), .automatic("review"), .automatic("permit")])
         }
         let talked: [String] = conversation(
-            of: projection, pending: [], streaming: true, context: .none, lines: TranscriptLines(autoLines: true, workTime: true)
+            of: projection, pending: [], streaming: true, context: .none, lines: TranscriptLines(autoLines: true, workTime: true, foldSteps: true)
         ).map(\.id)
         XCTAssertEqual(talked, ["u:run_a", "ask:apr_ok", "ask:apr_no", "ask:apr_kept"], "the conversation follows the switch too")
     }
@@ -613,7 +613,7 @@ final class WorkLogTests: XCTestCase {
                 call(40, "r2", "read_file"), result(50, "r2", ok: true),
                 event(150, "run_finished", ["status": .string("done"), "result": .string("All done")]),
             ])
-        let on: TranscriptLines = TranscriptLines(autoLines: false, workTime: true)
+        let on: TranscriptLines = TranscriptLines(autoLines: false, workTime: true, foldSteps: true)
         let items: [TranscriptItem] = transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none, lines: on)
         XCTAssertEqual(items.map(\.id), ["u:run_a", "f:t:r1", "a:30", "f:t:r2", "r:run_a"], "the line where the steps stood, the words as they were")
         let folds: [WorkFold] = items.compactMap { if case .work(let fold) = $0 { fold } else { nil } }
@@ -642,6 +642,56 @@ final class WorkLogTests: XCTestCase {
         let after: [String] = transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none, lines: on, memo: memo).map(\.id)
         XCTAssertEqual(before, ["u:run_a", "a:30", "r:run_a"])
         XCTAssertEqual(after, items.map(\.id))
+    }
+
+    /// Item 3575: Fold steps (on until turned off, as on the web) says whether a finished run's fold starts closed,
+    /// in every mode that draws one; off, it starts open. A stretch with a failed step starts open either way in Show
+    /// all and Hide successful, and Zen and the conversation (Show steps off, a chat's own choice included) draw no
+    /// fold for the switch to open.
+    func testFoldStepsSaysWhetherAFinishedRunsFoldStartsClosed() {
+        let finished: ChatProjection = chat(
+            [run("run_a", status: "done")],
+            [
+                call(10, "r1", "read_file"), result(20, "r1", ok: true),
+                event(30, "assistant", ["text": .string("The hosts file is fine."), "thinking": .string("Now the logs."), "step": .int(2)]),
+                call(40, "r2", "read_file"), result(50, "r2", ok: true),
+                event(150, "run_finished", ["status": .string("done"), "result": .string("All done")]),
+            ])
+        func startsOpen(_ mode: ToolCallMode, _ lines: TranscriptLines, memo: TranscriptMemo? = nil) -> [Bool] {
+            let items: [TranscriptItem] =
+                if let memo {
+                    transcript(of: finished, pending: [], mode: mode, streaming: true, context: .none, lines: lines, memo: memo)
+                } else {
+                    transcript(of: finished, pending: [], mode: mode, streaming: true, context: .none, lines: lines)
+                }
+            return items.compactMap { if case .work(let fold) = $0 { fold.startsOpen } else { nil } }
+        }
+        let on: TranscriptLines = TranscriptLines(autoLines: false, workTime: true, foldSteps: true)
+        let off: TranscriptLines = TranscriptLines(autoLines: false, workTime: true, foldSteps: false)
+        for mode in [ToolCallMode.showAll, .hideSuccessful] {
+            XCTAssertEqual(startsOpen(mode, on), [false], "on: the fold starts folded (\(mode))")
+            XCTAssertEqual(startsOpen(mode, off), [true], "off: the fold starts open (\(mode))")
+        }
+        XCTAssertEqual(startsOpen(.hideAll, on), [false, false], "Hide all's working-time folds follow the switch")
+        XCTAssertEqual(startsOpen(.hideAll, off), [true, true])
+        XCTAssertTrue(startsOpen(.zen, off).isEmpty, "Zen draws no fold")
+        XCTAssertFalse(
+            conversation(of: finished, pending: [], streaming: true, context: .none, lines: off)
+                .contains { if case .work = $0 { true } else { false } },
+            "Show steps off draws no fold, whatever Fold steps says")
+        // A failed step's stretch starts open either way, as before the switch.
+        let failed: ChatProjection = chat(
+            [run("run_a", status: "done")],
+            [call(10, "c1", "shell"), result(20, "c1", ok: false), event(30, "run_finished", ["status": .string("done"), "result": .string("Fixed")])])
+        for lines in [on, off] {
+            let folds: [WorkFold] = transcript(of: failed, pending: [], mode: .showAll, streaming: true, context: .none, lines: lines)
+                .compactMap { if case .work(let fold) = $0 { fold } else { nil } }
+            XCTAssertEqual(folds.map(\.startsOpen), [true], "the failed stretch is drawn open")
+        }
+        // The memo tells the switch apart: the same chat built again with it flipped shows the flip.
+        let memo: TranscriptMemo = TranscriptMemo()
+        XCTAssertEqual(startsOpen(.showAll, on, memo: memo), [false])
+        XCTAssertEqual(startsOpen(.showAll, off, memo: memo), [true])
     }
 
     // MARK: Working or waiting on helpers (the owner's report of 2026-11-27)

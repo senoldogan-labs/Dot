@@ -1079,6 +1079,36 @@ final class ChatUITests: XCTestCase {
             "Hide all with the switch off: no Worked for line")
     }
 
+    /// Item 3575: with Fold steps on, as it starts, a finished run's steps start folded under their "Worked for"
+    /// line in Show all and open on a tap; with it off they start open. The scene is `n2-chat` with the switch given
+    /// as a launch argument (`-foldSteps YES` / `NO`), as the other phone switches are.
+    func testFoldStepsStartsAFinishedRunsStepsFoldedAndATapOpensThem() {
+        let on: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-foldSteps", "YES"])
+        let fold: XCUIElement = on.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
+        for _ in 0..<6 where !fold.exists { on.swipeDown() }
+        XCTAssertTrue(fold.waitForExistence(timeout: 5), "the finished run's fold")
+        XCTAssertEqual(fold.value as? String, "Collapsed", "Fold steps on: the steps start folded")
+        let group: XCUIElement = on.buttons.matching(NSPredicate(format: "label == %@", "Read 2 files and ran 2 commands")).firstMatch
+        XCTAssertFalse(group.exists, "no steps while folded")
+        fold.tap()
+        XCTAssertTrue(group.waitForExistence(timeout: 5), "a tap opens the steps")
+        XCTAssertEqual(group.value as? String, "Collapsed", "the group of steps that went through starts folded too")
+        XCTAssertEqual(fold.value as? String, "Expanded")
+        let shot: XCTAttachment = XCTAttachment(screenshot: on.screenshot())
+        shot.name = "fold-steps"
+        shot.lifetime = .keepAlways
+        add(shot)
+        on.terminate()
+        let off: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-foldSteps", "NO"])
+        let openFold: XCUIElement = off.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
+        for _ in 0..<6 where !openFold.exists { off.swipeDown() }
+        XCTAssertTrue(openFold.waitForExistence(timeout: 5), "the finished run's fold")
+        XCTAssertEqual(openFold.value as? String, "Expanded", "Fold steps off: the steps start open")
+        let openGroup: XCUIElement = off.buttons.matching(NSPredicate(format: "label == %@", "Read 2 files and ran 2 commands")).firstMatch
+        XCTAssertTrue(openGroup.waitForExistence(timeout: 5), "the steps stand open")
+        XCTAssertEqual(openGroup.value as? String, "Expanded", "the group starts open too")
+    }
+
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
     /// are no row of it (item 2677: the capsule's helpers segment holds them), and while the run waits one quiet line says
     /// on what, with Details and no Stop of its own (the pill has it).

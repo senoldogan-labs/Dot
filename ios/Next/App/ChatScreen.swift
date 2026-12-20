@@ -151,6 +151,9 @@ struct ChatScreen: View {
     /// until turned on, kept on this phone.
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
+    /// Settings › Chat › Messages (item 3575): a finished run's steps start folded, on until turned off, kept on
+    /// this phone. The chat's own Show steps still says whether steps show at all.
+    @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
     @AppStorage("responseStreaming") private var streaming: Bool = true
     @AppStorage(PrefKey.readingWidth) private var readingWidthRaw: String = ReadingWidth.standard.rawValue
     /// The Chat text choices (`textArea(.chat)` reads the same keys): the column's cap is measured in them.
@@ -380,7 +383,7 @@ struct ChatScreen: View {
         ShownKey(
             version: model.chatVersion(thread), pending: model.pending(in: thread), telling: telling, streaming: streaming,
             context: TranscriptContext(answeredHere: model.answeredHere),
-            lines: TranscriptLines(autoLines: showAutoLines, workTime: showWorkTime))
+            lines: TranscriptLines(autoLines: showAutoLines, workTime: showWorkTime, foldSteps: foldSteps))
     }
 
     private func transcript(in mode: DotEngine.ToolCallMode) -> [TranscriptItem] {

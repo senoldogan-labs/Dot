@@ -673,7 +673,11 @@ turned on and kept on the phone (item 3541): **Show working time** keeps the "Wo
 the hidden steps, on a finished task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide
 successful fold keeps its header either way), and **Show what ran without asking** draws a line for each action the
 reviewer approved, in every way of showing the steps, as a refusal already shows; a step let through without asking
-draws none. After **Show working time** stands **Show the day in a new chat** (item 3553, slice 1), the web's
+draws none. Beside **Show steps** stands **Fold steps** (item 3575), the web's `dot.foldSteps`, on until turned off
+and kept on the phone: a finished task's steps start folded under their "Worked for …" line, and a group of steps
+that went through starts folded too; off, both start open. A stretch with a failed step starts open either way in
+Show all and Hide successful, the chat's own Show steps still says whether steps show at all, and the owner's own
+tap on a fold or group stays until the row is made again. After **Show working time** stands **Show the day in a new chat** (item 3553, slice 1), the web's
 `dot.homeDay`, off until turned on and kept on the phone: in a new chat with Dot alone, where the mascot greeting
 stands, one line of now over the composer and the Today strip under it (what waits, works, is due and ended today,
 two rows a section until Show more), read from the activity Activity already reads. Off, nothing is built or read.

@@ -1906,6 +1906,17 @@
         }
       }
     },
+    "A finished task's steps start folded under its \"Worked for …\" line; off, they start open. A stretch with a failed step starts open either way. Kept on this phone.": {
+      "comment": "Description of the Fold steps switch (item 3575)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biten bir görevin adımları \"Çalıştı …\" satırının altında daraltılmış olarak başlar; kapalıyken açık başlar. Başarısız adım içeren bir bölüm her iki durumda da açık başlar. Bu telefonda saklanır."
+          }
+        }
+      }
+    },
     "A forgotten note waits %lld days here, then it is deleted for good.": {
       "comment": "Memory: how long the trash keeps a note",
       "localizations": {
@@ -9609,6 +9620,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yüzen denetim"
+          }
+        }
+      }
+    },
+    "Fold steps": {
+      "comment": "Settings switch: a finished task's steps start folded (item 3575)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adımları daralt"
           }
         }
       }

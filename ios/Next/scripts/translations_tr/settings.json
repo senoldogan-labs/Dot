@@ -1,4 +1,5 @@
 {
+  "A finished task's steps start folded under its \"Worked for …\" line; off, they start open. A stretch with a failed step starts open either way. Kept on this phone.": "Biten bir görevin adımları \"Çalıştı …\" satırının altında daraltılmış olarak başlar; kapalıyken açık başlar. Başarısız adım içeren bir bölüm her iki durumda da açık başlar. Bu telefonda saklanır.",
   "A line for each action the reviewer approved. Off, as it starts, the chat leaves them out; a refusal still shows, and a step let through without asking shows no line. Kept on this phone.": "İnceleyicinin onayladığı her eylem için bir satır. Kapalıyken, başlangıçta olduğu gibi, sohbet onları dışarıda bırakır; bir ret yine görünür ve sormadan geçirilen bir adım satır göstermez. Bu telefonda saklanır.",
   "Applies only to Dot Next.": "Yalnızca Dot Next için geçerlidir.",
   "Applies only to Dot Next. Dot Next opens in it the next time it starts.": "Yalnızca Dot Next için geçerlidir. Dot Next bir sonraki açılışta bu dille açılır.",
@@ -9,6 +10,7 @@
   "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.": "Dot, hiçbir kuralın bilmediği tıklama ve adımlara ve hedef modundaki bir görevin iddiasına ikinci kez bakmayı bırakır. Denetçinin sana soracağı adımlar sormadan ilerleyebilir.",
   "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.": "Dot, bağlı ilk mikrofonu kullanır. Sırayı değiştirmek için basılı tutup sürükle. Kablolu ve Bluetooth mikrofonlar, onlarla ilk kez dikte edene kadar Diğer altında görünür. Adı olan bir mikrofonu unutmak için sola kaydır.",
   "Gemini checks the clicks and steps no rule knows.": "Gemini, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
+  "Fold steps": "Adımları daralt",
   "In Hide all, a finished task keeps its \"Worked for 2m 14s\" line, which opens the steps. Off, as it starts, the answer stands alone. Kept on this phone.": "Tümünü gizle'de biten bir görev, adımları açan \"2 dk 14 sn çalıştı\" satırını korur. Kapalıyken, başlangıçta olduğu gibi, cevap tek başına durur. Bu telefonda saklanır.",
   "Kept on this phone. Every row stays at least 44 pt tall, so it stays easy to tap.": "Bu telefonda saklanır. Her satır en az 44 pt yüksekliğinde kalır, böylece dokunması kolay olur.",
   "Lists": "Listeler",
