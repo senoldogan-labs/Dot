@@ -109,10 +109,12 @@ from dotagent.agent.question_cards import (
 from dotagent.agent.question_cards import HOP_CARD_KEY as HOP_CARD_KEY
 from dotagent.agent.questions import OwnerAnswer, owner_answer, stored_options
 from dotagent.agent.queue_follow import (
+    ClaimEnd,
     FailedFollowAction,
     FollowAction,
     after_failed_retry,
     another_end_waits,
+    claim_end,
     drain_blocked,
     end_waits_to_follow,
     failed_moves_queue,
@@ -123,6 +125,8 @@ from dotagent.agent.queue_follow import (
     late_message_text,
     several_chat_tasks,
     task_at_work,
+    transient_retry_enabled,
+    transient_retry_kind,
 )
 from dotagent.agent.reaction_words import ANSWER as ANSWER_MESSAGE
 from dotagent.agent.reaction_words import RELEASE_NOTE, follow_up_goal, queued_reaction_note
@@ -186,7 +190,6 @@ from dotagent.core.errors import (
     NotFoundError,
     OpenCodeMissing,
     PolicyDenied,
-    RestartingError,
     RunAlreadyEnded,
     RunCancelled,
     RunConflict,
@@ -6775,18 +6778,18 @@ class RunManager:
         nothing with a side effect. Not while the daemon stops, and not with ``[agent] resume = "off"``, which
         leaves every run Dot would go on with by itself to the owner. Whether the try started; one that cannot
         start (the chat went on, its model cannot answer) is logged and the end stands for the owner, as now."""
-        if self._stopping or self._resume_mode != "safe" or run.source not in APP_MESSAGE_SOURCES:
+        if not transient_retry_enabled(self._stopping, self._resume_mode, run.source):
             return False
         store: Store = self._runtime.store
         try:
             ended_run: RunRecord = await store.get_run(run.id)
             finished: EventRecord | None = await store.last_event(run.id, "run_finished")
             error: JsonValue = None if finished is None else finished.data.get("error")
-            kind: JsonValue = error.get("kind") if isinstance(error, dict) else None
+            kind: Literal["passing"] | None = transient_retry_kind(error)
             if not retries_on_transient_end(
                 ended_run,
                 await self._newest_run_id(run.thread_id),
-                "passing" if kind == "passing" else None,
+                kind,
                 await store.result_steps(run.id),
                 len(await store.calls_without_result(run.id)) + await store.helper_calls_without_result(run.id),
             ):
@@ -6837,40 +6840,43 @@ class RunManager:
             return None
         try:
             run: RunRecord = await self._start_queued(message)
-        except RestartingError:
-            # Not a failure of the message (item 3439): it stays first, unheld and marked, for the daemon that
-            # comes up to drain.
-            await self._end_claim(thread_id, store.release_claimed)
+        except Exception as exc:
+            decision: ClaimEnd = claim_end(exc)
+            await self._end_claim(store, thread_id, message.id, decision)
+            if decision.handling == "reraise":
+                raise
             return None
-        except DotError as exc:
-            log.warning(
-                "queued_message_not_started",
-                thread_id=thread_id,
-                message_id=message.id,
-                error=exc.message,
-                context=exc.context,
-            )
-            await self._end_claim(thread_id, store.hold_claimed)
-            await self._queue_changed(thread_id, None, None, exc.message)
-            return None
-        except Exception:
-            await self._end_claim(thread_id, store.hold_claimed)
-            raise
-        await self._end_claim(thread_id, store.drop_claimed)
+        await self._end_claim(store, thread_id, message.id, claim_end(None))
         # A typed message answers its chat's open cards only now, delivered to a run (item 2697): a card closed when the
         # message was queued stayed answered though the message was deleted or moved before any run saw it.
         await self._delivered_from_queue(message)
         return run
 
-    async def _end_claim(self, thread_id: str, end: Callable[[str], Awaitable[None]]) -> None:
-        """End the claim on the chat's queued message with ``end``: ``Store.drop_claimed`` when its run started,
-        ``Store.hold_claimed`` when it could not. One the store refuses is logged and ended at the chat's next drain
-        (:meth:`_start_next`), instead of keeping the queue from moving while this process lives."""
+    async def _end_claim(self, store: Store, thread_id: str, message_id: str, decision: ClaimEnd) -> None:
+        """Write the selected ending, retaining a refused write's exact callback for the next drain."""
+        notice: DotError | None = decision.notice
+        if notice is not None:
+            log.warning(
+                "queued_message_not_started",
+                thread_id=thread_id,
+                message_id=message_id,
+                error=notice.message,
+                context=notice.context,
+            )
+        match decision.write:
+            case "drop":
+                end = store.drop_claimed
+            case "release":
+                end = store.release_claimed
+            case "hold":
+                end = store.hold_claimed
         try:
             await end(thread_id)
         except DotError as exc:
             log.error("queue_claim_not_ended", thread_id=thread_id, error=exc.message, context=exc.context)
             self._left_claims[thread_id] = end
+        if notice is not None:
+            await self._queue_changed(thread_id, None, None, notice.message)
 
     async def _start_queued(self, message: QueuedMessage) -> RunRecord:
         """Start a queued message as its chat's next run, with the choices and the files it was sent with; the answer
