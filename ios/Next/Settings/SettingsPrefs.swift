@@ -40,6 +40,9 @@ enum PrefKey {
     static let lastChat: String = "lastChat"
     /// Whether shaking the iPhone opens a problem report with a picture of the screen (item 3138, on until turned off).
     static let shakeToReport: String = "shakeToReport"
+    /// Whether a run's alert shows even while its chat is on screen (item 3540, off until turned on; the web keeps
+    /// its own under `dot.notify.always`, in the browser). This phone only: it never goes to the Mac.
+    static let tellEvenInOpenChat: String = "tellEvenInOpenChat"
 }
 
 extension AppTheme {
