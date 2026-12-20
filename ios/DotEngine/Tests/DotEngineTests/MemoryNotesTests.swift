@@ -26,6 +26,17 @@ final class MemoryNotesTests: XCTestCase {
             #"{"id":"\#(id)","content":"Invoices live in ~/Documents.","tags":["work","money"],"created_at":1,"updated_at":2,"source_run":null,"agent_id":null,"used_count":0,"last_used_at":null,"expires_at":null,"replaced_by":null,"tainted":false,"merged_into":null,"merged_from":[],"pinned_at":\#(pin),"rested_at":null,"edited_by":null,"proposed":null}"#
     }
 
+    func testOldAndSupersededMemoryRecordsKeepTheirHistory() throws {
+        let old = #"{"id":"a","content":"before","updated_at":2,"tags":[],"tainted":false"#
+        func note(_ extra: String) throws -> MemoryNote {
+            try JSONDecoder().decode(MemoryNote.self, from: Data((old + extra + "}").utf8))
+        }
+        XCTAssertNil(try note("").restedAt)
+        XCTAssertNil(try note("").replacedBy)
+        XCTAssertEqual(try note(#","replaced_by":"b","rested_at":3.25"#).replacedBy, "b")
+        XCTAssertEqual(try note(#","replaced_by":"b","rested_at":3.25"#).restedAt, 3.25)
+    }
+
     private func body(_ line: String) throws -> [String: Any] {
         let seen: ActivityDaemon.Seen = try XCTUnwrap(ActivityDaemon.seen.last { $0.line == line })
         return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(seen.body)) as? [String: Any])

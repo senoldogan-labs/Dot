@@ -127,6 +127,17 @@ func chatHasStream(_ thread: String, starting: [String: String]) -> Bool {
 /// One chat (wave N2, plan §4.1): the transcript with its work log, the ask dock in the composer's place, the
 /// composer with Send / Queue / Stop, the queue with its edit, the header's quick panels and the run inspector.
 struct ChatScreen: View {
+    #if DEBUG
+        @Environment(\.memoryCorrectionFixture) private var correctionFixture
+    #endif
+    private var hasCorrectionFixture: Bool {
+        #if DEBUG
+            correctionFixture != nil
+        #else
+            false
+        #endif
+    }
+
     let thread: String
     /// A panel open at once (the debug fixtures); `nil` in the app.
     let initialPanel: ChatPanel?
@@ -1116,14 +1127,14 @@ struct ChatScreen: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-            if !entries.isEmpty {
+            if !entries.isEmpty || hasCorrectionFixture {
                 AskDock(
                     entries: entries,
                     actor: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                     actions: askActions,
                     folded: $dockFolded, placement: .floating)
             }
-            if entries.isEmpty || dockFolded {
+            if (entries.isEmpty && !hasCorrectionFixture) || dockFolded {
                 ChatComposerBar(
                     thread: thread, composer: composer, attachments: $attachments, quote: $quoted,
                     placeholder: model.startingChats[thread] != nil

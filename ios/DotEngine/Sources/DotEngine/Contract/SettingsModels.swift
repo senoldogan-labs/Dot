@@ -677,11 +677,14 @@ public struct MemoryNote: Codable, Sendable, Hashable, Identifiable {
     public let updatedAt: Double
     public let pinnedAt: Double?
     public let tainted: Bool
+    public let replacedBy: String?
+    public let restedAt: Double?
     public let proposed: ProposedChange?
     /// What the note is (item 1975): `profile`, `people`, `workflow`, `rule`, `fact` or `lesson`; `nil` while untold.
     public let kind: String?
 
-    public init(id: String, content: String, tags: [String], updatedAt: Double, pinnedAt: Double?, tainted: Bool, proposed: ProposedChange?, kind: String?) {
+    public init(id: String, content: String, tags: [String], updatedAt: Double, pinnedAt: Double?, tainted: Bool, proposed: ProposedChange?, kind: String?,
+                replacedBy: String? = nil, restedAt: Double? = nil) {
         self.id = id
         self.content = content
         self.tags = tags
@@ -689,6 +692,8 @@ public struct MemoryNote: Codable, Sendable, Hashable, Identifiable {
         self.pinnedAt = pinnedAt
         self.tainted = tainted
         self.proposed = proposed
+        self.replacedBy = replacedBy
+        self.restedAt = restedAt
         self.kind = kind
     }
 
@@ -696,6 +701,8 @@ public struct MemoryNote: Codable, Sendable, Hashable, Identifiable {
         case id, content, tags, tainted, proposed, kind
         case updatedAt = "updated_at"
         case pinnedAt = "pinned_at"
+        case replacedBy = "replaced_by"
+        case restedAt = "rested_at"
     }
 }
 
