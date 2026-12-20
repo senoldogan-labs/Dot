@@ -66,6 +66,13 @@ struct BotRoute: Hashable, Sendable {
     let find: ChatFind?
 }
 
+/// An ask for a bot's empty new chat (⇧⌘O for Dot, item 3556; the write picker for any bot, item 3573), counted so
+/// a repeat asks again; only the named bot's screen answers it.
+struct NewChatRequest: Equatable, Sendable {
+    let bot: String
+    let count: Int
+}
+
 /// A find of the home search a chat opens at: a message's find (item 3577) opens Find in chat on the search's
 /// `query`, scrolls to the message `snippet` came from and rings it for a moment; a file's find (`file` set) scrolls
 /// to the message that carries the file and rings it, with no Find in chat.
@@ -135,11 +142,11 @@ func botChatThread(chosen: String?, route: String?, held: String?, opens: String
 struct BotChatScreen: View {
     let route: BotRoute
     let back: () -> Void
-    /// ⇧⌘O asked for Dot's empty new chat, counted (item 3556).
-    let newChatRequest: Int
+    /// An empty new chat was asked for, counted (items 3556 and 3573).
+    let newChatRequest: NewChatRequest
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsProfile: Bool = false
-    /// A new chat with the bot, pushed above its chat: ⇧⌘O's empty chat with Dot (item 3556), and the menu's New
+    /// A new chat with the bot, pushed above its chat: ⇧⌘O's and the write picker's empty chat (items 3556 and 3573), and the menu's New
     /// chat on a Mac from before Start fresh (issue 1861). Its composer takes the focus when ⇧⌘O pushed it.
     @State private var composing: Bool = false
     @State private var composingFocuses: Bool = false
@@ -233,10 +240,11 @@ struct BotChatScreen: View {
                 .background(Tone.ground)
             }
         }
-        .onChange(of: newChatRequest) { _, _ in
-            // ⇧⌘O (item 3556): Dot's empty new chat pushed above its chat, its composer focused. Nothing is asked
-            // of the Mac and no main chat moves; sending there starts the chat. A profile pushed above goes first.
-            guard route.bot == dotAgentId, route.thread == nil, group == nil else { return }
+        .onChange(of: newChatRequest) { _, request in
+            // ⇧⌘O and the write picker (items 3556 and 3573): the bot's empty new chat pushed above its chat, its
+            // composer focused. Nothing is asked of the Mac and no main chat moves; sending there starts the chat.
+            // A profile pushed above goes first.
+            guard route.bot == request.bot, group == nil else { return }
             if showsProfile {
                 showsProfile = false
                 Task {
