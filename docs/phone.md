@@ -1277,6 +1277,7 @@ paired`) and nothing is kept for it.
 | `POST /api/desktop/remote-input` | the phone's key; turning on also Face ID | 3501 | inert; see below |
 | `POST /api/desktop/hold/challenge` | the phone's key, once it turned control on | 3501 | a one-use hold challenge |
 | `POST /api/desktop/hold` | the phone's key + Face ID | 3501 | the inert hold lease |
+| `GET /api/desktop/hold` | the phone's key | 3567 | `{"warning": …}`: the managed shell restart warning, nothing else; starts no hold |
 | `POST /api/desktop/hold/{hold_id}/input` | the phone's key, within its signed hold | 3501 | an inert receipt; nothing is posted |
 | `DELETE /api/desktop/hold/{hold_id}` | the phone's key | 3501 | the hold ended (stop) |
 
