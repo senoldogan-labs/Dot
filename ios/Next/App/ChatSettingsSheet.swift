@@ -63,6 +63,11 @@ struct ChatSettingsSheet: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
                 if shortSheet == nil { shortSheet = height < (app.developerMode ? 720 : 420) }
             }
+            // Item 3623: the first typed character swaps the layout above and builds the browser again, so the rule
+            // that a new search starts across routes lives on the sheet, whose state stands through the swap.
+            .onChange(of: query) { old, new in
+                if old.isEmpty, !new.isEmpty, lane != .favourites, lane != .free { lane = .all }
+            }
             .scrollDismissesKeyboard(.interactively)
             .background(Tone.sheet)
             .safeAreaInset(edge: .bottom) { ModelSearchBar(query: $query, scope: .composer($lane)) }

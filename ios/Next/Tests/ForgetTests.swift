@@ -117,7 +117,7 @@ final class ForgetTests: XCTestCase {
         let model: AppModel = AppModel()
         var unproven: EngineSnapshot = .empty
         unproven.transport = .notYourDot
-        model.showFixture(unproven, mac: "MacBook Air")
+        model.showFixture(unproven, mac: "MacBook Air", teams: nil)
         XCTAssertEqual(model.phase, .ready)
 
         model.open(url: try XCTUnwrap(URL(string: "dotnext://pair?host=https%3A%2F%2Fmac.tail0a1b2.ts.net&code=7KQ2M9XD")))
