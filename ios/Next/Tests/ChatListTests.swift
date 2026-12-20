@@ -301,4 +301,25 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(short.shown, [0, 1, 2], "three rows have no Show more")
         XCTAssertEqual(short.hidden, 0)
     }
+
+    /// Item 3583: the list's end in and out of a search. Hidden counts every hidden chat, or a search's matches
+    /// alone; Show more chats stands while the window came back full and can grow, a search notwithstanding; at
+    /// the Mac's most the cap's note stands instead. Select mode shows none of it.
+    func testTheChatsListsEndInAndOutOfASearch() {
+        func footer(query: String = "", matches: Int = 0, shown: Int = 100, limit: Int = 100, selecting: Bool = false) -> ChatListFooter {
+            chatListFooter(query: query, hidden: 5, hiddenMatches: matches, shown: shown, limit: limit, selecting: selecting)
+        }
+        XCTAssertEqual(footer(), ChatListFooter(hiddenCount: 5, showsMoreChats: true, showsCapNote: false))
+        XCTAssertEqual(footer(query: "  "), footer(), "spaces are no search")
+        XCTAssertEqual(footer(query: "harbour", matches: 2), ChatListFooter(hiddenCount: 2, showsMoreChats: true, showsCapNote: false),
+                       "a search's Hidden counts its matches, and older chats still read")
+        XCTAssertEqual(footer(query: "harbour"), ChatListFooter(hiddenCount: nil, showsMoreChats: true, showsCapNote: false),
+                       "no hidden match, no Hidden row; Show more may find one among older chats")
+        XCTAssertEqual(footer(shown: 37), ChatListFooter(hiddenCount: 5, showsMoreChats: false, showsCapNote: false),
+                       "a list that came back short holds every chat")
+        XCTAssertEqual(footer(query: "harbour", matches: 2, shown: 500, limit: 500),
+                       ChatListFooter(hiddenCount: 2, showsMoreChats: false, showsCapNote: true), "at the most, the note stands")
+        XCTAssertEqual(footer(shown: 499, limit: 500).showsCapNote, false, "short of a full window at the most, no note")
+        XCTAssertEqual(footer(selecting: true), ChatListFooter(hiddenCount: nil, showsMoreChats: false, showsCapNote: false))
+    }
 }
