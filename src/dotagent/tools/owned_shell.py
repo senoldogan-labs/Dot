@@ -16,7 +16,7 @@ from tempfile import TemporaryFile
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
-from dotagent.process_groups import forget_group, leader_only, record_group
+from dotagent.process_groups import forget_group, leader_only, record_required_group
 from dotagent.tools import shell_journal as journal
 
 log = get_logger(__name__)
@@ -166,19 +166,37 @@ async def _watch(
         await asyncio.sleep(0.25 if reply.done() else 0.05)
 
 
-def _launch(interrupted: Callable[[], bool], argv: tuple[str, ...], cwd: Path, env: dict[str, str]) -> Popen[bytes]:
-    if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
-        raise ToolExecutionError("cannot safely own shell lifetime with a custom child reaper", {})
-    with TemporaryFile("w+b") as packet:  # Private and unnamed during use; passed only to the inert gate.
-        packet.write(json.dumps((argv, str(cwd), env)).encode("ascii"))
-        packet.seek(0)
-        if interrupted():
-            raise DesktopInputPaused("before launching a shell command")
-        return Popen(
-            (sys.executable, "-I", "-S", "-c", journal.GATE, str(packet.fileno())),
+def _spawn_gate(argv: tuple[str, ...], packet: int) -> Popen[bytes]:
+    child: Popen[bytes] = Popen.__new__(Popen)
+    try:
+        Popen.__init__(
+            child, argv,
             cwd="/", env={}, stdin=PIPE, stdout=PIPE, stderr=STDOUT, start_new_session=True,
-            pass_fds=(packet.fileno(),),
+            pass_fds=(packet,),
         )  # fmt: skip
+    except OSError as exc:
+        # POSIX CPython assigns pid as soon as the fork succeeds and a normal exit status confirms reaping.
+        status = getattr(child, "returncode", None)
+        childless = getattr(child, "pid", -1) is None or (isinstance(status, int) and 0 <= status <= 255)
+        if sys.implementation.name == "cpython" and childless:
+            raise journal.BeforeChild(exc) from exc
+        raise
+    return child
+
+
+def _launch(interrupted: Callable[[], bool], argv: tuple[str, ...], cwd: Path, env: dict[str, str]) -> Popen[bytes]:
+    with contextlib.ExitStack() as setup:
+        try:
+            if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+                raise ToolExecutionError("cannot safely own shell lifetime with a custom child reaper", {})
+            packet = setup.enter_context(TemporaryFile("w+b"))
+            packet.write(json.dumps((argv, str(cwd), env)).encode("ascii"))
+            packet.seek(0)
+            if interrupted():
+                raise DesktopInputPaused("before launching a shell command")
+        except (OSError, DesktopInputPaused, ToolExecutionError) as exc:
+            raise journal.BeforeChild(exc) from exc
+        return _spawn_gate((sys.executable, "-I", "-S", "-c", journal.GATE, str(packet.fileno())), packet.fileno())
 
 
 def _release(child: Popen[bytes], failure: Exception | None, interrupted: Callable[[], bool], hold: RemoteHold) -> None:
@@ -218,7 +236,7 @@ async def managed_command(
             child, receipt, bind_error = await asyncio.to_thread(
                 journal.start_gated,
                 lambda: _launch(interrupted, argv, cwd, env),
-                lambda pid: record_group(pid, run_id, "shell", argv[-1]),
+                lambda pid: record_required_group(pid, run_id, "shell", argv[-1]),
             )
             with contextlib.ExitStack() as resources:
                 eof = asyncio.Event()
@@ -245,7 +263,7 @@ async def managed_command(
                 hold.finish_shell(stop)
         finally:
             if receipt is not None:
-                receipt.file.close()
+                receipt.close()
 
     _tasks.add(task := asyncio.create_task(work()))
     task.add_done_callback(_tasks.discard)

@@ -140,18 +140,18 @@ class GroupRecord(FrozenModel):
     at: float
 
 
-def record_group(pid: int, run_id: str, kind: GroupKind, what: str) -> None:
+def record_group(pid: int, run_id: str, kind: GroupKind, what: str) -> bool:
     """Write down the process group that the process ``pid``, which leads it, started for ``run_id``, until
     :func:`forget_group`. Nothing is written when the process has ended already (there is nothing left to stop) or
     leads no group of its own. The file is named for the pgid: a pid is not given out again while a group of that id
     lives, so a file a group that ended left under the same name is stale, and is written over. Off macOS (the gate's
     Linux, never a Dot of the owner's) nothing is written: the start times are read from macOS's kernel."""
     if sys.platform != "darwin":
-        return
+        return True  # The portable gate does not run the Darwin orphan sweep.
     leader: ProcessSeen | None = process_seen(pid)
     me: ProcessSeen | None = process_seen(os.getpid())
     if leader is None or leader.pgid != pid or me is None:
-        return
+        return False
     record: GroupRecord = GroupRecord(
         pgid=pid,
         started=leader.started,
@@ -169,6 +169,13 @@ def record_group(pid: int, run_id: str, kind: GroupKind, what: str) -> None:
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(record.model_dump_json())
     os.replace(making, directory / f"{pid}{_SUFFIX}")
+    return True
+
+
+def record_required_group(pid: int, run_id: str, kind: GroupKind, what: str) -> None:
+    """Do not open a managed gate unless the Darwin legacy group was recorded."""
+    if not record_group(pid, run_id, kind, what):
+        raise OSError("cannot record the managed shell group")
 
 
 def forget_group(pid: int) -> None:

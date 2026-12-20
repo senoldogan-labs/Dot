@@ -888,10 +888,10 @@ is unconfirmed; Dot stays paused until confirmed exit. If a command exits while 
 after the drain grace, Dot kills the group and returns the command's exit code: a background job meant to outlive its
 command redirects its output away from the pipe (for example `job > out.log 2>&1 &`).
 An unresolved new shell receipt pauses agent input on restart. A signed hold still returns a warning and sends no input.
-Dropping it does not clear the warning. Check the Mac and restart after the group exits; the check sends no stop signal.
-This is not exclusive control of the whole Mac: a lingering or detached process may still act, and a restart is
-not proof it stopped. Work in a new session (for example via `setsid`) or handed to an application via `open -a`
-is not part of the original group. The command check in `wait_until` uses a separate runner and is not covered.
+Dropping it does not clear the warning. Restart checks confirm absence without stopping groups, including for older
+receipts. If a receipt cannot be read, the log names it; after independently confirming no related work is running,
+archive only that receipt with Dot stopped, then start Dot again. The original process-group check cannot see work
+that changes groups, creates a new session, or is handed to another application. The command check in `wait_until` uses a separate runner and is not covered.
 Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
 channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
 a lease; its expiry still applies. These routes never send phone input.
