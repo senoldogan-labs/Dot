@@ -133,6 +133,14 @@
         /// Home with three bots and their counts (item 3573): Dot, Scout and Writer (the fixture agents), each with
         /// unread and working chats for the write picker's rows; Scout's new chat opens from it.
         case homeWrite = "n2-home-write"
+        /// A new chat with Dot opening on the choices last kept (item 3582): Research on Opus, Ultrathink and fast
+        /// mode on the chip, the sheet holding the kept approvals, goal mode and plan first.
+        case newChatKept = "n2-new-chat-kept"
+
+        /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
+        static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
+            choices: ChatChoices(mode: "research", model: "claude_code:opus", effort: "high", speed: "fast", approvals: "ask", goalMode: false),
+            planFirst: true, once: "ultrathink")
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"

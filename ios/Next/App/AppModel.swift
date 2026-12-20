@@ -763,6 +763,8 @@ final class AppModel {
         if fixtureMac == nil {
             phoneDrafts.erase()
             RewindNoteShelf(defaults: .standard).erase()
+            // The standing new-chat choices hold a permission choice: they go with the drafts (item 3582).
+            StandingChoices.erase(.standard)
         }
         hosts.forget()
         // The last chat open was that Mac's (item 3444): unpairing forgets it with the key.
@@ -1414,6 +1416,27 @@ extension AppModel {
         saved.files = shelf.stage(files)
         shelf.write(saved, to: thread)
         return saved.files.count == files.lazy.compactMap(\.outgoing).count
+    }
+
+    /// The standing choices a new chat opens with, kept on this phone alone (item 3582); a fixture and an unpaired
+    /// phone keep none, as with the drafts.
+    var standingChoices: StandingChoices {
+        fixtureMac == nil && !forgetting && phase != .unpaired ? StandingChoices.read(.standard) : StandingChoices()
+    }
+
+    /// A new chat's settings were confirmed: its own choices ride with its draft, the standing ones are kept on the
+    /// phone. Neither is sent to the Mac as a setting.
+    func keepNewChatChoices(_ picked: ChatSettingsDraft, of thread: String) {
+        if let shelf = draftShelf {
+            var saved: PhoneDraft = shelf.read(thread)
+            saved.mode = picked.choices.mode == ChatModeChoice.auto.rawValue ? nil : picked.choices.mode
+            saved.model = picked.choices.model
+            saved.once = picked.once
+            saved.planFirst = picked.planFirst ? true : nil
+            shelf.write(saved, to: thread)
+        }
+        guard fixtureMac == nil, !forgetting, phase != .unpaired else { return }
+        StandingChoices.read(.standard).keeping(picked, providers: models, defaultModel: chatDefaults?.model).write(.standard)
     }
 
     func sentDraft(_ words: String, quote: String?, files: [ComposerAttachment], in thread: String) {

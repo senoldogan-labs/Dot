@@ -871,6 +871,9 @@ struct BotNewChat: View {
         /// release build, where the day reads the Mac or, with its switch off, nothing.
         var homeDaySample: ActivityView? = nil
         var homeDayAwaySample: AwayView? = nil
+        /// The choices a new chat opens with, handed in by the fixture scene alone (item 3582): a fixture keeps no
+        /// draft and no standing choices, so the scene names what was kept.
+        var keptChoicesSample: ChatSettingsDraft? = nil
     #endif
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
@@ -879,6 +882,9 @@ struct BotNewChat: View {
     @State private var loadedDraft: String?
     @State private var keepingMessage: Bool = false
     @State private var settings: ChatSettingsDraft = ChatSettingsDraft(choices: .daemons, planFirst: false, once: nil)
+    /// The owner confirmed the settings sheet here: the models landing after that must not open the chat again over
+    /// the pick.
+    @State private var pickedSettings: Bool = false
     @State private var choosing: Bool = false
     /// The words could not be kept in the outbox (the disk): said above the composer, the words stay.
     @State private var notKept: Bool = false
@@ -929,6 +935,22 @@ struct BotNewChat: View {
     /// The draft of this new chat: each bot's own, and each team's.
     private var draftKey: String { team.map { "\(AppModel.newChatDraft).team.\($0.record.id)" } ?? AppModel.newChatDraft(agent: agent) }
 
+    /// The opening choices settled again over the models and defaults as they now stand, until the owner picks.
+    private func settleOpening() {
+        guard !pickedSettings, keptChoices == nil, loadedDraft == draftKey else { return }
+        let draft: PhoneDraft = model.draftShelf?.read(draftKey) ?? PhoneDraft()
+        settings = model.standingChoices.opening(with: draft, providers: model.models, defaultModel: model.chatDefaults?.model)
+    }
+
+    /// The fixture scene's kept choices, where there are any; `nil` in a release build.
+    private var keptChoices: ChatSettingsDraft? {
+        #if DEBUG
+            keptChoicesSample
+        #else
+            nil
+        #endif
+    }
+
     /// What a new chat's pickers offer (item 2431): the daemon's skills, each plugin's among them, its MCP starters and
     /// the bots, groups and accounts, as in an existing chat. The new chat has no changed files yet.
     private var starterCatalog: ComposerCatalog {
@@ -952,7 +974,8 @@ struct BotNewChat: View {
             fast: settings.choices.speed == "fast")
     }
 
-    var body: some View {
+    /// The page itself; `body` adds the draft and the choices it opens on, split so the compiler checks each half.
+    private var page: some View {
         VStack(spacing: 0) {
             // The bot was made, but its first meeting did not start: why, so that a first message is the owner's informed next step.
             if let problem = model.welcomeProblems[botId] {
@@ -1039,23 +1062,38 @@ struct BotNewChat: View {
                 dayAway = nil
             }
         }
+    }
+
+    var body: some View {
+        page
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
         .onChange(of: draftKey, initial: true) { _, key in
             let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
             loadedDraft = key
             text = draft.words
             attachments = files
+            // The choices last kept open the new chat, as on the web (item 3582): its draft's own over the standing.
+            pickedSettings = false
+            settings = keptChoices ?? model.standingChoices.opening(with: draft, providers: model.models, defaultModel: model.chatDefaults?.model)
         }
+        // The models and the Mac's defaults land after the draft, in either order: until the owner picks, what they
+        // rule out (a level or a choice for one message the model lacks, fast mode without it) is left out of the
+        // opening choices, and the level kept for the daemon's model is applied once it is named.
+        .onChange(of: model.models) { _, _ in settleOpening() }
+        .onChange(of: model.chatDefaults) { _, _ in settleOpening() }
         .onChange(of: text) { _, words in if loadedDraft == draftKey { model.keep(draft: words, of: draftKey) } }
         .onChange(of: attachments) { _, files in
             if loadedDraft == draftKey, !model.keepExtras(quote: nil, files: files, of: draftKey) { notKept = true }
         }
         .sheet(isPresented: $choosing) {
             ChatSettingsSheet(
-                initial: settings, providers: model.models, defaults: model.chatDefaults, problem: model.modelsProblem,
+                initial: settings, providers: model.models, defaults: model.chatDefaults, standing: model.standingChoices,
+                problem: model.modelsProblem,
                 retry: { Task { await model.loadModels() } },
                 confirm: { picked in
                     settings = picked
+                    pickedSettings = true
+                    model.keepNewChatChoices(picked, of: draftKey)
                     choosing = false
                 }, cancel: { choosing = false })
         }
@@ -1169,8 +1207,10 @@ struct BotNewChat: View {
         let efforts: [String] = model.models.flatMap(\.models).first { $0.ref == ref }?.efforts ?? []
         let planFirst: Bool = settings.choices.mode != "chat" && (settings.planFirst || typedPicks.planFirst)
         let once: String? = messageOnce(armed: settings.once, typed: words, efforts: efforts)
-        let start: ChatStart = (team.map { ChatStart(team: $0.record.id, choices: settings.choices, planFirst: planFirst, once: once) }
-            ?? ChatStart(choices: settings.choices, planFirst: planFirst, once: once)).with(picks: typedPicks)
+        // A chat sends no goal mode, though the kept one stands in the choices for another mode (item 3582).
+        let choices: ChatChoices = settings.choices.mode == "chat" ? settings.choices.with(goalMode: nil) : settings.choices
+        let start: ChatStart = (team.map { ChatStart(team: $0.record.id, choices: choices, planFirst: planFirst, once: once) }
+            ?? ChatStart(choices: choices, planFirst: planFirst, once: once)).with(picks: typedPicks)
         let sentWords = text
         let sentFiles = attachments
         keepingMessage = true
@@ -1180,6 +1220,9 @@ struct BotNewChat: View {
                 model.keepSentFiles(key, sentFiles)
                 notKept = false
                 model.sentDraft(sentWords, quote: nil, files: sentFiles, in: draftKey)
+                // A choice for one message and plan first were that message's: gone once it is sent (item 3582).
+                settings.once = nil
+                settings.planFirst = false
                 opened(key)
             } else {
                 notKept = true

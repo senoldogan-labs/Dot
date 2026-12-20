@@ -20,6 +20,15 @@ final class PhoneDraftTests: XCTestCase {
         XCTAssertEqual(newer.afterSending(words: "new", quote: "new quote", files: [sent.id, added.id]), PhoneDraft())
     }
 
+    func testANewChatsOwnChoicesRideWithItsDraftAndGoWithTheMessage() throws {
+        let draft = PhoneDraft(words: "look", mode: "research", model: "claude_code:opus", once: "ultrathink", planFirst: true)
+        XCTAssertEqual(try PhoneDraft.decode(draft.encoded()), draft)
+        XCTAssertEqual(draft.keepingAvailable { _ in true }, draft)
+        let sent = draft.afterSending(words: "look", quote: nil, files: [])
+        XCTAssertEqual(sent, PhoneDraft(), "the choice for one message is gone after that message is sent")
+        XCTAssertEqual(PhoneDraft(words: "newer", mode: "task").afterSending(words: "look", quote: nil, files: []), PhoneDraft(words: "newer"))
+    }
+
     func testRecoveryBoundsTheNumberAndSizesAndNeverAcceptsAPathAsAName() {
         let limits = (OutgoingAttachment.maximumCount, OutgoingAttachment.maximumBytes)
         func file(_ name: String, _ count: Int) -> PhoneDraft.File {

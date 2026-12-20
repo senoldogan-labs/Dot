@@ -20,6 +20,14 @@ struct PhoneDraft: Codable, Equatable {
     var words = ""
     var quote: String?
     var files: [File] = []
+    /// A new chat's own choices, kept with its draft per bot or team (item 3582): its mode and model (`nil` for Auto
+    /// and the daemon's), a choice for one message and plan first. Put away with the draft once a message goes, as
+    /// the web puts its new chat's choices away; the standing choices are `StandingChoices`. Optional, so a draft
+    /// kept before they existed still decodes.
+    var mode: String?
+    var model: String?
+    var once: String?
+    var planFirst: Bool?
 
     static func decode(_ stored: Any?) throws -> PhoneDraft {
         if let data = stored as? Data { return try PropertyListDecoder().decode(Self.self, from: data) }
@@ -30,7 +38,8 @@ struct PhoneDraft: Codable, Equatable {
         self == Self() ? nil : try PropertyListEncoder().encode(self)
     }
 
-    /// The send can finish after the owner has returned and started another draft.
+    /// The send can finish after the owner has returned and started another draft. A new chat's own choices go with
+    /// the message that was sent: the next new chat starts fresh over the standing choices.
     func afterSending(words sent: String, quote sentQuote: String?, files ids: Set<UUID>) -> PhoneDraft {
         return Self(words: words == sent ? "" : words, quote: quote == sentQuote ? nil : quote,
                     files: files.filter { !ids.contains($0.id) })
@@ -38,7 +47,8 @@ struct PhoneDraft: Codable, Equatable {
 
     func keepingAvailable(_ available: (File) -> Bool) -> PhoneDraft {
         var ids = Set<UUID>()
-        return Self(words: words, quote: quote, files: files.prefix(OutgoingAttachment.maximumCount).filter { $0.valid && ids.insert($0.id).inserted && available($0) })
+        return Self(words: words, quote: quote, files: files.prefix(OutgoingAttachment.maximumCount).filter { $0.valid && ids.insert($0.id).inserted && available($0) },
+                    mode: mode, model: model, once: once, planFirst: planFirst)
     }
 }
 
