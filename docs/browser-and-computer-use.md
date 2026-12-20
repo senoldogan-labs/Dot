@@ -881,8 +881,10 @@ restore's change-count check and write may still be replaced.
 The same phone can retry the same signed request for two minutes without spending the proof on a busy reply.
 Releasing control never replays input. If a managed script's process group cannot be confirmed gone after a short
 wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.
+The registered shell stops only its anchored group. After bounded cleanup the inert signed hold can start even if exit
+is unconfirmed; Dot stays paused until confirmed exit. The fence does not survive restart.
 This is not exclusive control of the whole Mac: a lingering or detached process may still act, and a restart is
-not proof it stopped. Actions already handed to apps, shell and terminal-tool calls, and daemon scripts for drafts,
+not proof it stopped. Actions already handed to apps, `wait_until`, terminal and CLI calls, and daemon scripts for drafts,
 channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
 a lease; its expiry still applies. These routes never send phone input.
 

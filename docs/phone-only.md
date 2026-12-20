@@ -293,7 +293,7 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   Web: i18n.js:14,31; theme.js:68; appicon.js:11,152; appearance/rules.js:205; appearance/settings.js:77 · Next: Settings/PreferencePages.swift:94–107,193–211,573–577 · Treatment: reselect locally.
 
 - **theme, themeDark, contrast, density, chatWidth** — P
-  Web: theme.js:64–65,220–224; appearance/rules.js:129,142; layout.js:11,94 · Next: Settings/PreferencePages.swift:200–201,241–248,255–261; Settings/SettingsPrefs.swift:59 · Treatment: one palette, system contrast, width for wide screens. No independent dark pick, percent contrast or row-density controls.
+  Web: theme.js:64–65,220–224; appearance/rules.js:129,142; layout.js:11,94 · Next: Settings/PreferencePages.swift:186–224,275–291; Settings/SettingsPrefs.swift:34–39,58–72,271–299 · Treatment: a light pick and an independent dark pick (item 3552: Same as light until one is picked, kept on the phone, drawn whenever the screen is dark), system contrast, width for wide screens. No percent contrast or row-density controls, so the row stays P.
 
 - **font/size for Interface, Answers, Composer, Sidebar, Details and Code; weight for Interface, Answers, Composer and Code; smoothing, wrapCode** — P
   Web: appearance/rules.js:118,155–201 · Next: Design/TextAreas.swift:49–62; Settings/PreferencePages.swift:213–223,298–312,324–341 · Treatment: type scale, chat/list/details and code size/wrap. Combined chat and composer; no separate weights, smoothing or code font selector.
@@ -314,7 +314,7 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   Web: appearance/settings.js:42–49 · Next: Settings/PreferencePages.swift:97,117–131; Settings/SettingsPrefs.swift:47–49,76–92; Components/Composer.swift:125,286,567–590; E/Sync/ChatRules.swift:413–458 · Treatment: the same two choices, **Return** or **⌘Return**, kept per phone in UserDefaults (default ⌘Return, never sent to the Mac); hardware keyboard only, so on-screen Return still breaks the line and the round button sends (items 230 and 440).
 
 - **firstSteps, homeDay** — P
-  Web: firststepslist.js:7,15–21; firststeps.js:45; appearance/settings.js:88 · Next: App/Home.swift:24–25,452–477; Activity/ActivityHome.swift:180,220–221 · Treatment: welcome and Activity, not a dismissible setup checklist or new-chat day toggle.
+  Web: firststepslist.js:7,15–21; firststeps.js:45; appearance/settings.js:88 · Next: App/Home.swift:24–25,452–477; Activity/ActivityHome.swift:180,220–221; Activity/HomeDay.swift; App/Live.swift (BotNewChat); Settings/PreferencePages.swift (Chat › Messages) · Treatment: welcome and Activity, not a dismissible setup checklist. The new-chat day switch exists here since item 3553 slice 1 (Show the day in a new chat, off by default, kept on the phone, Dot alone under the mascot greeting's gate): the now line over the composer and the capped Today strip under it, from `/api/activity`. While you were away under the composer is slice 2, so the row stays P.
 
 - **panelSections, inspector, autoComputer, computer.size** — P
   Web: inspector.js:97,149; layout.js:52–58; appearance/settings.js:128; stagesize.js:12,111 · Next: App/RunInspector.swift:49,99–110; Watch/RunLive.swift:120–121,148 · Treatment: section order exists; mini-player, not a docked auto-open/width setting.

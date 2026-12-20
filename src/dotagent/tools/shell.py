@@ -22,7 +22,9 @@ from dotagent.policy.types import ActionInfo, Flag
 from dotagent.process_groups import forget_group, record_group
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool
 from dotagent.tools.context import ToolContext, run_sandbox
+from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.env_filter import hides_secret
+from dotagent.tools.owned_shell import managed_command
 from dotagent.tools.third_party import mentions_third_party
 
 _log = get_logger(__name__)
@@ -251,18 +253,21 @@ def build_shell_tool() -> RegisteredTool:
         timeout_s: int = min(args.timeout_s or shell_config.default_timeout_s, shell_config.max_timeout_s)
         # The secrets the owner gave this chat on a card (item 857) join its commands' environment, by their names.
         held: dict[str, str] = await asyncio.to_thread(held_values, ctx.thread_id)
-        code, output, seconds, timed_out = await run_command(
-            args.command,
-            run_sandbox(ctx).commands,
+        output, started = OutputWindow(), time.monotonic()
+        code, timed_out = await managed_command(
+            (*run_sandbox(ctx).commands, "/bin/zsh", "-c", args.command),
             cwd,
             {**ctx.runtime.shell_env, **held, RUN_ID_MARKER: ctx.run_id},
-            timeout_s,
             ctx.run_id,
+            timeout_s,
+            output.feed,
+            ctx.runtime.desktop.remote_hold,
         )
+        seconds = time.monotonic() - started
         header: str = (
             f"[timed out after {timeout_s}s and was killed]" if timed_out else f"[exit {code} in {seconds:.1f}s]"
         )
-        body: str = output.strip()
+        body: str = output.render().strip()
         text: str = f"{header}\n{body}" if body else header
         # What a line that reached the network printed was written by other people, and so is a page a crawl kept or
         # an MCP answer kept whole (item 494): the run reads it as untrusted.
@@ -272,7 +277,7 @@ def build_shell_tool() -> RegisteredTool:
         kept: bool = mentions_third_party(args.command, cwd, ctx.workspace)
         return ToolResult(text=text, images=(), is_error=timed_out or code != 0, untrusted=fetched or kept)
 
-    return make_tool(
+    tool = make_tool(
         name="shell",
         description=(
             "Run a shell command on the user's Mac (zsh, non-interactive, no stdin). Prefer it to the GUI where a "
@@ -290,3 +295,4 @@ def build_shell_tool() -> RegisteredTool:
         classify=classify,
         run=run,
     )
+    return planned_input(tool)
