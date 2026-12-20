@@ -1626,19 +1626,19 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Allow"].exists)
         let deny: XCUIElement = app.buttons["ask.deny"]
         XCTAssertTrue(deny.exists)
-        XCTAssertEqual(deny.label, "Deny this step", "the other button says it denies this step")
+        XCTAssertEqual(deny.label, "Deny", "the card offers Deny in the open (item 3620 slice C1)")
         XCTAssertFalse(app.buttons["Not now"].exists)
         // The open card holds the waiting signs, so the capsule and the live line stay quiet until the dock folds.
         let status: XCUIElement = app.buttons["capsule.status"]
         let line: XCUIElement = app.buttons["work.line"]
         XCTAssertFalse(status.exists, "the open card carries the wait, not the capsule")
         XCTAssertFalse(line.exists, "nor the live line")
-        // The arrow beside Allow once holds the standing ways (the owner's look of 2026-11-28); a lone step has no Allow all.
-        app.buttons["More ways to allow"].tap()
-        XCTAssertTrue(app.buttons["Always allow in this chat"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow all")).firstMatch.exists, "one step of the run that may hold is no group")
-        // A tap beside the menu closes it, choosing nothing.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        // Always allow stands on the card itself (item 3620 slice C1), its spoken label keeping the scope; a lone
+        // step has no arrow and no Allow all.
+        let always: XCUIElement = app.buttons["ask.always"]
+        XCTAssertTrue(always.exists, "the standing way is offered, not hidden in a menu")
+        XCTAssertEqual(always.label, "Always allow in this chat")
+        XCTAssertFalse(app.buttons["More ways to allow"].exists, "one step of the run that may hold is no group")
         XCTAssertFalse(app.textFields["composer.field"].exists, "the dock stands in the composer's place")
         app.buttons["Next ask"].tap()
         XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout: 3))
@@ -1652,16 +1652,18 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(line.label, "Waiting for you")
     }
 
-    /// The owner's look of 2026-11-28: seven posts on X of one run and a payment of it wait in one card that pages; the
-    /// card names X and asks "Allow Dot to post on X?", and the arrow beside Allow once offers Allow all for the seven posts,
-    /// never for the payment, which has no arrow. Paging through all eight is measured (the render cost of the card).
+    /// Seven posts on X of one run and a payment of it wait in one card that pages; the card names X and asks
+    /// "Allow Dot to post on X?", offers Always allow on the card (item 3620 slice C1), and the arrow beside Allow
+    /// once offers Allow all for the seven posts, never for the payment, which has no arrow. Paging through all
+    /// eight is measured (the render cost of the card).
     func testSevenPostsOnXPageInOneCardAndAllowAllCountsThePostsAlone() {
         let app: XCUIApplication = launch("n2-posts")
         XCTAssertTrue(app.staticTexts["1 / 8"].waitForExistence(timeout: 10))
         let hidePicture: XCUIElement = app.buttons["Hide the live picture"]
         if hidePicture.waitForExistence(timeout: 3) { hidePicture.tap() }
         XCTAssertTrue(app.staticTexts["Allow Dot to post on X?"].exists)
-        XCTAssertTrue(app.buttons["Deny this step"].exists)
+        XCTAssertTrue(app.buttons["Deny"].exists)
+        XCTAssertTrue(app.buttons["ask.always"].exists, "Always allow on the card (item 3620 slice C1)")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "posts-card"
         shot.lifetime = .keepAlways
@@ -1692,6 +1694,7 @@ final class ChatUITests: XCTestCase {
         for _ in 2...8 { next.tap() }
         XCTAssertTrue(app.staticTexts["8 / 8"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["More ways to allow"].exists, "a payment is allowed once, alone")
+        XCTAssertFalse(app.buttons["ask.always"].exists, "a payment may not hold, so no Always allow (item 3620 slice C1)")
     }
 
     /// Item 2001, after another coding agent's question card: three questions page in one card ("1 / 3", never wrapped);

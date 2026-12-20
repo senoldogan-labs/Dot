@@ -814,9 +814,12 @@ buttons, and the card leaves the asks dock the moment it ends. A stopped run wai
 cards fold to **No longer open** with no buttons and leave the dock, and the capsule drops **Waiting for you** as soon
 as the run's stopped event arrives, also after a relaunch.
 
-The asks dock of Dot Next names what each button does (item 3586): a waiting step offers **Allow once** and
-**Deny this step**, which refuses the step, while the standing choices stay in the arrow menu beside it (**Always
-allow in this chat**, and **Allow all** when other steps of the run wait). An open card has one heading: an approval,
+The asks dock of Dot Next offers a waiting step's three choices in the open (item 3620 slice C1): **Allow once**,
+**Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman
+izin ver**. Always allow stands on the card only where policy lets the step hold (never for a payment, a credential,
+a vault fill, a self-change, a typed shell command or a kept step), and its spoken label keeps the scope: steps of
+this kind go without asking in this chat. **Allow all** stays in the arrow menu beside Allow once when other steps of
+the run wait. An open card has one heading: an approval,
 secret or hand-off titles itself in the card, never again in the dock's head, and a question shows its title there.
 While the card is open the waiting words stay back in the header, the chat's live line and the capsule's clock;
 folding the dock brings them back. **Stop** in the dock and **Stop** over an empty composer box both say in their

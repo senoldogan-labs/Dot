@@ -3173,6 +3173,17 @@
         }
       }
     },
+    "Always allow": {
+      "comment": "Ask dock: allows steps of this kind in this chat without asking",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her zaman izin ver"
+          }
+        }
+      }
+    },
     "Always allow in this chat": {
       "comment": "Ask dock: allows steps of this kind in this chat without asking",
       "localizations": {
@@ -6666,23 +6677,12 @@
       }
     },
     "Deny": {
-      "comment": "Component gallery (debug builds): a heading or sample text\nHandover sheet: keeps the phone",
+      "comment": "Ask dock: denies the step\nComponent gallery (debug builds): a heading or sample text\nHandover sheet: keeps the phone",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Reddet"
-          }
-        }
-      }
-    },
-    "Deny this step": {
-      "comment": "Ask dock: denies the step",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu adımı reddet"
           }
         }
       }
@@ -13384,7 +13384,7 @@
       }
     },
     "More ways to allow": {
-      "comment": "Ask dock: opens Always allow and Allow all",
+      "comment": "Ask dock: opens Allow all",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22119,17 +22119,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbette adımlar"
-          }
-        }
-      }
-    },
-    "Steps of this kind go without asking in this chat": {
-      "comment": "Ask dock menu: what Always allow in this chat does",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu türden adımlar bu sohbette sormadan yapılır"
           }
         }
       }
