@@ -114,7 +114,8 @@ struct ShownActionCard: View {
         case .apps: ConnectAppsSheet(opensDetail: nil)
         case .settings(let page):
             SettingsSheet(
-                start: SettingsStart(path: settingsTrail(page), query: "", editsFirstSchedule: false, connectApps: .closed), close: { opened = nil })
+                start: SettingsStart(path: settingsTrail(page), query: "", editsFirstSchedule: false, connectApps: .closed), close: { opened = nil },
+                showsClose: true)
         }
     }
 
