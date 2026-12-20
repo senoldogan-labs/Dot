@@ -318,11 +318,6 @@ extension AppModel {
     }
 }
 
-/// The composer's placeholder in a bot's chat: "Ask <name>".
-func askPlaceholder(_ name: String) -> String {
-    String(localized: "Ask \(name)", comment: "Placeholder of the composer in a bot's chat; the argument is the bot's name")
-}
-
 /// Where the same thing is done on the Mac, for a failure's continuation: the web app's Agents page.
 var agentsOnTheMac: String {
     String(localized: "the Agents page", comment: "Where on the Mac: the web app's page of agents (after 'Open on the Mac:')")
