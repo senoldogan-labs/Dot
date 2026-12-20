@@ -105,6 +105,32 @@ def test_a_run_stored_as_refused_before_the_check_that_could_not_run_had_an_endi
         ("failed", f"{PREFIX_INTERNAL_ERROR}KeyError: 'x'\nTraceback follows.", None, "Internal error: KeyError: 'x'"),
         ("failed", RESULT_EMPTY_REPLIES, None, RESULT_EMPTY_REPLIES),
         ("failed", RESULT_RESTARTED, None, "Dot restarted while this task worked."),
+        # Item 3588: a model service's raw code and a connection's host never stand in the written chat; the plain
+        # cause and next step do, in the web chat's own words.
+        (
+            "failed",
+            "provider answered HTTP 529: Overloaded",
+            None,
+            "The service had a fault of its own. Send a message here in a while to go on.",
+        ),
+        (
+            "failed",
+            "provider answered HTTP 429: rate limited",
+            None,
+            "The account reached its limit for now. Send a message here later to go on, or choose another model.",
+        ),
+        (
+            "failed",
+            "provider answered HTTP 402: credits are held by in-flight requests",
+            None,
+            "The account reached its limit for now. Send a message here later to go on, or choose another model.",
+        ),
+        (
+            "failed",
+            "cannot connect to api.example.invalid: connection refused",
+            None,
+            "Dot could not connect to the AI service. Check the connection, then send a message here to go on.",
+        ),
         # The model's own words and the answer stand in the result; the line is the stable cause alone.
         (
             "failed",

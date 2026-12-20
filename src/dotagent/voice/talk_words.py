@@ -16,6 +16,11 @@ type StepKind = Literal[
     "web", "page", "browser", "mail", "calendar", "files", "command", "desktop", "phone", "memory", "helper", "other"
 ]
 type RunEnd = Literal["done", "failed", "stopped", "waiting"]
+# Why a failed run failed, when Dot knows it from a fixed signal of its own (item 3588): the approved causes the voice
+# may be told, each with its next step. Anything else is unknown and is not guessed.
+type FailureCause = Literal[
+    "calendar_permission", "connection_lost", "file_missing", "service_down", "service_limit", "unverified"
+]
 
 # About what a voice says in 30 s: the rest of a long answer is in the chat.
 SPOKEN_CHARS: int = 600
@@ -82,6 +87,8 @@ class TalkWords:
     steps: dict[StepKind, str]
     approval: str
     ends: dict[RunEnd, str]
+    # Item 3588: the fixed line of a known failure cause and its next step, in place of the generic failed line.
+    causes: dict[FailureCause, str]
     queued: str
     busy: str
     # Item 2844 (Show Dot): what the voice is told when the owner's photo is in the chat, when it could not be kept, and
@@ -127,6 +134,33 @@ TURKISH: TalkWords = TalkWords(
         "failed": "İş tamamlanamadı; nedeni sohbette yazıyor. Bunu kısaca söyle.",
         "stopped": "İş durduruldu. Bunu kısaca söyle.",
         "waiting": "İş sahibinin cevabını bekliyor; soru sohbette. Bunu kısaca söyle.",
+    },
+    causes={
+        "calendar_permission": (
+            "İş tamamlanamadı: Takvim erişimi kapalı ya da bağlı olmadığı için Dot takvime ulaşamıyor. Bunu kısaca "
+            "söyle; sahibinden Dot Next için Takvim erişimini açmasını iste, sonra aynı tarihlerden devam "
+            "edeceğini söyle."
+        ),
+        "connection_lost": (
+            "İş tamamlanamadı: bağlantı koptu. Bunu kısaca söyle; sahibinden bağlantıyı kontrol etmesini, "
+            "telefonunda Dot Next'i açmasını ve yeniden denemesini iste."
+        ),
+        "file_missing": (
+            "İş tamamlanamadı: gereken dosya ya da klasör bulunamadı. Bunu kısaca söyle; sahibinden adını ya da yerini "
+            "kontrol etmesini, gerekirse yeniden göndermesini iste."
+        ),
+        "service_down": (
+            "İş tamamlanamadı: Dot'un kullandığı servis şu an cevap vermiyor. Bunu kısaca söyle; sahibinden biraz "
+            "sonra yeniden denemesini iste."
+        ),
+        "service_limit": (
+            "İş tamamlanamadı: Dot'un kullandığı servisin sınırı doldu. Bunu kısaca söyle; sahibinden bir süre "
+            "sonra yeniden denemesini iste."
+        ),
+        "unverified": (
+            "İşin yapıldığını Dot doğrulayamadı; bu bir başarı değil. Bunu kısaca söyle; yeniden denemeden önce "
+            "zaten var olanların (örneğin mevcut rezervasyonların) kontrol edilmesini öner."
+        ),
     },
     queued=(
         "Bu sohbette başka bir iş sürüyor; istek sıraya kondu ve cevabı sohbete yazılacak. Bunu kısaca söyle; "
@@ -195,6 +229,33 @@ ENGLISH: TalkWords = TalkWords(
         "failed": "The task could not be finished; the reason is in the chat. Say so briefly.",
         "stopped": "The task was stopped. Say so briefly.",
         "waiting": "The task waits for the owner's answer; the question is in the chat. Say so briefly.",
+    },
+    causes={
+        "calendar_permission": (
+            "The task could not be finished: Dot can't reach Calendar because its access is off or not connected. "
+            "Say so briefly, ask the owner to turn Calendar access on for Dot Next, and say Dot will then "
+            "continue from the same dates."
+        ),
+        "connection_lost": (
+            "The task could not be finished: the connection was lost. Say so briefly, and ask the owner to check "
+            "the connection, open Dot Next on their phone, and try again."
+        ),
+        "file_missing": (
+            "The task could not be finished: the file or folder it needed could not be found. Say so briefly, and "
+            "ask the owner to check its name or place, or to send it again."
+        ),
+        "service_down": (
+            "The task could not be finished: the service Dot uses is not answering just now. Say so briefly, and "
+            "ask the owner to try again in a little while."
+        ),
+        "service_limit": (
+            "The task could not be finished: the service Dot uses reached its limit for now. Say so briefly, and "
+            "ask the owner to try again later."
+        ),
+        "unverified": (
+            "Dot could not confirm whether the task was done; it is not a success. Say so briefly, and suggest "
+            "checking what already exists (for example existing bookings) before trying again."
+        ),
     },
     queued=(
         "Another task is at work in this chat; the request is queued and its answer will be written in the chat. "
@@ -299,11 +360,65 @@ def speakable(result: str, words: TalkWords, chars: int) -> str:
     return " ".join(part for part in (cut, *notes) if part)
 
 
-def answer_line(status: str, result: str | None, words: TalkWords, chars: int) -> str:
+# The fixed openings Dot itself writes for a failed call (item 3588): a phone refusal or an unreachable phone
+# (tools/phone_app.py, phone/asks.py) and a missing file (tools/files.py, whose words carry the path after them).
+# Only the opening is read; the rest of the text, a path or a phone's words among it, never leaves Dot.
+_CALENDAR_REFUSED: tuple[str, ...] = (
+    "the iPhone refused:",
+    "the owner has not connected the iPhone's Calendars",
+)
+_CONNECTION_LOST: tuple[str, ...] = ("the iPhone cannot be reached now", "the iPhone did not take the request")
+# The phone took the request and did not answer: whether it was done is not known, so it is never a plain retry.
+_PHONE_SILENT: str = "the iPhone took the request but did not answer"
+_FILE_TOOLS: frozenset[str] = frozenset(
+    {"read_file", "write_file", "edit_file", "list_dir", "find_files", "search_files"}
+)
+_FILE_MISSING: tuple[str, ...] = ("file does not exist", "path does not exist")
+_PROVIDER_ANSWER: re.Pattern[str] = re.compile(r"^provider answered HTTP (\d{3})\b")
+
+
+_PHONE_TOOLS: frozenset[str] = frozenset({"phone_calendar_events", "phone_location", "phone_contacts_search"})
+
+
+def tool_cause(tool: str, text: str) -> FailureCause | None:
+    """The known cause of a failed call of ``tool`` whose result opens with ``text``, from Dot's own fixed openings
+    alone; ``None`` for anything else, which is not guessed at (item 3588). A note Dot put before the result (a
+    tool group turned on by the call) is stepped over."""
+    openings: tuple[str, ...] = (text, text.partition("\n\n")[2])
+    if tool == "phone_calendar_events" and any(opening.startswith(_CALENDAR_REFUSED) for opening in openings):
+        return "calendar_permission"
+    if tool in _PHONE_TOOLS and any(opening.startswith(_PHONE_SILENT) for opening in openings):
+        return "unverified"
+    if tool in _PHONE_TOOLS and any(opening.startswith(_CONNECTION_LOST) for opening in openings):
+        return "connection_lost"
+    if tool in _FILE_TOOLS and any(opening.startswith(_FILE_MISSING) for opening in openings):
+        return "file_missing"
+    return None
+
+
+def result_cause(result: str) -> FailureCause | None:
+    """The known cause of a run that ended with ``result`` as Dot's harness wrote it: a model service that had a
+    fault or reached its limit, or a connection to it that could not be made (its host is not read); ``None`` for
+    any other words, the agent's own report among them (item 3588)."""
+    if result.strip().startswith("cannot connect to "):
+        return "connection_lost"
+    found: re.Match[str] | None = _PROVIDER_ANSWER.match(result.strip())
+    if found is not None and int(found.group(1)) == 429:
+        return "service_limit"
+    if found is not None and int(found.group(1)) >= 500:
+        return "service_down"
+    return None
+
+
+def answer_line(
+    status: str, result: str | None, words: TalkWords, chars: int, cause: FailureCause | None = None
+) -> str:
     """What the work call answers the voice when the run ended with ``status``: the speakable answer of a run that
-    ended done with one, else the fixed line of its end."""
+    ended done with one, the fixed line of a known failure ``cause`` (item 3588), else the fixed line of its end."""
     if status == "done" and result is not None and result.strip():
         return words.answer.format(text=speakable(result, words, chars))
+    if status == "failed" and cause is not None:
+        return words.causes[cause]
     end: RunEnd = (
         "done"
         if status == "done"

@@ -40,9 +40,18 @@ from dotagent.events import EventBus, Subscription
 from dotagent.secrets import known_secrets
 from dotagent.server import VOICE_SOURCE
 from dotagent.store.db import Store
+from dotagent.store.endings import CHECK_TROUBLE, NOT_CONFIRMED, classify_ending
 from dotagent.store.models import NO_PICKS, ChatChoices, EventRecord, RunMode, RunRecord
 from dotagent.voice.talk_chat import ChatWords, NoChat
-from dotagent.voice.talk_words import TalkWords, answer_line, step_line
+from dotagent.voice.talk_words import (
+    FailureCause,
+    TalkWords,
+    answer_line,
+    result_cause,
+    step_kind,
+    step_line,
+    tool_cause,
+)
 
 log = get_logger(__name__)
 
@@ -210,7 +219,32 @@ class TalkBridge:
             secrets: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
             result = redact_known(result, secrets)
         log.info("voice_work_answered", run_id=ended.id, status=ended.status, s=round(time.monotonic() - called, 1))
-        return answer_line(ended.status, result, self._words, self._chars)
+        return answer_line(ended.status, result, self._words, self._chars, await self._failure_cause(ended))
+
+    async def _failure_cause(self, ended: RunRecord) -> FailureCause | None:
+        """Why ``ended`` failed, when Dot knows it from a fixed signal of its own (item 3588), else ``None``: an end
+        nothing confirmed, the harness's own service or connection words, or the run's last call that was work (its
+        housekeeping aside) failing in one of Dot's fixed openings. A last call that did its job means the run went
+        on from any earlier failure, so nothing is claimed for it. Only the cause is read out; no error text, path
+        or host of the run goes to the voice."""
+        if ended.status != "failed":
+            return None
+        ending = classify_ending(ended.status, ended.result, ended.end_reason)
+        if ending in NOT_CONFIRMED - CHECK_TROUBLE:
+            return "unverified"
+        known: FailureCause | None = result_cause(ended.result)
+        if known is not None or ending != "failed" or ended.result.strip().startswith("provider answered HTTP "):
+            # Any other ending (a limit, a stall, a refusal, the check's own trouble, a service answer with no
+            # approved line) is not read back into an earlier call: that would be guessing at the cause.
+            return known
+        for event in reversed(await self._store.events_of_kind(ended.id, "tool_result", 12)):
+            tool: str = str(event.data.get("tool", ""))
+            if step_kind(tool) is None:
+                continue
+            if event.data.get("ok") is not False:
+                return None
+            return tool_cause(tool, str(event.data.get("text", "")))
+        return None
 
     async def _follow(self, run_id: str, feed: Subscription, on_status: StatusSink | None, called: float) -> RunRecord:
         """Tell the voice what the run does until it ends, and return it ended."""

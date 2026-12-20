@@ -30,3 +30,8 @@ task in the chat.
 - Ending the conversation does not stop a task: its answer waits in the chat. **Stop** stops it.
 - If the voice service refuses to start the conversation, the call screen says so in your language, with the
   service's own reason; check the voice model and key in Settings, then try again.
+- When a task from a call fails for a reason Dot knows — Calendar's permission is off, the connection was lost, a
+  file could not be found, or the service Dot uses is not answering — Dot says that cause and what to do next,
+  instead of only pointing at the chat. A result Dot could not confirm is never spoken as a success: Dot says so
+  and suggests checking what already exists before trying again. Only these fixed lines go to the voice service,
+  never an error's own words or a file's path.
