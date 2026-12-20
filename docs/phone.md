@@ -1025,7 +1025,9 @@ Write what happened in the box. To show more than one screen, close the sheet (t
 screen and shake again: its picture is added. **Add from Photos** adds screenshots from the library. Up to five pictures go
 with one report; each has a remove button. **Send** uploads the pictures as attachments and then sends the report to
 `POST /api/reports` with the words, the titles of the screens the pictures were taken on, the app's version and build,
-iOS and the phone model. The sheet shows the report's id; **Discard** throws the draft away.
+iOS and the phone model. The sheet then thanks you on a card that shows the report's id and says it stays on your Mac
+and nothing else is needed from you (item 3560); its **Close** (or the toolbar's) puts the sheet away. Before sending,
+**Discard** throws the draft away.
 
 The Mac keeps each report in its own folder, `<dot home>/problem-reports/<id>/`, as `report.json` beside `picture-1.jpg`
 and the rest. The id starts with the time (`20261217-0412-3fa9`), so the folders sort by when they came. The pictures can

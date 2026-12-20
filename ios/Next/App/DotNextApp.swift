@@ -74,6 +74,8 @@ enum LaunchScene: Equatable, Sendable {
         case chatFixture(ChatFixture)
         /// Settings on a fixture daemon (wave N3).
         case settingsFixture(SettingsFixture)
+        /// The report-sent card on its own (item 3560), for the screenshot harness.
+        case reportSent
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -82,7 +84,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "chat-background", "live-chat"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "chat-background", "live-chat", "report-sent"]
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -99,6 +101,7 @@ enum LaunchScene: Equatable, Sendable {
             case "chat": return .sampleChat(nil)
             case "chat-agents": return .sampleChat(.agents)
             case "chat-background": return .sampleChat(.background)
+            case "report-sent": return .reportSent
             default: break
             }
         #endif
@@ -187,6 +190,14 @@ struct RootView: View {
                 case .settingsFixture(let fixture):
                     paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start))
                         .onAppear { model.showSettingsFixture(fixture) }
+                case .reportSent:
+                    // The sent card as the sheet shows it, on the sheet's ground with its gutters (item 3560).
+                    ScrollView {
+                        ReportSentView(id: "20261220-0600-3560", close: {})
+                            .padding(.horizontal, Space.gutter)
+                            .padding(.vertical, Space.groupedGutter)
+                    }
+                    .background(Tone.ground)
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):

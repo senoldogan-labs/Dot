@@ -11082,6 +11082,17 @@
         }
       }
     },
+    "It stays on your Mac — nothing else is needed from you.": {
+      "comment": "Problem report: the kept report needs nothing more from the owner (item 3560)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapor Mac'inde kalır; senden başka bir şey gerekmiyor."
+          }
+        }
+      }
+    },
     "It succeeded in %lld%% of its attempts this week and %lld%% the previous week.": {
       "comment": "Bot profile: why a bot is overloaded; the share of its runs that ended done this week and the week before",
       "localizations": {
@@ -19933,7 +19944,7 @@
       }
     },
     "Sent": {
-      "comment": "Draft card state: it went out\nProblem report: the report was kept on the Mac (item 3138)\nUnder an owner's message: the Mac took it",
+      "comment": "Draft card state: it went out\nUnder an owner's message: the Mac took it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22585,6 +22596,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metin boyutu"
+          }
+        }
+      }
+    },
+    "Thank you.": {
+      "comment": "Problem report: thanks after the report was kept on the Mac (item 3560)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teşekkürler."
           }
         }
       }
