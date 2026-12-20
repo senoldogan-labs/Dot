@@ -11,5 +11,6 @@
   "Switch off": "Kapat",
   "Switch the extra checker off?": "Ek denetçi kapatılsın mı?",
   "Switch the safe box on here; switching it off is done on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'inde yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır.",
+  "Tell me even in the open chat": "Açık sohbetteyken bile haber ver",
   "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.": "Kaydedilmiş bir sayfa sohbetinde yeniden göründüğünde Dot yeni bir sürüm kaydeder. Önceki sürümleri görmek ya da geri yüklemek için sayfayı aç."
 }

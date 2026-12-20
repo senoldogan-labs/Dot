@@ -436,6 +436,7 @@ struct NotificationsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PreviewKeyStore.setting) private var privatePreviews = false
     @AppStorage(PreviewKeyStore.revocationPending) private var previewRevocationPending = false
+    @AppStorage(PrefKey.tellEvenInOpenChat) private var tellEvenInOpenChat = false
 
     private var privatePreviewBinding: Binding<Bool> {
         Binding(get: { privatePreviews || previewRevocationPending }, set: { enabled in
@@ -472,6 +473,11 @@ struct NotificationsPage: View {
                         description: String(localized: "A task you started ended", comment: "Push kind description"), isOn: binding(settings, \.done))
                 }
                 GroupedSection(header: nil, footer: nil) {
+                    ToggleRow(
+                        systemImage: "bell.badge",
+                        title: String(localized: "Tell me even in the open chat", comment: "Notifications: show a run's alert while its chat is on screen"),
+                        description: nil,
+                        isOn: $tellEvenInOpenChat)
                     ToggleRow(
                         systemImage: "lock.shield",
                         title: String(localized: "Private task previews", comment: "Notifications: display a private preview"),

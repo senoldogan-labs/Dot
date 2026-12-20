@@ -22270,6 +22270,17 @@
         }
       }
     },
+    "Tell me even in the open chat": {
+      "comment": "Notifications: show a run's alert while its chat is on screen",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık sohbetteyken bile haber ver"
+          }
+        }
+      }
+    },
     "Tell me when": {
       "comment": "Notifications section: the kinds of push",
       "localizations": {

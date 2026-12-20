@@ -305,7 +305,7 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   Web: layout.js:8–22,43,122–140; appearance/settings.js:56,66 · Next: Settings/PreferencePages.swift:225–233,568–572; App/RunInspector.swift:138–141; App/AppModel.swift:407; Components/WorkLog.swift:332–337 · Treatment: per-chat step override exists; global modes differ. No matching initial fold, automatic approvals or elapsed-line switches here.
 
 - **notify, notify.always, push** — P
-  Web: attention.js:16–20,85–116,149 · Next: Settings/ConnectionPages.swift:307–334; Push/PhonePush.swift:114–116,141 · Treatment: per-phone alerts, current run suppressed, no matching always switch. Check delivery before retiring web subscriptions.
+  Web: attention.js:16–20,85–116,149 · Next: Settings/ConnectionPages.swift:435–526; Push/PhonePush.swift:59–73,105–120 · Treatment: per-phone alerts; the current run is suppressed unless this phone's Tell me even in the open chat switch is on (item 3540, off by default, kept on the phone and never sent to the Mac). The web switch also covers its page and desktop tells, so the row stays P. Check delivery before retiring web subscriptions.
 
 - **talkSettings (voice/pace/background); voiceLanguage, readAloud** — E for call settings
   Web: talksettings.js:79,95; appearance/settings.js:95–119 · Next: Data/TalkSettings.swift:90–107; Components/CallSettingsSheet.swift:21–23; Settings/SettingsPrefs.swift:203–211; Components/MessageSheet.swift:163–170 · Treatment: P for voice: app/English/Turkish dictation and manual speech, not all languages or auto-read.

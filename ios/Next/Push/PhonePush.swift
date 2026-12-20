@@ -103,8 +103,20 @@ final class PhonePush {
     }
 
     func shouldPresent(run: String) -> Bool {
-        guard let model, let thread = model.visiblePushThread else { return true }
-        return model.list.rows.first { $0.summary.id == thread }?.summary.latestRunId != run
+        let visibleRun: String? = model.flatMap { model in
+            model.visiblePushThread.flatMap { thread in
+                model.list.rows.first { $0.summary.id == thread }?.summary.latestRunId
+            }
+        }
+        return Self.shouldPresent(
+            run: run, visibleRun: visibleRun,
+            tellEvenInOpenChat: UserDefaults.standard.bool(forKey: PrefKey.tellEvenInOpenChat))
+    }
+
+    /// Whether the alert for `run` shows: always, unless it is the run of the chat on screen (`visibleRun`) and
+    /// this phone has not switched Tell me even in the open chat on (item 3540).
+    nonisolated static func shouldPresent(run: String, visibleRun: String?, tellEvenInOpenChat: Bool) -> Bool {
+        tellEvenInOpenChat || visibleRun != run
     }
 
     #if DEBUG
