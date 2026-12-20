@@ -690,7 +690,7 @@ struct ChatSettingsPage: View {
                 ToggleRow(
                     systemImage: "sun.max", title: String(localized: "Show the day in a new chat", comment: "Settings switch: a new chat with Dot shows the day (item 3553)"),
                     description: String(
-                        localized: "Over the composer of a new chat with Dot, one line of what is going on today; under it, what waits for you, what works, what is due today and what ended. Off, as it starts, a new chat is Dot's greeting and the composer alone. Kept on this phone.",
+                        localized: "Over the composer of a new chat with Dot, one line of what is going on today; under it, what Dot did while you were away, then what waits for you, what works, what is due today and what ended. Off, as it starts, a new chat is Dot's greeting and the composer alone. Kept on this phone.",
                         comment: "Description of the Show the day in a new chat switch (item 3553)"),
                     isOn: $showHomeDay)
                 .accessibilityIdentifier("settings.showHomeDay")

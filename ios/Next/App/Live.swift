@@ -867,9 +867,10 @@ struct BotNewChat: View {
     let opened: (String) -> Void
     var focusesComposer: Bool = false  // ⇧⌘O opened it (item 3556): the composer takes the focus as it appears.
     #if DEBUG
-        /// The day's sample activity, handed in by the fixture scene alone (item 3553): never in a release build,
-        /// where the day reads the Mac or, with its switch off, nothing.
+        /// The day's sample activity and away card, handed in by the fixture scene alone (item 3553): never in a
+        /// release build, where the day reads the Mac or, with its switch off, nothing.
         var homeDaySample: ActivityView? = nil
+        var homeDayAwaySample: AwayView? = nil
     #endif
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
@@ -886,8 +887,13 @@ struct BotNewChat: View {
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
     /// Settings › Chat › Messages › Show the day in a new chat (item 3553): off until turned on, kept on this phone.
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
-    /// The day's activity, read only while the day shows; `nil` before it lands and whenever it does not show.
+    /// The day's activity and away card, read only while the day shows; `nil` before they land and whenever it
+    /// does not show.
     @State private var dayActivity: ActivityView?
+    @State private var dayAway: AwayView?
+    @State private var showsAllAway: Bool = false
+    /// The moment Mark as read last moved to here, so a read already on its way cannot bring the card back.
+    @State private var awayMarkedUntil: Double?
     /// A Today strip row's chat, opened over the new chat.
     @State private var openedDayChat: String?
     /// Dot's mascot session for the empty chat (item 3067): the greeting's large mascot is the one player, so the
@@ -901,6 +907,9 @@ struct BotNewChat: View {
 
     /// Whether the day stands in this new chat (item 3553): its switch on, under the mascot greeting's own gate.
     private var showsDay: Bool { homeDayShown(switchOn: showHomeDay, mascotGreeting: mascotGreeting) }
+
+    /// The away card as it stands: nothing while nothing happened (or it was marked read), as in Activity.
+    private var dayAwayCard: AwayView? { dayAway.flatMap { awayLine($0).isEmpty ? nil : $0 } }
 
     /// Dot in the middle of the header of a new chat with Dot (item 3009), its name alone while the greeting's
     /// mascot shows (item 3067).
@@ -978,10 +987,23 @@ struct BotNewChat: View {
             .disabled(keepingMessage)
             .padding(.horizontal, Space.s)
             .padding(.bottom, Space.xs)
-            if showsDay, let dayActivity, !homeDaySections(dayActivity).isEmpty {
-                // The Today strip under the composer (item 3553), in its own scroll so the composer stays put.
-                ScrollView { HomeDayStrip(activity: dayActivity, open: openDayRow).padding(.horizontal, Space.gutter) }
-                    .frame(maxHeight: 280)
+            if showsDay, dayAwayCard != nil || !(dayActivity.map(homeDaySections) ?? []).isEmpty {
+                // While you were away over the Today strip under the composer (item 3553, the web's order), in
+                // their own scroll so the composer stays put.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.groupedGutter) {
+                        if let dayAwayCard {
+                            AwayCard(view: dayAwayCard, showsAll: $showsAllAway, open: openDayRun) { await markDayAwayRead(dayAwayCard) }
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("homeDay.away")
+                        }
+                        if let dayActivity, !homeDaySections(dayActivity).isEmpty {
+                            HomeDayStrip(activity: dayActivity, open: openDayRow)
+                        }
+                    }
+                    .padding(.horizontal, Space.gutter)
+                }
+                .frame(maxHeight: 280)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -999,10 +1021,23 @@ struct BotNewChat: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
-        // The day reads the activity when it shows, again as the list's stream tells a run moved and when the link
-        // is up again (item 3553); off, `loadHomeDay` reads nothing and marks nothing.
+        // The day reads the activity and the away card when it shows, again as the list's stream tells a run moved
+        // and when the link is up again (item 3553); off, `loadHomeDay` reads nothing and marks nothing.
         .task(id: "\(showsDay)-\(model.heard)-\(model.transport == .up)") {
-            dayActivity = await loadHomeDay(shown: showsDay) { await readDay() }
+            let day = await loadHomeDay(shown: showsDay) {
+                async let activity = readDay()
+                async let away = readAwayDay()
+                return await (activity, away)
+            }
+            guard !Task.isCancelled else { return }
+            dayActivity = day?.0
+            // A failed away read keeps the card that stands, as on the web; a read one replaces it, unless it was
+            // asked from before Mark as read moved the moment on (its `since` then predates the mark).
+            if case .loaded(let away)? = day?.1 {
+                dayAway = away.flatMap { card in awayMarkedUntil.map { card.since >= $0 ? card : nil } ?? card }
+            } else if day == nil {
+                dayAway = nil
+            }
         }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
         .onChange(of: draftKey, initial: true) { _, key in
@@ -1077,13 +1112,47 @@ struct BotNewChat: View {
         return await model.read { api throws(DaemonRequestError) in try await api.activity() }.value
     }
 
+    /// The away card the day draws: the fixture scene's sample in a debug build, else Activity's whole-card read
+    /// (the first visit from any device marks the moment and shows nothing, as on the web).
+    private func readAwayDay() async -> Loadable<AwayView?> {
+        #if DEBUG
+            if let homeDayAwaySample { return .loaded(homeDayAwaySample) }
+        #endif
+        return await model.awayCard()
+    }
+
     /// A Today strip row opens its run's chat, as Activity's rows do (item 3553).
     private func openDayRow(_ row: ActivityRow) {
         guard let run = runOpened(by: row) else { return }
+        openDayRun(run, rootThread: row.rootThreadId)
+    }
+
+    /// An away card row opens its run's chat, as Activity's card does (item 3553).
+    private func openDayRun(_ run: String) { openDayRun(run, rootThread: nil) }
+
+    private func openDayRun(_ run: String, rootThread: String?) {
         Task {
-            if case .success(let target) = await model.resolveRun(run, rootThread: row.rootThreadId) {
+            if case .success(let target) = await model.resolveRun(run, rootThread: rootThread) {
                 openedDayChat = target.thread
             }
+        }
+    }
+
+    /// Mark as read moves the away moment on for every device, as in Activity; the fixture scene's sample is
+    /// cleared where it stands and never sent to the Mac. A failed write leaves the card, as a failed read does.
+    private func markDayAwayRead(_ away: AwayView) async {
+        #if DEBUG
+            if homeDayAwaySample != nil {
+                awayMarkedUntil = away.until
+                dayAway = nil
+                showsAllAway = false
+                return
+            }
+        #endif
+        if case .success = await model.write({ api throws(DaemonRequestError) in try await api.markAwayRead(until: away.until) }) {
+            awayMarkedUntil = away.until
+            dayAway = nil
+            showsAllAway = false
         }
     }
 
