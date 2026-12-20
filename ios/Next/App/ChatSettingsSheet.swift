@@ -12,6 +12,9 @@ struct ChatSettingsSheet: View {
     let providers: [ProviderModels]
     /// The daemon's main model, approval mode and goal mode (`GET /api/status`), what "Default" means; `nil` until read.
     let defaults: ChatDefaults?
+    /// A new chat's standing choices (item 3582): a model picked here opens on its kept level and the standing
+    /// speed. `nil` in an existing chat, whose choices are its own.
+    let standing: StandingChoices?
     /// Why the models could not be read, and how to read them again.
     let problem: String?
     let retry: () -> Void
@@ -27,12 +30,13 @@ struct ChatSettingsSheet: View {
     @State private var shortSheet: Bool?
 
     init(
-        initial: ChatSettingsDraft, providers: [ProviderModels], defaults: ChatDefaults?, problem: String?, retry: @escaping () -> Void,
-        confirm: @escaping (ChatSettingsDraft) -> Void, cancel: @escaping () -> Void
+        initial: ChatSettingsDraft, providers: [ProviderModels], defaults: ChatDefaults?, standing: StandingChoices?,
+        problem: String?, retry: @escaping () -> Void, confirm: @escaping (ChatSettingsDraft) -> Void, cancel: @escaping () -> Void
     ) {
         self.initial = initial
         self.providers = providers
         self.defaults = defaults
+        self.standing = standing
         self.problem = problem
         self.retry = retry
         self.confirm = confirm
@@ -94,6 +98,7 @@ struct ChatSettingsSheet: View {
                 filter: lane?.filter ?? .all, managesHidden: managesHidden, marks: $marks,
                 pick: { option in
                     draft.choices = picking(option, in: draft.choices)
+                    if let standing { draft.choices = standing.applying(to: draft.choices, model: option) }
                     draft.once = fittingOnce(draft.once, efforts: option.efforts)
                 }, problem: problem, retry: retry, composerLane: $lane
             ) {
@@ -120,11 +125,25 @@ struct ChatSettingsSheet: View {
                 selection: Binding(
                     get: { mode },
                     set: { picked in
+                        let before: String? = draft.choices.model
+                        let goalBefore: Bool? = draft.choices.goalMode
                         draft.choices = choosing(picked, in: draft.choices, providers: providers)
+                        // A model that only chats went back to the daemon's main: its kept level and speed stand.
+                        if let standing, before != nil, draft.choices.model == nil, let option = chosen {
+                            draft.choices = standing.applying(to: draft.choices, model: option)
+                        }
                         // The model may have gone back to the Mac's main: a choice for one message it lacks is put away.
                         draft.once = fittingOnce(draft.once, efforts: chosen?.efforts ?? [])
-                        // A chat writes no plan: the web hides plan first for it and sends none.
-                        if picked == .chat { draft.planFirst = false }
+                        // A chat writes no plan: the web hides plan first for it and sends none. A new chat's kept
+                        // plan first and goal mode stand through a chat pick, for another mode (item 3582); a chat
+                        // sends neither.
+                        if picked == .chat, standing == nil { draft.planFirst = false }
+                        if picked == .chat, standing != nil, let goalBefore {
+                            let held: ChatChoices = draft.choices
+                            draft.choices = ChatChoices(
+                                mode: held.mode, model: held.model, effort: held.effort, speed: held.speed,
+                                approvals: held.approvals, goalMode: goalBefore)
+                        }
                     }))
                 .accessibilityIdentifier("chatSettings.mode")
             if mode != .chat {

@@ -128,6 +128,91 @@ final class ChatSettingsAndVoiceTests: XCTestCase {
         XCTAssertEqual(modelMark(ref: "ollama:gemma4:cloud", provider: "ollama"), .asset("provider-ollama"))
     }
 
+    /// A new chat opens on the choices last kept (item 3582): its draft's own over the standing level per model,
+    /// fast mode, approvals and goal mode, as the web opens its home; what the model lacks is left out.
+    func testANewChatOpensOnTheChoicesLastKept() throws {
+        let all: [ProviderModels] = try providers()
+        let standing: StandingChoices = StandingChoices(
+            efforts: ["claude_code:opus": "high", "claude_code:sonnet": "low"], speed: "fast", approvals: "ask", goalMode: false)
+        let draft: PhoneDraft = PhoneDraft(words: "look", mode: "research", model: "claude_code:opus", once: "ultrathink", planFirst: true)
+        let opened: ChatSettingsDraft = standing.opening(with: draft, providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertEqual(opened.choices.mode, "research")
+        XCTAssertEqual(opened.choices.model, "claude_code:opus")
+        XCTAssertEqual(opened.choices.effort, "high", "the level kept for that model")
+        XCTAssertEqual(opened.choices.speed, "fast")
+        XCTAssertEqual(opened.choices.approvals, "ask")
+        XCTAssertEqual(opened.choices.goalMode, false)
+        XCTAssertTrue(opened.planFirst)
+        XCTAssertNil(opened.once, "a choice for one message the model lacks is put away")
+        XCTAssertEqual(standing.opening(with: draft, providers: [], defaultModel: nil).once, "ultrathink", "until the models are read it stands")
+        let fresh: ChatSettingsDraft = standing.opening(with: PhoneDraft(), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertEqual(fresh.choices.mode, "auto", "a fresh chat starts on Auto")
+        XCTAssertNil(fresh.choices.model, "and the daemon's model")
+        XCTAssertEqual(fresh.choices.effort, "low", "with the level kept for it")
+        XCTAssertEqual(fresh.choices.speed, "standard", "fast mode only on a model that has it")
+        let chat: ChatSettingsDraft = standing.opening(
+            with: PhoneDraft(mode: "chat", model: "ollama:embed", planFirst: true), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertEqual(chat.choices.model, "ollama:embed", "a chat takes a model that only chats")
+        XCTAssertEqual(chat.choices.goalMode, false, "the kept goal mode stands through a chat, which sends none")
+        XCTAssertTrue(chat.planFirst, "and the kept plan first")
+        let gone: ChatSettingsDraft = standing.opening(
+            with: PhoneDraft(model: "gone:model", once: "ultrathink"), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertNil(gone.choices.model, "a model the daemon no longer offers goes back to its main")
+        XCTAssertEqual(gone.choices.effort, "low")
+        XCTAssertNil(gone.once)
+        let task: ChatSettingsDraft = standing.opening(
+            with: PhoneDraft(mode: "task", model: "ollama:embed"), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertNil(task.choices.model, "a task on a model without tools goes back to the daemon's main")
+        XCTAssertEqual(task.choices.effort, "low")
+    }
+
+    /// Confirming a new chat's settings keeps the standing choices (item 3582): a level left to the model and
+    /// "Dot's setting" are kept as none, and what the pick could not show never erases a kept value.
+    func testConfirmingKeepsTheStandingChoicesWithoutErasingWhatWasNotShown() throws {
+        let all: [ProviderModels] = try providers()
+        let standing: StandingChoices = StandingChoices(
+            efforts: ["claude_code:opus": "high", "claude_code:sonnet": "low"], speed: "fast", approvals: "ask", goalMode: false)
+        func picked(_ choices: ChatChoices) -> ChatSettingsDraft { ChatSettingsDraft(choices: choices, planFirst: false, once: nil) }
+        let defaults: ChatChoices = ChatChoices.daemons.with(model: "claude_code:opus", effort: "medium").with(speed: "standard")
+        let cleared: StandingChoices = standing.keeping(picked(defaults), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertNil(cleared.efforts["claude_code:opus"], "the model's own default level is kept as none")
+        XCTAssertEqual(cleared.efforts["claude_code:sonnet"], "low", "another model's level stands")
+        XCTAssertEqual(cleared.speed, "standard")
+        XCTAssertNil(cleared.approvals, "\"Dot's setting\" clears the kept approvals")
+        XCTAssertNil(cleared.goalMode, "goal mode left to the Mac is kept as none")
+        let noFast: ChatChoices = ChatChoices.daemons.with(model: "claude_code:sonnet", effort: "high").with(approvals: "yolo").with(goalMode: true)
+        let kept: StandingChoices = standing.keeping(picked(noFast), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertEqual(kept.speed, "fast", "a model without fast mode does not erase it")
+        XCTAssertEqual(kept.efforts["claude_code:sonnet"], "high")
+        XCTAssertEqual(kept.approvals, "yolo")
+        XCTAssertEqual(kept.goalMode, true)
+        let chat: StandingChoices = standing.keeping(picked(ChatChoices.daemons.with(mode: "chat")), providers: all, defaultModel: "claude_code:sonnet")
+        XCTAssertEqual(chat.goalMode, false, "chat mode does not erase the kept goal mode")
+        let models: [ModelOption] = all.flatMap(\.models)
+        let sonnet: ModelOption = try XCTUnwrap(models.first { $0.ref == "claude_code:sonnet" })
+        let opus: ModelOption = try XCTUnwrap(models.first { $0.ref == "claude_code:opus" })
+        let carried: ChatChoices = ChatChoices.daemons.with(model: sonnet.ref, effort: "high").with(speed: "fast")
+        XCTAssertEqual(standing.applying(to: carried, model: sonnet).effort, "low", "a model picked opens on its kept level")
+        XCTAssertEqual(standing.applying(to: carried, model: sonnet).speed, "standard")
+        XCTAssertEqual(standing.applying(to: carried.with(model: opus.ref, effort: "low"), model: opus).effort, "high")
+        XCTAssertEqual(standing.applying(to: carried.with(model: opus.ref, effort: "low").with(speed: "standard"), model: opus).speed, "fast",
+                       "the standing speed stands on a model that has it")
+    }
+
+    func testTheStandingChoicesRoundTripAndErase() throws {
+        let suite: String = UUID().uuidString
+        let defaults: UserDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let standing: StandingChoices = StandingChoices(efforts: ["a:b": "high"], speed: "fast", approvals: "ask", goalMode: false)
+        standing.write(defaults)
+        XCTAssertEqual(StandingChoices.read(defaults), standing)
+        StandingChoices().write(defaults)
+        XCTAssertEqual(StandingChoices.read(defaults), StandingChoices(), "cleared values are removed, not kept")
+        standing.write(defaults)
+        StandingChoices.erase(defaults)
+        XCTAssertEqual(StandingChoices.read(defaults), StandingChoices(), "unpairing clears them")
+    }
+
     func testTheMarksToggle() {
         let none: ModelMarks = ModelMarks(favourites: [], hidden: [])
         XCTAssertEqual(none.togglingFavourite("a").favourites, ["a"])

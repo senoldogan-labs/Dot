@@ -285,8 +285,8 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   `n2-recovered-all`. Partial only in that the web's files are kept references that cannot fail to fetch, while
   a file the phone cannot fetch or fit is left out, named once, and its note kept for a later pass.
 
-- **home.choices (mode, model, agent, once); approvals, goalMode, speed, effort.*** — P
-  Web: views/runs.js:48–68,97–99; runmodes.js:84–87; efforts.js:63–82 · Next: App/Live.swift:733,890–899; App/ChatSettingsSheet.swift:54,110,126,147,163–187,230–235 · Treatment: choices offered, some developer-only; not durable browser defaults. Verify each draft and explicitly reselect permissions.
+- **home.choices (mode, model, agent, once); approvals, goalMode, speed, effort.*** — E
+  Web: views/runs.js:48–68,97–99; runmodes.js:84–87; efforts.js:63–82 · Next: App/ChatSettingsRules.swift (`StandingChoices`); App/PhoneDraft.swift; App/Live.swift (`BotNewChat`) · Treatment: item 3582 keeps them as the web does — a level per model, fast mode, approvals and goal mode standing on the phone until changed, the new chat's own mode, model, choice for one message and plan first with its draft and put away once a message goes. One deviation: the web's one new chat keeps its own choices once, the phone keeps them per bot or team on the draft keys it already has, so a half-written chat with one bot never opens another bot's. The agent is the bot whose new chat it is, not a pick. Kept on the phone alone, never sent to the Mac as settings, and cleared on unpair with the drafts, as they hold a permission choice.
 
 - **pinnedBots, models.favourites** — E
   Web: chatpins.js:5–20; modelpicker.js:17–40 · Next: App/AppModel.swift:384–385; App/ChatSettingsRules.swift:142–150 · Treatment: independent local lists. Offer an owner-controlled way to preserve ordered IDs; chat pins already live on daemon (sidebar.js:1725; E/Wire/DaemonAPI.swift:625).

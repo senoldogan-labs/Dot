@@ -219,6 +219,110 @@ func failedProviders(_ providers: [ProviderModels]) -> [(provider: String, why: 
     providers.compactMap { provider in provider.error.map { (provider.provider, $0) } }
 }
 
+/// What a new chat keeps on this phone until it is changed again, as the web keeps it in the browser (`HOME_KEPT`,
+/// `views/runs.js`): a reasoning level per model, fast mode, an approval mode and goal mode. The new chat's own choices
+/// (its mode, model, choice for one message and plan first) are not here: they ride with its draft (`PhoneDraft`), per
+/// bot or team, and are put away once a message goes. Nothing here is sent to the Mac as a setting; the values only
+/// open a new chat, and go with its first message as that chat's choices. Unpairing clears them with the drafts: they
+/// hold a permission choice.
+struct StandingChoices: Equatable, Sendable {
+    var efforts: [String: String] = [:]
+    var speed: String = "standard"
+    var approvals: String?
+    var goalMode: Bool?
+
+    private static let effortPrefix: String = "effort."
+    private static let speedKey: String = "speed"
+    private static let approvalsKey: String = "approvals"
+    private static let goalModeKey: String = "goalMode"
+
+    static func read(_ defaults: UserDefaults) -> StandingChoices {
+        var efforts: [String: String] = [:]
+        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix(effortPrefix) {
+            if let level = value as? String, !level.isEmpty { efforts[String(key.dropFirst(effortPrefix.count))] = level }
+        }
+        let approvals: String? = defaults.string(forKey: approvalsKey)
+        return StandingChoices(
+            efforts: efforts, speed: defaults.string(forKey: speedKey) == "fast" ? "fast" : "standard",
+            approvals: approvals.flatMap { ApprovalChoice(rawValue: $0) }?.rawValue,
+            goalMode: defaults.object(forKey: goalModeKey) as? Bool)
+    }
+
+    func write(_ defaults: UserDefaults) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.effortPrefix) {
+            if efforts[String(key.dropFirst(Self.effortPrefix.count))] == nil { defaults.removeObject(forKey: key) }
+        }
+        for (ref, level) in efforts { defaults.set(level, forKey: Self.effortPrefix + ref) }
+        defaults.set(speed, forKey: Self.speedKey)
+        if let approvals { defaults.set(approvals, forKey: Self.approvalsKey) } else { defaults.removeObject(forKey: Self.approvalsKey) }
+        if let goalMode { defaults.set(goalMode, forKey: Self.goalModeKey) } else { defaults.removeObject(forKey: Self.goalModeKey) }
+    }
+
+    static func erase(_ defaults: UserDefaults) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(effortPrefix) { defaults.removeObject(forKey: key) }
+        for key in [speedKey, approvalsKey, goalModeKey] { defaults.removeObject(forKey: key) }
+    }
+
+    /// What a new chat opens with: its draft's own choices over the standing ones, a fresh chat on Auto and the
+    /// daemon's model. A level the model no longer offers, a choice for one message it lacks and fast mode on a model
+    /// without it are left out, as the web leaves them; a model that only chats goes back to the daemon's main for
+    /// any other mode. Until the models are read the kept values stand as kept.
+    func opening(with draft: PhoneDraft, providers: [ProviderModels], defaultModel: String?) -> ChatSettingsDraft {
+        let mode: ChatModeChoice = draft.mode.flatMap(ChatModeChoice.init(rawValue:)) ?? .auto
+        func option(_ ref: String?) -> ModelOption? { providers.filter { $0.error == nil }.flatMap(\.models).first { $0.ref == ref } }
+        var model: String? = draft.model
+        var chosen: ModelOption? = option(model ?? defaultModel)
+        // A model the daemon no longer offers goes back to its main, once some provider listed its models; until
+        // then, and while every provider failed, the kept model stands.
+        if model != nil, chosen == nil, providers.contains(where: { $0.error == nil && !$0.models.isEmpty }) {
+            model = nil
+            chosen = option(defaultModel)
+        }
+        if mode != .chat, model != nil, chosen?.tools == false {
+            model = nil
+            chosen = option(defaultModel)
+        }
+        let kept: String? = (model ?? defaultModel).flatMap { efforts[$0] }
+        let effort: String? = chosen.map { option in kept.flatMap { option.efforts.contains($0) ? $0 : nil } } ?? kept
+        let once: String? = chosen.map { fittingOnce(draft.once, efforts: $0.efforts) } ?? draft.once.flatMap(OneMessage.init(rawValue:))?.rawValue
+        let choices: ChatChoices = ChatChoices(
+            mode: mode.rawValue, model: model, effort: effort, speed: chosen.map { $0.fastMode == true ? speed : "standard" } ?? speed,
+            // Goal mode and plan first stand in a chat too, though a chat sends neither: switching the mode in the
+            // sheet shows them again instead of clearing what was kept.
+            approvals: approvals, goalMode: goalMode)
+        return ChatSettingsDraft(choices: choices, planFirst: draft.planFirst == true, once: once)
+    }
+
+    /// The choices with this model's kept level and the standing speed, for a model picked in a new chat's sheet:
+    /// the web reads the level saved for the model picked, so picking one never overwrites its kept level with the
+    /// level carried over, and a fast-capable model picked after one without it keeps fast mode.
+    func applying(to choices: ChatChoices, model option: ModelOption) -> ChatChoices {
+        let kept: String? = efforts[option.ref].flatMap { option.efforts.contains($0) && $0 != option.defaultEffort ? $0 : nil }
+        return choices.with(model: choices.model, effort: kept).with(speed: option.fastMode == true ? speed : "standard")
+    }
+
+    /// The standing choices after the owner confirmed a new chat's settings. A level left to the model (none picked,
+    /// or its own default) is kept as none, so a later change of the model's default still applies; picking "Dot's
+    /// setting" clears the kept approvals the same way. What the pick could not show never erases a kept value: fast
+    /// mode on a model without it, goal mode in chat mode, and the level of a model with none to choose (or not read).
+    func keeping(_ picked: ChatSettingsDraft, providers: [ProviderModels], defaultModel: String?) -> StandingChoices {
+        var next: StandingChoices = self
+        let ref: String? = picked.choices.model ?? defaultModel
+        let option: ModelOption? = providers.flatMap(\.models).first { $0.ref == ref }
+        if let ref, let option, option.efforts.count >= 2 {
+            if let effort = picked.choices.effort, effort != option.defaultEffort, option.efforts.contains(effort) {
+                next.efforts[ref] = effort
+            } else {
+                next.efforts[ref] = nil
+            }
+        }
+        if option?.fastMode == true { next.speed = picked.choices.speed }
+        next.approvals = picked.choices.approvals
+        if picked.choices.mode != "chat" { next.goalMode = picked.choices.goalMode }
+        return next
+    }
+}
+
 /// The models picked last, newest first, kept on the phone.
 enum RecentModels {
     static let key: String = "models.recent"
