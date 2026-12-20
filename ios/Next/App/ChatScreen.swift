@@ -1039,15 +1039,28 @@ struct ChatScreen: View {
     }
 
     /// An edit or retry cut off before its answer (item 3531): settle its note now the chat is open, and put the
-    /// recovered words in the box. A queue edit in progress keeps the note for the next opening, so its own words
-    /// cannot overwrite the recovered ones.
+    /// recovered words and files in the box (item 3539), as a restore does (item 3535). A queue edit in progress
+    /// keeps the note for the next opening, so its own words cannot overwrite the recovered ones. The note ends
+    /// only once the words and files are kept for good; otherwise it stays for the next recovery.
     private func recoverRewinds() async {
         guard composer.edit == nil else { return }
         if loadedDraft != thread { recoverDraft(thread) }
-        let cuts = await model.recoverRewinds(thread: thread)
-        guard let cut = cuts.first, composer.edit == nil, loadedDraft == thread else { return }
-        composer.text = model.draft(of: thread)
-        toast = ToastMessage(id: UUID(), text: rewoundWords(cut), systemImage: "arrow.uturn.backward", actionTitle: nil)
+        let recovered = await model.recoverRewinds(thread: thread)
+        // A queue edit that started while the notes were settled keeps them for the next opening, as one already
+        // standing does: its words are in the box, and the recovered ones must not overwrite them.
+        guard let first = recovered.first, composer.edit == nil, loadedDraft == thread else {
+            for item in recovered { model.releaseRewind(run: item.run) }
+            return
+        }
+        var leftOut: [String] = []
+        for item in recovered {
+            let (kept, left) = await recoveredToComposer(item.cut)
+            leftOut += left
+            if kept { model.endRewind(run: item.run) } else { model.releaseRewind(run: item.run) }
+        }
+        guard composer.edit == nil else { return }
+        toast = ToastMessage(
+            id: UUID(), text: rewoundWords(first.cut) + leftOutWords(leftOut), systemImage: "arrow.uturn.backward", actionTitle: nil)
     }
 
     private func keepExtras() {
@@ -1243,16 +1256,39 @@ struct ChatScreen: View {
         return model.keep(draft: composer.text, of: thread)
     }
 
-    /// A rewound message back in the composer (Edit from here, a Retry that could not send, item 3535): its words
-    /// at once, its files fetched from the Mac and joining when they arrive, kept with the draft as any pick is.
-    /// `kept` is whether the words and files are in for good: only then may the caller end the rewind's note
-    /// (item 3531), and otherwise it releases the note for recovery — while a queue edit stands in the composer's
-    /// place the files still join and are kept, and recovery brings the words once the edit ends. `leftOut` names
-    /// the files that could not come back, for the toast. Returns only once every file is in or left out.
+    /// A recovered rewind's words in the composer (items 3531, 3539): ahead of what the box already holds and not
+    /// twice when it already holds them, so a recovery that runs again after the words were put back but before
+    /// the note was let go changes nothing. Whether they were kept in the chat's draft for good.
+    private func recoveredWordsToComposer(_ words: String) -> Bool {
+        composer.text = joinedRewindWords(held: composer.text, cut: words)
+        guard composer.edit == nil else { return false }
+        return model.keep(draft: composer.text, of: thread)
+    }
+
+    /// A rewound message back in the composer (Edit from here, a Retry that could not send, item 3535; a recovery
+    /// when the chat opens, item 3539): its words at once, its files fetched from the Mac and joining when they
+    /// arrive, kept with the draft as any pick is. `kept` is whether the words and files are in for good: only
+    /// then may the caller end the rewind's note (item 3531), and otherwise it releases the note for recovery —
+    /// while a queue edit stands in the composer's place the files still join and are kept, and recovery brings
+    /// the words once the edit ends. A recovery fetches only the files not already in the box, so one that runs
+    /// again does not put a file back twice. `leftOut` names the files that could not come back, for the toast.
+    /// Returns only once every file is in or left out.
     private func toComposer(_ cut: RewindView) async -> (kept: Bool, leftOut: [String]) {
-        let wordsKept: Bool = wordsToComposer(cut.text)
+        await filesToComposer(cut.files, wordsKept: wordsToComposer(cut.text))
+    }
+
+    /// A recovered rewind back in the composer when the chat opens (item 3539): as ``toComposer(_:)``, with its words
+    /// joined ahead of the box's (``recoveredWordsToComposer(_:)``) and only the files not already in the box.
+    private func recoveredToComposer(_ cut: RewindView) async -> (kept: Bool, leftOut: [String]) {
+        let wordsKept: Bool = recoveredWordsToComposer(cut.text)
+        return await filesToComposer(rewindFilesNotInBox(cut.files, box: attachments), wordsKept: wordsKept)
+    }
+
+    /// A rewound message's `files` fetched from the Mac into the composer, kept with the draft as any pick is.
+    /// `wordsKept` is whether its words are already kept for good; `kept` is whether words and files both are.
+    private func filesToComposer(_ files: [AttachedFile], wordsKept: Bool) async -> (kept: Bool, leftOut: [String]) {
         let room: Int = OutgoingAttachment.maximumCount - attachments.count
-        let (picks, left) = await model.rewoundPicks(cut.files, room: room)
+        let (picks, left) = await model.rewoundPicks(files, room: room)
         var filesKept: Bool = true
         // The owner may have attached a file while the fetches ran: what no longer fits is left out and named too.
         let fits: Int = max(0, OutgoingAttachment.maximumCount - attachments.count)
