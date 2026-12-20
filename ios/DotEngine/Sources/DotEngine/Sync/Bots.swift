@@ -377,14 +377,14 @@ public func unreadChats(bots: [Bot], groups: [GroupChat], muted: Set<String>, ex
         .sorted { ($0.row.summary.updatedAt, $0.id) > ($1.row.summary.updatedAt, $1.id) }
 }
 
-/// The chats that wait on the owner (pure, item 3590): one list for Home's Needs you list, its waiting band and the
+/// The chats that wait on the owner (pure, item 3590): one list for Home's waiting rows, its Needs you list and the
 /// Chats badge, from the one rule `needsOwner`.
 public func waitingChats(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
     needsOwnerChats(bots: bots, groups: groups, except: nil)
 }
 
-/// How many chats wait on the owner (pure, item 3590): the Needs you word and the waiting band's heading, the same
-/// count as `waitingChats`.
+/// How many chats wait on the owner (pure, item 3590): the Needs you word's count, the same count as
+/// `waitingChats`.
 public func waitingCount(bots: [Bot], groups: [GroupChat]) -> Int {
     waitingChats(bots: bots, groups: groups).count
 }

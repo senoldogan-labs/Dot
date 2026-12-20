@@ -236,9 +236,9 @@ final class HomeUITests: XCTestCase {
         let all: XCUIElement = app.buttons["home.filter.all"]
         XCTAssertTrue(all.exists)
         XCTAssertLessThanOrEqual(line.frame.maxY, all.frame.minY + 0.5, "above the filter words: \(line.frame) over \(all.frame)")
-        let band: XCUIElement = app.descendants(matching: .any)["home.waitingBand"].firstMatch
-        XCTAssertTrue(band.exists, "the waiting band shows under the line (item 3590)")
-        XCTAssertLessThanOrEqual(line.frame.maxY, band.frame.minY + 0.5, "the line over the band: \(line.frame) over \(band.frame)")
+        let waiting: XCUIElement = app.descendants(matching: .any)["home.waiting.thr_fixture"].firstMatch
+        XCTAssertTrue(waiting.exists, "the waiting row shows under the line (item 3624)")
+        XCTAssertLessThanOrEqual(line.frame.maxY, waiting.frame.minY + 0.5, "the line over the waiting row: \(line.frame) over \(waiting.frame)")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "home-offline"
         shot.lifetime = .keepAlways
@@ -253,8 +253,11 @@ final class HomeUITests: XCTestCase {
     /// stands over a scene whose link is up (the offline scene above keeps its line and Try again).
     func testALinkedHomeSceneShowsNoFailureBanner() {
         let app: XCUIApplication = launch("n2-home-waiting")
-        let band: XCUIElement = app.descendants(matching: .any)["home.waitingBand"].firstMatch
-        XCTAssertTrue(band.waitForExistence(timeout: 15), "the waiting band shows (item 3590)")
+        let waiting: XCUIElement = app.descendants(matching: .any)["home.waiting.thr_fixture"].firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 15), "the waiting row shows (item 3624)")
+        let dot: XCUIElement = app.descendants(matching: .any)["home.bot.dot"].firstMatch
+        XCTAssertTrue(dot.waitForExistence(timeout: 5), "Dot's row stands in All")
+        XCTAssertLessThan(waiting.frame.minY, dot.frame.minY, "the waiting row stands above Dot: \(waiting.frame) over \(dot.frame)")
         let banner: XCUIElement = app.staticTexts["Your Mac could not be reached."]
         let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: banner)
