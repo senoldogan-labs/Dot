@@ -97,6 +97,7 @@ def test_a_recorded_stream_reads_as_two_steps_around_a_permission() -> None:
             patterns=("ls -1",),
             metadata={"command": "ls -1"},
             call_id=_CALL,
+            message_id="msg_13feb1101001nURMfbUlvqPC6M",
         )
     ]
     calls: list[ToolSeen] = [event for event in events if isinstance(event, ToolSeen)]

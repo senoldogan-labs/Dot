@@ -443,7 +443,8 @@ answer keeps its words, Ollama's too.
   `opencode_edit`, `browser_open`, ...; OpenCode's own read as the Dot tool that does the same, "Command" or "Read
   file", on the web and the phone) with its result and each step with its tokens. The summary OpenCode writes of the
   conversation when its context fills is its agent's own note: it is not shown, is no step and never the answer, and
-  its tokens count (item 2586); your messages reach the agent
+  its tokens count (item 2586). Repeated updates to the same finishing step count only once. An idle status after the
+  final answer closes the run once its pending tools, approvals and owner messages have settled. Your messages reach the agent
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
   session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent

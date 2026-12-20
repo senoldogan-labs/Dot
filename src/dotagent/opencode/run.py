@@ -112,10 +112,12 @@ from dotagent.opencode.events import (
     PermissionAsked,
     Piece,
     PieceKind,
+    SessionBusy,
     SessionEvent,
     SessionFailed,
     SessionIdle,
     StepEnded,
+    StepEvent,
     StepStarted,
     ToolSeen,
     read_event,
@@ -441,6 +443,7 @@ class _Call:
     what decided it when the gate let it through (item 474)."""
 
     announced: bool = False
+    ended: bool = False
     # What the agent called the tool with, once OpenCode showed the call (the folder a command runs in, item 677).
     arguments: JsonObject = field(default_factory=dict)
     action: ActionInfo | None = None
@@ -577,18 +580,23 @@ class _Follow:
     prompts: int = 0
     users: set[str] = field(default_factory=set)
     assistants: dict[str, _Step] = field(default_factory=dict)
+    open_steps: set[str] = field(default_factory=set)
+    started_parts: set[tuple[str, str]] = field(default_factory=set)
+    ended_parts: set[tuple[str, str]] = field(default_factory=set)
     # The summaries OpenCode writes of the conversation when its context fills (item 2586): its own notes, which neither
     # stream, nor count as a step, nor stand as the answer; what they cost is counted.
     compactions: set[str] = field(default_factory=set)
-    calls: dict[str, _Call] = field(default_factory=dict)
+    calls: dict[tuple[str, str], _Call] = field(default_factory=dict)
     answer: str = ""
     added: int = 0
+    unread_inputs: int = 0
     asks: set[asyncio.Task[None]] = field(default_factory=set)
     idle: bool = False
     # When the run last heard from the session or the owner (monotonic seconds), and the calls of tools at work, which
     # a long command keeps silent (item 1940).
     heard: float = field(default_factory=time.monotonic)
-    running: set[str] = field(default_factory=set)
+    running: set[tuple[str, str]] = field(default_factory=set)
+    pending: set[tuple[str, str]] = field(default_factory=set)
     # What the agent writes and thinks, as it comes, masked as the step's stored message is (item 551).
     stream: StreamMask = field(init=False)
 
@@ -603,7 +611,19 @@ class _Follow:
         mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
         await self.emit("delta", delta_event(delta, self.steps + 1, said_in_harness(self.agent.run.mode)), False)
 
+    async def pump_inbox(self) -> None:
+        """A message moved to the event queue still belongs to this run when an earlier idle report arrives."""
+        while True:
+            try:
+                sent = await self.agent.inbox.get()
+            except asyncio.QueueShutDown:
+                return
+            self.unread_inputs += 1
+            self.queue.put_nowait(sent)
+
     async def prompt(self, text: str, files: tuple[PromptFile, ...]) -> None:
+        self.idle = False
+        self.finish = ""
         self.prompts += 1
         await self.server.prompt(self.session_id, self.directory, self.model, self.variant, text, files, self.system)
 
@@ -615,10 +635,21 @@ class _Follow:
             return None
         return self.assistants.get(message_id)
 
+    def final_step(self) -> bool:
+        return bool(self.finish) and self.finish not in _GOES_ON
+
     def settled(self) -> bool:
         """Whether the session took every prompt the run sent and no permission it asked for is still being answered:
         an idle session then has nothing left to do, while a prompt it has not taken yet starts it again."""
-        return self.idle and len(self.users) >= self.prompts and not self.asks
+        return (
+            self.idle
+            and len(self.users) >= self.prompts
+            and not self.working()
+            and not self.open_steps
+            and not self.pending
+            and not self.unread_inputs
+            and self.agent.inbox.empty()
+        )
 
     async def follow(self) -> str:
         """Read the session's events until the agent has nothing left to do; the agent's last answer."""
@@ -643,6 +674,7 @@ class _Follow:
                 case _Broke(error=error):
                     raise error
                 case UserInput():
+                    self.unread_inputs -= 1
                     await self.steer(item)
                 case _Answered():
                     if self.settled():
@@ -719,8 +751,10 @@ class _Follow:
                 self.ask(event)
             case SessionFailed():
                 raise agent_failed(event.message, event.detail)
+            case SessionBusy():
+                self.idle = False
             case SessionIdle():
-                self.idle = True
+                self.idle = not event.status_only or bool(self.open_steps) or self.final_step()
                 return self.settled()
             case _:
                 return await self._step_event(event)
@@ -742,7 +776,7 @@ class _Follow:
             return
         self.answer = step_answer(step, self.answer)
 
-    async def _step_event(self, event: StepStarted | PartSeen | Piece | ToolSeen | StepEnded) -> bool:
+    async def _step_event(self, event: StepEvent) -> bool:
         match event:
             case StepStarted():
                 await self._step_started(event)
@@ -751,16 +785,23 @@ class _Follow:
             case Piece():
                 await self.piece(event)
             case ToolSeen():
+                key = (event.message_id, event.call_id)
+                outstanding = key in self.running or key in self.pending
                 await self.tool(event)
+                return outstanding and self.final_step() and self.settled()
             case StepEnded():
-                await self.step_ended(event)
-                return self.over is not None
+                return await self.step_ended(event)
         return False
 
     async def _step_started(self, event: StepStarted) -> None:
+        key = (event.message_id, event.part_id)
+        if key in self.started_parts:
+            return
+        self.started_parts.add(key)
         self.idle = False
         if event.message_id in self.compactions:
             return
+        self.open_steps.add(event.message_id)
         self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
         self._ensure_step(event.message_id).started = time.monotonic()
 
@@ -780,21 +821,32 @@ class _Follow:
         step.texts[event.part_id] = step.texts.get(event.part_id, "") + event.text
         await self.stream(StreamDelta(kind=kind, text=event.text))
 
+    def _take_tool(self, call: _Call, event: ToolSeen) -> bool:
+        key = (event.message_id, event.call_id)
+        if call.ended:
+            return False
+        if event.input:
+            call.arguments = event.input
+        if event.status == "pending":
+            if not call.announced:
+                self.pending.add(key)
+            return False
+        self.pending.discard(key)
+        if event.status == "running":
+            self.running.add(key)
+        else:
+            call.ended = True
+            self.running.discard(key)
+        return True
+
     async def tool(self, event: ToolSeen) -> None:
         step: _Step | None = self.step_of(event.message_id)
         if step is None:
             return
         # The words before a call are shown before what the call does (item 2198).
         await self.stream.show_heard()
-        call: _Call = self.calls.setdefault(event.call_id, _Call())
-        # A call at work keeps the session silent for as long as it takes (item 1940).
-        if event.status == "running":
-            self.running.add(event.call_id)
-        elif event.status != "pending":
-            self.running.discard(event.call_id)
-        if event.input:
-            call.arguments = event.input
-        if event.status == "pending":
+        call: _Call = self.calls.setdefault((event.message_id, event.call_id), _Call())
+        if not self._take_tool(call, event):
             return
         if event.tool.startswith(self.door):
             # A tool of Dot's: the call runs as Dot's loop runs one, which shows it in the timeline under its own name.
@@ -839,13 +891,21 @@ class _Follow:
         )
         await self.emit("tool_result", result, True)
 
-    async def step_ended(self, event: StepEnded) -> None:
+    async def step_ended(self, event: StepEnded) -> bool:
+        # Part updates are snapshots: the same finishing part must not publish the step or charge its tokens twice.
+        key = (event.message_id, event.part_id)
+        if key in self.ended_parts or (
+            event.message_id not in self.assistants and event.message_id not in self.compactions
+        ):
+            return False
+        self.ended_parts.add(key)
+        self.open_steps.discard(event.message_id)
         if event.message_id in self.compactions:
             await self.runtime.store.add_run_tokens(self.agent.run.id, event.input_tokens, event.output_tokens)
-            return
+            return False
         step: _Step | None = self.step_of(event.message_id)
         if step is None:
-            return
+            return False
         # What the stream still holds of the step (the word being written, item 551) goes out under the step's own
         # number: let go after the step was counted, it came under the next one, and the page drew it as a message of
         # its own and left the step's message streaming, the answer under both (item 660).
@@ -877,7 +937,10 @@ class _Follow:
             True,
         )
         if event.reason in _GOES_ON:
+            self.idle = False
             await self.keep_to_limits()
+            return self.over is not None
+        return self.settled()
 
     async def keep_to_limits(self) -> None:
         """Read the run's limits after a step that the agent goes on from, as the loop reads them between its steps
@@ -916,17 +979,29 @@ class _Follow:
 
     def decided(self, task: asyncio.Task[None]) -> None:
         """A permission was answered; one whose answer failed fails the run, where it reads its events."""
-        self.asks.discard(task)
         error: BaseException | None = None if task.cancelled() else task.exception()
         if error is not None:
+            # Keep the error outstanding until the event loop raises it; an earlier idle must not hide it.
             self.queue.put_nowait(_Broke(error=error))
-        elif not task.cancelled():
+            return
+        self.asks.discard(task)
+        if not task.cancelled():
             # The session may have gone idle while the answer was on its way: the run looks again then.
             self.queue.put_nowait(_Answered())
 
+    def _asking_call(self, event: PermissionAsked) -> _Call:
+        ref = event.call_id or event.request_id
+        key = (event.message_id, ref)
+        if not event.message_id:
+            # Older senders can omit the message; do not attach one message's arguments to another.
+            live = [k for k, call in self.calls.items() if k[1] == ref and not call.ended]
+            if len(live) == 1:
+                key = live[0]
+        return self.calls.setdefault(key, _Call())
+
     async def decide(self, event: PermissionAsked) -> None:
         runtime: Runtime = self.runtime
-        call: _Call = self.calls.setdefault(event.call_id or event.request_id, _Call())
+        call: _Call = self._asking_call(event)
         if event.permission == "doom_loop":
             await self.server.reply(event.request_id, self.directory, "reject", DOOM_LOOP_NOTE)
             return
@@ -1022,15 +1097,6 @@ async def _pump_events(stream: AsyncIterator[JsonObject], queue: asyncio.Queue[_
         queue.put_nowait(_Broke(error=error))
         return
     queue.put_nowait(_Ended())
-
-
-async def _pump_inbox(inbox: asyncio.Queue[UserInput], queue: asyncio.Queue[_Item]) -> None:
-    while True:
-        try:
-            sent: UserInput = await inbox.get()
-        except asyncio.QueueShutDown:
-            return
-        queue.put_nowait(sent)
 
 
 async def _pump_stop(cancel: asyncio.Event, queue: asyncio.Queue[_Item]) -> None:
@@ -1218,7 +1284,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         async with _dot_tools(provider.bridge, server, directory, door), server.events(directory) as stream:
             pumps: tuple[asyncio.Task[None], ...] = (
                 asyncio.create_task(_pump_events(stream, queue), name="opencode-events"),
-                asyncio.create_task(_pump_inbox(agent.inbox, queue), name="opencode-inbox"),
+                asyncio.create_task(follow.pump_inbox(), name="opencode-inbox"),
                 asyncio.create_task(_pump_stop(agent.cancel, queue), name="opencode-stop"),
             )
             ended: bool = False

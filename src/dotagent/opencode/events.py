@@ -49,6 +49,7 @@ class ToolSeen(FrozenModel):
 
 
 class StepStarted(FrozenModel):
+    part_id: str
     message_id: str
 
 
@@ -57,6 +58,7 @@ class StepEnded(FrozenModel):
     wrote."""
 
     message_id: str
+    part_id: str
     input_tokens: int
     output_tokens: int
     cached_tokens: int
@@ -85,12 +87,18 @@ class PermissionAsked(FrozenModel):
     patterns: tuple[str, ...]
     metadata: JsonObject
     call_id: str | None
+    message_id: str = ""
 
 
 class SessionIdle(FrozenModel):
     """The session has nothing left to do: the agent answered, or stopped."""
 
     session_id: str
+    status_only: bool = False
+
+
+class SessionBusy(FrozenModel):
+    """New work or a retry supersedes an earlier idle report."""
 
 
 class SessionFailed(FrozenModel):
@@ -98,9 +106,8 @@ class SessionFailed(FrozenModel):
     detail: JsonObject
 
 
-type SessionEvent = (
-    PartSeen | Piece | ToolSeen | StepStarted | StepEnded | MessageSeen | PermissionAsked | SessionIdle | SessionFailed
-)
+type StepEvent = PartSeen | Piece | ToolSeen | StepStarted | StepEnded
+type SessionEvent = StepEvent | MessageSeen | PermissionAsked | SessionIdle | SessionBusy | SessionFailed
 
 
 def _ms(obj: JsonObject, key: str) -> int | None:
@@ -142,11 +149,12 @@ def _part(part: JsonObject) -> SessionEvent | None:
         case "tool":
             return _tool(part, message_id)
         case "step-start":
-            return StepStarted(message_id=message_id)
+            return StepStarted(part_id=part_id, message_id=message_id)
         case "step-finish":
             tokens: JsonObject = get_obj(part, "tokens")
             cached: int = get_int(get_obj(tokens, "cache"), "read")
             return StepEnded(
+                part_id=part_id,
                 message_id=message_id,
                 input_tokens=get_int(tokens, "input") + cached,
                 output_tokens=get_int(tokens, "output") + get_int(tokens, "reasoning"),
@@ -187,6 +195,18 @@ def _session_of(kind: str, properties: JsonObject) -> str:
     return get_str(properties, "sessionID")
 
 
+def _status(kind: str, properties: JsonObject, session_id: str) -> SessionIdle | SessionBusy | None:
+    if kind == "session.idle":
+        return SessionIdle(session_id=session_id)
+    match get_str(get_obj(properties, "status"), "type"):
+        case "idle":
+            return SessionIdle(session_id=session_id, status_only=True)
+        case "busy" | "retry":
+            return SessionBusy()
+        case _:
+            return None
+
+
 def read_event(raw: JsonObject, session_id: str) -> SessionEvent | None:
     """The event ``raw`` of OpenCode's stream as the run of the session ``session_id`` reads it; ``None`` for an event
     of another session or of a kind the run does not show."""
@@ -217,9 +237,10 @@ def read_event(raw: JsonObject, session_id: str) -> SessionEvent | None:
                 patterns=tuple(str(item) for item in get_list(properties, "patterns") if isinstance(item, str)),
                 metadata=get_obj(properties, "metadata"),
                 call_id=call_id if call_id != "" else None,
+                message_id=get_str(get_obj(properties, "tool"), "messageID"),
             )
-        case "session.idle":
-            return SessionIdle(session_id=session_id)
+        case "session.status" | "session.idle":
+            return _status(kind, properties, session_id)
         case "session.error":
             error: JsonObject = get_obj(properties, "error")
             return SessionFailed(message=_error_text(error) or "OpenCode's session failed", detail=error)

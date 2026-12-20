@@ -18,7 +18,7 @@ src/dotagent/importers/read.py::_openclaw_roots	11
 src/dotagent/importers/read.py::_pack	11
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.decide	11
-src/dotagent/opencode/run.py::_Follow.tool	14
+src/dotagent/opencode/run.py::_Follow.tool	11
 src/dotagent/policy/shell.py::_applescript_findings	11
 src/dotagent/policy/shell.py::_assess_git	12
 src/dotagent/policy/shell.py::_assess_reader	14
