@@ -10926,6 +10926,17 @@
         }
       }
     },
+    "How the time of day reads in chats and lists.": {
+      "comment": "General: footer under the timestamps (item 3618)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbetlerde ve listelerde saati nasıl göreceğin."
+          }
+        }
+      }
+    },
     "I did it": {
       "comment": "Ask dock: says a handed-over step is done",
       "localizations": {
@@ -15588,6 +15599,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapalıyken Dot'un maskotu ve her botun yüzü, Hareketi Azalt açıkmış gibi sabit durur."
+          }
+        }
+      }
+    },
+    "Off: deleting a chat asks nothing and deletes it at once.": {
+      "comment": "General: what asking before deleting does (item 3618)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapalıyken bir sohbeti sildiğinde sana sorulmaz ve sohbet hemen silinir."
           }
         }
       }
