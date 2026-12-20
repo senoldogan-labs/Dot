@@ -7,6 +7,7 @@ struct ChatSettingsSheet: View {
     /// Off, developer mode (item 3020) leaves out How Dot works (the mode, goal mode, plan first) and the reasoning level,
     /// the choice for one message and fast mode: the sheet keeps the models and the approvals.
     @Environment(AppModel.self) private var app: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     let initial: ChatSettingsDraft
     let providers: [ProviderModels]
     /// The daemon's main model, approval mode and goal mode (`GET /api/status`), what "Default" means; `nil` until read.
@@ -21,6 +22,9 @@ struct ChatSettingsSheet: View {
     @State private var query: String = ""
     @State private var lane: ComposerModelLane?
     @State private var managesHidden: Bool = false
+    /// Latched at the first layout: whether this sheet is too short for the card and a filling panel together.
+    /// Latched, so the keyboard shrinking the sheet does not flip the layout under the search.
+    @State private var shortSheet: Bool?
 
     init(
         initial: ChatSettingsDraft, providers: [ProviderModels], defaults: ChatDefaults?, problem: String?, retry: @escaping () -> Void,
@@ -41,25 +45,19 @@ struct ChatSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Space.xl) {
-                    ModelCatalog(
-                        providers: providers, use: RunModels.of(draft.choices), defaultRef: defaults?.model, chosenRef: chosenRef, query: query,
-                        filter: lane?.filter ?? .all, managesHidden: managesHidden, marks: $marks,
-                        pick: { option in
-                            draft.choices = picking(option, in: draft.choices)
-                            draft.once = fittingOnce(draft.once, efforts: option.efforts)
-                        }, problem: problem, retry: retry, composerLane: $lane
-                    ) {
-                        // The options remain available if the model list cannot be loaded.
-                        if query.isEmpty { options }
-                    }
-                    if query.isEmpty { catalog }
+            // Item 3568 slice 2: the panel fills the height the Options card and the search leave, and the rail and
+            // the list scroll inside it; the draft stays behind Done in the title bar. At an accessibility size or on
+            // a short sheet the card alone can outgrow the sheet, so the whole sheet scrolls and the panel keeps its
+            // ideal height instead of squeezing the card off the foot.
+            GeometryReader { _ in
+                if query.isEmpty, dynamicTypeSize >= .xxxLarge || shortSheet == true {
+                    ScrollView { sheetContent }
+                } else {
+                    sheetContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .padding(.horizontal, Space.gutter)
-                .padding(.top, Space.xs)
-                .padding(.bottom, 96)
-                .readableColumn()
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                if shortSheet == nil { shortSheet = height < (app.developerMode ? 720 : 420) }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Tone.sheet)
@@ -87,6 +85,26 @@ struct ChatSettingsSheet: View {
         .presentationBackground(Tone.sheet)
         .interactiveDismissDisabled(draft != initial)
         .tint(Tone.text)
+    }
+
+    private var sheetContent: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            ModelCatalog(
+                providers: providers, use: RunModels.of(draft.choices), defaultRef: defaults?.model, chosenRef: chosenRef, query: query,
+                filter: lane?.filter ?? .all, managesHidden: managesHidden, marks: $marks,
+                pick: { option in
+                    draft.choices = picking(option, in: draft.choices)
+                    draft.once = fittingOnce(draft.once, efforts: option.efforts)
+                }, problem: problem, retry: retry, composerLane: $lane
+            ) {
+                // The options remain available if the model list cannot be loaded.
+                if query.isEmpty { options }
+            }
+        }
+        .padding(.horizontal, Space.gutter)
+        .padding(.top, Space.xs)
+        .padding(.bottom, Space.s)
+        .readableColumn()
     }
 
     // MARK: How Dot works, options and catalog
@@ -129,24 +147,33 @@ struct ChatSettingsSheet: View {
     /// choice stays `nil`, so a later change of the Mac's default still applies.
     private var goalModeShown: Bool { draft.choices.goalMode ?? defaults?.goalMode ?? true }
 
-    /// The options as one inset group (the owner's report of 2026-11-27): only what the chosen model has. The level is a
-    /// menu of its own levels in full words; a choice for this message only when the model has its level; fast mode shows
-    /// only for a model that has it; the approvals open their page.
+    /// The options as one card under the panel (item 3568 slice 2): only what the chosen model has. The level and the
+    /// approvals are inline menu rows — a tap opens the menu in place, nothing is pushed — fast mode shows only for a
+    /// model that has it, and managing the hidden models is the card's last row, not a card of its own.
     @ViewBuilder private var options: some View {
-        InsetSection(header: String(localized: "Options", comment: "Chat settings section: reasoning, fast mode, approvals, plan first")) {
-            if app.developerMode {
-                modelOptions
-                howDotWorks
+        VStack(alignment: .leading, spacing: Space.xs) {
+            InsetSection(header: String(localized: "Options", comment: "Chat settings section: reasoning, fast mode, approvals, plan first")) {
+                if app.developerMode {
+                    modelOptions
+                    howDotWorks
+                }
+                ChoiceMenuRow(
+                    title: String(localized: "Approvals", comment: "Chat settings row: the approval mode the run works under"),
+                    choices: [ChoiceMenuItem(value: String?.none, title: approvalWords(nil), hint: macApprovalWords, systemImage: nil)]
+                        + ApprovalChoice.allCases.map { ChoiceMenuItem(value: String?.some($0.rawValue), title: $0.title, hint: $0.hint, systemImage: nil) },
+                    selection: Binding(get: { draft.choices.approvals }, set: { draft.choices = draft.choices.with(approvals: $0) }))
+                    .accessibilityIdentifier("chatSettings.approvals")
+                ToggleRow(
+                    systemImage: nil, title: String(localized: "Manage hidden models", comment: "Chat settings row: shows every model with a switch to hide it"),
+                    description: managesHidden
+                        ? String(localized: "Tap the eye of a model to hide it from this list or show it again.", comment: "Chat settings: how hiding a model works")
+                        : nil,
+                    isOn: $managesHidden)
+                    .accessibilityIdentifier("chatSettings.manageHidden")
             }
-            NavigationLink {
-                approvalsPage
-            } label: {
-                ListRow(
-                    systemImage: nil, title: String(localized: "Approvals", comment: "Chat settings row: the approval mode the run works under"), description: nil,
-                    accessory: .detailAndChevron(approvalWords(draft.choices.approvals)))
-            }
-            .buttonStyle(RowPressStyle())
-            .accessibilityIdentifier("chatSettings.approvals")
+            Text(String(localized: "Free mode is switched for all of Dot in Settings › Permissions.", comment: "Chat settings: free mode is not a chat's choice"))
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .padding(.horizontal, Space.groupedGutter)
         }
     }
 
@@ -190,18 +217,6 @@ struct ChatSettingsSheet: View {
         }
     }
 
-    @ViewBuilder private var catalog: some View {
-        InsetSection(header: nil) {
-            ToggleRow(
-                systemImage: nil, title: String(localized: "Manage hidden models", comment: "Chat settings row: shows every model with a switch to hide it"),
-                description: managesHidden
-                    ? String(localized: "Tap the eye of a model to hide it from this list or show it again.", comment: "Chat settings: how hiding a model works")
-                    : nil,
-                isOn: $managesHidden)
-                .accessibilityIdentifier("chatSettings.manageHidden")
-        }
-    }
-
     /// The level left to the model: its own default named when the daemon says it ("Default (High)").
     private func defaultLevelWords(_ option: ModelOption) -> String {
         guard let level = option.defaultEffort else {
@@ -217,31 +232,14 @@ struct ChatSettingsSheet: View {
             set: { draft.choices = draft.choices.with(model: draft.choices.model ?? option.ref, effort: $0) })
     }
 
-    private var approvalsPage: some View {
-        SettingsScroll(title: String(localized: "Approvals", comment: "Chat settings row: the approval mode the run works under")) {
-            GroupedSection(header: nil, footer: String(localized: "Free mode is switched for all of Dot in Settings › Permissions.", comment: "Chat settings: free mode is not a chat's choice")) {
-                RadioRow(title: approvalWords(nil), description: macApprovalWords, isSelected: draft.choices.approvals == nil) {
-                    draft.choices = draft.choices.with(approvals: nil)
-                }
-                ForEach(ApprovalChoice.allCases, id: \.self) { choice in
-                    RadioRow(title: choice.title, description: choice.hint, isSelected: draft.choices.approvals == choice.rawValue) {
-                        draft.choices = draft.choices.with(approvals: choice.rawValue)
-                    }
-                    .accessibilityIdentifier("chatSettings.approval.\(choice.rawValue)")
-                }
-            }
-        }
-        .background(Tone.sheet)
-    }
-
-    /// The Mac's own approval mode by name, under "Dot's setting" on the Approvals page; `nil` until it is read.
+    /// The Mac's own approval mode by name, under "Dot's setting" in the Approvals menu; `nil` until it is read.
     private var macApprovalWords: String? {
         defaults.flatMap { ApprovalChoice(rawValue: $0.approvals) }?.title
     }
 
     private func approvalWords(_ approvals: String?) -> String {
         if let approvals, let choice = ApprovalChoice(rawValue: approvals) { return choice.title }
-        // The Mac's own mode is named on the Approvals page; the row keeps to two words, so it is never cut.
+        // The Mac's own mode is named under this choice in the menu; the row keeps to two words, so it is never cut.
         return String(localized: "Dot's setting", comment: "Chat settings: the approval mode configured on the Mac")
     }
 }
