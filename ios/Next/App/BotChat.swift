@@ -97,11 +97,14 @@ func botChatThread(chosen: String?, route: String?, held: String?, opens: String
 struct BotChatScreen: View {
     let route: BotRoute
     let back: () -> Void
+    /// ⇧⌘O asked for Dot's empty new chat, counted (item 3556).
+    let newChatRequest: Int
     @Environment(AppModel.self) private var model: AppModel
     @State private var showsProfile: Bool = false
-    /// A new chat with the bot, pushed above its chat (issue 1861: a Mac from before items 2608 and 2650 has no Start
-    /// fresh route, so the phone starts the chat itself, as it did before item 2609).
+    /// A new chat with the bot, pushed above its chat: ⇧⌘O's empty chat with Dot (item 3556), and the menu's New
+    /// chat on a Mac from before Start fresh (issue 1861). Its composer takes the focus when ⇧⌘O pushed it.
     @State private var composing: Bool = false
+    @State private var composingFocuses: Bool = false
     @State private var renaming: Bool = false
     @State private var newName: String = ""
     @State private var deleting: Bool = false
@@ -141,9 +144,11 @@ struct BotChatScreen: View {
                                 startedFresh()
                                 showsProfile = false
                             }).environment(\.botChat, header(bot)) }
-                    // New chat on a Mac from before Start fresh (issue 1861): the empty chat pushed, whose first message
-                    // starts the chat it shows in place.
-                    .navigationDestination(isPresented: $composing) { PushedNewChat(botId: bot.id, header: header(bot)) }
+                    // The empty chat pushed (⇧⌘O, item 3556; an old Mac's New chat, issue 1861), whose first message
+                    // starts the chat it shows in place; back is the chat beneath.
+                    .navigationDestination(isPresented: $composing) {
+                        PushedNewChat(botId: bot.id, header: header(bot), focusesComposer: composingFocuses)
+                    }
                     // The chat shown first is held from the moment the screen appears, before its chat's own screen does
                     // (item 1923's review: a newer chat landing in between must not be the one held).
                     .onAppear { if chosen == nil, route.thread == nil, held == nil { held = bot.opens?.summary.id } }
@@ -188,6 +193,22 @@ struct BotChatScreen: View {
                     actionTitle: nil, action: {}
                 )
                 .background(Tone.ground)
+            }
+        }
+        .onChange(of: newChatRequest) { _, _ in
+            // ⇧⌘O (item 3556): Dot's empty new chat pushed above its chat, its composer focused. Nothing is asked
+            // of the Mac and no main chat moves; sending there starts the chat. A profile pushed above goes first.
+            guard route.bot == dotAgentId, route.thread == nil, group == nil else { return }
+            if showsProfile {
+                showsProfile = false
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    composingFocuses = true
+                    composing = true
+                }
+            } else {
+                composingFocuses = true
+                composing = true
             }
         }
     }
@@ -250,7 +271,9 @@ struct BotChatScreen: View {
                 case .failure(let box): problem = box.failure
                 }
             }
-        case .newChat: composing = true
+        case .newChat:
+            composingFocuses = false
+            composing = true
         case .startFresh:
             Task {
                 problem = await model.startFresh(bot.id)

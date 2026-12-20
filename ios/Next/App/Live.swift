@@ -854,6 +854,7 @@ struct BotNewChat: View {
     let team: TeamDetail?
     /// The chat was kept in the outbox under this key.
     let opened: (String) -> Void
+    var focusesComposer: Bool = false  // ⇧⌘O opened it (item 3556): the composer takes the focus as it appears.
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var text: String = ""
@@ -940,7 +941,8 @@ struct BotNewChat: View {
                     ?? String(localized: "Message Dot", comment: "Placeholder of the composer"),
                 buttons: composerButtons(
                     hasContent: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty, runActive: false, editing: false),
-                perform: { _ in send() }, model: chip, openSettings: { choosing = true }, suggestions: starterSuggestions)
+                perform: { _ in send() }, model: chip, openSettings: { choosing = true }, suggestions: starterSuggestions,
+                focusesOnAppear: focusesComposer)
             .disabled(keepingMessage)
             .padding(.horizontal, Space.s)
             .padding(.bottom, Space.xs)
@@ -1061,6 +1063,7 @@ struct PushedNewChat: View {
     let botId: String
     /// The bot's header of the chat it is pushed from (a destination does not inherit it).
     let header: BotChat?
+    var focusesComposer: Bool = false  // ⇧⌘O pushed it (item 3556): the composer's focus, as `BotNewChat`'s.
     @Environment(AppModel.self) private var model: AppModel
     /// The outbox's key of the chat the first message started.
     @State private var started: String?
@@ -1085,7 +1088,7 @@ struct PushedNewChat: View {
             // it, the chat itself; the screen keeps its identity (the key) across the swap, so nothing is pushed or redrawn.
             ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil).id(key)
         } else {
-            BotNewChat(botId: botId, team: nil, opened: { started = $0 })
+            BotNewChat(botId: botId, team: nil, opened: { started = $0 }, focusesComposer: focusesComposer)
         }
     }
 }

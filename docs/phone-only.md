@@ -219,8 +219,8 @@ Web and Next columns are relative to W and N unless otherwise indicated.
 - **Search, clear, filter by title, message, bot or file, see all, open hit** — E
   Web: sidebar.js:468–489,2059; searchfinds.js:52,77,86–129 · Next: App/Home.swift:247–251,669–679,915–920,946–994,1058 · Remaining: message opens with find, file takes its chat.
 
-- **Keyboard focus, arrows, Enter, Escape, compose, appearance, cycle scheme** — P
-  Web: sidebar.js:2047–2108; shortcuts.js:24–57 · Next: App/Home.swift:669–679; Settings/PreferencePages.swift:193–201 · Remaining: touch controls, no matching key map here.
+- **Keyboard focus, arrows, Enter, Escape, compose, appearance, cycle scheme** — E
+  Web: sidebar.js:2047–2108; shortcuts.js:24–57 · Next: App/KeyboardShortcuts.swift; App/Home.swift (the shell's key actions, Home's search focus and "/"); Settings/PreferencePages.swift:193–201 · Treatment: the same four keys adapted to phone navigation (item 3556): ⌘K closes the shell's sheets, goes Home (the iPad's sidebar stays) and focuses its search; ⇧⌘O opens Dot's empty new chat from anywhere (sheets closed first, selection to Dot, the empty chat pushed above Dot's chat with its composer focused; nothing created and no main chat moved until a send); ⌥⌘A opens Settings › Appearance, retargeting an open sheet; ⇧⌥⌘A cycles System → Light → Dark into `PrefKey.colorScheme` with a toast. "/" searches only on Home while its search field is unfocused, so it never steals the composer's slash; no Ctrl variants (text-editing keys on iOS); holding ⌘ on an iPad lists the four with their names. Touch is unchanged.
 
 - **All / needs you / working / unread; sole unread jump vs list** — E
   Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: none on the phone — the one Unread list includes asks with ordinary unread (item 3127); the web chip is ordinary-only.
@@ -343,7 +343,7 @@ An unprefixed filename in a cell is relative to the preceding file’s directory
   Mac: TA/src/lib.rs:1009–1031,1383–1469,1561–1570 · Next: N/App/Live.swift:720–770,820–889 in-app New; no matching system-wide shortcut in native app (N/App/TakePhoneBackIntent.swift:24–55 is a different action).
 
 - **In-window keyboard commands**
-  Mac: SW/Views/WorkspaceView.swift:17–42; SW/Views/Composer.swift:75–106 · Next: Partial: N/Components/Composer.swift:53 supports send shortcut; taps cover tasks without reproducing window shortcuts.
+  Mac: SW/Views/WorkspaceView.swift:17–42; SW/Views/Composer.swift:75–106 · Next: Partial: N/Components/Composer.swift:53 supports the send shortcut and N/App/KeyboardShortcuts.swift the web's four keys (item 3556); the Mac window's other shortcuts stay Mac-only.
 
 - **Start at Mac login, desktop language**
   Mac: TA/src/lib.rs:1086–1138,1418–1424; TA/src/login_item.rs:33–85 · Next: N/Settings/MaintenancePage.swift:101–108 and DesktopAppSection.swift:22–69 manage Mac preferences; N/Settings/PreferencePages.swift:94–110 controls phone language.
