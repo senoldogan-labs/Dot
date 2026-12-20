@@ -204,7 +204,7 @@ from dotagent.agent.refusal import (
     refusal_grounds,
     refusal_switch_note,
 )
-from dotagent.agent.restating import answer_words, restates, said_again
+from dotagent.agent.restating import missing_lines, restates, rewrites, said_again
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, Resumption, origin_source, resumed_event_data
 from dotagent.agent.review import (
     CheckpointJudge,
@@ -560,7 +560,8 @@ _SUMMARY_CUT_PROMPT: str = (
 )
 NO_TOOL_NOTE: str = (
     "[system note] You replied without calling a tool. If the goal is achieved or impossible, call finish with your "
-    "complete final answer. Otherwise continue by calling the tools you need."
+    "complete final answer, repeating your reply whole and dropping nothing from it. Otherwise continue by calling "
+    "the tools you need."
 )
 EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
 # How a reply ends that the model service stopped before it was complete: at its output limit, or for an abnormal
@@ -1731,12 +1732,31 @@ def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> 
     reply is told to finish (``NO_TOOL_NOTE``, item 460), as such a reply may be a step announced; when its next step
     is the finish and nothing else, the reply was the answer, and the finish writes it again, often reworded, which the
     page's comparison of words cannot tell (the owner's chat showed a screenshot's description twice, 2026-10-24). A
-    reply the answer does not restate (:func:`restates`: one it only points at, or one with a line, a number or a "not"
-    it left out) stands. Nothing awaits here: the run ends at once after its inbox was found empty."""
-    # The goal check's note under the answer is no part of it: what the answer restates is judged without it.
-    answer: str = answer_words(outcome.result)
-    steps: tuple[int, ...] = tuple(step for step, text in restating if restates(text, answer))
-    return outcome.model_copy(update={"restated": steps}) if steps else outcome
+    reply the answer only points at stands. A finish that rewrites the reply and drops a line of it (item 3557: the
+    owner's phone showed the answer twice, two of the reply's six lines left out of the finish) keeps that line: the
+    lines it left out (:func:`missing_lines`) stand at the answer's end in their own words, and the reply is named
+    restated with the rest, so the chat shows the answer once and nothing the reply said disappears. Nothing awaits
+    here: the run ends at once after its inbox was found empty."""
+    # The notes under the answer (the goal check's, the not-verified list) are no part of it: what the answer
+    # restates is judged without them, and a line kept from a reply stands in the answer, over them.
+    cuts: list[int] = [cut for mark in (GOAL_CHECK_MARK, UNVERIFIED_MARK) if (cut := outcome.result.find(mark)) >= 0]
+    cut: int = min(cuts) if cuts else len(outcome.result)
+    answer: str = outcome.result[:cut]
+    merged: str = answer
+    steps: list[int] = []
+    for step, text in restating:
+        if restates(text, merged):
+            steps.append(step)
+        elif rewrites(text, merged):
+            # Against the answer as it grows, so a second reply the run said whole again adds nothing twice.
+            missing: tuple[str, ...] = missing_lines(text, merged)
+            if missing:
+                merged = f"{merged.rstrip()}\n\n" + "\n".join(missing)
+            steps.append(step)
+    if not steps:
+        return outcome
+    result: str = outcome.result if merged == answer else merged + outcome.result[cut:]
+    return outcome.model_copy(update={"restated": tuple(steps), "result": result})
 
 
 def _said_last(said: tuple[int, str] | None, step: int, text: str) -> tuple[int, str] | None:

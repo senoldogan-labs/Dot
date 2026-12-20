@@ -172,12 +172,14 @@ async def test_an_answer_reworded_by_finish_shows_once() -> None:
                 await browser.close()
 
 
-# A reply with a line the finish leaves out: what it adds would be lost if it went (the review of item 567).
+# A reply with a line the finish leaves out: the line joins the answer, so nothing is lost and nothing stands
+# twice (item 3557; the review of item 567 kept the reply, and the rest of it showed twice).
 _WARNING: str = "But the backup step failed: the disk is full."
 
 
-async def test_a_reply_that_says_more_than_the_answer_stays() -> None:
-    """The plain reply, then the finish without the reply's last line: the chat keeps the reply, that line with it."""
+async def test_a_reply_that_says_more_than_the_answer_keeps_its_line_in_the_answer() -> None:
+    """The plain reply, then the finish without the reply's last line: the chat shows the answer once, that line
+    with it (item 3557)."""
     script: tuple[ScriptedTurn, ...] = (
         ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "echo checked"}),)),
         ScriptedTurn(text=f"{_REWORDED}\n{_WARNING}", calls=()),
@@ -202,9 +204,9 @@ async def test_a_reply_that_says_more_than_the_answer_stays() -> None:
                 answer: Locator = page.locator(".timeline .answer")
                 await expect(answer).to_contain_text("Here is the prompt you can give the coding agent", timeout=15000)
                 await expect(page.locator(".timeline").get_by_text(_WARNING)).to_have_count(1)
-                # The reply stands over the answer, so its lines are there twice.
+                # The reply is named restated and its dropped line stands in the answer: its lines are there once.
                 await expect(page.locator(".timeline").get_by_text("Fix defect 4 in the search service")).to_have_count(
-                    2
+                    1
                 )
             finally:
                 await browser.close()
