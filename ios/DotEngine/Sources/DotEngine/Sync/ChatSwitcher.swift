@@ -121,6 +121,38 @@ public func otherChatsAttention(_ chats: [BotChatRow]) -> Int {
     chats.filter { !$0.current && $0.stand != .rest }.count
 }
 
+/// Where a chat stands to the screen of its owner, the bot or the group whose chats the Chats entry lists (item 3596,
+/// findings 7 and 13 of the phone-navigation audit): on that screen itself, a task of its chat pushed over it, a
+/// helper's chat in its sheet over it, or anywhere else, where no entry stands.
+public enum ChatsEntryPlace: Sendable, Hashable {
+    case ownerScreen
+    case pushedTask
+    case helperSheet
+    case elsewhere
+}
+
+/// Where `thread` stands to its owner's screen, whose open chat is `open` (`nil`: the chat has no such owner on
+/// screen), pushed from `pushedFrom` or shown in a helper's sheet as `helperCurrent` (pure). A helper's sheet over a
+/// pushed task is the sheet, not the task.
+public func chatsEntryPlace(open: String?, thread: String, pushedFrom: String?, helperCurrent: String?) -> ChatsEntryPlace {
+    guard open != nil else { return .elsewhere }
+    if thread == open { return .ownerScreen }
+    if helperCurrent == thread { return .helperSheet }
+    if pushedFrom != nil { return .pushedTask }
+    return .elsewhere
+}
+
+/// What the Chats entry counts on a chat at `place` (pure): `nil`, no entry, away from the owner's screen and its
+/// pushed task and helper chats, and while the owner, a bot or a group (`group`), has no other chat to go to. The
+/// count is the owner's screen's own, `otherChatsAttention` of the chats its sheet lists while `open` shows there,
+/// counted the same from a pushed task or a helper's chat, so the numbers never disagree; `muted` is the owner's.
+public func chatsEntryCount(place: ChatsEntryPlace, ownerChats: [ThreadRow], open: String, group: Bool, muted: Bool) -> Int? {
+    guard place != .elsewhere else { return nil }
+    let chats: [BotChatRow] = botChatRows(ownerChats, open: open, group: group, muted: muted)
+    guard chats.count >= 2 else { return nil }
+    return otherChatsAttention(chats)
+}
+
 /// The helpers' chats of a chat's newest run (`run`) its switcher offers (pure): each helper's chat once, those that
 /// ended too (their results are read there), in the order the helpers started, by who works there (item 2760: the bot's
 /// name, a plain helper's short title, never "Work order"), marked as its newest helper there stands; none when there are fewer than two (one helper is its row of the stream).

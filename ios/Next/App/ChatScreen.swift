@@ -220,6 +220,8 @@ struct ChatScreen: View {
     /// The bot this chat belongs to (PLAN §27): its header and "Ask <name>"; `nil` for a plain chat.
     @Environment(\.botChat) private var botChat: BotChat?
     @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
+    /// Set in a helper's sheet: the main chat and its sisters, hopped between in place.
+    @Environment(\.helperHop) private var helperHop: HelperHop?
     /// Find in chat (the bot menu's): the words looked for and which find is shown; `nil` while the bar is closed.
     @State private var finding: String?
     @State private var findIndex: Int = 0
@@ -441,7 +443,9 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(HelperChats(thread: thread, helpers: helpers.map(\.threadId), opened: $openedHelper))
             .navigationDestination(item: $openedTask) { taskThread in
-                ChatScreen(thread: taskThread, initialPanel: nil, editsFirstQueued: false, find: nil).environment(\.pushedFrom, thread)
+                // A destination takes the environment of the stack, not of the view that declares it: the owner's chats
+                // go in by hand, so the pushed task keeps its Chats entry (item 3596).
+                PushedTaskChat(thread: taskThread, from: thread, chatSwitch: chatSwitch)
             }
             .overlay(alignment: .topLeading) {
                 if RenderMeter.shown {
@@ -1336,11 +1340,13 @@ struct ChatScreen: View {
     }
 
     /// Opens a sibling chat of this one in place (the chat New chat from here made, or the one this chat was started from,
-    /// item 2864), as a chat of the bot's is chosen from its Chats button; where this chat has no such switch (a helper's
-    /// sheet, a task) it says `elsewhere`, when there is a line to say.
+    /// item 2864), as a chat of the bot's is chosen from its Chats button: on the owner's screen in place, from a pushed
+    /// task or a helper's sheet back to that screen first (item 3596); where this chat has no such switch it says
+    /// `elsewhere`, when there is a line to say.
     private func openChat(_ other: String, elsewhere: String?) {
-        if let chatSwitch, chatSwitch.open == thread {
-            chatSwitch.select(other)
+        if let chatSwitch, chatsPlace != .elsewhere {
+            if other != chatSwitch.open { chatSwitch.select(other) }
+            chatSwitch.leave?()
         } else if let elsewhere {
             toast = ToastMessage(id: UUID(), text: elsewhere, systemImage: "checkmark", actionTitle: nil)
         }
@@ -1609,11 +1615,19 @@ struct ChatScreen: View {
         return plan(of: run.id, in: mode == .zen ? transcript(in: .showAll) : items)
     }
 
-    /// What the Chats button counts (item 2722): how many of the bot's other chats work, wait on the owner or are unread;
-    /// `nil` when this chat is not the open chat of a bot's screen, or the bot has no other chat to go to.
+    /// What the Chats button counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner
+    /// or are unread, by the one rule (`chatsEntryCount`) from the owner, a bot or a group; `nil` away from the owner's
+    /// screen and its pushed task and helper chats, or while the owner has no other chat to go to.
     private var chatsAttention: Int? {
-        guard let chatSwitch, chatSwitch.open == thread, chatSwitch.chats.count >= 2 else { return nil }
-        return otherChatsAttention(chatSwitch.chats)
+        guard let chatSwitch, let owner = chatSwitch.owner(in: model) else { return nil }
+        return chatsEntryCount(
+            place: chatsPlace, ownerChats: owner.chats, open: chatSwitch.open, group: owner.group, muted: owner.muted)
+    }
+
+    /// Where this chat stands to the owner's screen its `chatSwitch` names (item 3596): only there, on a task pushed
+    /// over it and in a helper's sheet over it does the switch choose a chat; any other chat that inherits it leaves it be.
+    private var chatsPlace: ChatsEntryPlace {
+        chatsEntryPlace(open: chatSwitch?.open, thread: thread, pushedFrom: pushedFrom, helperCurrent: helperHop?.current)
     }
 
     @ViewBuilder private func sheet(_ panel: ChatPanel) -> some View {
@@ -1633,7 +1647,7 @@ struct ChatScreen: View {
         case .tasks:
             TasksSheet(thread: thread, open: { openTask($0) }, close: { self.panel = nil })
         case .chats:
-            if let chatSwitch, chatSwitch.open == thread {
+            if let chatSwitch, chatsPlace != .elsewhere {
                 BotChatsSheet(chatSwitch: chatSwitch, close: { self.panel = nil })
             }
         case .queue:
@@ -1827,6 +1841,23 @@ private struct ComposerLists: ViewModifier {
     }
 }
 
+/// A task's chat pushed over the chat that opened it (item 2013), handed that chat's owner's chats by hand, as a
+/// destination takes the stack's environment: its Chats entry stands and counts as the owner's screen's does, and
+/// choosing a chat there goes back to that screen and opens it there, never pushed on this one (item 3596). A view of
+/// its own, so that leaving is this screen's own dismissal.
+private struct PushedTaskChat: View {
+    let thread: String
+    let from: String
+    let chatSwitch: ChatSwitch?
+    @Environment(\.dismiss) private var dismiss: DismissAction
+
+    var body: some View {
+        ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
+            .environment(\.pushedFrom, from)
+            .environment(\.chatSwitch, chatSwitch?.leaving { dismiss() })
+    }
+}
+
 /// A chat's helpers (owner 2026-11-27): one opened from the stream shows as the bottom sheet, as from the Agents sheet,
 /// and each is noted as this chat's, so that its chat shows its steps as this one does. A modifier of its own: the
 /// screen's chain of modifiers is at the edge of what the compiler checks in time.
@@ -1835,10 +1866,13 @@ private struct HelperChats: ViewModifier {
     let helpers: [String]
     @Binding var opened: HelperChatRef?
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $opened) { helper in HelperChatSheet(parent: thread, thread: helper.thread, close: { opened = nil }) }
+            .sheet(item: $opened) { helper in
+                HelperChatSheet(parent: thread, thread: helper.thread, chatSwitch: chatSwitch, close: { opened = nil })
+            }
             .onChange(of: helpers, initial: true) { _, threads in model.noteHelpers(threads, of: thread) }
     }
 }

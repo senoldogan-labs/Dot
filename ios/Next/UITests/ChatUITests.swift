@@ -1023,6 +1023,35 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
     }
 
+    /// Item 3596 (findings 7 and 13): a task pushed over Dot's chat keeps the Chats segment, counting Dot's other
+    /// chat as Dot's screen does; a tap opens the list, and choosing a chat goes back to Dot's screen.
+    func testAPushedTaskChatHasTheChatsSegment() {
+        let app: XCUIApplication = launch("n2-task-chats")
+        // The scene opens with the tasks sheet up; its first task pushes that task's chat.
+        XCTAssertTrue(app.navigationBars["This chat's tasks"].waitForExistence(timeout: 10), "the tasks sheet")
+        let task: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Improve my x.com account")).firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 5), "the task's row")
+        task.tap()
+        let chats: XCUIElement = app.buttons["capsule.chats"]
+        XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats segment on the pushed task chat")
+        XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "Dot's other chat is unread, counted as on Dot's screen")
+        chats.tap()
+        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the Chats list opens from the pushed task")
+        XCTAssertEqual(rows.count, 2, "Dot's two chats")
+        XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Dentist and the website, Working"), rows.element(boundBy: 0).label)
+        XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("Harbour photos, Done"), rows.element(boundBy: 1).label)
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "pushed-task-chats-sheet"
+        shot.lifetime = .keepAlways
+        add(shot)
+        rows.element(boundBy: 1).tap()
+        // Back on Dot's screen, not a chat pushed on the pushed task: its tasks segment stands again.
+        XCTAssertTrue(app.buttons["capsule.tasks"].waitForExistence(timeout: 5), "choosing a chat goes back to Dot's screen")
+        XCTAssertTrue(chats.waitForExistence(timeout: 5), "the Chats segment on Dot's screen")
+        XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the same count on both screens")
+    }
+
     /// Item 3594: `n2-failed-ends` shows both ends together: the unverified result says so with its advice and has no
     /// raw record to fold, never a success mark; the ordinary failure shows the Mac's plain line first with its raw
     /// record behind one closed Details fold.
