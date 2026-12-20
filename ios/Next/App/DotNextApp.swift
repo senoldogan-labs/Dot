@@ -160,7 +160,9 @@ struct RootView: View {
                                     // A bot's own list of the same rows: no face on any row (item 3519).
                                     ChatListView(scope: .bot(agent: nil), selection: .constant(nil))
                                 } else {
-                                    ChatScreen(thread: ChatFixture.thread, initialPanel: fixture.panel, editsFirstQueued: fixture == .editing, find: nil)
+                                    ChatScreen(
+                                        thread: ChatFixture.thread, initialPanel: fixture.panel, editsFirstQueued: fixture == .editing, find: nil,
+                                        showsEditedFile: fixture == .editedFile)
                                 }
                             }
                         }

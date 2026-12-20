@@ -4031,6 +4031,17 @@
         }
       }
     },
+    "Book the dentist for Tuesday instead, with the letter attached": {
+      "comment": "Debug fixture: the words an edit put back in the composer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dişçiyi onun yerine salı gününe al, mektup da ekli"
+          }
+        }
+      }
+    },
     "Book the dentist for next week": {
       "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
@@ -15411,6 +15422,17 @@
         }
       }
     },
+    "One file could not be put back: %@": {
+      "comment": "Toast after Edit from here or Retry: a file of the message was left out of the composer; the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir dosya geri konulamadı: %@"
+          }
+        }
+      }
+    },
     "One per line: a page's address, “mail” or “github”. Each time reads them first, without a model, and starts the task only when one changed since its last finished task or could not be read; at least one time in six starts the model runs anyway.": {
       "comment": "Schedule edit: what the watched sources do",
       "localizations": {
@@ -23542,6 +23564,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu seçimler görev bittikten sonra geçerlidir. Değiştirmek için takip görevlerini aç; kapalıyken tepkiler geri bildirim olarak saklanır. ✋ çalışan görevi yine bekletebilir; 📌 not tutar."
+          }
+        }
+      }
+    },
+    "These files could not be put back: %@": {
+      "comment": "Toast after Edit from here or Retry: files of the message were left out of the composer; the argument is their names",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu dosyalar geri konulamadı: %@"
           }
         }
       }

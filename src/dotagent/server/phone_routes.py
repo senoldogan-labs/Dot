@@ -121,6 +121,7 @@ GET /api/approvals
 GET /api/approvals/{approval_id}
 GET /api/assistant
 GET /api/assistant/first-steps
+GET /api/attachments/{attachment_id}/download
 GET /api/attachments/{attachment_id}/image
 GET /api/attachments/{attachment_id}/look
 GET /api/attachments/{attachment_id}/media

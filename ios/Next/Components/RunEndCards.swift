@@ -19,7 +19,9 @@ struct RunEndCard: View {
     let item: String
     let ending: Ending
     let thread: String
-    let toComposer: (String) -> Bool
+    /// Puts a rewound message's words and files in the composer (item 3535): whether they are in for good, so
+    /// the rewind's note may end (item 3531), and the names of the files left out, for the toast.
+    let toComposer: (RewindView) async -> (kept: Bool, leftOut: [String])
     let tell: (ToastMessage) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var busy: Bool = false
@@ -265,10 +267,13 @@ struct RunEndCard: View {
             case .success(.sent):
                 tell(ToastMessage(id: UUID(), text: String(localized: "Sent again", comment: "Toast: Retry sent the message again"), systemImage: "checkmark", actionTitle: nil))
             case .success(.leftInComposer(let rewound, let cut, let reason)):
-                if toComposer(cut.text) { model.endRewind(run: rewound) } else { model.releaseRewind(run: rewound) }
+                let (kept, leftOut) = await toComposer(cut)
+                if kept { model.endRewind(run: rewound) } else { model.releaseRewind(run: rewound) }
                 tell(
                     ToastMessage(
-                        id: UUID(), text: String(localized: "Your message waits in the box: \(failureWords(reason, macPlace: macPlace))", comment: "Toast: Retry rewound but could not send; the argument is why"),
+                        id: UUID(),
+                        text: String(localized: "Your message waits in the box: \(failureWords(reason, macPlace: macPlace))", comment: "Toast: Retry rewound but could not send; the argument is why")
+                            + leftOutWords(leftOut),
                         systemImage: "exclamationmark.triangle", actionTitle: nil))
             case .failure(let box):
                 failure = failureWords(box.failure, macPlace: macPlace)

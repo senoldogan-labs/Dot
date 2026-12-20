@@ -132,6 +132,8 @@ struct ChatScreen: View {
     let initialPanel: ChatPanel?
     /// Begins the edit of the first queued message at once (the debug fixtures); `false` in the app.
     let editsFirstQueued: Bool
+    /// The composer as an edit left it, words and one file chip (the debug fixtures, item 3535); `false` in the app.
+    let showsEditedFile: Bool
     /// The search's find of a message in this chat: the chat opens with Find in chat on its word, at that message.
     let find: ChatFind?
     @Environment(AppModel.self) private var model: AppModel
@@ -214,11 +216,12 @@ struct ChatScreen: View {
     @State private var mascot: MascotSession = MascotSession()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
-    init(thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?) {
+    init(thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?, showsEditedFile: Bool = false) {
         self.thread = thread
         self.initialPanel = initialPanel
         self.editsFirstQueued = editsFirstQueued
         self.find = find
+        self.showsEditedFile = showsEditedFile
     }
 
     private var chat: ChatProjection? { model.chat(thread) }
@@ -437,6 +440,15 @@ struct ChatScreen: View {
                 if editsFirstQueued, let first = view?.queue.messages.first {
                     composer.text = String(localized: "And book the car service too", comment: "Debug fixture: a half-written draft kept while a queued message is edited")
                     beginEdit(first)
+                }
+                if showsEditedFile {
+                    // The composer an edit left (item 3535): the message's words and its file back in the box.
+                    composer.text = String(localized: "Book the dentist for Tuesday instead, with the letter attached", comment: "Debug fixture: the words an edit put back in the composer")
+                    if let pick: ComposerAttachment = ComposerAttachment.restored(
+                        OutgoingAttachment(name: "dentist-letter.txt", mediaType: "text/plain", data: Data("Tuesday suits me.\n".utf8)))
+                    {
+                        attachments = [pick]
+                    }
                 }
             }
             .onDisappear {
@@ -842,7 +854,7 @@ struct ChatScreen: View {
             ShownActionCard(action: action)
         case .posts(_, let posts):
             ShownPostsCard(
-                posts: posts, use: { _ = toComposer($0) },
+                posts: posts, use: { _ = wordsToComposer($0) },
                 copied: {
                     toast = ToastMessage(id: UUID(), text: String(localized: "Copied", comment: "Code block header after a copy"), systemImage: "checkmark", actionTitle: nil)
                 })
@@ -1204,22 +1216,43 @@ struct ChatScreen: View {
         }
     }
 
-    /// Words a message action hands back (Edit from here, a Retry that could not send): after the newer draft, never
-    /// over it (plan §13 B3).
-    /// Whether the words were kept in the chat's draft for good: while a queue edit stands in the composer's place
-    /// they are only in the hidden text, which the edit's end overwrites, so a rewind's note must stay (item 3531).
+    /// Words a message action hands back (a shown post's draft, a refused message's Edit): after the newer draft,
+    /// never over it (plan §13 B3). Whether the words were kept in the chat's draft for good: while a queue edit
+    /// stands in the composer's place they are only in the hidden text, which the edit's end overwrites, so a
+    /// rewind's note must stay (item 3531).
     @discardableResult
-    private func toComposer(_ words: String) -> Bool {
+    private func wordsToComposer(_ words: String) -> Bool {
         composer.text = composer.text.isEmpty ? words : composer.text + "\n" + words
         // Kept at once also while an ask stands in the composer's place, where the composer that keeps its words is not drawn.
         guard composer.edit == nil else { return false }
         return model.keep(draft: composer.text, of: thread)
     }
 
-    /// A refused message's words and files (Edit): the words as ``toComposer(_:)`` puts them, the files joining those already
-    /// attached.
+    /// A rewound message back in the composer (Edit from here, a Retry that could not send, item 3535): its words
+    /// at once, its files fetched from the Mac and joining when they arrive, kept with the draft as any pick is.
+    /// `kept` is whether the words and files are in for good: only then may the caller end the rewind's note
+    /// (item 3531), and otherwise it releases the note for recovery — while a queue edit stands in the composer's
+    /// place the files still join and are kept, and recovery brings the words once the edit ends. `leftOut` names
+    /// the files that could not come back, for the toast. Returns only once every file is in or left out.
+    private func toComposer(_ cut: RewindView) async -> (kept: Bool, leftOut: [String]) {
+        let wordsKept: Bool = wordsToComposer(cut.text)
+        let room: Int = OutgoingAttachment.maximumCount - attachments.count
+        let (picks, left) = await model.rewoundPicks(cut.files, room: room)
+        var filesKept: Bool = true
+        if !picks.isEmpty {
+            attachments += picks
+            // Kept now, not only when the change is drawn: `kept` must already mean the files are in for good.
+            filesKept = model.keepExtras(quote: quoted, files: attachments, of: thread)
+        }
+        // The fetch took time: a chat deleted meanwhile kept nothing for good, whatever was kept before it.
+        let kept: Bool = wordsKept && filesKept && model.list.deleted[thread] == nil
+        return (kept: kept, leftOut: left.map(\.name))
+    }
+
+    /// A refused message's words and files (Edit): the words as ``wordsToComposer(_:)`` puts them, the files joining
+    /// those already attached.
     private func restoreToComposer(words: String, files: [ComposerAttachment]) {
-        if !words.isEmpty { toComposer(words) }
+        if !words.isEmpty { wordsToComposer(words) }
         attachments += files
     }
 

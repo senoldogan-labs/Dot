@@ -110,6 +110,33 @@ struct ComposerAttachment: Identifiable, Equatable {
         }
     }
 
+    /// A file of a rewound message as the composer holds it again (item 3535): Edit from here and a Retry left in the
+    /// box put the message's words and files back, so its files are fetched from the Mac and held as a fresh pick
+    /// (sent again, they are new attachments there). The rewind names no media type, so the name's ending says it,
+    /// and the kind stands in where the ending says nothing.
+    static func rewound(_ file: AttachedFile, bytes: Data) -> ComposerAttachment? {
+        restored(OutgoingAttachment(name: file.name, mediaType: mediaType(of: file), data: bytes))
+    }
+
+    /// The same for a video or a sound, fetched to a file of the phone's: ``restored(_:)`` copies it into the pick's
+    /// own hold, so the fetched file may go once this returns.
+    static func rewound(_ file: AttachedFile, at url: URL, byteCount: Int) -> ComposerAttachment? {
+        restored(OutgoingAttachment(name: file.name, mediaType: mediaType(of: file), file: url, byteCount: byteCount))
+    }
+
+    private static func mediaType(of file: AttachedFile) -> String {
+        let ending: String = (file.name as NSString).pathExtension
+        if let type: UTType = UTType(filenameExtension: ending), let mime: String = type.preferredMIMEType { return mime }
+        return switch file.kind {
+        case "image": "image/jpeg"
+        case "pdf": "application/pdf"
+        case "text": "text/plain"
+        case "video": "video/mp4"
+        case "audio": "audio/mpeg"
+        default: "application/octet-stream"
+        }
+    }
+
     static func document(_ url: URL) async throws -> ComposerAttachment {
         let scoped: Bool = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -205,6 +232,28 @@ private final class Ring: @unchecked Sendable {
         }
         if step { Task { @MainActor in progress.fraction = fraction } }
     }
+}
+
+/// Which of a rewound message's files come back to the composer and which are left out (item 3535): `room` is how
+/// many more files the box holds, a file past its kind's limit (a video or a sound the media limit, any other the
+/// document one) is not fetched at all, and a fetch that gives no pick leaves its file out. The left-out files keep
+/// their order, so the toast can name them; nothing is dropped in silence. Pure but for `fetch`; on the main actor,
+/// as the picks it makes hold previews.
+@MainActor
+func rewoundFiles(
+    _ files: [AttachedFile], room: Int, fetch: @MainActor (AttachedFile) async -> ComposerAttachment?
+) async -> (picks: [ComposerAttachment], left: [AttachedFile]) {
+    var picks: [ComposerAttachment] = []
+    var left: [AttachedFile] = []
+    for file in files {
+        let limit: Int = file.kind == "video" || file.kind == "audio" ? OutgoingAttachment.maximumMediaBytes : OutgoingAttachment.maximumBytes
+        guard picks.count < room, file.size <= limit, let pick: ComposerAttachment = await fetch(file) else {
+            left.append(file)
+            continue
+        }
+        picks.append(pick)
+    }
+    return (picks, left)
 }
 
 /// Owns a temporary media copy beyond the system picker's callback.
