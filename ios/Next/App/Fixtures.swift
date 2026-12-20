@@ -43,8 +43,7 @@
         case editing = "n2-editing"
         /// The composer after an edit: the message's words and its file back in the box (item 3535).
         case editedFile = "n2-edited-file"
-        /// A run that failed, then one the usage limit stopped; `-DotNextFixtureFailureReason failed|unverified` adds
-        /// the Mac's failure line or the not-verified end.
+        /// A run that failed, then one the usage limit stopped.
         case failed = "n2-failed"
         /// A service failure and a result nothing verified side by side (item 3594): plain line + Details fold, and advice.
         case failedEnds = "n2-failed-ends"
@@ -377,18 +376,7 @@
                  "schedules":\(schedules),
                  "tasks":\(tasks)}
                 """
-            guard self == .failed else { return json }
-            let failed = #""status":"failed""#
-            switch UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") {
-            case "failed":
-                return json.replacingOccurrences(
-                    of: failed, with: failed + #","failure_reason":"The service had a fault of its own. Send a message here in a while to go on.""#)
-            case "unverified":
-                return json.replacingOccurrences(
-                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Not verified: Dot could not confirm all of it.""#)
-            default:
-                return json
-            }
+            return json
         }
 
         private func eventsJSON(now: Double) -> String {
@@ -456,11 +444,7 @@
                 events.append(
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"assistant","data":{"text":"Two posts and five replies are drafted for tonight: replies to [Brandon Coates](https://x.com/brandoncoates), https://x.com/dg_codes_apps and https://x.com/rashem48.","step":5}}"#)
             case .failed:
-                let unverified: Bool = UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") == "unverified"
-                events.append(
-                    unverified
-                        ? #"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","end_reason":"unverified"}}"#
-                        : #"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}"#)
+                events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}"#)
             case .deleted:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Booked Tuesday 14:00."}}"#)
             case .recovered:

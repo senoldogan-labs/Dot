@@ -113,6 +113,7 @@ final class ChatListTests: XCTestCase {
         }
         XCTAssertEqual(chatStatus(of: try ended("unverified")), .notVerified)
         XCTAssertEqual(ChatStatus.notVerified.tone, .warn)
+        XCTAssertFalse(endedUnread(state: .rest, latest: try ended("unverified"), unread: true), "Home row: never Done")
         XCTAssertEqual(chatStatus(of: try ended(nil)), .failed)
         // An end the goal check did not accept is not verified too (item 2249), as the web says it.
         XCTAssertEqual(chatStatus(of: try ended("goal_check_refused")), .notVerified)
