@@ -46,6 +46,8 @@ enum PrefKey {
     static let developerMode: String = "developerMode"
     /// The chat last open, as JSON (`LastChat`, item 3444): a cold launch opens it again.
     static let lastChat: String = "lastChat"
+    /// Dot Next's start screen on a cold start (item 3619), the raw value of `StartScreenChoice`; this phone only.
+    static let startScreen: String = "startScreen"
     /// Whether shaking the iPhone opens a problem report with a picture of the screen (item 3138, on until turned off).
     static let shakeToReport: String = "shakeToReport"
     /// Whether a run's alert shows even while its chat is on screen (item 3540, off until turned on; the web keeps

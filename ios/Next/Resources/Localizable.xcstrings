@@ -7883,6 +7883,17 @@
         }
       }
     },
+    "Dot opens here on a cold start. A link or a notification still opens first.": {
+      "comment": "General: footer under the start screen choice (item 3619)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'u açtığında bu ekran gelir. Bir bağlantı veya bildirim yine önce açılır."
+          }
+        }
+      }
+    },
     "Dot proposes; nothing changes until you choose.": {
       "comment": "Activity: what the plugin proposals do",
       "localizations": {
@@ -8194,6 +8205,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'un tarayıcısı, canlı"
+          }
+        }
+      }
+    },
+    "Dot's chat": {
+      "comment": "General › Start screen: Dot's own main chat (item 3619)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un sohbeti"
           }
         }
       }
@@ -21821,6 +21843,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevin başlangıcı"
+          }
+        }
+      }
+    },
+    "Start screen": {
+      "comment": "General: where Dot Next opens on a cold start (item 3619)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açılış ekranı"
           }
         }
       }

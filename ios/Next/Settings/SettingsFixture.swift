@@ -18,6 +18,7 @@
         case notifications = "settings-notifications"
         case profile = "settings-profile"
         case general = "settings-general"
+        case startScreen = "settings-start-screen"
         case appearance = "settings-appearance"
         case chat = "settings-chat"
         /// Chat scrolled to its Reactions section at the page's end (item 3566).
@@ -94,7 +95,7 @@
             case .connection, .connectionDoctor, .diagnosis, .offline, .keyRefused, .keyRefusedLate: .mac
             case .notifications: .notifications
             case .profile: .profile
-            case .general: .general
+            case .general, .startScreen: .general
             case .appearance: .appearance
             case .chat, .chatReactions: .chat
             case .voice: .voice

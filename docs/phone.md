@@ -393,7 +393,7 @@ check from the simulator with no Google key. The same by hand:
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Today** (Home's Today side for that launch, without changing Show Today on Home); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
 On the iPhone's home the filters are plain words, **All**, **Needs you**, **Working** and **Unread** (item 3519):
 no capsules, the chosen word in bold ink with a short underline, the others grey, and each narrower word's count
