@@ -14,7 +14,7 @@ from stat import S_ISREG
 from struct import Struct
 from subprocess import Popen
 from tempfile import mkstemp
-from threading import Lock
+from threading import Event, Lock
 from typing import IO
 from uuid import UUID, uuid4
 
@@ -194,15 +194,47 @@ class RestartProof:
 
     def matches(self) -> bool:
         fd = self.file.fileno()
+        if os.pread(fd, _MAX_STATE + 1, 0) != self.state:
+            return False
         info = self.path.lstat()
-        return _private(info) and _inode(info) == _inode(os.fstat(fd)) and os.pread(fd, _MAX_STATE + 1, 0) == self.state
+        return _private(info) and _inode(info) == _inode(os.fstat(fd))
 
 
 def _private(info: os.stat_result) -> bool:
     return S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1 and not info.st_mode & 0o077
 
 
-def _unlocked_receipt(path: Path, info: os.stat_result, fd: int, proofs: list[RestartProof] | None) -> bool:
+def _pin(path: Path, fd: int, state: bytes, bound: bytes, pins: list[RestartProof]) -> None:
+    with ExitStack() as opening:
+        pinned = os.dup(fd)
+        opening.callback(os.close, pinned)
+        pins.append(RestartProof(path, os.fdopen(pinned, "rb"), state, bound))
+        opening.pop_all()
+
+
+class Retirement:
+    """Revocation forbids new unlinks. An already authorized filesystem write can only finish."""
+
+    def __init__(self) -> None:
+        self.stopped = Event()
+        self.writing = Lock()
+
+    def commit(self, proof: RestartProof) -> bool:
+        try:
+            if not proof.matches():
+                return False
+            with self.writing:
+                if self.stopped.is_set():
+                    return False
+                proof.path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass  # Another scanner retired this independently confirmed record.
+        return True
+
+
+def _unlocked_receipt(
+    path: Path, info: os.stat_result, fd: int, proofs: list[RestartProof], retirements: list[RestartProof] | None
+) -> bool:
     state = _read(fd, _MAX_STATE + 1)
     bound = state
     if state.startswith(_VERSION):
@@ -210,30 +242,27 @@ def _unlocked_receipt(path: Path, info: os.stat_result, fd: int, proofs: list[Re
         bound = state[_HEADER.size :]
     # An unbound gate could not start a payload. A bound group needs independent positive absence.
     if bound != _PENDING and _present(bound):
-        if proofs is not None and len(proofs) < _MAX_RESTART_PROOFS:
+        if len(proofs) < _MAX_RESTART_PROOFS:
             fcntl.flock(fd, fcntl.LOCK_UN)
-            with ExitStack() as opening:
-                pinned = os.dup(fd)
-                opening.callback(os.close, pinned)
-                proofs.append(RestartProof(path, os.fdopen(pinned, "rb"), state, bound))
-                opening.pop_all()
+            _pin(path, fd, state, bound, proofs)
         return True
     try:
         if _inode(path.lstat()) != _inode(info):
             return True
     except FileNotFoundError:
         return False  # A concurrent scanner retired an inode we independently verified.
-    path.unlink(missing_ok=True)
+    if retirements is not None and len(retirements) < _MAX_RESTART_PROOFS:
+        _pin(path, fd, state, bound, retirements)
     return False
 
 
-def _unresolved(path: Path, proofs: list[RestartProof] | None) -> bool:
+def _unresolved(path: Path, proofs: list[RestartProof], retirements: list[RestartProof] | None) -> bool:
     try:
         with ExitStack() as cleanup:
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             except FileNotFoundError:
-                return proofs is not None  # Tracked startup cannot infer clearance from disappearance.
+                return True  # Tracked startup cannot infer clearance from disappearance.
             cleanup.callback(os.close, fd)
             info = os.fstat(fd)
             if not _private(info):
@@ -242,7 +271,7 @@ def _unresolved(path: Path, proofs: list[RestartProof] | None) -> bool:
                 fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
                 return not _local_writer(path, info, fd)
-            return _unlocked_receipt(path, info, fd, proofs)
+            return _unlocked_receipt(path, info, fd, proofs, retirements)
     except (OSError, ValueError) as exc:
         log.warning(
             "managed_shell_restart_observation_uncertain",
@@ -253,32 +282,44 @@ def _unresolved(path: Path, proofs: list[RestartProof] | None) -> bool:
         return True
 
 
-def _scan(proofs: list[RestartProof] | None = None) -> int | None:
+def _scan(proofs: list[RestartProof], known: set[Path], retirements: list[RestartProof] | None) -> int | None:
     try:
-        return sum(_unresolved(p, proofs) for p in dot_home().iterdir() if p.name.startswith(_PREFIX))
+        paths = (p for p in dot_home().iterdir() if p.name.startswith(_PREFIX) and p not in known)
+        return sum(_unresolved(p, proofs, retirements) for p in paths)
     except OSError:
         log.warning("managed_shell_restart_journal_unavailable")
         return None
 
 
-def unresolved() -> bool:
-    return _scan() != 0
+def capture_restart(proofs: list[RestartProof], retirements: list[RestartProof] | None) -> bool:
+    """Track new suspects without retiring files on a subsequent request or dropping any original witness."""
+    known = {p.path for p in proofs}
+    return _scan(proofs, known, retirements) != len(proofs) - len(known)
 
 
-def capture_restart(proofs: list[RestartProof]) -> bool:
-    """Return whether any startup blocker lacks evidence this process can recheck."""
-    return _scan(proofs) != len(proofs)
+def _still_matches(proof: RestartProof) -> bool:
+    try:
+        if proof.matches():
+            return True
+    except (OSError, ValueError):
+        pass
+    log.warning(
+        "managed_shell_restart_evidence_lost",
+        path=str(proof.path),
+        recovery="Verify no related work separately; stop Dot, archive any remaining receipt, then start Dot.",
+    )
+    return False
 
 
 def observe_restart(proofs: list[RestartProof]) -> bool | None:
     """Read only: None means the original evidence is lost, not that any group ended."""
     try:
-        if not proofs or not all(p.matches() for p in proofs):
+        if not proofs or not all(_still_matches(p) for p in proofs):
             return None
         try:
             clear = not any([_present(p.bound) for p in proofs])
         except OSError:
             clear = False  # A transient liveness failure supplies no clearance; retain the exact witnesses.
-        return clear if all(p.matches() for p in proofs) else None
+        return clear if all(_still_matches(p) for p in proofs) else None
     except (OSError, ValueError):
         return None

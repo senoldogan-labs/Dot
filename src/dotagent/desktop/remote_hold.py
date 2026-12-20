@@ -163,6 +163,7 @@ class RemoteHold:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
         self._shell_restart: object | None = None
+        self.shell_recovery_again = False
         self.shell_recovery_ready: asyncio.Future[None] | None = None
         self.shell_recovery_task: asyncio.Task[None] | None = None
         self._writers = 0  # script or other admissions without a worker handover deadline
@@ -458,11 +459,17 @@ class RemoteHold:
             self._shell_restart = None
             self._epoch += 1
 
+    def forget_shell_recovery(self, task: asyncio.Task[None]) -> None:
+        if self.shell_recovery_task is task:
+            self.shell_recovery_task = self.shell_recovery_ready = None
+            self.shell_recovery_again = False
+
     async def close_shell_recovery(self) -> None:
         if (task := self.shell_recovery_task) is not None:
             if not task.cancelling():
                 task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            task.add_done_callback(self.forget_shell_recovery)
+            await asyncio.shield(asyncio.gather(task, return_exceptions=True))
 
     def _agent_pause_reason(self) -> str | None:
         self._expire(time.time())

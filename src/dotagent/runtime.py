@@ -5,10 +5,12 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import Future
 from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from threading import Thread
 from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo
 
@@ -152,7 +154,7 @@ from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
 from dotagent.tools.shell import build_shell_tool, child_env, read_login_env
-from dotagent.tools.shell_journal import RestartProof, capture_restart, observe_restart
+from dotagent.tools.shell_journal import RestartProof, Retirement, capture_restart, observe_restart
 from dotagent.tools.skill import build_skill_tool
 from dotagent.tools.skill_save import build_skill_save_tool
 from dotagent.tools.team import build_team_tools
@@ -662,24 +664,92 @@ async def _wait_shell_recovery() -> None:
     await asyncio.sleep(5)
 
 
-async def _shell_observation[T](work: Callable[[], T]) -> T:
-    job = asyncio.get_running_loop().run_in_executor(None, work)
+_SHELL_DRAIN_S = 1.0
+_SHELL_NOTICE_POLLS = 12
+
+
+def _shell_reader[T](work: Callable[[], T]) -> Future[T]:
+    # A stalled OS read must not hold up the loop's default executor shutdown or process exit.
+    result: Future[T] = Future()
+    result.set_running_or_notify_cancel()
+
+    def run() -> None:
+        try:
+            result.set_result(work())
+        except BaseException as exc:  # noqa: BLE001 - forward every worker exit to its awaiting runtime
+            result.set_exception(exc)
+
+    Thread(target=run, name="shell-receipt-read", daemon=True).start()
+    return result
+
+
+def _log_late_shell_error[T](done: asyncio.Future[T]) -> None:
+    """A read or retirement that ends after its wait was cancelled: its error is logged, never dropped."""
+    if not done.cancelled() and (exc := done.exception()) is not None:
+        log.warning("managed_shell_restart_late_error", error_type=type(exc).__name__)
+
+
+async def _shell_observation[T](work: Callable[[], T], cleanup: ExitStack, retiring: Retirement | None) -> T:
+    worker = _shell_reader(work)
+    result = asyncio.wrap_future(worker)
     try:
-        return await asyncio.shield(job)
+        return await asyncio.shield(result)
     except asyncio.CancelledError:
-        # Keep the original descriptors alive until the read-only worker stops using them.
-        while not job.done():
-            try:
-                await asyncio.shield(job)
-            except asyncio.CancelledError:
-                continue
+        if retiring is not None:
+            retiring.stopped.set()
+        try:
+            await asyncio.wait((result,), timeout=_SHELL_DRAIN_S)
+        finally:
+            if not worker.done():
+                # Transfer ownership to actual worker completion, not the event loop or its cancelled Future.
+                deferred = cleanup.pop_all()
+                worker.add_done_callback(lambda _: deferred.close())
+                log.warning("managed_shell_restart_reader_stalled", wait_seconds=_SHELL_DRAIN_S)
+            result.add_done_callback(_log_late_shell_error)
         raise
+
+
+def _release_shell_proofs(proofs: list[RestartProof]) -> None:
+    with ExitStack() as closing:
+        for proof in proofs:
+            closing.callback(proof.file.close)
+
+
+async def _poll_shell_restart(
+    hold: RemoteHold, original: object, proofs: list[RestartProof], cleanup: ExitStack
+) -> None:
+    polls = 0
+    while True:
+        await _wait_shell_recovery()
+        if hold.shell_recovery_again:
+            hold.shell_recovery_again = False
+            if await _shell_observation(partial(capture_restart, proofs, None), cleanup, None):
+                return  # An additional opaque receipt cannot be cleared by any older evidence.
+        clear = await _shell_observation(partial(observe_restart, proofs), cleanup, None)
+        if clear is None:
+            return
+        if clear and not hold.shell_recovery_again:
+            hold.confirm_shell_restart(original)
+            return
+        if not clear:
+            polls += 1
+            if polls == _SHELL_NOTICE_POLLS:
+                log.warning("managed_shell_restart_still_waiting", polls=polls, receipts=len(proofs))
 
 
 async def _watch_shell_restart(hold: RemoteHold, ready: asyncio.Future[None]) -> None:
     proofs: list[RestartProof] = []
+    cleanup = ExitStack()
+    cleanup.callback(_release_shell_proofs, proofs)
+    retired: list[RestartProof] = []
+    retiring = Retirement()
+    cleanup.callback(_release_shell_proofs, retired)
     try:
-        opaque = await _shell_observation(partial(capture_restart, proofs))
+        opaque = await _shell_observation(partial(capture_restart, proofs, retired), cleanup, None)
+        if retired and hold.shell_restart_warning is None:
+            opaque |= not await _shell_observation(lambda: all(retiring.commit(p) for p in retired), cleanup, retiring)
+        _release_shell_proofs(retired)
+        retired.clear()
         with hold.mutex:
             if hold.shell_restart_warning is not None or not (opaque or proofs):
                 ready.set_result(None)
@@ -687,33 +757,41 @@ async def _watch_shell_restart(hold: RemoteHold, ready: asyncio.Future[None]) ->
             original = hold.fence_shell_restart()
         log.warning("managed_shell_restart_unresolved")
         ready.set_result(None)
-        if opaque:
-            return
-        while True:
-            await _wait_shell_recovery()
-            clear = await _shell_observation(partial(observe_restart, proofs))
-            if clear is not False:
-                if clear:
-                    hold.confirm_shell_restart(original)
-                return
+        if not opaque:
+            await _poll_shell_restart(hold, original, proofs, cleanup)
     except Exception as exc:  # noqa: BLE001 - any unexpected startup observation failure must fail closed
         if not ready.done():
             hold.fence_shell_restart()
             ready.set_result(None)
         log.warning("managed_shell_restart_observation_failed", error_type=type(exc).__name__)
     finally:
-        with ExitStack() as closing:
-            for proof in proofs:
-                closing.callback(proof.file.close)
+        if retiring.writing.locked():
+            with hold.mutex:
+                if hold.shell_restart_warning is None:
+                    hold.fence_shell_restart()  # An unlink may already be committed; do not start a new scan.
+            log.warning("managed_shell_restart_retirement_stalled")
+        cleanup.close()
 
 
 async def reconcile_shell_startup(hold: RemoteHold) -> None:
-    if hold.shell_recovery_ready is None:
-        ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    task = hold.shell_recovery_task
+    if task is not None and task.cancelling():
+        await asyncio.shield(asyncio.gather(task, return_exceptions=True))
+        # Close may be awaiting the very same task. It cannot reset a later owner's ready flag.
+        hold.forget_shell_recovery(task)
+        task = hold.shell_recovery_task
+    ready = hold.shell_recovery_ready
+    if ready is None or (task is not None and task.done()):
+        if hold.shell_restart_warning is not None:
+            return  # Unknown evidence or an externally replaced fence has no new proof.
+        ready = asyncio.get_running_loop().create_future()
         hold.shell_recovery_ready = ready
+        hold.shell_recovery_again = False
         hold.shell_recovery_task = asyncio.create_task(_watch_shell_restart(hold, ready), name="managed-shell-restart")
         hold.shell_recovery_task.add_done_callback(lambda _: ready.cancel())
-    await asyncio.shield(hold.shell_recovery_ready)
+    elif ready.done():
+        hold.shell_recovery_again = True  # An explicit request after readiness must not join an already-spent scan.
+    await asyncio.shield(ready)
 
 
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
