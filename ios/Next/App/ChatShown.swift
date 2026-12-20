@@ -14,6 +14,7 @@ struct ShownKey: Equatable {
     let telling: Telling
     let streaming: Bool
     let context: TranscriptContext
+    let lines: TranscriptLines
 }
 
 /// A chat's transcript as the screen draws it: its rows and the blocks of the stream (`TranscriptBlock`).
@@ -51,9 +52,10 @@ final class ChatShown {
     func transcript(of chat: ChatProjection, key: ShownKey) -> [TranscriptItem] {
         switch key.telling {
         case .steps(let mode):
-            DotEngine.transcript(of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, memo: memo)
+            DotEngine.transcript(
+                of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)
         case .conversation:
-            DotEngine.conversation(of: chat, pending: key.pending, streaming: key.streaming, context: key.context, memo: memo)
+            DotEngine.conversation(of: chat, pending: key.pending, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)
         }
     }
 

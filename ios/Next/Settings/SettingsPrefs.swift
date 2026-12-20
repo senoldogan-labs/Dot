@@ -43,6 +43,12 @@ enum PrefKey {
     /// Whether a run's alert shows even while its chat is on screen (item 3540, off until turned on; the web keeps
     /// its own under `dot.notify.always`, in the browser). This phone only: it never goes to the Mac.
     static let tellEvenInOpenChat: String = "tellEvenInOpenChat"
+    /// Whether a chat shows a line for each action the reviewer approved (item 3541, off until turned on; the web keeps
+    /// its own under `dot.autoLines`, in the browser). This phone only: it never goes to the Mac.
+    static let showAutoLines: String = "showAutoLines"
+    /// Whether a finished task in Hide all keeps its "Worked for …" line (item 3541, off until turned on; the web
+    /// keeps its own under `dot.workTime`, in the browser). This phone only: it never goes to the Mac.
+    static let showWorkTime: String = "showWorkTime"
 }
 
 extension AppTheme {

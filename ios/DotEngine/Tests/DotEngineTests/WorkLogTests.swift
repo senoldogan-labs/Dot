@@ -570,6 +570,80 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(transcript(of: finished, pending: [], mode: .zen, streaming: true, context: .none).map(\.id), ["u:run_a", "r:run_a"], "Zen: the answer alone")
     }
 
+    /// Item 3541: the approved-lines switch (off as it starts) draws a line for each action the reviewer approved, in
+    /// every mode and the conversation, as a refusal already shows; a yolo step draws none either way.
+    func testApprovedAutomaticDecisionsShowOnlyWithTheirSwitchOn() {
+        let decided: [EventRecord] = [
+            event(10, "approval_auto", ["approval_id": .string("apr_ok"), "severity": .string("low"), "summary": .string("Read a file"),
+                "status": .string("approved"), "decided_by": .string("review")]),
+            event(11, "approval_auto", ["approval_id": .string("apr_no"), "severity": .string("high"), "summary": .string("Delete the backups"),
+                "status": .string("denied"), "decided_by": .string("review")]),
+            event(12, "approval_auto", ["approval_id": .string("apr_yolo"), "severity": .string("low"), "summary": .string("List the files"),
+                "status": .string("approved"), "decided_by": .string("yolo")]),
+            event(13, "approval_auto", ["approval_id": .string("apr_kept"), "severity": .string("low"), "summary": .string("Send the mail"),
+                "status": .string("approved"), "decided_by": .string("permit")]),
+        ]
+        let projection: ChatProjection = chat([run("run_a", status: "running")], decided)
+        for mode in ToolCallMode.allCases {
+            let off: [String] = transcript(of: projection, pending: [], mode: mode, streaming: true, context: .none).map(\.id)
+            XCTAssertEqual(off, ["u:run_a", "ask:apr_no"], "off: the refusal alone (\(mode))")
+            let on: [TranscriptItem] = transcript(
+                of: projection, pending: [], mode: mode, streaming: true, context: .none,
+                lines: TranscriptLines(autoLines: true, workTime: false))
+            XCTAssertEqual(on.map(\.id), ["u:run_a", "ask:apr_ok", "ask:apr_no", "ask:apr_kept"], "on: approved and refused, no yolo (\(mode))")
+            let anchors: [AskAnchor] = on.compactMap { if case .decision(let anchor) = $0 { anchor } else { nil } }
+            XCTAssertEqual(anchors.map(\.status), ["approved", "denied", "approved"])
+            XCTAssertEqual(anchors.map(\.decider), [.automatic("review"), .automatic("review"), .automatic("permit")])
+        }
+        let talked: [String] = conversation(
+            of: projection, pending: [], streaming: true, context: .none, lines: TranscriptLines(autoLines: true, workTime: true)
+        ).map(\.id)
+        XCTAssertEqual(talked, ["u:run_a", "ask:apr_ok", "ask:apr_no", "ask:apr_kept"], "the conversation follows the switch too")
+    }
+
+    /// Item 3541: the working-time switch (off as it starts) only adds the "Worked for" line, as a closed fold of the
+    /// hidden steps, to a finished run in Hide all. Show all keeps its fold either way; Zen, the conversation and a
+    /// run still working never draw the line.
+    func testWorkingTimeSwitchAddsTheLineOnlyToAFinishedRunInHideAll() {
+        let finished: ChatProjection = chat(
+            [run("run_a", status: "done")],
+            [
+                call(10, "r1", "read_file"), result(20, "r1", ok: true),
+                event(30, "assistant", ["text": .string("The hosts file is fine."), "step": .int(2)]),
+                call(40, "r2", "read_file"), result(50, "r2", ok: true),
+                event(150, "run_finished", ["status": .string("done"), "result": .string("All done")]),
+            ])
+        let on: TranscriptLines = TranscriptLines(autoLines: false, workTime: true)
+        let items: [TranscriptItem] = transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none, lines: on)
+        XCTAssertEqual(items.map(\.id), ["u:run_a", "f:t:r1", "a:30", "f:t:r2", "r:run_a"], "the line where the steps stood, the words as they were")
+        let folds: [WorkFold] = items.compactMap { if case .work(let fold) = $0 { fold } else { nil } }
+        XCTAssertEqual(folds.map(\.seconds), [10, 10])
+        XCTAssertEqual(folds.map { $0.items.map(\.id) }, [["t:r1"], ["t:r2"]], "the fold opens on the steps Hide all hid")
+        XCTAssertTrue(folds.allSatisfy { !$0.startsOpen }, "closed, as Hide all hid them")
+        XCTAssertFalse(
+            transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none).contains { if case .work = $0 { true } else { false } },
+            "off: no line, as before")
+        XCTAssertTrue(
+            transcript(of: finished, pending: [], mode: .showAll, streaming: true, context: .none).contains { if case .work = $0 { true } else { false } },
+            "Show all keeps its fold with the switch off")
+        XCTAssertFalse(
+            transcript(of: finished, pending: [], mode: .zen, streaming: true, context: .none, lines: on).contains { if case .work = $0 { true } else { false } },
+            "Zen never draws it")
+        XCTAssertFalse(
+            conversation(of: finished, pending: [], streaming: true, context: .none, lines: on).contains { if case .work = $0 { true } else { false } },
+            "Show steps off never draws it")
+        let working: ChatProjection = chat([run("run_a", status: "running")], [call(10, "r1", "read_file"), result(20, "r1", ok: true)])
+        XCTAssertFalse(
+            transcript(of: working, pending: [], mode: .hideAll, streaming: true, context: .none, lines: on).contains { if case .work = $0 { true } else { false } },
+            "a run still working keeps its live line alone")
+        // The memo tells the switches apart: the same chat built again with the switch flipped shows the flip.
+        let memo: TranscriptMemo = TranscriptMemo()
+        let before: [String] = transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none, memo: memo).map(\.id)
+        let after: [String] = transcript(of: finished, pending: [], mode: .hideAll, streaming: true, context: .none, lines: on, memo: memo).map(\.id)
+        XCTAssertEqual(before, ["u:run_a", "a:30", "r:run_a"])
+        XCTAssertEqual(after, items.map(\.id))
+    }
+
     // MARK: Working or waiting on helpers (the owner's report of 2026-11-27)
 
     private func delegate(_ id: Int, _ call: String, wait: Bool?) -> EventRecord {

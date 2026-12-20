@@ -15,7 +15,7 @@ import Foundation
 /// | the run's answer                       | shown    | shown           | shown    | shown  |
 /// | run error, usage limit                 | shown    | shown           | shown    | shown  |
 /// | asks and their decisions               | shown    | shown           | shown    | shown  |
-/// | an ask nobody had to answer (`approval_auto` the policy allowed) | not drawn: the run's inspector keeps it ||||
+/// | an ask nobody had to answer (`approval_auto` the policy allowed) | drawn only with `TranscriptLines.autoLines` on (item 3541), in every mode and the conversation; a refusal always, a yolo step never ||||
 /// | the owner's words, Dot's notes         | shown    | shown           | shown    | shown  |
 ///
 /// The plan is a card of the transcript this engine builds; the app's stream does not draw it (item 1880: the working
@@ -28,7 +28,10 @@ import Foundation
 /// "Response streaming" off: the words and the thinking being written are not drawn; an answer appears once it is whole.
 /// Hide all and Zen draw one live line under the last message instead of the steps (`workNow`, item 1769): what the run
 /// does now ("Thinking", "Running swift test"); a tap on it shows the steps of the chat. Once a run ended, neither Hide
-/// all nor Zen shows its steps, nor a "Worked for" line (item 2572); Show all and Hide successful fold them under it.
+/// all nor Zen shows its steps, nor a "Worked for" line (item 2572); Show all and Hide successful fold them under it,
+/// whatever `TranscriptLines.workTime` says (item 3541: the fold's header reads how long the work took, item 1904, and a
+/// switch that starts off must not take it away). That switch only adds the line, as a fold of the hidden steps, to a
+/// finished run in Hide all; Zen and the conversation never draw it.
 /// The reactions that stand on the run's final answer show under it once the run ended (`endedAt`, item 2571).
 public enum ToolCallMode: String, CaseIterable, Codable, Sendable {
     case showAll
@@ -148,8 +151,8 @@ public struct WorkTally: Sendable, Equatable, Hashable {
 }
 
 /// A finished stretch of work folded to one line (plan §4.1): "Worked for 2m 14s · read 3 files, ran 2 commands".
-/// `startsOpen`: whether it is drawn open, as one with a failed step is (Show all, Hide successful); Hide all and Zen draw
-/// no fold (item 2572), nor does "Show steps" off (item 2128).
+/// `startsOpen`: whether it is drawn open, as one with a failed step is (Show all, Hide successful); Hide all draws one
+/// only with the working-time switch on, closed (items 2572 and 3541), Zen and "Show steps" off draw none (item 2128).
 public struct WorkFold: Sendable, Equatable {
     public let id: String
     public let seconds: Int
@@ -372,22 +375,44 @@ public struct TranscriptContext: Sendable, Equatable {
     public static let none: TranscriptContext = TranscriptContext(answeredHere: [])
 }
 
+/// The two lines a chat may add, each its own switch on this phone (Settings › Chat › Messages, item 3541; the web's
+/// `dot.autoLines` and `dot.workTime` in Settings › General, both off until turned on and kept in the browser there).
+/// Kept in `UserDefaults` on the phone and never sent to the Mac.
+public struct TranscriptLines: Sendable, Equatable {
+    /// A line for each action the reviewer approved (`approval_auto` approved, not yolo), as a refusal already shows.
+    public let autoLines: Bool
+    /// The "Worked for …" line of a finished run in Hide all; the fold's header in Show all and Hide successful keeps
+    /// it either way, and Zen and the conversation never draw it.
+    public let workTime: Bool
+
+    public init(autoLines: Bool, workTime: Bool) {
+        self.autoLines = autoLines
+        self.workTime = workTime
+    }
+
+    /// Both off, as they start.
+    public static let off: TranscriptLines = TranscriptLines(autoLines: false, workTime: false)
+}
+
 /// The transcript of a chat: its runs oldest first, each its goal, its steps as the stream told them (or, for an older
 /// run the window holds without events, its goal and result), then the owner's messages not yet shown in their place.
 /// A finished run's steps fold (`WorkFold`). Pure: `mode` and `streaming` (§20) only filter.
 public func transcript(
-    of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext
+    of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext,
+    lines: TranscriptLines = .off
 ) -> [TranscriptItem] {
-    transcript(of: chat, pending: pending, mode: mode, streaming: streaming, context: context, memo: TranscriptMemo())
+    transcript(of: chat, pending: pending, mode: mode, streaming: streaming, context: context, lines: lines, memo: TranscriptMemo())
 }
 
 /// `transcript(of:pending:mode:streaming:context:)` built with `memo`, the rows of each run kept from an earlier build
 /// while what they are made of has not changed (item 2633): a chat streaming in its newest run builds that run alone,
 /// not every run it holds. The same rows as without it.
 public func transcript(
-    of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext, memo: TranscriptMemo
+    of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext,
+    lines: TranscriptLines = .off, memo: TranscriptMemo
 ) -> [TranscriptItem] {
-    builtRuns(of: chat, streaming: streaming, context: context, memo: memo).flatMap { $0.shaped(mode) }
+    builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
+        .flatMap { $0.shaped(mode, workTime: lines.workTime) }
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -423,6 +448,8 @@ struct RunInputs: Equatable {
     let schedules: [ChatSchedule]
     let shown: [EventRecord]
     let context: TranscriptContext
+    /// Whether approved automatic decisions are rows (item 3541); the working-time line is shaping alone.
+    let autoLines: Bool
     /// The timelines of the runs it delegated to: their pictures and the ends of their bots are among its rows.
     let delegated: [TimelineMark]
     /// Its helpers whose end a work order's report tells.
@@ -433,7 +460,7 @@ struct RunInputs: Equatable {
 final class MemoRun {
     let inputs: RunInputs
     let built: BuiltRun
-    private var byMode: [ToolCallMode: [TranscriptItem]] = [:]
+    private var byMode: [String: [TranscriptItem]] = [:]
     private var talked: [TranscriptItem]?
 
     init(inputs: RunInputs, built: BuiltRun) {
@@ -441,11 +468,12 @@ final class MemoRun {
         self.built = built
     }
 
-    /// The run's rows filtered by `mode` and folded (`shaped`), each mode once.
-    func shaped(_ mode: ToolCallMode) -> [TranscriptItem] {
-        if let kept = byMode[mode] { return kept }
-        let made: [TranscriptItem] = DotEngine.shaped(built.rows, finished: built.finished, mode: mode)
-        byMode[mode] = made
+    /// The run's rows filtered by `mode` and folded (`shaped`), each mode and working-time switch once.
+    func shaped(_ mode: ToolCallMode, workTime: Bool) -> [TranscriptItem] {
+        let key: String = "\(mode.rawValue)|\(workTime)"
+        if let kept = byMode[key] { return kept }
+        let made: [TranscriptItem] = DotEngine.shaped(built.rows, finished: built.finished, mode: mode, workTime: workTime)
+        byMode[key] = made
         return made
     }
 
@@ -478,7 +506,9 @@ public final class TranscriptMemo {
 
 /// The chat's runs, oldest first, each as its rows (`runItems`), kept in `memo` and taken from it while their inputs
 /// are the same. Pure but for the memo.
-private func builtRuns(of chat: ChatProjection, streaming: Bool, context: TranscriptContext, memo: TranscriptMemo) -> [MemoRun] {
+private func builtRuns(
+    of chat: ChatProjection, streaming: Bool, context: TranscriptContext, autoLines: Bool, memo: TranscriptMemo
+) -> [MemoRun] {
     // The pages read with "Load earlier activity" go before the view's window: the chat's own runs of them, as the web
     // takes them; a helper's run there belongs to a run of the chat (its parent may sit on the page not read yet).
     let listed: [RunRecord] =
@@ -505,12 +535,12 @@ private func builtRuns(of chat: ChatProjection, streaming: Bool, context: Transc
         let delegated: [String] = delegatedRuns(of: run.id, helpers: helpers)
         let inputs: RunInputs = RunInputs(
             run: run, timeline: TimelineMark(chat.runs[run.id]), writing: streaming ? chat.writing[run.id] : nil,
-            thinking: streaming ? chat.thinking[run.id] : nil, heard: chat.heard[run.id], helpers: own, schedules: schedules, shown: shown[run.id] ?? [], context: context,
+            thinking: streaming ? chat.thinking[run.id] : nil, heard: chat.heard[run.id], helpers: own, schedules: schedules, shown: shown[run.id] ?? [], context: context, autoLines: autoLines,
             delegated: delegated.map { TimelineMark(chat.runs[$0]) }, reported: own.map(\.runId).filter(reported.contains))
         if let kept: MemoRun = memo.runs[run.id], kept.inputs == inputs { return kept }
         let rows: [Built] = runItems(
             run, timeline: chat.runs[run.id], writing: inputs.writing, thinking: inputs.thinking, heard: inputs.heard, schedules: schedules,
-            shownEvents: inputs.shown, context: context)
+            shownEvents: inputs.shown, context: context, autoLines: autoLines)
         // The pictures of the run and of the runs it delegated to, as far as the chat holds their events.
         let events: [EventRecord] = ([run.id] + delegated).flatMap { chat.runs[$0]?.events ?? [] }
         let ended: [Built] = agentEndedRows(own.filter { !reported.contains($0.runId) })
@@ -607,15 +637,19 @@ func withAgentsEnded(_ rows: [Built], ended: [Built]) -> [Built] {
 /// still showed, behind the fold and in the helpers' row, which no way of showing the work draws since item 2677). The
 /// one live line says what the run does; the steps are a switch away, the chat's own Show steps in its This chat sheet. The plan stays as its one
 /// row, which the stream never draws: the capsule's plan segment reads it. Pure.
-public func conversation(of chat: ChatProjection, pending: [PendingMessage], streaming: Bool, context: TranscriptContext) -> [TranscriptItem] {
-    conversation(of: chat, pending: pending, streaming: streaming, context: context, memo: TranscriptMemo())
+public func conversation(
+    of chat: ChatProjection, pending: [PendingMessage], streaming: Bool, context: TranscriptContext, lines: TranscriptLines = .off
+) -> [TranscriptItem] {
+    conversation(of: chat, pending: pending, streaming: streaming, context: context, lines: lines, memo: TranscriptMemo())
 }
 
 /// `conversation(of:pending:streaming:context:)` built with `memo` (`transcript(...memo:)`).
 public func conversation(
-    of chat: ChatProjection, pending: [PendingMessage], streaming: Bool, context: TranscriptContext, memo: TranscriptMemo
+    of chat: ChatProjection, pending: [PendingMessage], streaming: Bool, context: TranscriptContext, lines: TranscriptLines = .off,
+    memo: TranscriptMemo
 ) -> [TranscriptItem] {
-    builtRuns(of: chat, streaming: streaming, context: context, memo: memo).flatMap { $0.conversed() }
+    // Approved lines follow their switch here too; the working-time line never stands in the conversation (item 3541).
+    builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo).flatMap { $0.conversed() }
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -748,7 +782,7 @@ private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [E
 /// The rows of one run before mode filtering and folding, built from its record, events and live stream state. Pure.
 private func runItems(
     _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, heard: HeardLine? = nil,
-    schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext
+    schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext, autoLines: Bool
 ) -> [Built] {
     var items: [Built] = openingItems(of: run, heard: heard, schedules: schedules)
     var calls: [String: Int] = [:]
@@ -850,7 +884,7 @@ private func runItems(
                 items.append(Built(item: .plan(id: "plan:\(run.id)", steps: steps), category: .plan, start: event.ts, end: event.ts))
             }
         case "approval_requested", "question_left", "approval_auto":
-            guard let anchor: AskAnchor = askedAnchor(event) else { continue }
+            guard let anchor: AskAnchor = askedAnchor(event, autoLines: autoLines) else { continue }
             if let at: Int = asks[anchor.approvalId] {
                 items[at].item = .decision(anchor)
             } else {
@@ -915,13 +949,15 @@ private func shownCardRows(_ event: EventRecord) -> [Built] {
     return built
 }
 
-/// The ask anchor an `approval_requested`, `question_left` or refused `approval_auto` event places in the transcript;
-/// `nil` when the event names no approval or the policy approved automatically with nobody asked (kept only in the run
-/// inspector). Pure.
-private func askedAnchor(_ event: EventRecord) -> AskAnchor? {
+/// The ask anchor an `approval_requested`, `question_left` or `approval_auto` event places in the transcript; `nil`
+/// when the event names no approval, a yolo step let it through (never drawn, item 500), or the policy approved it with
+/// nobody asked and the approved-lines switch is off (item 3541; the run's inspector keeps it either way). A refusal
+/// always stands, as what it held back did not happen. Pure.
+private func askedAnchor(_ event: EventRecord, autoLines: Bool) -> AskAnchor? {
     guard let approval: String = event.data["approval_id"]?.string else { return nil }
     let auto: Bool = event.kind == "approval_auto"
-    if auto, (event.data["status"]?.string ?? "approved") == "approved" { return nil }
+    if auto, event.data["decided_by"]?.string == "yolo" { return nil }
+    if auto, !autoLines, (event.data["status"]?.string ?? "approved") == "approved" { return nil }
     let status: String =
         auto ? (event.data["status"]?.string ?? "approved") : (event.kind == "question_left" ? "left" : "pending")
     let decider: AskDecider? = auto ? .automatic(event.data["decided_by"]?.string ?? "") : nil
@@ -1159,8 +1195,11 @@ let silentTools: Set<String> = ["ask_user", "ask_secret", "update_plan", "mark_p
 
 /// The rows of one run, filtered by `mode`, and folded when the run has ended. Hide all draws no fold (item 2572:
 /// the owner who hides the steps reads no "Worked for" line either): an ended run keeps the rows it showed while it
-/// worked; its steps are a tap on the live line away while it works, and in Show all or Hide successful after.
-func shaped(_ built: [Built], finished: Bool, mode: ToolCallMode) -> [TranscriptItem] {
+/// worked; its steps are a tap on the live line away while it works, and in Show all or Hide successful after. With
+/// the working-time switch on, a finished run in Hide all keeps the line as a closed fold of the steps it hid, and
+/// every row it showed stands as it did (item 3541); Zen never draws it.
+func shaped(_ built: [Built], finished: Bool, mode: ToolCallMode, workTime: Bool) -> [TranscriptItem] {
+    if finished, mode == .hideAll, workTime { return hideAllWithWorkTime(built) }
     let kept: [Built] = speakingOnce(built.filter { shows($0.category, mode: mode) })
     guard finished, mode != .hideAll else { return kept.map(\.item) }
     var out: [TranscriptItem] = []
@@ -1184,6 +1223,36 @@ func shaped(_ built: [Built], finished: Bool, mode: ToolCallMode) -> [Transcript
         } else {
             flush()
             out.append(row.item)
+        }
+    }
+    flush()
+    return out
+}
+
+/// A finished run in Hide all with the working-time switch on (item 3541): the rows Hide all shows, with each stretch
+/// of steps it hid folded closed under its "Worked for …" line where the steps stood. The words on the way stay
+/// messages, as they stood while the run worked; the plan stays its own row. Pure.
+private func hideAllWithWorkTime(_ built: [Built]) -> [TranscriptItem] {
+    var out: [TranscriptItem] = []
+    var stretch: [Built] = []
+    func flush() {
+        guard !stretch.isEmpty else { return }
+        let tools: [ToolEntry] = stretch.compactMap { if case .tool(let entry) = $0.item { entry } else { nil } }
+        let start: Double = stretch.map(\.start).min() ?? 0
+        let end: Double = stretch.map(\.end).max() ?? start
+        out.append(
+            .work(
+                WorkFold(
+                    id: "f:\(stretch[0].item.id)", seconds: max(0, Int((end - start).rounded())), tally: .of(tools),
+                    items: stretch.map(\.item), startsOpen: false)))
+        stretch = []
+    }
+    for row in speakingOnce(built) {
+        switch row.category {
+        case .tool, .thought: stretch.append(row)
+        default:
+            flush()
+            if shows(row.category, mode: .hideAll) { out.append(row.item) }
         }
     }
     flush()

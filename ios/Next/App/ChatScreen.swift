@@ -144,6 +144,10 @@ struct ChatScreen: View {
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
     /// Settings › Chat › Show Dot in chats (item 3009): Dot's mascot in the header, on until turned off.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
+    /// Settings › Chat › Messages (item 3541): the approved-action lines and the Hide all working-time line, off
+    /// until turned on, kept on this phone.
+    @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
+    @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
     @AppStorage("responseStreaming") private var streaming: Bool = true
     @AppStorage(PrefKey.readingWidth) private var readingWidthRaw: String = ReadingWidth.standard.rawValue
     /// The Chat text choices (`textArea(.chat)` reads the same keys): the column's cap is measured in them.
@@ -354,7 +358,8 @@ struct ChatScreen: View {
     private func shownKey(_ telling: Telling) -> ShownKey {
         ShownKey(
             version: model.chatVersion(thread), pending: model.pending(in: thread), telling: telling, streaming: streaming,
-            context: TranscriptContext(answeredHere: model.answeredHere))
+            context: TranscriptContext(answeredHere: model.answeredHere),
+            lines: TranscriptLines(autoLines: showAutoLines, workTime: showWorkTime))
     }
 
     private func transcript(in mode: DotEngine.ToolCallMode) -> [TranscriptItem] {

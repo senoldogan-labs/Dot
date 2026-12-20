@@ -562,6 +562,8 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.haptics) private var haptics: Bool = true
     @AppStorage(PrefKey.showSteps) private var showSteps: Bool = true
     @AppStorage(PrefKey.showMascot) private var showMascot: Bool = true
+    @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
+    @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
@@ -585,6 +587,20 @@ struct ChatSettingsPage: View {
                     description: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"),
                     isOn: $showMascot)
                 .accessibilityIdentifier("settings.showMascot")
+                ToggleRow(
+                    systemImage: "checkmark.shield", title: String(localized: "Show what ran without asking", comment: "Settings switch: a line for each action the reviewer approved (item 3541)"),
+                    description: String(
+                        localized: "A line for each action the reviewer approved. Off, as it starts, the chat leaves them out; a refusal still shows, and a step let through without asking shows no line. Kept on this phone.",
+                        comment: "Description of the Show what ran without asking switch (item 3541)"),
+                    isOn: $showAutoLines)
+                .accessibilityIdentifier("settings.showAutoLines")
+                ToggleRow(
+                    systemImage: "clock", title: String(localized: "Show working time", comment: "Settings switch: a finished task keeps its Worked for line in Hide all (item 3541)"),
+                    description: String(
+                        localized: "In Hide all, a finished task keeps its \"Worked for 2m 14s\" line, which opens the steps. Off, as it starts, the answer stands alone. Kept on this phone.",
+                        comment: "Description of the Show working time switch (item 3541)"),
+                    isOn: $showWorkTime)
+                .accessibilityIdentifier("settings.showWorkTime")
             }
             if let problem = reactions.problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
             LoadedPage(state: reactions.state, macPlace: macPlace, retry: { reactions.load(model) }) { config in

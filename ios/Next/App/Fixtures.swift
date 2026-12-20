@@ -108,6 +108,10 @@
         /// landed on the Mac, so its words stand in the composer and the toast says the chat went back. A fixture
         /// keeps no draft or rewind note, so the screen is handed the words as recovery would leave them.
         case recovered = "n2-recovered"
+        /// A finished run the reviewer approved one step of, refused another and let a third through without asking
+        /// (item 3541): with `-showAutoLines YES -showWorkTime YES` in Hide all, the approved line and the
+        /// "Worked for" fold stand; the yolo step draws no line either way.
+        case lines = "n2-lines"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -242,7 +246,7 @@
         private var runB: String {
             switch self {
             case .failed: "failed"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines:
                 "done"
             default: "running"
             }
@@ -360,6 +364,13 @@
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Booked Tuesday 14:00."}}"#)
             case .recovered:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Tuesday 14:00 and Thursday 10:30 are free; say which and I will book it."}}"#)
+            case .lines:
+                events.append(contentsOf: [
+                    #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_auto","data":{"approval_id":"apr_auto","severity":"low","summary":"Read the calendar","status":"approved","decided_by":"review"}}"#,
+                    #"{"id":30,"run_id":"run_b","ts":\#(b + 52),"kind":"approval_auto","data":{"approval_id":"apr_no","severity":"high","summary":"Delete the backups","status":"denied","decided_by":"review"}}"#,
+                    #"{"id":31,"run_id":"run_b","ts":\#(b + 54),"kind":"approval_auto","data":{"approval_id":"apr_yolo","severity":"low","summary":"List the files","status":"approved","decided_by":"yolo"}}"#,
+                    #"{"id":32,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Booked Tuesday 14:00."}}"#,
+                ])
             case .shownPage:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"page_shown","data":{"page_id":"page_0123456789ABCDEFGHIJKLMN","title":"Sales by month"}}"#)
             case .charts:

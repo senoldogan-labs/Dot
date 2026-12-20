@@ -1045,6 +1045,40 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
+    /// Item 3541: with Show what ran without asking and Show working time on, a finished run in Hide all keeps its
+    /// "Worked for" fold and the line of the step the reviewer approved; a refusal shows either way and a yolo step
+    /// never. With both off, as they start, neither line stands.
+    func testTheApprovedAndWorkingTimeLinesShowWithTheirSwitchesOn() {
+        let on: XCUIApplication = launch(
+            "n2-lines", defaults: ["-toolCallMode", "hideAll", "-showAutoLines", "YES", "-showWorkTime", "YES"])
+        let approved: XCUIElement = on.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Allowed by review: Read the calendar")).firstMatch
+        for _ in 0..<6 where !approved.exists { on.swipeUp() }
+        XCTAssertTrue(approved.waitForExistence(timeout: 5), "the approved line")
+        XCTAssertTrue(
+            on.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Denied by review: Delete the backups")).firstMatch.exists,
+            "the refusal")
+        XCTAssertFalse(
+            on.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "List the files")).firstMatch.exists, "no yolo line")
+        let fold: XCUIElement = on.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
+        for _ in 0..<6 where !fold.exists { on.swipeDown() }
+        XCTAssertTrue(fold.waitForExistence(timeout: 5), "the working-time line in Hide all")
+        let shot: XCTAttachment = XCTAttachment(screenshot: on.screenshot())
+        shot.name = "approved-and-working-time-lines"
+        shot.lifetime = .keepAlways
+        add(shot)
+        on.terminate()
+        let off: XCUIApplication = launch(
+            "n2-lines", defaults: ["-toolCallMode", "hideAll", "-showAutoLines", "NO", "-showWorkTime", "NO"])
+        let denied: XCUIElement = off.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Denied by review")).firstMatch
+        for _ in 0..<6 where !denied.exists { off.swipeUp() }
+        XCTAssertTrue(denied.waitForExistence(timeout: 5), "the refusal shows with the switches off")
+        XCTAssertFalse(
+            off.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Allowed by review")).firstMatch.exists, "no approved line")
+        XCTAssertEqual(
+            off.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).count, 0,
+            "Hide all with the switch off: no Worked for line")
+    }
+
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
     /// are no row of it (item 2677: the capsule's helpers segment holds them), and while the run waits one quiet line says
     /// on what, with Details and no Stop of its own (the pill has it).
