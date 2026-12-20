@@ -3602,6 +3602,17 @@
         }
       }
     },
+    "Ask Dot": {
+      "comment": "Ask Dot intent: its title",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a Sor"
+          }
+        }
+      }
+    },
     "Ask Dot for anything: a task, a lesson, an errand on the Mac.": {
       "comment": "Dot's empty chat (and the component gallery): what to ask Dot",
       "localizations": {
@@ -3730,6 +3741,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senden gizli bilgi iste"
+          }
+        }
+      }
+    },
+    "Asked Dot.": {
+      "comment": "Ask Dot intent: sent",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a sordum."
           }
         }
       }
@@ -7905,6 +7927,17 @@
         }
       }
     },
+    "Dot refused it. It stays in Dot Next as Not sent.": {
+      "comment": "Ask Dot intent: refused, kept for the app",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot kabul etmedi. Dot Next'te Gönderilmedi olarak duruyor."
+          }
+        }
+      }
+    },
     "Dot restarted while this task worked.": {
       "comment": "Run end card: a restart of Dot cut the run off",
       "localizations": {
@@ -11643,6 +11676,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu telefonda saklanır. Her satır en az 44 pt yüksekliğinde kalır, böylece dokunması kolay olur."
+          }
+        }
+      }
+    },
+    "Kept. Dot Next sends it when your Mac is reachable.": {
+      "comment": "Ask Dot intent: kept for the app",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sakladım. Mac'ine ulaşınca Dot Next gönderecek."
           }
         }
       }
@@ -21804,6 +21848,17 @@
         }
       }
     },
+    "Starts a new chat with Dot from your words.": {
+      "comment": "Ask Dot intent: what it does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sözlerinle Dot'la yeni bir sohbet başlatır."
+          }
+        }
+      }
+    },
     "Starts a task": {
       "comment": "Watcher: it starts a task of the owner's goal for what came in",
       "localizations": {
@@ -26515,6 +26570,17 @@
         }
       }
     },
+    "What do you want to ask Dot?": {
+      "comment": "Ask Dot intent: asks for the words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'a ne sormak istiyorsun?"
+          }
+        }
+      }
+    },
     "What each reaction does": {
       "comment": "Held answer: the button that lists the reactions with what each does",
       "localizations": {
@@ -27864,6 +27930,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gönderilemeyen sözlerin Yeni sohbet'te seni bekliyor."
+          }
+        }
+      }
+    },
+    "Your words": {
+      "comment": "Ask Dot intent: the words parameter",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sözlerin"
           }
         }
       }

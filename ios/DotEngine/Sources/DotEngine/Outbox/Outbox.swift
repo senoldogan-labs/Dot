@@ -187,15 +187,15 @@ public actor Outbox {
                 names.append(name)
             }
         }
-        try enqueue(action, id: id, names: names, firstAttemptAt: nil)
+        try enqueue(action, id: id, names: names, firstAttemptAt: nil, failure: nil)
     }
 
     /// Stores typed attachments alongside legacy JPEGs without changing the outbox's message format.
     public func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment]) throws {
-        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil)
+        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil, failure: nil)
     }
 
-    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?) throws {
+    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?, failure: OutboxItem.Failure?) throws {
         try takeInDisk()
         var names: [String] = []
         do {
@@ -216,7 +216,7 @@ public actor Outbox {
                 try data.write(to: imageFolder.appending(path: name), options: [.atomic])
                 names.append(name)
             }
-            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt)
+            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt, failure: failure)
         } catch {
             for name in names { removeImage(named: name) }
             // The copy that was being made when the failure came has no record yet.
@@ -225,7 +225,7 @@ public actor Outbox {
         }
     }
 
-    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?) throws {
+    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?, failure: OutboxItem.Failure?) throws {
         let kept: OutboxItem.Action =
             switch action {
             case .message(let thread, let text, _, _, let picks): names.isEmpty ? action : .message(thread: thread, text: text, images: names, uploaded: [], picks: picks)
@@ -237,7 +237,12 @@ public actor Outbox {
         let now = clock.now()
         var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
         if firstAttemptAt != nil { item.attempts = 1 }
-        item.holdIfExpired(at: now)
+        if let failure {
+            item.phase = .failed
+            item.failure = failure
+        } else {
+            item.holdIfExpired(at: now)
+        }
         let next: [OutboxItem] = items + [item]
         try persist(next)
         items = next

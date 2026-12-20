@@ -201,7 +201,7 @@ final class ShareModel {
             return
         }
         do {
-            guard try await deliver(kept, inbox: inbox, api: reached, clock: SystemClock()) else {
+            guard try await deliver(kept, inbox: inbox, api: reached, clock: SystemClock(), keepRefused: false) else {
                 stage = .kept
                 return
             }

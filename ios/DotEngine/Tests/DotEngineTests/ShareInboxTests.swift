@@ -44,7 +44,7 @@ final class ShareInboxTests: XCTestCase {
         let kept: SharedSend = try inbox.keep(
             id: "key-0000000000000002", target: .chat(thread: "thr_1"), text: "Explain the takeaway",
             files: [(name: "shared-1.jpg", mediaType: "image/jpeg", data: Data([9]))], now: 10)
-        let posted = try await deliver(kept, inbox: inbox, api: daemon.api(), clock: ManualClock(at: 20))
+        let posted = try await deliver(kept, inbox: inbox, api: daemon.api(), clock: ManualClock(at: 20), keepRefused: false)
         XCTAssertTrue(posted)
         XCTAssertEqual(daemon.count("PUT", "/api/attachments/stream"), 1)
         let body: Data = try XCTUnwrap(daemon.bodies("POST", "/threads/thr_1/queue").last)
@@ -87,7 +87,7 @@ final class ShareInboxTests: XCTestCase {
                                    files: [(name: "note.txt", mediaType: "text/plain", data: Data([77]))], now: 10)
         daemon.loseNextAnswers(1)
         do {
-            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
             XCTFail("the first queue reply should be lost")
         } catch { XCTAssertTrue(error.isRetryable) }
         XCTAssertEqual(daemon.acceptedTexts, ["One share"])
@@ -138,7 +138,7 @@ final class ShareInboxTests: XCTestCase {
         let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "From offline", files: [], now: clock.now())
         daemon.offline = true
         do {
-            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
             XCTFail("the proof cannot reach an offline Mac")
         } catch { XCTAssertTrue(error.isRetryable) }
         clock.advance(86_401)
@@ -146,7 +146,7 @@ final class ShareInboxTests: XCTestCase {
         let outbox = box(clock: clock, online: true)
         _ = await outbox.adopt(from: inbox)
         // The extension wakes after the app took its record: it cannot take the POST back.
-        let posted = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+        let posted = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
         XCTAssertFalse(posted)
         try await daemonState(daemon, "the unattempted share is accepted") { $0.acceptedTexts == ["From offline"] }
         XCTAssertEqual(daemon.count("POST", "/threads/thr_1/queue"), 1)
@@ -160,7 +160,7 @@ final class ShareInboxTests: XCTestCase {
         let share = try inbox.keep(id: newMessageKey(), target: .chat(thread: "thr_1"), text: "One share", files: files, now: 10)
         daemon.failNext("POST", path: path, status: 201, body: "{}")
         do {
-            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
             XCTFail("the queue receipt is unreadable")
         } catch {
             guard case .undecodable(let route, _) = error else { return XCTFail("unexpected error: \(error)") }
@@ -174,11 +174,36 @@ final class ShareInboxTests: XCTestCase {
         let next = try inbox.keep(id: newMessageKey(), target: share.target, text: "Refused", files: files, now: 11)
         daemon.failNext("POST", path: path, status: 422, body: #"{"detail":"too long"}"#)
         do {
-            _ = try await deliver(next, inbox: inbox, api: daemon.api(), clock: clock)
+            _ = try await deliver(next, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
             XCTFail("the queue request is refused")
         } catch { XCTAssertEqual(error.statusCode, 422) }
         XCTAssertEqual(inbox.pending().map(\.id), [share.id])
         XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.folder.appending(path: next.files[0].stored).path))
+    }
+
+    func testARefusalKeptForTheAppIsAdoptedAsFailedAndNotSentAgain() async throws {
+        let clock = ManualClock(at: 20)
+        let share = try inbox.keep(id: newMessageKey(), target: .newChat(agent: nil), text: "Plan my day", files: [], now: 10)
+        daemon.failNext("POST", path: "/api/runs", status: 422, body: #"{"detail":"too long"}"#)
+        do {
+            _ = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: true)
+            XCTFail("the new chat is refused")
+        } catch { XCTAssertEqual(error.statusCode, 422) }
+        let kept: SharedSend = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(kept.refusal, SharedRefusal(code: 422, detail: "too long"))
+        XCTAssertEqual(kept.firstAttemptAt, 20, "the attempt's time rides in the refused record's name")
+        let outbox = box(clock: clock, online: true)
+        _ = await outbox.adopt(from: inbox)
+        await outbox.quiesce()
+        let adopted: [OutboxItem] = await outbox.current
+        let item: OutboxItem = try XCTUnwrap(adopted.first)
+        XCTAssertEqual(item.phase, .failed)
+        XCTAssertEqual(item.failure, .refused(code: 422, detail: "too long"))
+        XCTAssertEqual(item.text, "Plan my day", "the words stay for Not sent")
+        XCTAssertEqual(daemon.count("POST", "/api/runs"), 1, "adopting a refused message sends nothing again")
+        await outbox.retry(item.id)
+        try await daemonState(daemon, "Try again sends it under the same key") { $0.acceptedTexts == ["Plan my day"] }
+        await outbox.quiesce()
     }
 
     func testSheetReturnsFalseWithoutAPostWhenTheAppTookTheShare() async throws {
@@ -187,7 +212,7 @@ final class ShareInboxTests: XCTestCase {
         let outbox = box(clock: clock, online: false)
         let taken = await outbox.adopt(from: inbox)
         XCTAssertEqual(taken, 1)
-        let posted = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock)
+        let posted = try await deliver(share, inbox: inbox, api: daemon.api(), clock: clock, keepRefused: false)
         XCTAssertFalse(posted)
         XCTAssertEqual(daemon.count("POST", "/api/runs"), 0)
         let pending = await outbox.current
