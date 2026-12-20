@@ -229,7 +229,7 @@ struct SettingsDestination: View {
         case .profile: ProfilePage()
         case .general: GeneralPage()
         case .appearance: AppearancePage()
-        case .chat: ChatSettingsPage()
+        case .chat: ChatSettingsPage(opensAtReactions: start.opensChatAtReactions)
         case .voice: VoicePage()
         case .schedules: SchedulesPage(editsFirst: start.editsFirstSchedule, createsNew: start.createsSchedule, scope: .all)
         case .unscheduled: UnscheduledPage()
@@ -267,6 +267,8 @@ struct SettingsStart: Equatable, Sendable {
     let editsFirstSchedule: Bool
     /// The debug scene opens the new-schedule sheet at once (item 3563).
     var createsSchedule: Bool = false
+    /// The debug scene opens Chat scrolled to its Reactions section (item 3566).
+    var opensChatAtReactions: Bool = false
     let connectApps: ConnectAppsOpening
     /// Opens the first skill's fold on Settings › Skills elsewhere, for its scene (item 3564).
     var opensSkillFold: Bool = false
