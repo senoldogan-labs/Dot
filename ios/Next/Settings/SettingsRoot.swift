@@ -131,7 +131,7 @@ struct SettingsSheet: View {
                         description: nil, accessory: .chevron)
                 }
                 .buttonStyle(RowPressStyle())
-                PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: nil, detail: nil)
+                PageRow(page: .channels, systemImage: "envelope", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: nil, detail: nil)
                 PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
                 PageRow(page: .webSearch, systemImage: "magnifyingglass", title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), description: nil, detail: nil)
             }

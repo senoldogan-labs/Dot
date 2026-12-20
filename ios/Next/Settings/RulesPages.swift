@@ -65,7 +65,7 @@ struct RulesPage: View {
                         // On asks first (item 2126): the sheet says what it means and asks Face ID; off is one tap.
                         ToggleRow(
                             systemImage: nil, title: String(localized: "Free mode: Dot asks you only before a payment", comment: "Rules: free mode's switch"), description: nil,
-                            isOn: Binding(get: { mode.free }, set: { on in if on { confirmingFree = true } else { Task { await switchFreeOff() } } }))
+                            isOn: Binding(get: { mode.free }, set: { on in if on { confirmingFree = true } else { Task { await switchFreeOff() } } }), footnote: nil)
                     }
                 }
                 safety(picture)
@@ -79,7 +79,7 @@ struct RulesPage: View {
                         // The owner's own switch: one tap both ways, from the next task on.
                         ToggleRow(
                             systemImage: nil, title: String(localized: "Tasks register bug bounty scopes", comment: "Rules: the switch that lets tasks add a program's scope"), description: nil,
-                            isOn: Binding(get: { scopes.on }, set: { on in Task { await switchScopes(on) } }))
+                            isOn: Binding(get: { scopes.on }, set: { on in Task { await switchScopes(on) } }), footnote: nil)
                     }
                 }
             }
@@ -121,7 +121,7 @@ struct RulesPage: View {
                     ToggleRow(
                         systemImage: "shippingbox", title: String(localized: "Keep Dot's commands in a safe box", comment: "Rules: the switch of the macOS sandbox of Dot's commands"),
                         description: String(localized: "From the next command on, Dot limits what its commands can access. These limits don't apply in “Ask only to pay” mode.", comment: "Rules: what the command sandbox does"),
-                        isOn: Binding(get: { sandbox.sandbox }, set: { on in if on { Task { await switchSandboxOn() } } })
+                        isOn: Binding(get: { sandbox.sandbox }, set: { on in if on { Task { await switchSandboxOn() } } }), footnote: nil
                     )
                     .disabled(busy || sandbox.sandbox)
                     .accessibilityIdentifier("rules.sandbox")
@@ -133,7 +133,7 @@ struct RulesPage: View {
                             ? String(localized: "Gemini checks the clicks and steps no rule knows.", comment: "Rules: what the extra checker does")
                             : String(localized: "Needs the Google key first: Settings › AI services.", comment: "Rules: the extra checker cannot be switched on without its key"),
                         // On is one tap; off asks once what stops happening before it is sent.
-                        isOn: Binding(get: { judge.on }, set: { on in if on { Task { await switchJudgeOn() } } else { confirmingJudgeOff = true } })
+                        isOn: Binding(get: { judge.on }, set: { on in if on { Task { await switchJudgeOn() } } else { confirmingJudgeOff = true } }), footnote: nil
                     )
                     .disabled(busy || (!judge.on && !judge.keySet))
                     .accessibilityIdentifier("rules.judge")

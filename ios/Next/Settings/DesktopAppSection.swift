@@ -25,7 +25,7 @@ struct DesktopAppSection: View {
                     ToggleRow(
                         systemImage: "power", title: String(localized: "Open at login", comment: "Maintenance: Dot.app opens when the owner logs in to the Mac"),
                         description: nil,
-                        isOn: Binding(get: { settings.startAtLogin }, set: { on in write { api throws(DaemonRequestError) in try await api.setDesktopAppStartAtLogin(on) } })
+                        isOn: Binding(get: { settings.startAtLogin }, set: { on in write { api throws(DaemonRequestError) in try await api.setDesktopAppStartAtLogin(on) } }), footnote: nil
                     )
                     .accessibilityIdentifier("desktopApp.login")
                     Picker(

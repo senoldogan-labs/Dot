@@ -175,7 +175,7 @@ struct MemoryPage: View {
                 systemImage: nil,
                 title: String(localized: "Memory embeddings", comment: "Memory: switch for finding notes by meaning"),
                 description: String(localized: "When off, search falls back to words only and nothing is deleted.", comment: "Memory: what turning off memory embeddings changes"),
-                isOn: Binding(get: { state.embedEnabled }, set: { on in Task { await switchEmbeddings(on) } })
+                isOn: Binding(get: { state.embedEnabled }, set: { on in Task { await switchEmbeddings(on) } }), footnote: nil
             )
             .disabled(switchingEmbeddings)
             .accessibilityIdentifier("memory.embeddings")

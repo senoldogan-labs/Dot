@@ -57,9 +57,17 @@ final class SymbolMappingTests: XCTestCase {
     /// A native menu or swipe item draws the plain Dot icon only where the mapping needs no rotation and no badge
     /// dot; those mappings, the kept system symbols and an unlisted name keep the system symbol in menus.
     func testMenuItemsKeepTheSystemSymbolWhereTheIconNeedsRotationOrABadge() {
-        XCTAssertEqual(AppSymbol.menuIcon("bell"), .bell)
         XCTAssertEqual(AppSymbol.menuIcon("square.and.pencil"), .squarePen)
         for name in ["arrow.down", "arrow.up.right", "chevron.up", "bell.badge", "trash", "not.a.symbol"] {
+            XCTAssertNil(AppSymbol.menuIcon(name), "\(name) should keep its system symbol in a menu")
+        }
+    }
+
+    /// Item 3618: bell, gearshape, clock and paintbrush draw as the outline system symbols, not Dot's filled
+    /// icons, so a settings row's glyphs all read at one weight; menus keep them too.
+    func testTheFourSettingsGlyphsKeepTheOutlineSystemSymbol() {
+        for name in ["bell", "gearshape", "clock", "paintbrush"] {
+            XCTAssertEqual(AppSymbol.of(name), .keepSF, "\(name) should keep its outline system symbol")
             XCTAssertNil(AppSymbol.menuIcon(name), "\(name) should keep its system symbol in a menu")
         }
     }
