@@ -95,6 +95,7 @@ class TalkWords:
     table: str
     links: str
     unreachable: str
+    refused: str  # item 3571: the voice service refused the session, with its reason in {reason}
     idle: str
     too_long: str
     switched_off: str
@@ -150,6 +151,10 @@ TURKISH: TalkWords = TalkWords(
     table="Tablo sohbette.",
     links="Bağlantılar sohbette.",
     unreachable="Bağlantı koptu. İş sürüyorsa devam ediyor; cevabı sohbette olacak.",
+    refused=(
+        "Konuşma başlayamadı: ses servisi oturumu reddetti ({reason}). Ayarlar'da ses modelini ve anahtarı "
+        "kontrol edip yeniden dene."
+    ),
     idle="Bir süredir konuşmadık; Konuş'u kapattım. İstediğinde yeniden başlat.",
     too_long="Konuşma en uzun süresine geldi; Konuş'u kapattım. İstediğinde yeniden başlat.",
     switched_off="Dot ile konuş ayarlardan kapatıldı; mikrofonu kapattım.",
@@ -215,6 +220,10 @@ ENGLISH: TalkWords = TalkWords(
     table="The table is in the chat.",
     links="The links are in the chat.",
     unreachable="The connection is lost. A task at work goes on; its answer will be in the chat.",
+    refused=(
+        "Talk could not start: the voice service refused the session ({reason}). Check the voice model and "
+        "key in Settings, then try again."
+    ),
     idle="We have not talked for a while, so Talk is off. Start it again whenever you like.",
     too_long="The conversation reached its longest time, so Talk is off. Start it again whenever you like.",
     switched_off="Talk to Dot was switched off in Settings, so the microphone is off.",
