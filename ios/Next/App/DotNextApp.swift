@@ -76,6 +76,8 @@ enum LaunchScene: Equatable, Sendable {
         case settingsFixture(SettingsFixture)
         /// The report-sent card on its own (item 3560), for the screenshot harness.
         case reportSent
+        /// An agent's long instructions under Advanced, folded or open (item 3565), for the screenshot harness.
+        case agentInstructions(open: Bool)
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -84,7 +86,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "chat-background", "live-chat", "report-sent"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "chat-background", "live-chat", "report-sent", "agent-instructions", "agent-instructions-open"]
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -102,6 +104,8 @@ enum LaunchScene: Equatable, Sendable {
             case "chat-agents": return .sampleChat(.agents)
             case "chat-background": return .sampleChat(.background)
             case "report-sent": return .reportSent
+            case "agent-instructions": return .agentInstructions(open: false)
+            case "agent-instructions-open": return .agentInstructions(open: true)
             default: break
             }
         #endif
@@ -109,6 +113,17 @@ enum LaunchScene: Equatable, Sendable {
         return name == "live-chat" ? .liveChat : nil
     }
 }
+
+#if DEBUG
+    /// The long instructions of the `agent-instructions` scenes (item 3565): well past four lines at any text size.
+    private let longInstructionsSample: String =
+        "You keep the owner's reading list. When a link arrives, read the page whole before you answer, and say in "
+        + "two sentences what it argues and whether it is worth the owner's time. File it under the topic it belongs "
+        + "to, and name the topic in your answer so a wrong filing is easy to spot.\n\n"
+        + "Never delete a note. If two notes say the same thing, keep both and point at the older one. When the "
+        + "owner asks what to read next, offer the oldest unread piece first, unless a deadline the owner named "
+        + "says otherwise."
+#endif
 
 /// What the launch asks to show. Release builds read no argument.
 struct LaunchOptions: Equatable, Sendable {
@@ -198,6 +213,22 @@ struct RootView: View {
                         ReportSentView(id: "20261220-0600-3560", close: {})
                             .padding(.horizontal, Space.gutter)
                             .padding(.vertical, Space.groupedGutter)
+                    }
+                    .background(Tone.ground)
+                case .agentInstructions(let open):
+                    // The Advanced section as an agent's page draws it, with instructions long enough to fold (item 3565).
+                    ScrollView {
+                        GroupedSection(
+                            header: String(localized: "Advanced", comment: "Bot profile: technical settings"),
+                            footer: String(localized: "Approvals and actions are changed on your Mac.", comment: "Agents: approvals and actions are edited on the Mac")
+                        ) {
+                            ListRow(
+                                systemImage: nil, title: String(localized: "Instructions", comment: "Agents: an agent's instructions"),
+                                description: nil, accessory: .none)
+                            AgentInstructions(text: longInstructionsSample, startsOpen: open)
+                        }
+                        .padding(.horizontal, Space.gutter)
+                        .padding(.vertical, Space.groupedGutter)
                     }
                     .background(Tone.ground)
             #endif

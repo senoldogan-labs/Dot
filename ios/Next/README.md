@@ -349,7 +349,8 @@ Debug builds draw Settings on a daemon served from memory through a `URLProtocol
 the routes' own JSON): `-DotNextScene settings-home`, `settings-search`, `settings-mac`, `settings-notifications`,
 `settings-general`, `settings-appearance`, `settings-chat`, `settings-chat-reactions` (Chat scrolled to its
 Reactions section), `settings-voice`,
-`settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`, `settings-keys`, `settings-key`,
+`settings-schedules`, `settings-schedule-edit`, `settings-schedule-new` (New scheduled task scrolled to its run
+choices), `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`, `settings-keys`, `settings-key`,
 `settings-profile`, `settings-general`, `settings-appearance`, `settings-chat`, `settings-voice`,
 `settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`,
 `settings-stopped`, `settings-offline`, `settings-key-refused`, `settings-web`,

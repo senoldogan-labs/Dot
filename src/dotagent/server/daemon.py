@@ -57,7 +57,7 @@ from dotagent.phone.desk import give_back_when_runs_end
 from dotagent.phone.keeper import keep_phone
 from dotagent.proactive.defaults import give_defaults_safely
 from dotagent.proactive.watching import emergency_stop_engaged, watch_loop, watcher_due_by
-from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.runtime import Runtime, build_runtime, close_runtime, reconcile_shell_startup
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server.activity import live_runs
 from dotagent.server.app import create_app
@@ -465,6 +465,7 @@ async def _start_apns(
 async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bool, unclean: bool) -> int:
     """Close interrupted runs, tidy the store, seed bot and team main chats, and report an unclean stop."""
     recovered: int = await manager.recover()
+    await reconcile_shell_startup(runtime.desktop.remote_hold)  # Legacy sweep first; only new readback proves absence.
     await prune_loop_states(runtime.store)
     await reclaim_space_at_start(runtime.store)
     seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, same_chat)
@@ -585,7 +586,7 @@ async def run_daemon(config: AppConfig) -> int:
             listener: socket.socket = bind_listener(host, config.server.port)
             cleanup.callback(listener.close)
             port: int = listener.getsockname()[1]
-            runtime: Runtime = await build_runtime(config)
+            runtime: Runtime = await build_runtime(config, shell_startup="daemon")
             cleanup.push_async_callback(close_runtime, runtime)
             # A phone reaches the Mac away from home while it is kept awake on power (item 271).
             if config.server.keep_awake:

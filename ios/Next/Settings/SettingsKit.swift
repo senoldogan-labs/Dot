@@ -208,7 +208,8 @@ struct FailureBanner: View {
 /// A page of grouped sections on the ground, as every Settings page is drawn.
 struct SettingsScroll<Content: View>: View {
     let title: String
-    /// Opens scrolled to its end (the chat-reactions scene, item 3566); every other page opens at its top.
+    /// Opens scrolled to its end (the new-schedule and chat-reactions scenes, items 3563 and 3566); every other page
+    /// opens at its top.
     var opensAtEnd: Bool = false
     @ViewBuilder let content: () -> Content
 
