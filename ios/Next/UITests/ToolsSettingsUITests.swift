@@ -50,6 +50,28 @@ final class ToolsSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["linear"].exists)
     }
 
+    /// Item 3564 (issue #2884): each skill's fold draws its chevron inside its row, and VoiceOver reads it open or shut.
+    /// The scene opens the first skill's fold, so a shut fold and an open one stand together for the screenshot.
+    @MainActor
+    func testASkillFoldSaysOpenOrShutAndTurnsInPlace() {
+        let app: XCUIApplication = launch("settings-skills-elsewhere-open")
+        let folds: XCUIElementQuery = app.buttons.matching(identifier: "elsewhere.skill.fold")
+        let open: XCUIElement = folds.firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        XCTAssertEqual(open.value as? String, "Expanded", "the scene opens the first skill's fold")
+        let shut: XCUIElement = folds.element(boundBy: 1)
+        XCTAssertTrue(shut.waitForExistence(timeout: 5))
+        XCTAssertEqual(shut.value as? String, "Collapsed", "the next fold stands shut")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "skills-elsewhere-folds"
+        shot.lifetime = .keepAlways
+        add(shot)
+        shut.tap()
+        let opened: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Expanded"), object: shut)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 5), .completed, "a tap opens the fold and VoiceOver says so")
+    }
+
     func testSkillsOpensDirectlyAndBackReturnsToSettings() {
         let app: XCUIApplication = launch("settings-home")
         let row: XCUIElement = app.buttons["settings.skills"]
