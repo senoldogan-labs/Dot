@@ -231,7 +231,7 @@ struct SettingsDestination: View {
         case .appearance: AppearancePage()
         case .chat: ChatSettingsPage()
         case .voice: VoicePage()
-        case .schedules: SchedulesPage(editsFirst: start.editsFirstSchedule, scope: .all)
+        case .schedules: SchedulesPage(editsFirst: start.editsFirstSchedule, createsNew: start.createsSchedule, scope: .all)
         case .unscheduled: UnscheduledPage()
         case .saved: SavedPage()
         case .savedOutput(let id): SavedViewerPage(id: id)
@@ -265,6 +265,8 @@ struct SettingsStart: Equatable, Sendable {
     let path: [SettingsPage]
     let query: String
     let editsFirstSchedule: Bool
+    /// The debug scene opens the new-schedule sheet at once (item 3563).
+    var createsSchedule: Bool = false
     let connectApps: ConnectAppsOpening
 }
 

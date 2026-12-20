@@ -165,6 +165,8 @@ struct ScheduleWhen: View {
 struct ScheduleCreateSheet: View {
     /// The agent a bot's Routines makes it for; `nil`: Dot.
     let agentId: String?
+    /// The debug scene (`settings-schedule-new`) opens it scrolled to the run choices (item 3563).
+    let opensAtRunChoices: Bool
     let save: (ScheduleCreate) async -> SettingsFailure?
     @Environment(\.dismiss) private var dismiss: DismissAction
     @Environment(AppModel.self) private var model: AppModel
@@ -183,15 +185,18 @@ struct ScheduleCreateSheet: View {
     @State private var problem: SettingsFailure?
     @State private var discardAsked: Bool = false
 
-    init(agentId: String?, save: @escaping (ScheduleCreate) async -> SettingsFailure?) {
+    init(agentId: String?, opensAtRunChoices: Bool = false, save: @escaping (ScheduleCreate) async -> SettingsFailure?) {
         self.agentId = agentId
+        self.opensAtRunChoices = opensAtRunChoices
         self.save = save
         _runner = State(initialValue: ScheduleRunner(agentId: agentId))
     }
 
     var body: some View {
         NavigationStack {
-            SettingsScroll(title: String(localized: "New scheduled task", comment: "Title of the new schedule sheet")) {
+            SettingsScroll(
+                title: String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), opensAtEnd: opensAtRunChoices
+            ) {
                 if let problem { FailureBanner(failure: problem, macPlace: String(localized: "Settings › Scheduled tasks", comment: "Where on the Mac: the schedules"), retry: nil) }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
                     TextField(String(localized: "Weekly report", comment: "New schedule: the name's placeholder"), text: $name).textRole(.body).padding(Space.groupedGutter)

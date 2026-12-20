@@ -23,6 +23,8 @@
         case voice = "settings-voice"
         case schedules = "settings-schedules"
         case scheduleEdit = "settings-schedule-edit"
+        /// New scheduled task, scrolled to the run choices at the sheet's end (item 3563).
+        case scheduleNew = "settings-schedule-new"
         case scheduleDefaultsReadFailure = "settings-schedule-defaults-read-failure"
         case rules = "settings-rules"
         case memory = "settings-memory"
@@ -91,7 +93,7 @@
             case .appearance: .appearance
             case .chat: .chat
             case .voice: .voice
-            case .schedules, .scheduleEdit, .scheduleDefaultsReadFailure: .schedules
+            case .schedules, .scheduleEdit, .scheduleNew, .scheduleDefaultsReadFailure: .schedules
             case .rules: .rules
             case .memory: .memory
             case .memoryTrash: .memoryTrash
@@ -125,7 +127,8 @@
 
         var start: SettingsStart {
             SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
-                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening)
+                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure,
+                          createsSchedule: self == .scheduleNew, connectApps: connectAppsOpening)
         }
 
         func api() -> DaemonAPI {
@@ -646,7 +649,7 @@
         }
 
         private func status(engaged: Bool) -> String {
-            #"{"version":"0.2.0","uptime_s":93600,"active_runs":["run_a","run_b"],"pending_approvals":1,"scheduler_running":\#(!engaged),"failsafe_engaged":\#(engaged),"approvals":"yolo","goal_mode":true,"models":\#(modelsConfig),"resume":{"resume":"safe","resume_within_s":3600}}"#
+            #"{"version":"0.2.0","uptime_s":93600,"active_runs":["run_a","run_b"],"pending_approvals":1,"scheduler_running":\#(!engaged),"failsafe_engaged":\#(engaged),"approvals":"yolo","goal_mode":true,"schedule_history_runs":5,"schedule_same_chat":false,"schedule_stop_after_failures":5,"schedule_notify":"always","models":\#(modelsConfig),"resume":{"resume":"safe","resume_within_s":3600}}"#
         }
 
         /// Day by day on the Speed page (item 2305): 14 days that end today, each with the numbers the page shows, the
