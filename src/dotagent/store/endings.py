@@ -5,6 +5,7 @@ harness; :func:`classify_ending` is their reader. Anything else a failed run hol
 or the description of an error.
 """
 
+import re
 from typing import Literal
 
 from dotagent.store.models import RunRecord, RunStatus
@@ -324,6 +325,38 @@ _FAILURE_LINES: dict[Ending, str] = {
 # What a failed run with no words of its own is said to have done.
 FAILURE_UNRECORDED: str = "The run failed without a recorded reason."
 
+# A model service's failure as a run records it (llm/provider_errors.py), and a connection to it that could not be
+# made (llm/reach.py): the written chat reads the plain cause and next step of these, never the raw code or host
+# (item 3588); the recorded line itself stays in the run's result, behind Details where a screen offers it. The
+# words are the web chat's own (server/static/js/errors.js), so both chats say the same.
+_PROVIDER_ANSWER: re.Pattern[str] = re.compile(r"^provider answered HTTP (\d{3})(?::\s*(.*))?$", re.DOTALL)
+_HELD_BY_RUNNING: re.Pattern[str] = re.compile(r"in-flight requests", re.IGNORECASE)
+
+
+def _service_line(result: str) -> str | None:
+    """The plain cause and next step of a run a model service or its connection ended, else ``None``."""
+    if result.strip().startswith("cannot connect to "):
+        return "Dot could not connect to the AI service. Check the connection, then send a message here to go on."
+    found: re.Match[str] | None = _PROVIDER_ANSWER.match(result.strip())
+    if found is None:
+        return None
+    status: int = int(found.group(1))
+    if status in (401, 403):
+        return (
+            "The AI service didn't accept its key. Check it in Settings › AI services, then send another message "
+            "here to continue."
+        )
+    if status == 429 or (status == 402 and _HELD_BY_RUNNING.search(found.group(2) or "")):
+        return "The account reached its limit for now. Send a message here later to go on, or choose another model."
+    if status == 402:
+        return (
+            "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose "
+            "another model, then send a message here to go on."
+        )
+    if status >= 500:
+        return "The service had a fault of its own. Send a message here in a while to go on."
+    return "The service refused the request. Choose another model, or send a message here later to go on."
+
 
 def _one_line(text: str) -> str:
     """The first line of ``text`` that says something, its whitespace collapsed and its length held to
@@ -352,7 +385,7 @@ def failure_reason(status: RunStatus, result: str, stored: str | None = None) ->
     line: str | None = _FAILURE_LINES.get(ending)
     if line is not None:
         return line
-    return _one_line(result) or FAILURE_UNRECORDED
+    return _service_line(result) or _one_line(result) or FAILURE_UNRECORDED
 
 
 def handed_back(run: RunRecord) -> bool:

@@ -72,3 +72,61 @@ async def test_talk_awaits_its_waiters_before_detaching(disconnect: bool, tmp_pa
             queue.reader.cancel()
             with suppress(asyncio.CancelledError):
                 await queue.reader
+
+
+def _ended(result: str, end_reason: str | None = None) -> RunRecord:
+    run: RunRecord = Mock(spec=RunRecord)
+    run.id = "run-1"
+    run.status = "failed"
+    run.result = result
+    run.end_reason = end_reason
+    return run
+
+
+def _event(tool: str, ok: bool, text: str) -> EventRecord:
+    event: EventRecord = Mock(spec=EventRecord)
+    event.data = {"tool": tool, "ok": ok, "text": text}
+    return event
+
+
+async def test_the_voice_is_told_the_known_cause_of_a_failed_run(tmp_path: Path) -> None:
+    """Item 3588: the cause comes from the run's last call that was work; a run that went on from a failure, and one
+    whose end nothing confirmed, claim no other cause. No error text is read out."""
+    from unittest.mock import AsyncMock
+
+    store = Mock(spec=Store)
+    bridge = TalkBridge(Mock(spec=RunManager), store, Mock(), "chat", ENGLISH, 100, tmp_path)
+    store.events_of_kind = AsyncMock(
+        return_value=[
+            _event("phone_calendar_events", False, "the iPhone refused: the owner has not allowed it."),
+            _event("finish", True, "could not finish"),
+        ]
+    )
+    assert await bridge._failure_cause(_ended("I could not read the calendar.")) == "calendar_permission"
+    store.events_of_kind = AsyncMock(
+        return_value=[
+            _event("read_file", False, 'file does not exist | context={"path": "/Users/owner/secret.txt"}'),
+            _event("read_file", True, "the other file"),
+        ]
+    )
+    assert await bridge._failure_cause(_ended("done the other way")) is None
+    store.events_of_kind = AsyncMock(return_value=[])
+    assert await bridge._failure_cause(_ended("provider answered HTTP 529: Overloaded")) == "service_down"
+    assert await bridge._failure_cause(_ended("Booked.", "unverified")) == "unverified"
+    assert await bridge._failure_cause(_ended("something broke")) is None
+
+
+async def test_a_harness_end_is_not_read_back_into_an_earlier_call(tmp_path: Path) -> None:
+    """Item 3588: a limit or a service answer with no approved line, and the goal check's own trouble, claim no
+    cause from an earlier failed call."""
+    from unittest.mock import AsyncMock
+
+    store = Mock(spec=Store)
+    bridge = TalkBridge(Mock(spec=RunManager), store, Mock(), "chat", ENGLISH, 100, tmp_path)
+    store.events_of_kind = AsyncMock(
+        return_value=[_event("phone_calendar_events", False, "the iPhone refused: the owner has not allowed it.")]
+    )
+    assert await bridge._failure_cause(_ended("provider answered HTTP 401: bad key")) is None
+    assert await bridge._failure_cause(_ended("Stopped: the run reached its limit (61 of 60 minutes).")) is None
+    assert await bridge._failure_cause(_ended("Booked.", "unavailable")) is None
+    assert await bridge._failure_cause(_ended("provider answered HTTP 429: rate limited")) == "service_limit"
