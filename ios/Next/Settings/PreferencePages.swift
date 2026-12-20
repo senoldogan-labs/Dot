@@ -178,16 +178,16 @@ struct GeneralPage: View {
 
 // MARK: Appearance
 
-/// Settings › Appearance (the owner's reference shots): the look as three previews, the theme (item 2282, a slider of
-/// the same cards since item 2325), the app icon (item 2970) and how Dot's
+/// Settings › Appearance (the owner's reference shots): the look as three previews, the themes for a light screen
+/// and a dark one (items 2282 and 3552, sliders of the same cards since item 2325), the app icon (item 2970) and how Dot's
 /// messages stand (item 2283), the text size with a live preview, a font and a size for the chat, the chat list and the
 /// details (item 2779), the tool calls in chat (four modes, D9), response
 /// streaming, the reading width on a wide screen.
 struct AppearancePage: View {
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @AppStorage(PrefKey.theme) private var themeRaw: String = AppTheme.standard.rawValue
+    @AppStorage(PrefKey.themeDark) private var themeDarkRaw: String?
     @AppStorage(PrefKey.dotMessageStyle) private var messageStyleRaw: String = DotMessageStyle.bubble.rawValue
-    @Environment(\.colorScheme) private var shownScheme: ColorScheme
     @Environment(\.colorSchemeContrast) private var shownContrast: ColorSchemeContrast
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
     @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String = DotEngine.ToolCallMode.hideAll.rawValue
@@ -208,8 +208,17 @@ struct AppearancePage: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
-                sectionLabel(String(localized: "Theme", comment: "Appearance section: the app's colour theme"))
-                ThemeSlider(themeRaw: $themeRaw, variant: shownVariant)
+                sectionLabel(String(localized: "Theme in light mode", comment: "Appearance section: the theme a light screen draws (item 3552)"))
+                ThemeSlider(
+                    selected: picks.light, variant: lightVariant, idPrefix: "theme", sameTitle: nil, sameTheme: picks.light,
+                    choose: { theme in if let theme { chooseLight(theme) } })
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                sectionLabel(String(localized: "Theme in dark mode", comment: "Appearance section: the theme a dark screen draws (item 3552)"))
+                ThemeSlider(
+                    selected: picks.dark, variant: darkVariant, idPrefix: "theme-dark",
+                    sameTitle: String(localized: "Same as light", comment: "Appearance: a dark screen draws the light theme (item 3552)"),
+                    sameTheme: picks.light, choose: chooseDark)
             }
             AppIconSection()
             GroupedSection(
@@ -262,14 +271,23 @@ struct AppearancePage: View {
         }
     }
 
-    /// The palette a swatch shows: the theme in the look on screen.
-    private var shownVariant: PaletteVariant {
-        switch (shownScheme == .dark, shownContrast == .increased) {
-        case (true, true): .darkIncreased
-        case (true, false): .dark
-        case (false, true): .lightIncreased
-        case (false, false): .light
-        }
+    /// The themes picked for a light screen and a dark one (item 3552).
+    private var picks: ThemePicks { ThemePicks(lightRaw: themeRaw, darkRaw: themeDarkRaw) }
+
+    /// Each slider previews its own look, whatever is on screen; Increase Contrast still steps both.
+    private var lightVariant: PaletteVariant { shownContrast == .increased ? .lightIncreased : .light }
+    private var darkVariant: PaletteVariant { shownContrast == .increased ? .darkIncreased : .dark }
+
+    /// The light pick, kept; a dark pick that names the same theme goes, so dark follows light again (the web's
+    /// `keepPicks`), and a different dark pick stands.
+    private func chooseLight(_ theme: AppTheme) {
+        themeRaw = theme.rawValue
+        if picks.dark == theme { themeDarkRaw = nil }
+    }
+
+    /// The dark pick, kept; `nil` (Same as light) and the light pick itself both clear it, so dark follows light.
+    private func chooseDark(_ theme: AppTheme?) {
+        themeDarkRaw = theme == picks.light ? nil : theme?.rawValue
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -279,7 +297,7 @@ struct AppearancePage: View {
     /// A look as the reference draws it: a small phone in that look, its name under it; the chosen one ringed in the ink.
     private func schemeCard(_ choice: ColorSchemeChoice) -> some View {
         PreviewCard(title: choice.title, selected: schemeRaw == choice.rawValue, select: { schemeRaw = choice.rawValue }) {
-            SchemePreview(choice: choice, theme: AppTheme.chosen(themeRaw))
+            SchemePreview(choice: choice, light: picks.light, dark: picks.dark ?? picks.light)
         }
         .accessibilityIdentifier("scheme-\(choice.rawValue)")
     }
@@ -375,18 +393,29 @@ struct AppearancePage: View {
 }
 
 /// The themes on one line (item 2325): a card each, the cards of the look above in their design (a small phone in the
-/// theme, in the look on screen, its name under it, the chosen one ringed), scrolled sideways and snapping to the page's
-/// gutter. The slider runs to the screen's edges, so a card past the right one peeks out and reads as more to scroll;
-/// the chosen card stands second when the page opens (the first when it is the first), its neighbour before it in sight.
-/// A tap on a card cut by an edge brings it whole into view, at once under Reduce Motion. VoiceOver reads a button per
-/// card, its name and "selected", and scrolls the slider as it moves on.
+/// theme, in the slider's own look, its name under it, the chosen one ringed), scrolled sideways and snapping to the
+/// page's gutter. The dark slider (item 3552) leads with a Same as light card, ringed while no dark pick is kept; the
+/// light slider has none, and its `selected` is never `nil`. The slider runs to the screen's edges, so a card past the
+/// right one peeks out and reads as more to scroll; the chosen card stands second when the page opens (the first when
+/// it is the first), its neighbour before it in sight. A tap on a card cut by an edge brings it whole into view, at
+/// once under Reduce Motion. VoiceOver reads a button per card, its name and "selected", and scrolls the slider as it
+/// moves on.
 struct ThemeSlider: View {
-    @Binding var themeRaw: String
-    /// The look on screen, which every card draws its theme in.
+    /// The chosen theme, or `nil` while the Same as light card is the chosen one.
+    let selected: AppTheme?
+    /// The look every card draws its theme in: the light slider's light, the dark slider's dark.
     let variant: PaletteVariant
-    @State private var position: ScrollPosition = ScrollPosition(idType: AppTheme.self)
-    /// The cards wholly in sight, which a tap leaves where they are.
-    @State private var whole: Set<AppTheme> = []
+    /// The cards' accessibility ids start with it (`theme-…`, `theme-dark-…`), and the slider's is it plus `-slider`.
+    let idPrefix: String
+    /// The leading card's name when the slider has one (Same as light), else `nil`.
+    let sameTitle: String?
+    /// The theme the leading card previews, in this slider's look: the light pick, in dark.
+    let sameTheme: AppTheme
+    /// A card tapped: its theme, or `nil` for the leading card.
+    let choose: (AppTheme?) -> Void
+    @State private var position: ScrollPosition = ScrollPosition(idType: String.self)
+    /// The cards wholly in sight, by id, which a tap leaves where they are.
+    @State private var whole: Set<String> = []
     /// Whether the owner's finger moved the slider: until then the chosen card is placed again each time the slider's
     /// width changes.
     @State private var ownerMoved: Bool = false
@@ -395,12 +424,11 @@ struct ThemeSlider: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: Space.s) {
+                if let sameTitle {
+                    card(title: sameTitle, theme: sameTheme, chosen: selected == nil, id: "same") { choose(nil) }
+                }
                 ForEach(AppTheme.allCases, id: \.self) { theme in
-                    PreviewCard(title: theme.title, selected: AppTheme.chosen(themeRaw) == theme, select: { choose(theme) }) {
-                        PhonePreview(palette: Palette.of(theme, variant))
-                    }
-                    .containerRelativeFrame(.horizontal) { length, _ in ThemeSlider.cardWidth(length) }
-                    .accessibilityIdentifier("theme-\(theme.rawValue)")
+                    card(title: theme.title, theme: theme, chosen: selected == theme, id: theme.rawValue) { choose(theme) }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -424,9 +452,29 @@ struct ThemeSlider: View {
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { ownerMoved = true }
         }
-        .onScrollTargetVisibilityChange(idType: AppTheme.self, threshold: 0.99) { shown in whole = Set(shown) }
-        .accessibilityIdentifier("theme-slider")
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { shown in whole = Set(shown) }
+        .accessibilityIdentifier("\(idPrefix)-slider")
     }
+
+    /// One card: a small phone in `theme`, in this slider's look, ringed while chosen. Its scroll id is `id`, its
+    /// accessibility id the prefix and `id`.
+    private func card(title: String, theme: AppTheme, chosen: Bool, id: String, select: @escaping () -> Void) -> some View {
+        PreviewCard(title: title, selected: chosen, select: { tap(id: id, select: select) }) {
+            PhonePreview(palette: Palette.of(theme, variant))
+        }
+        .containerRelativeFrame(.horizontal) { length, _ in ThemeSlider.cardWidth(length) }
+        .accessibilityIdentifier("\(idPrefix)-\(id)")
+        .id(id)
+    }
+
+    /// Where card `id` stands in the row: the leading card first when there is one, then the themes in their order.
+    private func index(of id: String) -> Int {
+        if id == "same" { return 0 }
+        return (sameTitle == nil ? 0 : 1) + (AppTheme.allCases.firstIndex { $0.rawValue == id } ?? 0)
+    }
+
+    /// The chosen card's place in the row.
+    private var chosenIndex: Int { selected.map { index(of: $0.rawValue) } ?? 0 }
 
     /// A card's width in a slider `length` wide (its gutters left out): two and a half cards in sight on a phone, so the
     /// third is cut half way by the edge whatever the phone's width, and no wider than the web's widest card (156).
@@ -440,30 +488,26 @@ struct ThemeSlider: View {
         CGFloat(index) * (cardWidth(sliderWidth) + Space.s) - Space.gutter
     }
 
-    /// The card that stands first when `theme` is to be in sight with its neighbour before it: that neighbour, or the
-    /// theme itself when it is the first.
-    static func leading(showing theme: AppTheme) -> AppTheme {
-        let all: [AppTheme] = AppTheme.allCases
-        guard let index = all.firstIndex(of: theme), index > 0 else { return theme }
-        return all[index - 1]
-    }
+    /// The card that stands first when card `index` is to be in sight with its neighbour before it: that neighbour, or
+    /// the card itself when it is the first.
+    static func leading(showing index: Int) -> Int { max(0, index - 1) }
 
-    /// The chosen card second, its neighbour before it on the gutter (the first card when it is the first), in a slider
-    /// `sliderWidth` wide.
+    /// The chosen card second, its neighbour before it on the gutter (the first card when it is the first, as Same as
+    /// light chosen opens at the start), in a slider `sliderWidth` wide.
     private func placeChosen(sliderWidth: CGFloat) {
-        let first: Int = AppTheme.allCases.firstIndex(of: ThemeSlider.leading(showing: AppTheme.chosen(themeRaw))) ?? 0
-        position.scrollTo(x: ThemeSlider.offset(ofCard: first, sliderWidth: sliderWidth))
+        position.scrollTo(x: ThemeSlider.offset(ofCard: ThemeSlider.leading(showing: chosenIndex), sliderWidth: sliderWidth))
     }
 
-    private func choose(_ theme: AppTheme) {
-        themeRaw = theme.rawValue
-        guard !whole.contains(theme) else { return }
-        let all: [AppTheme] = AppTheme.allCases
-        let shownIndexes: [Int] = whole.compactMap { all.firstIndex(of: $0) }
-        let index: Int = all.firstIndex(of: theme) ?? 0
+    /// A card tapped: the choice is kept, and a card cut by an edge comes whole into view.
+    private func tap(id: String, select: () -> Void) {
+        select()
+        guard !whole.contains(id) else { return }
+        let shownIndexes: [Int] = whole.map { index(of: $0) }
+        let tapped: Int = index(of: id)
         // Cut by the right edge: it comes in second, its neighbour before it; cut by the left: it comes in first.
-        let target: AppTheme = index > (shownIndexes.max() ?? index) ? ThemeSlider.leading(showing: theme) : theme
-        withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(id: target, anchor: .leading) }
+        let target: Int = tapped > (shownIndexes.max() ?? tapped) ? ThemeSlider.leading(showing: tapped) : tapped
+        let targetID: String = target == 0 && sameTitle != nil ? "same" : AppTheme.allCases[target - (sameTitle == nil ? 0 : 1)].rawValue
+        withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(id: targetID, anchor: .leading) }
     }
 }
 
@@ -503,19 +547,21 @@ struct PreviewCard<Preview: View>: View {
     }
 }
 
-/// A tiny phone in a look, in the chosen theme: the system one split down the middle.
+/// A tiny phone in a look, in that look's theme (item 3552): Light the light pick, Dark the dark pick, the system one
+/// split down the middle, the light pick on the left and the dark pick on the right.
 struct SchemePreview: View {
     let choice: ColorSchemeChoice
-    let theme: AppTheme
+    let light: AppTheme
+    let dark: AppTheme
 
     var body: some View {
         switch choice {
-        case .light: PhonePreview(palette: Palette.of(theme, .light))
-        case .dark: PhonePreview(palette: Palette.of(theme, .dark))
+        case .light: PhonePreview(palette: Palette.of(light, .light))
+        case .dark: PhonePreview(palette: Palette.of(dark, .dark))
         case .system:
             ZStack {
-                PhonePreview(palette: Palette.of(theme, .light))
-                PhonePreview(palette: Palette.of(theme, .dark)).mask(alignment: .trailing) { Rectangle().frame(width: 26) }
+                PhonePreview(palette: Palette.of(light, .light))
+                PhonePreview(palette: Palette.of(dark, .dark)).mask(alignment: .trailing) { Rectangle().frame(width: 26) }
             }
         }
     }

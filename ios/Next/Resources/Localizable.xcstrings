@@ -18997,6 +18997,17 @@
         }
       }
     },
+    "Same as light": {
+      "comment": "Appearance: a dark screen draws the light theme (item 3552)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık ile aynı"
+          }
+        }
+      }
+    },
     "Same as the iPhone": {
       "comment": "General › Language: follow the iPhone's language",
       "localizations": {
@@ -23612,13 +23623,24 @@
         }
       }
     },
-    "Theme": {
-      "comment": "Appearance section: the app's colour theme",
+    "Theme in dark mode": {
+      "comment": "Appearance section: the theme a dark screen draws (item 3552)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tema"
+            "value": "Koyu modda tema"
+          }
+        }
+      }
+    },
+    "Theme in light mode": {
+      "comment": "Appearance section: the theme a light screen draws (item 3552)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık modda tema"
           }
         }
       }

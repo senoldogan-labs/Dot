@@ -293,7 +293,7 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   Web: i18n.js:14,31; theme.js:68; appicon.js:11,152; appearance/rules.js:205; appearance/settings.js:77 · Next: Settings/PreferencePages.swift:94–107,193–211,573–577 · Treatment: reselect locally.
 
 - **theme, themeDark, contrast, density, chatWidth** — P
-  Web: theme.js:64–65,220–224; appearance/rules.js:129,142; layout.js:11,94 · Next: Settings/PreferencePages.swift:200–201,241–248,255–261; Settings/SettingsPrefs.swift:59 · Treatment: one palette, system contrast, width for wide screens. No independent dark pick, percent contrast or row-density controls.
+  Web: theme.js:64–65,220–224; appearance/rules.js:129,142; layout.js:11,94 · Next: Settings/PreferencePages.swift:186–224,275–291; Settings/SettingsPrefs.swift:34–39,58–72,271–299 · Treatment: a light pick and an independent dark pick (item 3552: Same as light until one is picked, kept on the phone, drawn whenever the screen is dark), system contrast, width for wide screens. No percent contrast or row-density controls, so the row stays P.
 
 - **font/size for Interface, Answers, Composer, Sidebar, Details and Code; weight for Interface, Answers, Composer and Code; smoothing, wrapCode** — P
   Web: appearance/rules.js:118,155–201 · Next: Design/TextAreas.swift:49–62; Settings/PreferencePages.swift:213–223,298–312,324–341 · Treatment: type scale, chat/list/details and code size/wrap. Combined chat and composer; no separate weights, smoothing or code font selector.

@@ -461,11 +461,17 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
 
    **Its look** (items 2282, 2283 and 3338): the phone starts in Obsidian, near black with a warm pearl action in dark
    appearance and a porcelain ground with a darker warm action in light. It follows the system unless you chose Light or Dark.
-   A theme you already picked stays selected. Settings › Appearance › Theme offers Obsidian and the fifteen shared themes
-   in one sideways slider of cards (item 2325), the cards of Color scheme above it: a small phone in the theme, in the
-   look on screen, its send button in the theme's action colour, the name under it and the chosen card ringed. The
-   slider runs to the screen's edges and snaps each card to the page's gutter; two and a half cards are in sight, so the
-   third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it. VoiceOver reads
+   A theme you already picked stays selected. Settings › Appearance › Theme in light mode offers Obsidian and the
+   fifteen shared themes in one sideways slider of cards (item 2325), the cards of Color scheme above it, and Theme
+   in dark mode under it offers the same cards in their dark look, led by Same as light (item 3552): until a dark
+   theme is picked there, a dark screen draws the light pick, and picking the light theme for dark, or the dark theme
+   for light, goes back to Same as light. Each card is a small phone in the theme, in its slider's look, its send
+   button in the theme's action colour, the name under it and the chosen card ringed; the Color scheme cards show the
+   light pick in light, the dark pick in dark, and System split between them. Both picks stay on this phone, never
+   sent to the Mac, and the app draws the dark pick whenever the screen is dark, following the system while it is
+   open. The sliders run to the screen's edges and snap each card to the page's gutter; two and a half cards are in
+   sight, so the third peeks past the edge, and the page opens with the chosen theme second, its neighbour before it.
+   VoiceOver reads
    a button per card, its name and "selected"; a name wraps between words and grows with the text size up to AX1 (a long
    press shows it large). A theme brings its page,
    cards, inks and its action's colour, made by `ios/Next/scripts/theme_palettes.mjs` from the phone's own seed colours

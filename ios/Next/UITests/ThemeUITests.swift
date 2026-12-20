@@ -156,6 +156,29 @@ final class ThemeUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A theme for dark of its own (item 3552): Appearance shows the light pick in its slider and the dark pick in
+    /// the dark one, Same as light unringed beside it, and a chat draws the dark pick on a dark screen and the light
+    /// pick on a light one. The picks come by launch argument, so nothing is kept.
+    func testADarkThemeOfItsOwnDrawsOnADarkScreen() {
+        let picks: [String] = ["-theme", "sepia", "-themeDark", "nord"]
+        let app: XCUIApplication = launch("settings-appearance", defaults: picks + ["-colorScheme", "dark"])
+        XCTAssertTrue(app.buttons["theme-sepia"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["theme-sepia"].isSelected, "the light pick in the light slider")
+        XCTAssertTrue(app.buttons["theme-dark-nord"].isSelected, "the dark pick in the dark slider")
+        XCTAssertFalse(app.buttons["theme-dark-same"].isSelected, "Same as light stands unringed")
+        shoot(app, "appearance-theme-dark-nord")
+        app.terminate()
+
+        let dark: XCUIApplication = chat(picks + ["-colorScheme", "dark"])
+        assertGround(dark, "nord-dark")
+        shoot(dark, "chat-nord-dark-picked-for-dark")
+        dark.terminate()
+        let light: XCUIApplication = chat(picks + ["-colorScheme", "light"])
+        assertGround(light, "sepia-light")
+        shoot(light, "chat-sepia-light-picked-for-light")
+        light.terminate()
+    }
+
     /// The picker: a theme tapped in Settings › Appearance colours the page at once, Plain is chosen beside it (item
     /// 2283), and a chat opened after draws in both; the simulator is left on Graphite and the bubble.
     func testATapOnAThemeTakesAtOnceAndStaysForTheChats() {
