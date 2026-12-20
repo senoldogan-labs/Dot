@@ -1846,7 +1846,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inizin Anahtar Zinciri'nde saklanan bir kart. Dot numarasını, son kullanma tarihini ya da kodunu asla görmez."
+            "value": "Mac'inin Anahtar Zinciri'nde saklanan bir kart. Dot numarasını, son kullanma tarihini ya da kodunu asla görmez."
           }
         }
       }
@@ -2121,7 +2121,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir passkey, burada Face ID ile onayladığınızda web arayüzünde ödemeleri onaylar. Yalnız kendi yaptığınızı onaylayın."
+            "value": "Bir passkey, burada Face ID ile onayladığında web arayüzünde ödemeleri onaylar. Yalnız kendi yaptığını onayla."
           }
         }
       }
@@ -2254,7 +2254,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir site ve oturum açtığınız hesap. Dot onu siz istediğinizde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde sizin için yazar."
+            "value": "Bir site ve oturum açtığın hesap. Dot onu sen istediğinde o sitede, onun altındaki bir sayfada ya da o sitenin oturum açtırdığı yerde senin için yazar."
           }
         }
       }
@@ -2347,7 +2347,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir görev bu iPhone'u ancak siz teslim ettiğinizde okur ya da kullanır; bittiğinde, telefonu kilitlediğinizde ya da uygulama değiştirdiğinizde geri verir."
+            "value": "Bir görev bu iPhone'u ancak sen teslim ettiğinde okur ya da kullanır; bittiğinde, telefonu kilitlediğinde ya da uygulama değiştirdiğinde geri verir."
           }
         }
       }
@@ -2611,7 +2611,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yeni öğe ile bir oturum bilgisi, kart ya da kişi bilgisi ekleyin."
+            "value": "Yeni öğe ile bir oturum bilgisi, kart ya da kişi bilgisi ekle."
           }
         }
       }
@@ -3080,7 +3080,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un %2$@ üzerinde %1$@ ödemesine izin verin."
+            "value": "Dot'un %2$@ üzerinde %1$@ ödemesine izin ver."
           }
         }
       }
@@ -3135,7 +3135,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnız telefonunuzu kullanmasını bekliyorsanız izin verin."
+            "value": "Yalnız telefonunu kullanmasını bekliyorsan izin ver."
           }
         }
       }
@@ -3509,7 +3509,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu ödemeyi onaylayın."
+            "value": "Bu ödemeyi onayla."
           }
         }
       }
@@ -3817,7 +3817,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir mesajla en fazla 10 ek gönderebilirsiniz."
+            "value": "Bir mesajla en fazla 10 ek gönderebilirsin."
           }
         }
       }
@@ -4213,7 +4213,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Şununla gezin"
+            "value": "Şununla gez"
           }
         }
       }
@@ -4450,7 +4450,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inize ulaşılamazken kurulum denetlenemiyor"
+            "value": "Mac'ine ulaşılamazken kurulum denetlenemiyor"
           }
         }
       }
@@ -4637,7 +4637,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sabah özeti ve akşam değerlendirmesi saatlerini Mac’inizde Ayarlar › Zamanlanmış görevler bölümünden değiştirin."
+            "value": "Sabah özeti ve akşam değerlendirmesi saatlerini Mac’inde Ayarlar › Zamanlanmış görevler bölümünden değiştir."
           }
         }
       }
@@ -4648,7 +4648,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Görevlerin bu iPhone'u nasıl alacağını değiştirin."
+            "value": "Görevlerin bu iPhone'u nasıl alacağını değiştir."
           }
         }
       }
@@ -4859,7 +4859,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yanıtınızı ya da onayınızı bekleyen sohbetler burada görünür."
+            "value": "Yanıtını ya da onayını bekleyen sohbetler burada görünür."
           }
         }
       }
@@ -4980,7 +4980,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yazımı kontrol edin ya da yeni bir arama deneyin."
+            "value": "Yazımı kontrol et ya da yeni bir arama dene."
           }
         }
       }
@@ -5046,7 +5046,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inizdeki kurulum denetleniyor…"
+            "value": "Mac'indeki kurulum denetleniyor…"
           }
         }
       }
@@ -5057,7 +5057,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’iniz denetleniyor…"
+            "value": "Mac’in denetleniyor…"
           }
         }
       }
@@ -5112,7 +5112,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright veya Puppeteer gibi araçları kullanan betiklerin Dot'un Chrome tarayıcısına bağlanabilmesi için 1024 veya daha yüksek bir bağlantı noktası numarası seçin. Chrome çalışırken bu Mac'teki her program bağlantıyı şifre veya anahtar olmadan kullanabilir. Bağlantı noktasını başka bir program kullanıyorsa Dot'un Chrome'u açılmaz. Kapatmak için 0 girin."
+            "value": "Playwright veya Puppeteer gibi araçları kullanan betiklerin Dot'un Chrome tarayıcısına bağlanabilmesi için 1024 veya daha yüksek bir bağlantı noktası numarası seç. Chrome çalışırken bu Mac'teki her program bağlantıyı şifre veya anahtar olmadan kullanabilir. Bağlantı noktasını başka bir program kullanıyorsa Dot'un Chrome'u açılmaz. Kapatmak için 0 gir."
           }
         }
       }
@@ -5607,7 +5607,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yukarıdan Mac'inize bağlanın, ardından Tekrar denetle'ye dokunun."
+            "value": "Yukarıdan Mac'ine bağlan, ardından Tekrar denetle'ye dokun."
           }
         }
       }
@@ -6026,7 +6026,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ okunamadı. Bir dosya seçin."
+            "value": "%@ okunamadı. Bir dosya seç."
           }
         }
       }
@@ -6693,7 +6693,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un formlara sizin için yazabileceği bilgiler: bir ad, bir adres, bir telefon numarası, bir e-posta."
+            "value": "Dot'un formlara senin için yazabileceği bilgiler: bir ad, bir adres, bir telefon numarası, bir e-posta."
           }
         }
       }
@@ -7144,7 +7144,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot Next anahtarını okuyamadı; bir kez açıp yeniden deneyin."
+            "value": "Dot Next anahtarını okuyamadı; bir kez açıp yeniden dene."
           }
         }
       }
@@ -7344,7 +7344,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot iPhone'unuzu kullanmak istiyor"
+            "value": "Dot iPhone'unu kullanmak istiyor"
           }
         }
       }
@@ -7366,7 +7366,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot orada bakabilir ama hiçbir şeyi değiştiremez. Yeniden değiştirebilmesi için bunu Mac'inizde kapatın: Ayarlar › Uygulamaları bağla."
+            "value": "Dot orada bakabilir ama hiçbir şeyi değiştiremez. Yeniden değiştirebilmesi için bunu Mac'inde kapat: Ayarlar › Uygulamaları bağla."
           }
         }
       }
@@ -7377,7 +7377,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca ekleme erişimiyle Dot takvimlerinizi okuyamaz: etkinlikleri okumak için Dot Next'in tam erişime ihtiyacı var."
+            "value": "Yalnızca ekleme erişimiyle Dot takvimlerini okuyamaz: etkinlikleri okumak için Dot Next'in tam erişime ihtiyacı var."
           }
         }
       }
@@ -7427,7 +7427,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot özel önizlemeleri kapatamadı. Tekrar deneyin veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarlayın."
+            "value": "Dot özel önizlemeleri kapatamadı. Tekrar dene veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarla."
           }
         }
       }
@@ -7461,7 +7461,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bakın."
+            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bak."
           }
         }
       }
@@ -7472,7 +7472,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot karar verir: yalnızca bakmasını istediğinizde bakar, yoksa işi yapar"
+            "value": "Dot karar verir: yalnızca bakmasını istediğinde bakar, yoksa işi yapar"
           }
         }
       }
@@ -7556,7 +7556,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot yeniden başladığını henüz doğrulamadı. Ulaşılamamaya devam ederse Mac'inizi kontrol edin."
+            "value": "Dot yeniden başladığını henüz doğrulamadı. Ulaşılamamaya devam ederse Mac'ini kontrol et."
           }
         }
       }
@@ -7645,7 +7645,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sizi bekliyor"
+            "value": "Dot seni bekliyor"
           }
         }
       }
@@ -7690,7 +7690,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, Dot Next açıkken, bir iş bir numara, bir e-posta veya bir adres gerektirdiğinde kişilerinizde arama yapar."
+            "value": "Dot, Dot Next açıkken, bir iş bir numara, bir e-posta veya bir adres gerektirdiğinde kişilerinde arama yapar."
           }
         }
       }
@@ -7701,7 +7701,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, Dot Next açıkken yalnızca seçtiğiniz kişilerde arama yapar."
+            "value": "Dot, Dot Next açıkken yalnızca seçtiğin kişilerde arama yapar."
           }
         }
       }
@@ -7757,7 +7757,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un yardımınıza ihtiyacı var"
+            "value": "Dot'un yardımına ihtiyacı var"
           }
         }
       }
@@ -7768,7 +7768,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot bir parolayı, kayıtlı bir kartın numarasını, son kullanma tarihini ya da güvenlik kodunu asla görmez. Burada yazdığınız Mac'inizin Anahtar Zinciri'nde tutulur ve bu telefonda asla gösterilmez; kayıtlı birini okumak ya da bir CSV dosyasından içe aktarmak için Mac'inizde Kasa'yı açın."
+            "value": "Dot bir parolayı, kayıtlı bir kartın numarasını, son kullanma tarihini ya da güvenlik kodunu asla görmez. Burada yazdığın Mac'inin Anahtar Zinciri'nde tutulur ve bu telefonda asla gösterilmez; kayıtlı birini okumak ya da bir CSV dosyasından içe aktarmak için Mac'inde Kasa'yı aç."
           }
         }
       }
@@ -7834,7 +7834,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot sözlerinizi seçiminizden farklı okudu."
+            "value": "Dot sözlerini seçiminden farklı okudu."
           }
         }
       }
@@ -7856,7 +7856,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, siz istediğinizde ya da bir iş gerektirdiğinde takvimlerinizi okur."
+            "value": "Dot, sen istediğinde ya da bir iş gerektirdiğinde takvimlerini okur."
           }
         }
       }
@@ -7922,7 +7922,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot görev için dokunur, yazar ve uygulama açar. Parola yöneticilerinizi, Cüzdan'ı, Dot Next'i, Kestirmeler'i ve Ayarlar'ı asla açmaz; her ödeme yine onayınızı bekler. Geri almak için telefonu kilitleyin ya da uygulama değiştirin."
+            "value": "Dot görev için dokunur, yazar ve uygulama açar. Parola yöneticilerini, Cüzdan'ı, Dot Next'i, Kestirmeler'i ve Ayarlar'ı asla açmaz; her ödeme yine onayını bekler. Geri almak için telefonu kilitle ya da uygulama değiştir."
           }
         }
       }
@@ -8347,7 +8347,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sırayı değiştirmek için bir satırı tutamacından sürükleyin."
+            "value": "Sırayı değiştirmek için bir satırı tutamacından sürükle."
           }
         }
       }
@@ -8611,7 +8611,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Burada düzenlendi. Gönder’e dokunduğunuzda bu sürüm gönderilir."
+            "value": "Burada düzenlendi. Gönder’e dokunduğunda bu sürüm gönderilir."
           }
         }
       }
@@ -8832,7 +8832,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı açın."
+            "value": "Hatalar, olağan dışı yüksek kullanım veya kötüleşen sağlık durumu — aşağıdaki Günlükler'i ya da Ayarlar › Kullanım'ı aç."
           }
         }
       }
@@ -9201,7 +9201,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i açın."
+            "value": "Başarısız çalışmalar veya atlanan rutinler — geçmişi görmek için Ayarlar › Zamanlanmış görevler'i aç."
           }
         }
       }
@@ -10833,7 +10833,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarihi değiştirmezseniz kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır."
+            "value": "Tarihi değiştirmezsen kayıtlı saat (%@), belirli bir saat farkı içermiyorsa bu saat dilimine göre yorumlanır."
           }
         }
       }
@@ -11829,7 +11829,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Boş bırakın; Oluştur'a bastığınızda Dot adından ve işinden yazar."
+            "value": "Boş bırak; Oluştur'a bastığında Dot adından ve işinden yazar."
           }
         }
       }
@@ -12520,7 +12520,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ adresinde, %2$@ tarihinde yapıldı. Yalnız kendiniz yaptıysanız Face ID ile onaylayın."
+            "value": "%1$@ adresinde, %2$@ tarihinde yapıldı. Yalnız kendin yaptıysan Face ID ile onayla."
           }
         }
       }
@@ -12542,7 +12542,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "E-posta hesaplarında Mac'inizden, Ayarlar › Uygulamaları bağla'da oturum açılır. iPhone, hiçbir uygulamanın Mail uygulamasını okumasına izin vermez."
+            "value": "E-posta hesaplarında Mac'inden, Ayarlar › Uygulamaları bağla'da oturum açılır. iPhone, hiçbir uygulamanın Mail uygulamasını okumasına izin vermez."
           }
         }
       }
@@ -12685,7 +12685,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inizden yönetilir"
+            "value": "Mac'inden yönetilir"
           }
         }
       }
@@ -14013,7 +14013,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu Mac'teki Ollama'da sohbet modeli yok — bir tane indirin."
+            "value": "Bu Mac'teki Ollama'da sohbet modeli yok — bir tane indir."
           }
         }
       }
@@ -14057,7 +14057,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sizi bekleyen sohbet yok."
+            "value": "Seni bekleyen sohbet yok."
           }
         }
       }
@@ -14393,7 +14393,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kayıtlı kopya yok. Mac’iniz yeniden bağlandığında bu sohbet yüklenecek."
+            "value": "Kayıtlı kopya yok. Mac’in yeniden bağlandığında bu sohbet yüklenecek."
           }
         }
       }
@@ -14855,7 +14855,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gönderilmedi: Mac'iniz yanıt vermedi"
+            "value": "Gönderilmedi: Mac'in yanıt vermedi"
           }
         }
       }
@@ -14866,7 +14866,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gönderilmedi: Mac'inizin diski neredeyse dolu. Biraz yer açın, sonra yeniden deneyin."
+            "value": "Gönderilmedi: Mac'inin diski neredeyse dolu. Biraz yer aç, sonra yeniden dene."
           }
         }
       }
@@ -15009,7 +15009,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Siz seçmeden hiçbir şey değişmez."
+            "value": "Sen seçmeden hiçbir şey değişmez."
           }
         }
       }
@@ -15554,7 +15554,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'unuzda, Dot Next açıkken"
+            "value": "iPhone'unda, Dot Next açıkken"
           }
         }
       }
@@ -15565,7 +15565,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'unuzda: bir iş gerektirdiğinde kişileri arar"
+            "value": "iPhone'unda: bir iş gerektirdiğinde kişileri arar"
           }
         }
       }
@@ -15576,7 +15576,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'unuzda: etkinliklerinizi görür"
+            "value": "iPhone'unda: etkinliklerini görür"
           }
         }
       }
@@ -15631,7 +15631,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Açıkken devraldığınız görevin sayfasını ekrandan kullanabilirsiniz. Görev beklerken dokunmalarınız, kaydırmalarınız ve tuşlarınız sayfaya iletilir. Yazdıklarınız saklanmaz."
+            "value": "Açıkken devraldığın görevin sayfasını ekrandan kullanabilirsin. Görev beklerken dokunmaların, kaydırmaların ve tuşların sayfaya iletilir. Yazdıkların saklanmaz."
           }
         }
       }
@@ -15774,7 +15774,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca grup kaldırılır. Botları ve Dot ile sohbetleriniz kalır."
+            "value": "Yalnızca grup kaldırılır. Botları ve Dot ile sohbetlerin kalır."
           }
         }
       }
@@ -15851,7 +15851,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontrol için Dot Next'i açın"
+            "value": "Kontrol için Dot Next'i aç"
           }
         }
       }
@@ -15896,7 +15896,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Görmek için Dot'u açın."
+            "value": "Görmek için Dot'u aç."
           }
         }
       }
@@ -16061,7 +16061,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti açın."
+            "value": "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti aç."
           }
         }
       }
@@ -16314,7 +16314,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ya da sohbette yanıtlayın."
+            "value": "Ya da sohbette yanıtla."
           }
         }
       }
@@ -16457,7 +16457,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un Chrome'u, sizinkinden ayrı bir profildir. Benim Chrome'um seçeneği, sizin oturumunuzla Chrome'unuzda sekmeler açar."
+            "value": "Dot'un Chrome'u, seninkinden ayrı bir profildir. Benim Chrome'um seçeneği, senin oturumunla Chrome'unda sekmeler açar."
           }
         }
       }
@@ -16556,7 +16556,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ eşleşti. Face ID ile onaylayın."
+            "value": "%@ eşleşti. Face ID ile onayla."
           }
         }
       }
@@ -17890,7 +17890,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Okuyun, düzenleyin, sonra kaydedin."
+            "value": "Oku, düzenle, sonra kaydet."
           }
         }
       }
@@ -18055,7 +18055,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "E-postalarınızı Mac'inizden okur ve gönderir"
+            "value": "E-postalarını Mac'inden okur ve gönderir"
           }
         }
       }
@@ -18292,7 +18292,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorunları denetlemeden önce acil durdurmayı kaldırın."
+            "value": "Sorunları denetlemeden önce acil durdurmayı kaldır."
           }
         }
       }
@@ -18699,7 +18699,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu değişikliğin geçerli olması için Mac’inizde Dot’u yeniden başlatın."
+            "value": "Bu değişikliğin geçerli olması için Mac’inde Dot’u yeniden başlat."
           }
         }
       }
@@ -18743,7 +18743,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i açın ya da Sağlık ve sürüm'ü kontrol edin."
+            "value": "Yeniden başlatma uyarıları — dotx.log için aşağıdaki Günlükler'i aç ya da Sağlık ve sürüm'ü kontrol et."
           }
         }
       }
@@ -18810,7 +18810,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’inizde geri yükleme"
+            "value": "Mac’inde geri yükleme"
           }
         }
       }
@@ -18942,7 +18942,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Göndermeden önce taslağınızı gözden geçirin."
+            "value": "Göndermeden önce taslağını gözden geçir."
           }
         }
       }
@@ -19283,7 +19283,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inizde Dot'un hızlı denetimlerini çalıştırır. Tarayıcı başlatma dahil tam denetim için Mac'inizde dotx doctor komutunu çalıştırın."
+            "value": "Mac'inde Dot'un hızlı denetimlerini çalıştırır. Tarayıcı başlatma dahil tam denetim için Mac'inde dotx doctor komutunu çalıştır."
           }
         }
       }
@@ -19514,7 +19514,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kaydedildi: değiştirmek için yazın"
+            "value": "Kaydedildi: değiştirmek için yaz"
           }
         }
       }
@@ -20334,7 +20334,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Önce Dot’u Mac’inizde otomatik başlayacak şekilde ayarlayın."
+            "value": "Önce Dot’u Mac’inde otomatik başlayacak şekilde ayarla."
           }
         }
       }
@@ -20345,7 +20345,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inizde kurun"
+            "value": "Mac'inde kur"
           }
         }
       }
@@ -21191,7 +21191,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teknik denetimleri de gösterir: sağlık ve sürüm ayrıntıları, Sorunlar, Tanılama, Hız, bir görevin maliyeti ve modeli, bir sohbetin modu, hedef modu, önce planı, akıl yürütmesi ve hızlı modu. Mac'inizde saklanır; web'de ve bu iPhone'da aynı geçerlidir."
+            "value": "Teknik denetimleri de gösterir: sağlık ve sürüm ayrıntıları, Sorunlar, Tanılama, Hız, bir görevin maliyeti ve modeli, bir sohbetin modu, hedef modu, önce planı, akıl yürütmesi ve hızlı modu. Mac'inde saklanır; web'de ve bu iPhone'da aynı geçerlidir."
           }
         }
       }
@@ -21423,7 +21423,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bazı adımlarda denetim yok ya da hata tablosu eksik: düzenleyin veya yeniden yazın."
+            "value": "Bazı adımlarda denetim yok ya da hata tablosu eksik: düzenle veya yeniden yaz."
           }
         }
       }
@@ -21556,7 +21556,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Başlamak için Dot ile bir sohbet başlatın ya da bir bot oluşturun."
+            "value": "Başlamak için Dot ile bir sohbet başlat ya da bir bot oluştur."
           }
         }
       }
@@ -22063,7 +22063,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir botu veya grubu gizlemek için sola kaydırın."
+            "value": "Bir botu veya grubu gizlemek için sola kaydır."
           }
         }
       }
@@ -22537,7 +22537,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bot oluşturmak için + düğmesine dokunun."
+            "value": "Bot oluşturmak için + düğmesine dokun."
           }
         }
       }
@@ -22768,7 +22768,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Size bildirir"
+            "value": "Sana bildirir"
           }
         }
       }
@@ -23329,7 +23329,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seçtiğiniz tarih ve saat bu saat dilimine göre yorumlanır."
+            "value": "Seçtiğin tarih ve saat bu saat dilimine göre yorumlanır."
           }
         }
       }
@@ -23417,7 +23417,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Galeri değişti. Eklentiyi tekrar kontrol edin."
+            "value": "Galeri değişti. Eklentiyi tekrar kontrol et."
           }
         }
       }
@@ -23736,7 +23736,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Soru gönderilmedi. Tekrar deneyin."
+            "value": "Soru gönderilmedi. Tekrar dene."
           }
         }
       }
@@ -23890,7 +23890,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tablo burada %lld. satırda bitiyor; geri kalanı için Mac'te açın."
+            "value": "Tablo burada %lld. satırda bitiyor; geri kalanı için Mac'te aç."
           }
         }
       }
@@ -24385,7 +24385,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot’tan unutmasını isteyebilirsiniz."
+            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot’tan unutmasını isteyebilirsin."
           }
         }
       }
@@ -24429,7 +24429,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu numara doğru görünmüyor: rakamlarını kontrol edin."
+            "value": "Bu numara doğru görünmüyor: rakamlarını kontrol et."
           }
         }
       }
@@ -24451,7 +24451,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sayfa siz açtıktan sonra değişti, bu yüzden hiçbir şey geri yüklenmedi. Şu anki hâliyle gösteriliyor; sürümü yeniden seçin."
+            "value": "Bu sayfa sen açtıktan sonra değişti, bu yüzden hiçbir şey geri yüklenmedi. Şu anki hâliyle gösteriliyor; sürümü yeniden seç."
           }
         }
       }
@@ -24545,7 +24545,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu işlem biraz sürer ve Mac’inizde bir tarayıcı açar."
+            "value": "Bu işlem biraz sürer ve Mac’inde bir tarayıcı açar."
           }
         }
       }
@@ -24710,7 +24710,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapatmak veya değiştirmek için iPhone Ayarları › Uygulamalar › Dot Next'i açın."
+            "value": "Kapatmak veya değiştirmek için iPhone Ayarları › Uygulamalar › Dot Next'i aç."
           }
         }
       }
@@ -24952,7 +24952,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eksik izinleri Mac’inizde Sistem Ayarları’ndan açın."
+            "value": "Eksik izinleri Mac’inde Sistem Ayarları’ndan aç."
           }
         }
       }
@@ -25414,7 +25414,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'u Mac'te güncelleyin: Ayarlar › Sistem."
+            "value": "Dot'u Mac'te güncelle: Ayarlar › Sistem."
           }
         }
       }
@@ -25799,7 +25799,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Değişikliğin tamamlanmasını bekleyin."
+            "value": "Değişikliğin tamamlanmasını bekle."
           }
         }
       }
@@ -26268,7 +26268,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un Mac'inizde ve iPhone'unuzda erişebildikleri"
+            "value": "Dot'un Mac'inde ve iPhone'unda erişebildikleri"
           }
         }
       }
@@ -26301,7 +26301,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un sizin için tuttuğu ve hiçbir zamanın ya da olayın başlatmadığı şeyler: kendi listesi ve hedefleriniz. Salt okunur."
+            "value": "Dot'un senin için tuttuğu ve hiçbir zamanın ya da olayın başlatmadığı şeyler: kendi listesi ve hedeflerin. Salt okunur."
           }
         }
       }
@@ -26323,7 +26323,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot'un sizin hakkınızda hatırladıkları"
+            "value": "Dot'un senin hakkında hatırladıkları"
           }
         }
       }
@@ -27027,7 +27027,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Son kullanma tarihini ay ve yıl olarak yazın, örneğin 08/29."
+            "value": "Son kullanma tarihini ay ve yıl olarak yaz, örneğin 08/29."
           }
         }
       }
@@ -27258,7 +27258,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID ile onaylarsınız. Dot yalnızca bu düğmeye bir kez basar; sonraki ödeme yine sorar."
+            "value": "Face ID ile onaylarsın. Dot yalnızca bu düğmeye bir kez basar; sonraki ödeme yine sorar."
           }
         }
       }
@@ -27291,7 +27291,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Siz yazdınız"
+            "value": "Sen yazdın"
           }
         }
       }
@@ -27313,7 +27313,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chrome'unuz"
+            "value": "Chrome'un"
           }
         }
       }
@@ -27401,7 +27401,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'iniz yanıt vermedi; geri almak için iPhone'u kilitleyin."
+            "value": "Mac'in yanıt vermedi; geri almak için iPhone'u kilitle."
           }
         }
       }
@@ -27445,7 +27445,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'in artık %@ indirmesini bilmiyor. Yeniden indirin."
+            "value": "Mac'in artık %@ indirmesini bilmiyor. Yeniden indir."
           }
         }
       }
@@ -27478,7 +27478,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’iniz bu telefona hangi görev bildirimlerini göndereceğini hatırlar."
+            "value": "Mac’in bu telefona hangi görev bildirimlerini göndereceğini hatırlar."
           }
         }
       }
@@ -27610,7 +27610,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone yeniden sizin."
+            "value": "iPhone yeniden senin."
           }
         }
       }
@@ -28185,7 +28185,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS, Mac'in ne kadar süredir boşta olduğunu bildirmediği için Dot kendi başına iş başlatmaz. Ayrıntıları Dot'un günlüklerinde görebilirsiniz."
+            "value": "macOS, Mac'in ne kadar süredir boşta olduğunu bildirmediği için Dot kendi başına iş başlatmaz. Ayrıntıları Dot'un günlüklerinde görebilirsin."
           }
         }
       }

@@ -1,8 +1,8 @@
-"NSCameraUsageDescription" = "Dot, fotoğraf ve video eklemek, belge taramak ve Mac’inizin eşleştirme kodunu okumak için kamerayı kullanır. Bir görüşme sırasında Dot’a Göster’e dokunduğunuzda çektiğiniz fotoğraf Mac’inize ve sorunuzu yanıtlamak için o sohbette yanıtlayan yapay zekâ modeline gönderilir.";
-"NSMicrophoneUsageDescription" = "Dot, mesaj dikte ederken, Dot ile konuşurken veya eklemek için video kaydederken mikrofonu kullanır. Dikte, Ayarlar › Ses’teki seçiminize bağlı olarak bu iPhone’da veya Mac’inizde çalışır; Dot ile konuşurken sesiniz Mac’inize, oradan da Google’a gider.";
-"NSPhotoLibraryUsageDescription" = "Dot, eklemek için bir fotoğraf veya video seçtiğinizde fotoğraf arşivinizi açar.";
-"NSCalendarsFullAccessUsageDescription" = "Dot, siz istediğinizde ya da verdiğiniz bir iş gerektirdiğinde takvimlerinizi okur.";
-"NSLocationWhenInUseUsageDescription" = "Dot, Dot Next açıkken, siz istediğinizde ya da verdiğiniz bir iş konumunuzu gerektirdiğinde bu iPhone’un nerede olduğuna bakar.";
-"NSContactsUsageDescription" = "Dot, Dot Next açıkken, siz istediğinizde ya da verdiğiniz bir iş bir telefon numarası, bir e-posta veya bir adres gerektirdiğinde kişilerinizde arama yapar.";
-"NSFaceIDUsageDescription" = "Dot, hiçbir görevin size bir şey sormadığı serbest mod bu iPhone’dan açılmadan önce bu iPhone bir göreve teslim edilmeden önce ve bir ödeme onaylanmadan önce Face ID ister.";
+"NSCameraUsageDescription" = "Dot, fotoğraf ve video eklemek, belge taramak ve Mac’inin eşleştirme kodunu okumak için kamerayı kullanır. Bir görüşme sırasında Dot’a Göster’e dokunduğunda çektiğin fotoğraf Mac’ine ve sorunu yanıtlamak için o sohbette yanıtlayan yapay zekâ modeline gönderilir.";
+"NSMicrophoneUsageDescription" = "Dot, mesaj dikte ederken, Dot ile konuşurken veya eklemek için video kaydederken mikrofonu kullanır. Dikte, Ayarlar › Ses’teki seçimine bağlı olarak bu iPhone’da veya Mac’inde çalışır; Dot ile konuşurken sesin Mac’ine, oradan da Google’a gider.";
+"NSPhotoLibraryUsageDescription" = "Dot, eklemek için bir fotoğraf veya video seçtiğinde fotoğraf arşivini açar.";
+"NSCalendarsFullAccessUsageDescription" = "Dot, sen istediğinde ya da verdiğin bir iş gerektirdiğinde takvimlerini okur.";
+"NSLocationWhenInUseUsageDescription" = "Dot, Dot Next açıkken, sen istediğinde ya da verdiğin bir iş konumunu gerektirdiğinde bu iPhone’un nerede olduğuna bakar.";
+"NSContactsUsageDescription" = "Dot, Dot Next açıkken, sen istediğinde ya da verdiğin bir iş bir telefon numarası, bir e-posta veya bir adres gerektirdiğinde kişilerinde arama yapar.";
+"NSFaceIDUsageDescription" = "Dot, hiçbir görevin sana bir şey sormadığı serbest mod bu iPhone’dan açılmadan önce bu iPhone bir göreve teslim edilmeden önce ve bir ödeme onaylanmadan önce Face ID ister.";
 "NSPhotoLibraryAddUsageDescription" = "Dot yalnızca Fotoğraflara Kaydet’e dokunduğunda arşivine bir fotoğraf ekler.";
