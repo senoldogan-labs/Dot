@@ -104,6 +104,8 @@
         /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
         /// working and unread all stand above none — and the "N unread" pill under them.
         case homeFilters = "n2-home-filters"
+        /// The home of `n2-home-filters` with the rows in the compact density (item 3554): the same list with closer rows.
+        case homeCompact = "n2-home-compact"
         /// An edit cut off before its answer, recovered when the chat opened again (item 3531): the rewind had
         /// landed on the Mac, so its words stand in the composer and the toast says the chat went back. A fixture
         /// keeps no draft or rewind note, so the screen is handed the words as recovery would leave them.
@@ -465,7 +467,7 @@
         }
 
         private func rowsJSON(now: Double) -> String {
-            if self == .rows || self == .rowsBot || self == .homeFilters { return Self.chatRowsJSON(now: now) }
+            if self == .rows || self == .rowsBot || self == .homeFilters || self == .homeCompact { return Self.chatRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """

@@ -292,8 +292,11 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
 - **uiLanguage, scheme, appIcon, messageStyle, mascot** — E
   Web: i18n.js:14,31; theme.js:68; appicon.js:11,152; appearance/rules.js:205; appearance/settings.js:77 · Next: Settings/PreferencePages.swift:94–107,193–211,573–577 · Treatment: reselect locally.
 
-- **theme, themeDark, contrast, density, chatWidth** — P
-  Web: theme.js:64–65,220–224; appearance/rules.js:129,142; layout.js:11,94 · Next: Settings/PreferencePages.swift:200–201,241–248,255–261; Settings/SettingsPrefs.swift:59 · Treatment: one palette, system contrast, width for wide screens. No independent dark pick, percent contrast or row-density controls.
+- **theme, themeDark, contrast, chatWidth** — P
+  Web: theme.js:64–65,220–224; appearance/rules.js:129,142 · Next: Settings/PreferencePages.swift:204–205,230,280–290; Settings/SettingsPrefs.swift:8,36 · Treatment: one palette, system contrast, width for wide screens. No independent dark pick or percent contrast controls.
+
+- **density** — E
+  Web: layout.js:11,27–31,72–95; views/appearance.js:677–683; app.css:343–349 · Next: Settings/PreferencePages.swift:207,242–252; Settings/SettingsPrefs.swift:59–61,88–104,293–313; Design/Tokens.swift:57–82; Components/Rows.swift:24,55–56,166,185–186,202,222–225,319,344–345; App/Home.swift:286,545,895,926,1416,1447; App/Live.swift:798,838; Activity/ActivityHome.swift:473,489–490,508,534–535; Agents/AgentsHome.swift:179,196–197; E/Settings/ListDensity.swift:5–43 · Treatment: the same two choices, **Comfortable** (the default, today's rows) or **Compact** (rows sit closer), kept per phone in UserDefaults and never sent to the Mac; every row stays at least 44 pt tall, and the home, the chat lists and the grouped lists follow.
 
 - **font/size for Interface, Answers, Composer, Sidebar, Details and Code; weight for Interface, Answers, Composer and Code; smoothing, wrapCode** — P
   Web: appearance/rules.js:118,155–201 · Next: Design/TextAreas.swift:49–62; Settings/PreferencePages.swift:213–223,298–312,324–341 · Treatment: type scale, chat/list/details and code size/wrap. Combined chat and composer; no separate weights, smoothing or code font selector.

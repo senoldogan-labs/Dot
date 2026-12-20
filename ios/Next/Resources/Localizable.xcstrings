@@ -5302,6 +5302,17 @@
         }
       }
     },
+    "Comfortable": {
+      "comment": "Appearance › Lists: room around every row (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rahat"
+          }
+        }
+      }
+    },
     "Command": {
       "comment": "Background work kind: a shell command still running",
       "localizations": {
@@ -5364,6 +5375,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Topluluk"
+          }
+        }
+      }
+    },
+    "Compact": {
+      "comment": "Appearance › Lists: rows sit closer (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıkışık"
           }
         }
       }
@@ -11368,6 +11390,17 @@
         }
       }
     },
+    "Kept on this phone. Every row stays at least 44 pt tall, so it stays easy to tap.": {
+      "comment": "Appearance: footer of the list density (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefonda saklanır. Her satır en az 44 pt yüksekliğinde kalır, böylece dokunması kolay olur."
+          }
+        }
+      }
+    },
     "Key": {
       "comment": "AI services: the field's header\nWeb search: the key field",
       "localizations": {
@@ -11826,6 +11859,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dinleniyor…"
+          }
+        }
+      }
+    },
+    "Lists": {
+      "comment": "Appearance section: how close the rows of a list stand (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listeler"
           }
         }
       }
@@ -18766,6 +18810,17 @@
         }
       }
     },
+    "Room around every row.": {
+      "comment": "Appearance › Lists: what Comfortable does (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her satırın çevresinde boşluk."
+          }
+        }
+      }
+    },
     "Rose": {
       "comment": "Appearance › Theme: blush whites with a raspberry accent",
       "localizations": {
@@ -18850,6 +18905,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Satırlar ve bölümler"
+          }
+        }
+      }
+    },
+    "Rows sit closer, for more on one screen.": {
+      "comment": "Appearance › Lists: what Compact does (item 3554)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satırlar birbirine yaklaşır, bir ekrana daha çoğu sığar."
           }
         }
       }
@@ -27738,6 +27804,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "lisanslar açık kaynak paketler"
+          }
+        }
+      }
+    },
+    "lists density compact comfortable rows spacing tight": {
+      "comment": "Settings search synonyms of Appearance: the list density (space separated)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "listeler yoğunluk sıkışık rahat satırlar aralık dar"
           }
         }
       }

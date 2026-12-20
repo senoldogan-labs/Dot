@@ -470,8 +470,10 @@ struct ActivityItem: View {
     let tone: StatusTone
     let opens: Bool
     let action: () -> Void
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         Button(action: action) {
             // The mark is centred on the row's text block, as `ListRow` and the lists of Apple's apps draw it.
             HStack(spacing: Space.s) {
@@ -484,8 +486,8 @@ struct ActivityItem: View {
                 if opens { Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph) }
             }
             .padding(.horizontal, Space.groupedGutter)
-            .padding(.vertical, Space.s)
-            .frame(minHeight: Metric.rowWithDescription)
+            .padding(.vertical, row.padding)
+            .frame(minHeight: row.describedHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
@@ -503,8 +505,10 @@ struct SwitchItem: View {
     let line: String
     @Binding var isOn: Bool
     let tap: (() -> Void)?
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(spacing: Space.s) {
             Button { tap?() } label: {
                 HStack(spacing: Space.s) {
@@ -527,7 +531,7 @@ struct SwitchItem: View {
         }
         // The insets of `ListRow`, so the rows of a section line up (the design bar: equal insets on each side).
         .padding(.horizontal, Space.groupedGutter)
-        .padding(.vertical, Space.s)
-        .frame(minHeight: Metric.rowWithDescription)
+        .padding(.vertical, row.padding)
+        .frame(minHeight: row.describedHeight)
     }
 }

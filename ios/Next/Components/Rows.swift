@@ -1,3 +1,4 @@
+import DotEngine
 import DotLook
 import SwiftUI
 
@@ -20,8 +21,10 @@ struct ListRow: View {
     let description: String?
     let accessory: RowAccessory
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(spacing: Space.s) {
             if let systemImage {
                 Symbol(name: systemImage, context: .row)
@@ -49,8 +52,8 @@ struct ListRow: View {
             }
         }
         .padding(.horizontal, Space.groupedGutter)
-        .padding(.vertical, Space.s)
-        .frame(minHeight: description == nil ? Metric.row : Metric.rowWithDescription)
+        .padding(.vertical, row.padding)
+        .frame(minHeight: description == nil ? row.rowHeight : row.describedHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, description, detail].compactMap { $0 }.joined(separator: ", "))
@@ -160,8 +163,10 @@ struct RadioRow: View {
     let description: String?
     let isSelected: Bool
     let select: () -> Void
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         Button(action: select) {
             HStack(spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
@@ -177,8 +182,8 @@ struct RadioRow: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, Space.groupedGutter)
-            .padding(.vertical, Space.s)
-            .frame(minHeight: description == nil ? Metric.row : Metric.rowWithDescription)
+            .padding(.vertical, row.padding)
+            .frame(minHeight: description == nil ? row.rowHeight : row.describedHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
@@ -194,8 +199,10 @@ struct ToggleRow: View {
     let description: String?
     @Binding var isOn: Bool
     var experimental: Bool = false
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         Toggle(isOn: $isOn) {
             HStack(spacing: Space.s) {
                 if let systemImage {
@@ -212,10 +219,10 @@ struct ToggleRow: View {
             }
             // The row's air is inside the switch, so the whole row is its target, never under the 44 pt floor (item 2204
             // measured 43.7 with the air outside it).
-            .padding(.vertical, Space.s)
+            .padding(.vertical, row.padding)
         }
         .toggleStyle(InkSwitchStyle())
-        .frame(minHeight: description == nil ? Metric.row : Metric.rowWithDescription)
+        .frame(minHeight: description == nil ? row.rowHeight : row.describedHeight)
         .padding(.horizontal, Space.groupedGutter)
         .accessibilityHint(description ?? "")
     }
@@ -309,8 +316,10 @@ struct MenuPickerRow<Value: Hashable>: View {
     let choices: [MenuChoice<Value>]
     @Binding var selection: Value
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         Menu {
             Picker(title, selection: $selection) {
                 ForEach(choices) { choice in Text(choice.title).tag(choice.value) }
@@ -332,8 +341,8 @@ struct MenuPickerRow<Value: Hashable>: View {
                 Symbol(name: "chevron.up.chevron.down", context: .chevron).foregroundStyle(Tone.glyph)
             }
             .padding(.horizontal, Space.groupedGutter)
-            .padding(.vertical, Space.s)
-            .frame(minHeight: Metric.row)
+            .padding(.vertical, row.padding)
+            .frame(minHeight: row.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())

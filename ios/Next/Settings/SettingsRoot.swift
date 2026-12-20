@@ -341,8 +341,12 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
                 String(localized: "messages send return enter keyboard newline", comment: "Settings search synonyms of General: the send key (space separated)"),
             ].joined(separator: " "), .general),
         entry(
-            "appearance", String(localized: "Appearance", comment: "Settings row"), "", "theme dark light mode text size font tool calls zen streaming reading width color palette bubble plain messages",
-            String(localized: "theme dark light mode text size font steps zen streaming", comment: "Settings search synonyms of Appearance (space separated)"), .appearance),
+            "appearance", String(localized: "Appearance", comment: "Settings row"), "",
+            "theme dark light mode text size font tool calls zen streaming reading width color palette bubble plain messages lists density compact comfortable rows spacing tight",
+            [
+                String(localized: "theme dark light mode text size font steps zen streaming", comment: "Settings search synonyms of Appearance (space separated)"),
+                String(localized: "lists density compact comfortable rows spacing tight", comment: "Settings search synonyms of Appearance: the list density (space separated)"),
+            ].joined(separator: " "), .appearance),
         entry(
             "chat", String(localized: "Chat", comment: "Settings row: chat preferences"), "", "haptics vibration reactions follow ups",
             String(localized: "haptics vibration reactions", comment: "Settings search synonyms of Chat (space separated)"), .chat),

@@ -478,7 +478,10 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
    `tests/js/phonethemes.test.js` fails when the two sets of seeds part), every one held to the
    same contrast as Graphite's in light, dark and Increase Contrast; the choice takes at once, with no relaunch, and stays
    on this phone (the share sheet keeps Graphite). Settings › Appearance › Dot's messages draws Dot's words in a bubble
-   (the default) or plain on the page at the full width.
+   (the default) or plain on the page at the full width. Settings › Appearance › Lists chooses how close the rows of the
+   home, the chat lists and the grouped lists stand (item 3554): **Comfortable** (the default, room around every row) or
+   **Compact** (rows sit closer, for more on one screen). Every row stays at least 44 pt tall, so it stays easy to tap,
+   and the choice stays on this phone: it never goes to the Mac.
 
    **Send to Dot** (item 2143): from X, LinkedIn, Safari or any
    app, a post's or a page's address, a text or up to four pictures go with the words you add, to a new chat with Dot

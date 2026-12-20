@@ -196,13 +196,15 @@ struct GeneralPage: View {
 
 /// Settings › Appearance (the owner's reference shots): the look as three previews, the theme (item 2282, a slider of
 /// the same cards since item 2325), the app icon (item 2970) and how Dot's
-/// messages stand (item 2283), the text size with a live preview, a font and a size for the chat, the chat list and the
+/// messages stand (item 2283), the list row density (item 3554), the text size with a live preview, a font and a size
+/// for the chat, the chat list and the
 /// details (item 2779), the tool calls in chat (four modes, D9), response
 /// streaming, the reading width on a wide screen.
 struct AppearancePage: View {
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @AppStorage(PrefKey.theme) private var themeRaw: String = AppTheme.standard.rawValue
     @AppStorage(PrefKey.dotMessageStyle) private var messageStyleRaw: String = DotMessageStyle.bubble.rawValue
+    @AppStorage(PrefKey.rowDensity) private var densityRaw: String = ListDensity.comfortable.rawValue
     @Environment(\.colorScheme) private var shownScheme: ColorScheme
     @Environment(\.colorSchemeContrast) private var shownContrast: ColorSchemeContrast
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
@@ -235,6 +237,17 @@ struct AppearancePage: View {
                 ForEach(DotMessageStyle.allCases, id: \.self) { style in
                     RadioRow(title: style.title, description: nil, isSelected: messageStyleRaw == style.rawValue) { messageStyleRaw = style.rawValue }
                         .accessibilityIdentifier("dot-messages-\(style.rawValue)")
+                }
+            }
+            GroupedSection(
+                header: String(localized: "Lists", comment: "Appearance section: how close the rows of a list stand (item 3554)"),
+                footer: String(localized: "Kept on this phone. Every row stays at least 44 pt tall, so it stays easy to tap.", comment: "Appearance: footer of the list density (item 3554)")
+            ) {
+                ForEach(ListDensity.allCases, id: \.self) { density in
+                    RadioRow(title: density.title, description: density.detail, isSelected: densityRaw == density.rawValue) {
+                        densityRaw = density.rawValue
+                    }
+                    .accessibilityIdentifier("list-density-\(density.rawValue)")
                 }
             }
             textSection

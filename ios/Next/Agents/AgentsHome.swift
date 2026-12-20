@@ -176,8 +176,10 @@ private struct FaceRow<Face: View>: View {
     let description: String
     let chevron: Bool
     @ViewBuilder let face: () -> Face
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(spacing: Space.s) {
             // A group chat's two faces start where a bot's face does and run past its slot to the right.
             face().frame(width: agentFaceSize, height: agentFaceSize, alignment: .leading).accessibilityHidden(true)
@@ -191,8 +193,8 @@ private struct FaceRow<Face: View>: View {
             if chevron { Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph) }
         }
         .padding(.horizontal, Space.groupedGutter)
-        .padding(.vertical, Space.s)
-        .frame(minHeight: Metric.rowWithDescription)
+        .padding(.vertical, row.padding)
+        .frame(minHeight: row.describedHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(description.isEmpty ? title : "\(title), \(description)")
