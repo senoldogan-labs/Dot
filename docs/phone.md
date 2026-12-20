@@ -683,7 +683,9 @@ say what it waits on; a generic line such as "Working" is ignored and what the w
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
 A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
 **Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row (item 3559; the X floated above the line before, issue #2881).
+the X stand centred on one row (item 3559; the X floated above the line before, issue #2881). When the box opens, the
+chat scrolls its end above the floating capsule and the composer, so the whole box stays clear of them at every text
+size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
 than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).

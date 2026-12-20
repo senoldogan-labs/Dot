@@ -279,7 +279,8 @@ func waitingWords(_ step: HelperStep) -> String? {
 /// request #554" as one button, a tap opening what the wait was asked under the line (`detail`, in the output box its
 /// row uses), then Details, which opens the run inspector, and the X that ends a `wait_until` at work — all centred on
 /// one row (items 1909, 2754 and 3559; the X floated above the line on the text's baseline, 2881). Stop is the
-/// composer's: one Stop on the screen (items 1909 and 2105).
+/// composer's: one Stop on the screen (items 1909 and 2105). Opening the box calls `reveal`, so the stream brings it
+/// above the floating capsule and the composer (item 3569); `startsOpen` is the debug scene's opened state.
 struct WaitingLine: View {
     let words: String
     /// The run whose `wait_until` is at work, which the X ends (item 2754); `nil` for a step that waits on anything else.
@@ -287,9 +288,28 @@ struct WaitingLine: View {
     /// What the wait at work was asked (`waitingDetail`); empty when the phone has nothing to show.
     let detail: String
     let details: () -> Void
+    /// Tells the chat screen that the box opened, so it scrolls the stream's end (the box with it) into view (item 3569).
+    let reveal: () -> Void
+    /// Whether the row starts with its box open (the debug scene, item 3569).
+    let startsOpen: Bool
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
-    @State private var open: Bool = false
+    @State private var open: Bool
+    /// The debug scene's opening reveal runs once, not again when the row comes back into view.
+    @State private var revealedAtStart: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+
+    init(
+        words: String, endsWaitOf: String?, detail: String, details: @escaping () -> Void,
+        startsOpen: Bool = false, reveal: @escaping () -> Void = {}
+    ) {
+        self.words = words
+        self.endsWaitOf = endsWaitOf
+        self.detail = detail
+        self.details = details
+        self.startsOpen = startsOpen
+        self.reveal = reveal
+        _open = State(initialValue: startsOpen)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -297,6 +317,7 @@ struct WaitingLine: View {
                 Button {
                     guard !detail.isEmpty else { return }
                     open.toggle()
+                    if open { reveal() }
                 } label: {
                     HStack(spacing: Space.xs) {
                         Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
@@ -330,13 +351,21 @@ struct WaitingLine: View {
             }
             .frame(minHeight: Metric.hit)
             if open, !detail.isEmpty {
-                OutputBox(text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false)
+                // Twice a tool row's cap (item 3569): the wait's short arguments show whole at the largest text sizes.
+                OutputBox(
+                    text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false,
+                    maxHeight: Metric.toolDetailMax * 2)
                     .padding(.leading, Metric.iconSlot + Space.xs)
                     .padding(.bottom, Space.xs)
                     .transition(.opacity)
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
+        .onAppear {
+            guard startsOpen, !revealedAtStart else { return }
+            revealedAtStart = true
+            reveal()
+        }
     }
 }
 
