@@ -389,6 +389,13 @@ public func composerButtons(hasContent: Bool, runActive: Bool, editing: Bool) ->
     return ComposerButtons(primary: .send, alternate: nil, enabled: hasContent)
 }
 
+/// Whether the composer's microphone place holds the voice-chat button instead (item 3620): while the box is empty
+/// (no words, files or quote) in a chat Talk can start in, the button starts the spoken conversation; as soon as
+/// there is content, or while a queued message is edited, the microphone is back for dictation. Pure.
+public func composerShowsTalk(hasContent: Bool, editing: Bool, canTalk: Bool) -> Bool {
+    canTalk && !hasContent && !editing
+}
+
 /// Whether a press of the composer's button sends its words into the run at work (item 2946): the Send does while a run
 /// works (the steer, as the web's does), and the steer action, where it is still offered, always. Pure.
 public func composerSteers(_ action: ComposerAction, runActive: Bool) -> Bool {

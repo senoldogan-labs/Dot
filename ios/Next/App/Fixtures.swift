@@ -169,8 +169,8 @@
         /// over no bar background; the look is checked in dark (`-colorScheme dark`) and light.
         case firstMessage = "n2-first-message"
         /// The working chat of `n2-chat` as a named bot's chat (item 3620): Scout's face and name in the header pill,
-        /// and the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes. Checked in Turkish,
-        /// light and dark.
+        /// the box naming Scout — in Turkish "Scout'a yaz", with the suffix the name takes — and, the box empty, the
+        /// voice-chat button in the microphone's place. Checked in Turkish, light and dark.
         case botChat = "n2-bot-chat"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.

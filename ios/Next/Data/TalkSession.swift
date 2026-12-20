@@ -5,8 +5,8 @@ import Observation
 import os
 
 /// Talk to Dot in a chat (item 2739; the web's `talk.js`, item 2652): a spoken conversation through the Mac's voice
-/// (Cadence's Gemini Live), over `/api/voice/live` with the phone's own key. Call in the chat's ⋯ menu (item 2744; the
-/// composer's Talk button before) asks the Mac whether Talk can start and says why not in the web's words; then it asks
+/// (Cadence's Gemini Live), over `/api/voice/live` with the phone's own key. Call in the chat's ⋯ menu (item 2744) and
+/// the empty composer's voice-chat button (item 3620) ask the Mac whether Talk can start and says why not in the web's words; then it asks
 /// for the chat's ticket, opens the socket, sends the ticket and its hello, and while the session lasts the microphone
 /// goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples, played on the speaker. While it lasts a call screen covers the chat
 /// (`CallScreen`): the bot's face in rings that swell with the sound, the voice's state, the call's clock, what Dot
@@ -81,7 +81,7 @@ final class TalkSession {
         showDot.deliver = { [weak self] photo in await self?.show(photo: photo) ?? false }
     }
 
-    /// The ⋯ menu's Call (item 2744): starts a session in `thread`; a session already on is left as it is.
+    /// Call (item 2744; the empty composer's button, item 3620): starts a session in `thread`; a session already on is left as it is.
     func start(thread: String, api: DaemonAPI?) {
         guard !isOn else { return }
         notice = nil
