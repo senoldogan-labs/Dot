@@ -208,18 +208,30 @@ struct FailureBanner: View {
 /// A page of grouped sections on the ground, as every Settings page is drawn.
 struct SettingsScroll<Content: View>: View {
     let title: String
+    /// Opens scrolled to its end (the chat-reactions scene, item 3566); every other page opens at its top.
+    var opensAtEnd: Bool = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        Group {
+            if opensAtEnd {
+                page.defaultScrollAnchor(.bottom, for: .initialOffset)
+            } else {
+                page
+            }
+        }
+        .background(Tone.ground)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) { content() }
                 .padding(.horizontal, Space.gutter)
                 .padding(.vertical, Space.groupedGutter)
                 .readableColumn()
         }
-        .background(Tone.ground)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

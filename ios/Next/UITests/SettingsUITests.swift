@@ -12,16 +12,28 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
+    /// Item 3566: each reaction's choice is a menu row (the emoji and name, the chosen value on the right), opened
+    /// at the Reactions section by its scene; an edited choice lasts after the page reloads.
     func testAnEditedReactionChoiceLastsAfterThePageReloads() {
-        let app: XCUIApplication = launch("settings-chat")
-        let choice: XCUIElement = app.segmentedControls["reactions.after.good"]
-        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        let app: XCUIApplication = launch("settings-chat-reactions")
+        let choice: XCUIElement = app.buttons["reactions.after.good"]
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
-        let followUp: XCUIElement = choice.buttons.element(boundBy: 0)
-        let feedback: XCUIElement = choice.buttons.element(boundBy: 1)
-        XCTAssertTrue(feedback.isSelected)
+        XCTAssertTrue(choice.isHittable, "the scene opens at the Reactions section")
+        XCTAssertEqual(choice.label, "👍 Good")
+        XCTAssertEqual(choice.value as? String, "Keep as feedback")
+        let love: XCUIElement = app.buttons["reactions.after.love"]
+        XCTAssertTrue(love.exists)
+        XCTAssertEqual(love.frame.maxX, choice.frame.maxX, accuracy: 1, "every choice stands at the one right edge")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "chat-reactions"
+        shot.lifetime = .keepAlways
+        add(shot)
+        choice.tap()
+        let followUp: XCUIElement = app.buttons["Start a follow-up"]
+        XCTAssertTrue(followUp.waitForExistence(timeout: 5))
         followUp.tap()
-        let chosen: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true AND isEnabled == true"), object: followUp)
+        let chosen: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == 'Start a follow-up' AND isEnabled == true"), object: choice)
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 5), .completed, "the Mac took the choice")
 
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
@@ -31,7 +43,7 @@ final class SettingsUITests: XCTestCase {
         chat.tap()
         for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
-        XCTAssertTrue(followUp.isSelected, "the choice from a fresh read, not the optimistic tap")
+        XCTAssertEqual(choice.value as? String, "Start a follow-up", "the choice from a fresh read, not the optimistic tap")
         let followUps: XCUIElement = app.switches["reactions.followUps"]
         XCTAssertEqual(followUps.value as? String, "1", "follow-ups on at first")
         followUps.tap()

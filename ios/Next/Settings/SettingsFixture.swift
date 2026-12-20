@@ -20,6 +20,8 @@
         case general = "settings-general"
         case appearance = "settings-appearance"
         case chat = "settings-chat"
+        /// Chat scrolled to its Reactions section at the page's end (item 3566).
+        case chatReactions = "settings-chat-reactions"
         case voice = "settings-voice"
         case schedules = "settings-schedules"
         case scheduleEdit = "settings-schedule-edit"
@@ -92,7 +94,7 @@
             case .profile: .profile
             case .general: .general
             case .appearance: .appearance
-            case .chat: .chat
+            case .chat, .chatReactions: .chat
             case .voice: .voice
             case .schedules, .scheduleEdit, .scheduleDefaultsReadFailure: .schedules
             case .rules: .rules
@@ -128,7 +130,8 @@
 
         var start: SettingsStart {
             SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
-                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening,
+                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure,
+                          opensChatAtReactions: self == .chatReactions, connectApps: connectAppsOpening,
                           opensSkillFold: self == .skillsElsewhereOpen)
         }
 

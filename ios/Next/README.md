@@ -347,7 +347,8 @@ open and typing checks). The UI tests (`UITests/ChatUITests.swift`, target
 
 Debug builds draw Settings on a daemon served from memory through a `URLProtocol` (`Settings/SettingsFixture.swift`,
 the routes' own JSON): `-DotNextScene settings-home`, `settings-search`, `settings-mac`, `settings-notifications`,
-`settings-general`, `settings-appearance`, `settings-chat`, `settings-voice`,
+`settings-general`, `settings-appearance`, `settings-chat`, `settings-chat-reactions` (Chat scrolled to its
+Reactions section), `settings-voice`,
 `settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`, `settings-keys`, `settings-key`,
 `settings-profile`, `settings-general`, `settings-appearance`, `settings-chat`, `settings-voice`,
 `settings-schedules`, `settings-schedule-edit`, `settings-rules`, `settings-memory`, `settings-memory-trash`, `settings-system`,

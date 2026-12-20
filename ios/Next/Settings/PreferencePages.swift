@@ -632,6 +632,8 @@ struct PhonePreview: View {
 
 /// Settings › Chat: the touch feedback, and what the reactions under Dot's answers do (`/api/reactions/settings`).
 struct ChatSettingsPage: View {
+    /// Opens scrolled to the Reactions section at the page's end (the debug scene, item 3566).
+    var opensAtReactions: Bool = false
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PrefKey.haptics) private var haptics: Bool = true
     @AppStorage(PrefKey.showSteps) private var showSteps: Bool = true
@@ -643,7 +645,7 @@ struct ChatSettingsPage: View {
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
-        SettingsScroll(title: String(localized: "Chat", comment: "Settings row: chat preferences")) {
+        SettingsScroll(title: String(localized: "Chat", comment: "Settings row: chat preferences"), opensAtEnd: opensAtReactions) {
             GroupedSection(header: String(localized: "Feel", comment: "Chat settings section: haptics"), footer: nil) {
                 ToggleRow(
                     systemImage: "hand.tap", title: String(localized: "Haptics", comment: "Chat settings: touch feedback"),
@@ -720,29 +722,25 @@ struct ChatSettingsPage: View {
     }
 }
 
-/// One row per server reaction, with the current choice read by the native segmented control.
+/// One row per server reaction (item 3566): the emoji and name on the left, the choice on the right at the one
+/// aligned edge every menu row shares, showing the chosen value; a tap opens the two choices in full words.
 private struct ReactionChoiceRow: View {
     let key: ReactionSettingsKey
     @Binding var selection: String
-    @Environment(\.dynamicTypeSize) private var size: DynamicTypeSize
 
     var body: some View {
-        let layout: AnyLayout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: Space.s))
-        let followUp: String = String(localized: "Start a follow-up", comment: "Reaction setting: start a new task after reacting to an ended task")
-        let feedback: String = String(localized: "Keep as feedback", comment: "Reaction setting: record the reaction without starting a task")
-        layout {
-            Text(verbatim: "\(label.emoji) \(label.name)").textRole(.body).foregroundStyle(Tone.text).accessibilityHidden(true)
-            Picker(selection: $selection) {
-                Text(followUp).tag(ReactionAfterRun.followUp.rawValue)
-                Text(feedback).tag(ReactionAfterRun.feedback.rawValue)
-            } label: { Text(label.name) }
-                .pickerStyle(.segmented)
-                .accessibilityLabel(label.name)
-                .accessibilityValue(selection == ReactionAfterRun.followUp.rawValue ? followUp : selection == ReactionAfterRun.feedback.rawValue ? feedback : "")
-                .accessibilityIdentifier("reactions.after.\(key.rawValue)")
-        }
-        .padding(.horizontal, Space.groupedGutter)
-        .frame(minHeight: Metric.row)
+        MenuPickerRow(
+            title: "\(label.emoji) \(label.name)",
+            choices: [
+                MenuChoice(
+                    value: ReactionAfterRun.followUp.rawValue,
+                    title: String(localized: "Start a follow-up", comment: "Reaction setting: start a new task after reacting to an ended task")),
+                MenuChoice(
+                    value: ReactionAfterRun.feedback.rawValue,
+                    title: String(localized: "Keep as feedback", comment: "Reaction setting: record the reaction without starting a task")),
+            ],
+            selection: $selection)
+            .accessibilityIdentifier("reactions.after.\(key.rawValue)")
     }
 
     private var label: (emoji: String, name: String) {
