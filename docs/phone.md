@@ -267,7 +267,9 @@ check from the simulator with no Google key. The same by hand:
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
    stand under a floating glass bar at the foot (item 3615): **Chats**, **Today** and **Settings**, the
-   chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. The bar hides
+   chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
+   under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
+   opens and focuses the search capsule at the foot; Today and Settings keep their own heads. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
@@ -312,7 +314,7 @@ check from the simulator with no Google key. The same by hand:
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
    row points at no unread chat; an ask still does. The **N unread** pill over the list narrows the home to the unread
-   chats (below) and no longer scrolls; it and the **Unread** word open the one unread list, the chats that need
+   chats (below) and no longer scrolls; it and the **Unread** chip open the one unread list, the chats that need
    you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
    unread any more and whenever the app returns to the foreground, while opening a chat and coming back within
    one stay keeps the filter.
@@ -421,14 +423,15 @@ check from the simulator with no Google key. The same by hand:
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
    item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Today** (the Today root of the floating bar, item 3615); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619). The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
-On the iPhone's home the filters are plain words, **All**, **Needs you**, **Working** and **Unread** (item 3519):
-no capsules, the chosen word in bold ink with a short underline, the others grey, and each narrower word's count
-beside it when there is one (**All** lists bots and groups, so it carries none; **Unread** wears none, since the
-**N unread** pill already says it, item 3590). The web sidebar keeps its own.
+On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
+and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
+chip's count stands inside it when there is one (**All** lists bots and groups, so it carries none; **Unread**
+wears none, since the **N unread** pill already says it, item 3590), each chip is a 44 pt target, and the chips
+wrap onto the next row at large text sizes instead of clipping. The web sidebar keeps its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
-A filter with no chats shows one empty state in the list's place, centred under the words: an icon from the app's
+A filter with no chats shows one empty state in the list's place, centred under the chips: an icon from the app's
 own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
 it as one element (item 3562).
 
@@ -506,7 +509,7 @@ folded to their first four lines behind **Show all** (item 3565).
 
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
-   using the time of the last successful contact. Home says it once at its top, above the filter words in every
+   using the time of the last successful contact. Home says it once under the Chats title in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
    open, and what you write waits here. Check that your Mac is awake and Dot is open.* It waits the same five
    seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed

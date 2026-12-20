@@ -863,17 +863,19 @@ struct HomeList: View {
     // MARK: The list
 
     @ViewBuilder private var list: some View {
-        offlineLine
         if tab == .today {
+            offlineLine
             TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
         } else {
             chats
         }
     }
 
-    /// The Chats root's full list (items 3604 and 3615): the filter words, the waiting rows, the first steps
-    /// and every row, as they stand.
+    /// The Chats root's full list (items 3604, 3615, 3616 and 3624): its large title and round search button, the
+    /// filter chips under them, the waiting rows, the first steps and every row, as they stand.
     @ViewBuilder private var chats: some View {
+        chatsHeader
+        offlineLine
         filterChips
         let waiting: [UnreadChat] = waitingRows
         if !waiting.isEmpty {
@@ -890,7 +892,7 @@ struct HomeList: View {
             everyRow
             HomeFilterEmptyState(filter: .all).padding(.top, Space.xl)
         } else if let filter = emptyFilter {
-            // Centred between the filter words and the bottom bar, as a whole page's empty state is (item 3562).
+            // Centred between the filter chips and the bottom bar, as a whole page's empty state is (item 3562).
             HomeFilterEmptyState(filter: filter)
                 .containerRelativeFrame(.vertical) { length, _ in
                     max(length - Metric.hit, 0)
@@ -902,7 +904,7 @@ struct HomeList: View {
         }
     }
 
-    /// The one quiet line while the Mac is out of reach (item 3593), above the filter words in every filter state,
+    /// The one quiet line while the Mac is out of reach (item 3593), under the title in every filter state,
     /// and whether the failure banner shows instead: `homeLinkLine` decides both. While the line takes the
     /// banner's place it keeps the banner's one small Try again; Diagnose stays in Settings › Mac.
     private var homeLink: HomeLinkLine {
@@ -958,44 +960,46 @@ struct HomeList: View {
         return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
-    /// The home's filters as plain words (item 3519, the owner's chip Option A): no capsules, the chosen word in
-    /// bold ink with a short underline, the others grey, each narrower word's count beside it. The underline's
-    /// place is kept under every word, so choosing one moves nothing up or down; each word keeps a 44 pt tap target.
-    private var filterChips: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Space.l) {
-                ForEach(HomeFilter.choices, id: \.self) { filter in
-                    let chosen: Bool = model.homeFilter == filter
-                    // The Unread word wears no number (item 3590): the "N unread" pill says the count once, from
-                    // `unreadCount`; the Needs you word counts `waitingCount`.
-                    let count: Int? = filter == .unread ? nil : homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
-                    Button { model.homeFilter = filter } label: {
-                        VStack(alignment: .leading, spacing: Space.xxs) {
-                            HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
-                                Text(filter.title)
-                                    .textRole(.footnote).fontWeight(chosen ? .bold : .regular)
-                                    .foregroundStyle(chosen ? Tone.text : Tone.secondary)
-                                if let count, count > 0 {
-                                    Text(verbatim: "\(count)")
-                                        .textRole(.footnote).fontWeight(.medium).tabularNumbers()
-                                        .foregroundStyle(Tone.tertiary)
-                                }
-                            }
-                            Capsule().fill(chosen ? Tone.text : Color.clear).frame(width: 18, height: 2.5)
-                        }
-                        .padding(.horizontal, Space.xxs)
-                        .frame(minWidth: Metric.hit, minHeight: Metric.hit, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
-                    .accessibilityAddTraits(chosen ? [.isSelected] : [])
-                    .accessibilityIdentifier("home.filter.\(filter.rawValue)")
-                }
+    /// The Chats root's title row (item 3616): the large title at the left and one round glass search button at
+    /// the right, which opens and focuses the search capsule at the foot (`focusSearch`, as ⌘K does). The
+    /// inline navigation title stays hidden as it stands; Today keeps its own head and no title row.
+    private var chatsHeader: some View {
+        HStack(alignment: .center, spacing: Space.s) {
+            Text(String(localized: "Chats", comment: "Title of the chat list"))
+                .textRole(.largeTitle).foregroundStyle(Tone.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.s)
+            Button { focusSearch() } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(.body, weight: .medium))
+                    .foregroundStyle(Tone.text)
+                    .frame(width: Metric.hit, height: Metric.hit)
+                    .interactiveGlass(in: Circle())
             }
-            .padding(.horizontal, Space.gutter - Space.xxs)
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"))
+            .accessibilityIdentifier("home.searchButton")
         }
-        .scrollIndicators(.hidden)
+        .padding(.horizontal, Space.gutter).padding(.top, Space.s)
+    }
+
+    /// The home's filters as capsule chips under the title (item 3616, replacing item 3519's underlined words):
+    /// the chosen chip filled, each narrower chip's count inside it, wrapping onto the next row when the words
+    /// are large instead of clipping. Each chip is a 44 pt target (`Chip`).
+    private var filterChips: some View {
+        FlowLayout(spacing: Space.xs) {
+            ForEach(HomeFilter.choices, id: \.self) { filter in
+                // The Unread chip wears no number (item 3590): the "N unread" pill says the count once, from
+                // `unreadCount`; the Needs you chip counts `waitingCount`.
+                let count: Int? = filter == .unread ? nil : homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
+                Chip(title: filter.title, systemImage: nil, isSelected: model.homeFilter == filter, count: count) {
+                    model.homeFilter = filter
+                }
+                .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
+                .accessibilityIdentifier("home.filter.\(filter.rawValue)")
+            }
+        }
+        .padding(.horizontal, Space.gutter)
     }
 
     /// The waiting chats Home's All list draws at its top (item 3624): every chat that waits on the owner, newest

@@ -49,18 +49,24 @@ struct DestructiveButtonStyle: ButtonStyle {
     }
 }
 
-/// A chip (a filter, a model): a capsule at least 28 pt tall drawn inside a 44 pt target; chosen = ink fill.
+/// A chip (a filter, a model): a capsule at least 28 pt tall drawn inside a 44 pt target; chosen = ink fill. A
+/// count, when there is one, stands inside the capsule after the title (item 3616); the title wraps rather than
+/// truncates when a flow layout gives the chip less than its natural width.
 struct Chip: View {
     let title: String
     let systemImage: String?
     let isSelected: Bool
+    var count: Int? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.xxs + 1) {
                 if let systemImage { Symbol(name: systemImage, context: .tool) }
-                Text(title).textRole(.footnote).fontWeight(.medium).lineLimit(1)
+                Text(title).textRole(.footnote).fontWeight(.medium).multilineTextAlignment(.leading)
+                if let count, count > 0 {
+                    Text(verbatim: "\(count)").textRole(.footnote).fontWeight(.medium).tabularNumbers().opacity(0.65)
+                }
             }
             .foregroundStyle(isSelected ? Tone.onAction : Tone.secondary)
             .padding(.horizontal, Space.s)
@@ -72,6 +78,56 @@ struct Chip: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+/// Chips in rows that wrap (item 3616): each chip takes its natural width, a chip that no longer fits starts the
+/// next row, and a chip wider than the row is given the row's width so its title wraps inside the capsule
+/// instead of clipping at the largest Dynamic Type.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = Space.xs
+
+    private func size(of subview: LayoutSubview, within width: CGFloat) -> CGSize {
+        let natural: CGSize = subview.sizeThatFits(.unspecified)
+        guard natural.width > width else { return natural }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size: CGSize = size(of: subview, within: width)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x: CGFloat = bounds.minX
+        var y: CGFloat = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size: CGSize = size(of: subview, within: bounds.width)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 
