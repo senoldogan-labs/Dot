@@ -22014,7 +22014,7 @@
       }
     },
     "Steps": {
-      "comment": "Inspector cost row: how many times Dot went back to the model",
+      "comment": "Chat settings section: a task's steps in a chat\nInspector cost row: how many times Dot went back to the model",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -25013,7 +25013,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: the section of today's runs\nHome: the Today side of the Today and Chats switch",
+      "comment": "Activity: the section of today's runs\nChat settings section: the day in a new chat and on Home\nHome: the Today side of the Today and Chats switch",
       "localizations": {
         "tr": {
           "stringUnit": {

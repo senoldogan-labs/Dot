@@ -75,7 +75,7 @@ struct WatcherFormSheet: View {
                         TextField(String(localized: "Read my mail and tell me what needs me", comment: "New schedule: the goal's placeholder"), text: $goal, axis: .vertical)
                             .lineLimit(3...10).textRole(.body).padding(Space.groupedGutter).accessibilityIdentifier("watcherForm.goal")
                     }
-                    ToggleRow(systemImage: nil, title: String(localized: "On", comment: "A switch's on state"), description: nil, isOn: $enabled)
+                    ToggleRow(systemImage: nil, title: String(localized: "On", comment: "A switch's on state"), description: nil, isOn: $enabled, footnote: nil)
                         .accessibilityIdentifier("watcherForm.enabled")
                 }
             }
