@@ -58,7 +58,7 @@ struct DotNextApp: App {
 enum HomeScene: String, CaseIterable, Hashable, Sendable {
     case home
     case chats
-    case today
+    case tasks
     case settings
     /// Activity standing alone, as Dot's profile opens it (`scripts/e2e_activity.sh`).
     case activity
@@ -109,6 +109,7 @@ enum LaunchScene: Equatable, Sendable {
             default: break
             }
         #endif
+        if name == "today" { return .home(.tasks) } // the Tasks root's old name (item 3626), kept for scripts
         if let scene = HomeScene(rawValue: name) { return .home(scene) }
         return name == "live-chat" ? .liveChat : nil
     }
@@ -167,7 +168,7 @@ struct RootView: View {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
-                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline || fixture == .homeToday
+                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline || fixture == .homeTasksRoot
                             || fixture == .homeTasks
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
@@ -178,11 +179,11 @@ struct RootView: View {
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
                             // the owner over the list as waiting rows at the top (items 3590 and 3624); `n2-home-offline`
                             // is the same home with no link, so the quiet line stands over the waiting rows (item 3593); `n2-home-tasks` has a row
-                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is the Today root over the same home (items 3604 and 3615).
+                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-tasks-root` is the Tasks root over the same home (items 3604, 3615 and 3626).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil,
-                                initialTab: fixture == .homeToday ? .today : .chats, initialSettings: nil)
+                                initialTab: fixture == .homeTasksRoot ? .tasks : .chats, initialSettings: nil)
                                 .environment(\.listDensity, fixture == .homeCompact ? .compact : .comfortable)
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
@@ -277,7 +278,7 @@ struct RootView: View {
             case .home(let scene):
                 paired(HomeShell(
                     opensFirstChat: false, restoresLastChat: false, settings: nil,
-                    initialTab: scene == .today ? .today : scene == .settings ? .settings : .chats, initialSettings: nil))
+                    initialTab: scene == .tasks ? .tasks : scene == .settings ? .settings : .chats, initialSettings: nil))
             case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil, initialTab: .chats, initialSettings: nil))
             case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil, initialTab: .chats, initialSettings: nil))
             }

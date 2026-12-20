@@ -4840,6 +4840,17 @@
         }
       }
     },
+    "Chats Dot is working on and recently finished chats stand here.": {
+      "comment": "Tasks: the empty state sentence (item 3626)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un üzerinde çalıştığı ve yakın zamanda biten sohbetler burada durur."
+          }
+        }
+      }
+    },
     "Chats that are running show here while Dot works.": {
       "comment": "Home: the empty state's line when the Working filter has no chats",
       "extractionState": "manual",
@@ -14618,6 +14629,17 @@
         }
       }
     },
+    "No tasks yet": {
+      "comment": "Tasks: the empty state title (item 3626)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz görev yok"
+          }
+        }
+      }
+    },
     "No unread chats": {
       "comment": "Home: the empty state title of the Unread filter\nHome: the list narrowed to the unread chats has none",
       "localizations": {
@@ -22912,6 +22934,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev geçmişi"
+          }
+        }
+      }
+    },
+    "Tasks": {
+      "comment": "General › Start screen: the Tasks root (item 3626)\nHome: the Tasks root of the floating bar (item 3626)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevler"
           }
         }
       }

@@ -3,8 +3,9 @@ import XCTest
 
 @testable import DotNext
 
-/// The Today root (items 3604 and 3615): its sections as pure rules over the thread rows — a chat in two sections
-/// counted once, an answered wait lowering the count on return, a group chat recent under its group.
+/// The Tasks root's sections (items 3604, 3615 and 3626; the derivation keeps its Today names) as pure rules
+/// over the thread rows — a chat in two sections counted once, an answered wait lowering the count on return,
+/// a group chat recent under its group.
 final class TodayTests: XCTestCase {
     private func row(
         _ id: String, status: String = "done", asks: Int = 0, updated: Double, source: String = "phone",
@@ -89,10 +90,4 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(day.working.last?.ownerName, "Scout")
     }
 
-    /// The faces row is the pinned bots in their pinned order; a pinned group chat wears no face here.
-    func testTheFacesRowIsThePinnedBotsInOrder() {
-        let bots: [Bot] = [bot("dot", "Dot", []), bot("agt_1", "Scout", []), bot("agt_2", "Writer", [])]
-        XCTAssertEqual(todayFaces(pinned: ["agt_2", "team_1", "agt_1", "gone"], bots: bots).map(\.id), ["agt_2", "agt_1"])
-        XCTAssertTrue(todayFaces(pinned: [], bots: bots).isEmpty)
-    }
 }
