@@ -984,10 +984,8 @@ struct HomeList: View {
     }
 
     /// The home's filters as capsule chips under the title (item 3616, replacing item 3519's underlined words):
-    /// the chosen chip filled, each narrower chip's count inside it, wrapping onto the next row when the words
-    /// are large instead of clipping. Each chip is a 44 pt target (`Chip`).
-    /// One line that scrolls sideways (the T3 Code and ChatGPT pattern): the chips never wrap to a second row with
-    /// one chip alone under the rest.
+    /// the chosen chip filled, each narrower chip's count inside it, on one line that scrolls sideways (the T3 Code
+    /// and ChatGPT pattern), so no chip stands alone on a second row. Each chip is a 44 pt target (`Chip`).
     private var filterChips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.xs) {
