@@ -2562,7 +2562,7 @@
       }
     },
     "Activity": {
-      "comment": "Tab bar: what Dot did while the owner was away\nTitle of the activity tab",
+      "comment": "Bot profile: what Dot did while the owner was away\nGroup profile: what its chats did while the owner was away\nTitle of the Activity screen",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -2914,7 +2914,7 @@
       }
     },
     "Agents": {
-      "comment": "Chat header quick panel: the chat's helpers\nComponent gallery (debug builds): a heading or sample text\nTitle of the agents list\nTitle of the sheet of a chat's helpers\nWhere on the Mac: the Agents page",
+      "comment": "Component gallery (debug builds): a heading or sample text\nComposer picker header: the owner's agents\nTitle of the agents list\nWhere on the Mac: the Agents page",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10497,7 +10497,7 @@
       }
     },
     "Helpers": {
-      "comment": "Inspector section: the chat's helpers",
+      "comment": "Chat header quick panel: the chat's helpers\nInspector section: the chat's helpers\nTitle of the sheet of a chat's helpers",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10508,7 +10508,7 @@
       }
     },
     "Helpers Dot starts for this chat show here.": {
-      "comment": "Agents sheet empty state detail",
+      "comment": "Helpers sheet empty state detail",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12614,7 +12614,7 @@
       }
     },
     "Main chat": {
-      "comment": "Chat switcher: the chip of the chat that started the helpers (item 2241)\nWrite picker: opens the bot's main chat, or its empty chat when it has none",
+      "comment": "Write picker: opens the bot's main chat, or its empty chat when it has none",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14206,7 +14206,7 @@
       }
     },
     "No helpers": {
-      "comment": "Agents sheet empty state: the chat started no helper",
+      "comment": "Helpers sheet empty state: the chat started no helper",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16199,7 +16199,7 @@
       }
     },
     "Opens the Mac's live screen; nothing plays until you open it.": {
-      "comment": "Activity tab: footer under Watch the Mac",
+      "comment": "Activity screen: footer under Watch the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16673,6 +16673,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kâğıt"
+          }
+        }
+      }
+    },
+    "Parent chat": {
+      "comment": "Chat switcher: the chip of the chat that started the helpers (item 2241)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst sohbet"
           }
         }
       }
@@ -22718,17 +22729,6 @@
         }
       }
     },
-    "Tasks": {
-      "comment": "Title of the sheet of a chat's tasks",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görevler"
-          }
-        }
-      }
-    },
     "Tasks Dot starts by itself": {
       "comment": "Action card: the line under Scheduled tasks",
       "localizations": {
@@ -24397,6 +24397,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu sohbet başka bir cihazda silindi."
+          }
+        }
+      }
+    },
+    "This chat's tasks": {
+      "comment": "Title of the sheet of a chat's tasks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbetin görevleri"
           }
         }
       }
@@ -26219,7 +26230,7 @@
       }
     },
     "Watch the Mac": {
-      "comment": "Activity tab row: opens the Mac's live screen",
+      "comment": "Activity screen row: opens the Mac's live screen",
       "localizations": {
         "tr": {
           "stringUnit": {

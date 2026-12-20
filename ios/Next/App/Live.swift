@@ -1409,8 +1409,8 @@ struct LiveAgentsSheet: View {
         Group {
             if helpers.isEmpty {
                 EmptyState(
-                    title: String(localized: "No helpers", comment: "Agents sheet empty state: the chat started no helper"), systemImage: "person.2",
-                    detail: String(localized: "Helpers Dot starts for this chat show here.", comment: "Agents sheet empty state detail"), actionTitle: nil, action: {})
+                    title: String(localized: "No helpers", comment: "Helpers sheet empty state: the chat started no helper"), systemImage: "person.2",
+                    detail: String(localized: "Helpers Dot starts for this chat show here.", comment: "Helpers sheet empty state detail"), actionTitle: nil, action: {})
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     if members, let together = membersTogetherWords(helpers, stopsAsked: stopping) {
@@ -1438,7 +1438,7 @@ struct LiveAgentsSheet: View {
         .navigationDestination(item: $opened) { helperThread in
             ChatScreen(thread: helperThread, initialPanel: nil, editsFirstQueued: false, find: nil)
         }
-        .inspectorSheet(title: String(localized: "Agents", comment: "Title of the sheet of a chat's helpers"), close: close)
+        .inspectorSheet(title: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), close: close)
     }
 }
 
@@ -1448,8 +1448,8 @@ struct HelperChatRef: Identifiable, Hashable {
     var id: String { thread }
 }
 
-/// A helper's chat as the bottom sheet (owner 2026-11-27): the same sheet the Agents sheet opens a helper in, from the
-/// helpers row of the stream too, with ✕ where the Agents sheet has its back.
+/// A helper's chat as the bottom sheet (owner 2026-11-27): the same sheet the Helpers sheet opens a helper in, from the
+/// helpers row of the stream too, with ✕ where the Helpers sheet has its back.
 /// Its switcher holds the main chat and the sister helpers: a chip shows another helper's chat in the same sheet, the main
 /// chat's closes it (item 2241).
 struct HelperChatSheet: View {

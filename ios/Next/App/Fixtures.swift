@@ -54,7 +54,7 @@
         case offlineList = "n2-offline-list"
         /// A chat deleted on the Mac while open.
         case deleted = "n2-deleted"
-        /// The agents sheet (§19's one-line titles).
+        /// The helpers sheet (§19's one-line titles).
         case agents = "n2-agents"
         /// The run inspector.
         case inspector = "n2-inspector"
@@ -216,7 +216,7 @@
                 if self == .work { chat = chat.writing("Checking the second **calendar** now", run: "run_b") }
                 if self == .thinking { chat = chat.thinking("Which of the two free afternoons suits the dentist's slots better?", step: 5, run: "run_b") }
                 snapshot.chats[Self.thread] = chat
-                // The first helper's own chat, which the Agents sheet opens (item 1880): its run names a parent run of
+                // The first helper's own chat, which the Helpers sheet opens (item 1880): its run names a parent run of
                 // another chat, and the chat shows that run's steps and answer.
                 snapshot.chats[Self.helperThread] = ChatProjection.drawn(
                     view: decode(helperViewJSON(now: now)), events: decode(helperEventsJSON(now: now)), freshness: freshness)

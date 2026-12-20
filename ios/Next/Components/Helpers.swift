@@ -204,45 +204,28 @@ struct BackgroundWorkRow: View {
     }
 }
 
-/// The agents sheet of the gallery: the sample helpers, each stoppable; a Stop shows "Stopping…" at once.
-struct AgentsSheet: View {
-    let helpers: [HelperView]
-    let close: () -> Void
-    @State private var stopsAsked: Set<String> = []
+#if DEBUG
+    /// The helpers sheet of the gallery: the sample helpers, each stoppable; a Stop shows "Stopping…" at once. Debug
+    /// only: the shipped sheet is `LiveAgentsSheet`, on the store (item 3601).
+    struct AgentsSheet: View {
+        let helpers: [HelperView]
+        let close: () -> Void
+        @State private var stopsAsked: Set<String> = []
 
-    var body: some View {
-        List {
-            ForEach(helpers, id: \.runId) { helper in
-                HelperRowView(
-                    line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopsAsked), agents: []), open: {},
-                    stop: { stopsAsked.insert(helper.runId) })
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(Tone.separator)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
+        var body: some View {
+            List {
+                ForEach(helpers, id: \.runId) { helper in
+                    HelperRowView(
+                        line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: stopsAsked), agents: []), open: {},
+                        stop: { stopsAsked.insert(helper.runId) })
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(Tone.separator)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
+                }
             }
+            .listStyle(.plain)
+            .inspectorSheet(title: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), close: close)
         }
-        .listStyle(.plain)
-        .inspectorSheet(title: String(localized: "Agents", comment: "Title of the sheet of a chat's helpers"), close: close)
     }
-}
 
-/// The background work sheet of a chat.
-struct BackgroundWorkSheet: View {
-    let items: [BackgroundWork]
-    let close: () -> Void
-
-    var body: some View {
-        List {
-            ForEach(items) { work in
-                BackgroundWorkRow(work: work, open: {})
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(Tone.separator)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
-            }
-        }
-        .listStyle(.plain)
-        .inspectorSheet(
-            title: String(localized: "Background work", comment: "Title of the sheet of what still works for a chat"),
-            close: close)
-    }
-}
+#endif

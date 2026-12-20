@@ -341,7 +341,7 @@ private struct ChromeGallery: View {
 
 private struct HelpersGallery: View {
     var body: some View {
-        GroupedSection(header: String(localized: "Agents", comment: "Title of the sheet of a chat's helpers"), footer: nil) {
+        GroupedSection(header: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), footer: nil) {
             VStack(spacing: 0) {
                 ForEach(Samples.helpers(now: .now), id: \.runId) { helper in
                     HelperRowView(line: helperRowLineWithStep(helperRowFacts(helper, stopsAsked: []), agents: []), open: {}, stop: {})
@@ -399,14 +399,13 @@ struct SampleChatScreen: View {
                 Button { panel = .files } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
                 Button {
                     panel = .agents
-                } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
+                } label: { AppLabel(String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
                 Button { panel = .screen } label: { AppLabel(String(localized: "The Mac's screen", comment: "Chat header quick panel: the Mac's live screen"), systemImage: "desktopcomputer", textStyle: .body) }
             }
         }
         .sheet(item: $panel) { panel in
             switch panel {
             case .agents: AgentsSheet(helpers: Samples.helpers(now: .now), close: { self.panel = nil })
-            case .background: BackgroundWorkSheet(items: Samples.backgroundWork, close: { self.panel = nil })
             case .files, .queue, .inspector, .model, .plan, .tasks, .chats, .gallery:
                 EmptyState(
                     title: String(localized: "No changes yet", comment: "Changes panel empty state"), systemImage: "folder",
@@ -418,7 +417,7 @@ struct SampleChatScreen: View {
                     close: { self.panel = nil })
             case .screen:
                 EmptyState(
-                    title: String(localized: "Watch the Mac", comment: "Activity tab row: opens the Mac's live screen"),
+                    title: String(localized: "Watch the Mac", comment: "Activity screen row: opens the Mac's live screen"),
                     systemImage: "desktopcomputer",
                     detail: String(localized: "The live screen comes in a later version.", comment: "Mac screen panel placeholder"),
                     actionTitle: nil, action: {}
@@ -432,7 +431,7 @@ struct SampleChatScreen: View {
             VStack(alignment: .trailing, spacing: Space.xs) {
                 FloatingWorkingControl(
                     summary: WorkingSummary(status: .waitingOnYou, activity: nil, since: Date(timeIntervalSinceNow: -180), queued: 2, helpersDone: 0, helpersTotal: 2, plan: nil, link: nil, tasks: 0, unreadTasks: 0, chats: nil),
-                    showsScrollToBottom: true, openStatus: { panel = .background }, openPlan: {}, openQueue: {}, openHelpers: { panel = .agents },
+                    showsScrollToBottom: true, openStatus: {}, openPlan: {}, openQueue: {}, openHelpers: { panel = .agents },
                     openTasks: {}, openChats: {}, scrollToBottom: {})
                     .frame(maxWidth: .infinity, alignment: .center)
                 ComposerView(text: $draft, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Placeholder of the composer"), buttons: composerButtons(hasContent: !draft.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none)

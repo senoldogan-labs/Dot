@@ -86,7 +86,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "chat-background", "live-chat", "report-sent", "agent-instructions", "agent-instructions-open"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "agent-instructions", "agent-instructions-open"]
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -102,7 +102,6 @@ enum LaunchScene: Equatable, Sendable {
             switch name {
             case "chat": return .sampleChat(nil)
             case "chat-agents": return .sampleChat(.agents)
-            case "chat-background": return .sampleChat(.background)
             case "report-sent": return .reportSent
             case "agent-instructions": return .agentInstructions(open: false)
             case "agent-instructions-open": return .agentInstructions(open: true)

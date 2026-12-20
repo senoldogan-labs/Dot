@@ -304,7 +304,7 @@ struct WatchMacRow: View {
             watching = true
         } label: {
             ListRow(
-                systemImage: "play.display", title: String(localized: "Watch the Mac", comment: "Activity tab row: opens the Mac's live screen"), description: nil,
+                systemImage: "play.display", title: String(localized: "Watch the Mac", comment: "Activity screen row: opens the Mac's live screen"), description: nil,
                 accessory: .chevron)
         }
         .buttonStyle(RowPressStyle())

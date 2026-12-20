@@ -34,7 +34,6 @@ struct AdaptiveSplit<Item: Hashable, Sidebar: View, Detail: View, Placeholder: V
 /// A quick panel of a chat (plan §18): the glass capsule of the header and the floating capsule open these sheets.
 enum ChatPanel: String, Identifiable, Sendable {
     case agents
-    case background
     case files
     case screen
     case gallery

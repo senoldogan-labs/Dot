@@ -955,7 +955,7 @@ sections come back; the changed files are still read, as the Changed files secti
 changed are drawn from them), and a section with nothing to show (the plan of a run without one, Dot's computer before a page) is not drawn. Beside the
 conversation it is a column at the window's right; on a narrower window a drawer, and on a phone a sheet from the foot,
 nine tenths of what is seen. The **Lineage** (item 1332), titled "Lineage · 2 running": the task that leads and, under
-it, its helpers that work, each the one helper row the iPhone's Agents sheet draws too (the bot's face with a ring for how it
+it, its helpers that work, each the one helper row the iPhone's Helpers sheet draws too (the bot's face with a ring for how it
 stands, blue while it works, amber waiting for you, green done, red failed; its bot's name, or "Helper", with
 "· Working", how long it has worked ("8m") and a chevron; its job under them, never its provider or model, item 2760;
 and in the Lineage what it does now; the row

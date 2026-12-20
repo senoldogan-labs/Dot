@@ -166,14 +166,14 @@ the run is over the line goes. On the iPhone, *Show steps* off (Settings › Cha
 choice: the line wears the bot's face and, pressed, opens This chat, whose switch shows the steps; no step shows while
 the run works or once it ended (a failed one neither, and no *Worked for* line; item 2128, the owner's test of
 2026-11-28: tool calls still showed behind *Worked for*). A helper's chat shows its steps as the chat that started it
-does, unless its own This chat sheet chose, and opens as the bottom sheet from the chat's Agents sheet and its
+does, unless its own This chat sheet chose, and opens as the bottom sheet from the chat's Helpers sheet and its
 switcher strip; a helper is listed by its goal's first sentence, a label it opens
 with ("Task:") left out, and what it does names a file by its name, never its path. Every list of helpers, on the
-iPhone This chat › Helpers and the Agents sheet, on the web the Lineage of the side panel, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour of
+iPhone This chat › Helpers and the Helpers sheet, on the web the Lineage of the side panel, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour of
 how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "· Working" in that colour,
 its time and a chevron, and under them its job (a work order's attempt by its order's title); never its provider, model
-or level, which its run's page says; the Agents sheet and the Lineage add what it does now as a quiet third line, and the
-Agents sheet a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with
+or level, which its run's page says; the Helpers sheet and the Lineage add what it does now as a quiet third line, and the
+Helpers sheet a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with
 its glyph, the model's with its provider's mark, and its Cost row says the run's estimated dollars as the web's Cost
 section does ("~$0.42", "On a plan", "Cost unknown"; the tokens from a Mac that gives no estimate). A run
 says what it does as it works, in a short line with its calls, as a colleague would in a chat ("On it: …", "Found it,
@@ -1733,7 +1733,7 @@ does now; "N helpers keep working in the background" once it was released, and n
 segment reads **N members at work** and stays after the lead's run ended, as long as a member it let go works on
 (the lead hands the parts out and ends; before, an idle-looking chat hid the members that still worked), the sheet's first line says
 "N members work on their parts at the same time" and each row names the member and what it does now, side by side; on
-a phone the Agents sheet of a group chat leads with "N members are working at the same time" while two or more work.
+a phone the Helpers sheet of a group chat leads with "N members are working at the same time" while two or more work.
 A call of `message_agent` (item 2263) is released the same way, by your own message only (a note of Dot's from another run
 does not release it): the agent is not stopped, and its reply reaches the chat as a note that names the agent when it
 ends (item 2717). The web and Dot Next draw that reply by where it came: in a group chat it stands as the member's own message
