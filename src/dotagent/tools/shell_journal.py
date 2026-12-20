@@ -1,24 +1,36 @@
-"""Private managed-shell receipts: observe existing groups after restart, never adopt them."""
+"""Private restart receipts observe, never adopt, work in the original process group only."""
 
+import ctypes
 import fcntl
+import math
 import os
+import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from stat import S_ISREG
+from struct import Struct
 from subprocess import Popen
 from tempfile import mkstemp
+from threading import Lock
 from typing import IO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from dotagent.core.files import _sync_directory
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import dot_home
+from dotagent.process_groups import process_seen
 
 log = get_logger(__name__)
 _PREFIX = ".managed-shell-v1-"
 _PENDING = b"P"
+_VERSION = b"R2"
+_HEADER = Struct("!2s16sId")
+_MAX_STATE = _HEADER.size + 11
+_lock = Lock()
+_active: dict[Path, "Receipt"] = {}
 GATE = """
 import json, os, signal, sys
 if sys.stdin.buffer.read(1) != b"\\x01": sys.exit(125)
@@ -30,10 +42,58 @@ os.execvpe(argv[0], argv, env)
 """
 
 
+@cache
+def _boot_id() -> bytes:
+    query = getattr(ctypes.CDLL(None, use_errno=True), "sysctlbyname", None)
+    if query is None:
+        raise OSError("the kernel boot session is unavailable")
+    query.argtypes = (ctypes.c_char_p, *(ctypes.c_void_p,) * 3, ctypes.c_size_t)
+    value = ctypes.create_string_buffer(37)
+    size = ctypes.c_size_t(len(value))
+    if query(b"kern.bootsessionuuid", value, ctypes.byref(size), None, 0) != 0 or size.value != len(value):
+        raise OSError("the kernel boot session could not be read")
+    return UUID(value.value.decode("ascii")).bytes
+
+
+@dataclass(frozen=True)
+class Owner:
+    pid: int
+    started: float
+    boot: bytes
+
+    def encode(self) -> bytes:
+        return _HEADER.pack(_VERSION, self.boot, self.pid, self.started)
+
+
+def _owner() -> Owner | None:
+    if sys.platform != "darwin":
+        return None
+    pid = os.getpid()
+    seen = process_seen(pid)
+    if seen is None:
+        raise OSError("the managed shell owner could not be read")
+    return Owner(pid, seen.started, _boot_id())
+
+
+def _read_owner(state: bytes) -> Owner:
+    if len(state) < _HEADER.size:
+        raise ValueError("the managed shell owner is missing or legacy")
+    version, boot, pid, started = _HEADER.unpack_from(state)
+    if version != _VERSION or not 1 < pid < 2**31 or not math.isfinite(started) or started <= 0:
+        raise ValueError("invalid managed shell owner")
+    return Owner(pid, started, boot)
+
+
 @dataclass(frozen=True)
 class Receipt:
     path: Path
     file: IO[bytes]
+    owner: Owner | None
+
+    def close(self) -> None:
+        with _lock:
+            _active.pop(self.path, None)
+            self.file.close()
 
     def retire(self) -> None:
         try:
@@ -49,19 +109,30 @@ def _save(file: IO[bytes], state: bytes) -> None:
 
 
 def prepare() -> Receipt:
-    home = dot_home()
+    home, owner = dot_home(), _owner()
     fd, temp = mkstemp(dir=home, prefix=".opening-shell-")
-    receipt = Receipt(home / f"{_PREFIX}{uuid4().hex}", os.fdopen(fd, "w+b"))
+    receipt = Receipt(home / f"{_PREFIX}{uuid4().hex}", os.fdopen(fd, "w+b"), owner)
+    published = False
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        _save(receipt.file, _PENDING)
+        _save(receipt.file, (owner.encode() if owner is not None else b"") + _PENDING)
+        with _lock:
+            _active[receipt.path] = receipt
         os.replace(temp, receipt.path)  # Publish the already locked inode, not an unlocked placeholder.
+        published = True
         _sync_directory(home)
     except OSError:
-        receipt.file.close()
+        if published:
+            receipt.retire()
+        receipt.close()
         Path(temp).unlink(missing_ok=True)
         raise
     return receipt
+
+
+@dataclass
+class BeforeChild(Exception):
+    error: Exception
 
 
 def start_gated(
@@ -70,8 +141,12 @@ def start_gated(
     receipt = prepare()
     try:
         child = start()
+    except BeforeChild as exc:
+        receipt.retire()
+        receipt.close()
+        raise exc.error from None
     except BaseException:
-        receipt.file.close()
+        receipt.close()
         raise
     try:
         _save(receipt.file, f"{child.pid:010d}".encode("ascii"))
@@ -91,27 +166,65 @@ def _present(state: bytes) -> bool:
     return True
 
 
+def _inode(info: os.stat_result) -> tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def _read(fd: int, maximum: int) -> bytes:
+    with os.fdopen(fd, "rb", closefd=False) as file:
+        return file.read(maximum)
+
+
+def _local_writer(path: Path, info: os.stat_result, fd: int) -> bool:
+    saved = _read_owner(_read(fd, _HEADER.size))
+    with _lock:
+        receipt = _active.get(path)
+        if receipt is None or receipt.file.closed or _inode(os.fstat(receipt.file.fileno())) != _inode(info):
+            return False
+        return receipt.owner == saved == _owner()
+
+
+def _unlocked_receipt(path: Path, info: os.stat_result, fd: int) -> bool:
+    state = _read(fd, _MAX_STATE + 1)
+    if state.startswith(_VERSION):
+        _read_owner(state)
+        state = state[_HEADER.size :]
+    # Only an unbound gate needs no absence observation. A prior-boot header proves nothing about a live group.
+    if state != _PENDING and _present(state):
+        return True
+    try:
+        if _inode(path.lstat()) != _inode(info):
+            return True
+    except FileNotFoundError:
+        return False  # A concurrent scanner retired an inode we independently verified.
+    path.unlink(missing_ok=True)
+    return False
+
+
 def _unresolved(path: Path) -> bool:
     try:
         with ExitStack() as cleanup:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                return False  # A watcher or another startup just retired this unique receipt.
             cleanup.callback(os.close, fd)
-            if not S_ISREG(os.fstat(fd).st_mode):
-                return True
+            info = os.fstat(fd)
+            if not S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise ValueError("the managed shell receipt is not a private regular file")
             try:
                 fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
-                return False  # A cooperating live writer owns this inode; other startups only use shared locks.
-            state = cleanup.enter_context(os.fdopen(fd, "rb", closefd=False)).read(12)
-            if state != _PENDING and _present(state):
-                return True
-            path.unlink(missing_ok=True)
-    except FileNotFoundError:
-        pass  # The unique receipt could have been retired by its watcher or another startup.
+                return not _local_writer(path, info, fd)
+            return _unlocked_receipt(path, info, fd)
     except (OSError, ValueError) as exc:
-        log.warning("managed_shell_restart_observation_uncertain", denied=isinstance(exc, PermissionError))
+        log.warning(
+            "managed_shell_restart_observation_uncertain",
+            path=str(path),
+            denied=isinstance(exc, PermissionError),
+            recovery="Verify no related work separately; stop Dot, archive this receipt, then start Dot.",
+        )
         return True
-    return False
 
 
 def unresolved() -> bool:

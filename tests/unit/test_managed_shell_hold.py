@@ -30,9 +30,12 @@ class World:
         os.write(self.writer, b"fixture")
         loop = asyncio.get_running_loop()
 
-        def launch(argv, **kwargs):
-            assert self.record.read_bytes() == b"P"
-            assert argv[-2] == owned_shell.journal.GATE and kwargs["pass_fds"] == (int(argv[-1]),)
+        fixture_owner = owned_shell.journal.Owner(7000, 10.25, b"a" * 16)
+        mp.setattr(owned_shell.journal, "_owner", lambda: fixture_owner)
+
+        def launch(argv, packet):
+            assert self.record.read_bytes() == fixture_owner.encode() + b"P"
+            assert argv[-2] == owned_shell.journal.GATE and packet == int(argv[-1])
             loop.call_soon_threadsafe(self.started.set)
             assert self.publish.wait(3)
             return self.child
@@ -53,9 +56,9 @@ class World:
 
         mp.setattr(os, "waitid", peek)
         mp.setattr(os, "killpg", signal_group)
-        mp.setattr(owned_shell, "Popen", launch)
+        mp.setattr(owned_shell, "_spawn_gate", launch)
         self.legacy = Mock()
-        mp.setattr(owned_shell, "record_group", self.legacy)
+        mp.setattr(owned_shell, "record_required_group", self.legacy)
         real_retire = owned_shell.journal.Receipt.retire
 
         def retire(receipt):
