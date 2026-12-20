@@ -10,7 +10,6 @@ src/dotagent/browser/driver.py::fill_login_field	13
 src/dotagent/browser/session.py::BrowserSession._observe_sent	12
 src/dotagent/browser/session.py::BrowserSession._run_one	12
 src/dotagent/browser/session.py::BrowserSession._sight_or_still	14
-src/dotagent/browser/session.py::BrowserSession._start_own	11
 src/dotagent/claude_code/run.py::_Follow._follow	11
 src/dotagent/claude_code/run.py::_Follow.seen	11
 src/dotagent/desktop/ax.py::snapshot	12

@@ -68,6 +68,7 @@ from dotagent.core.together import await_together
 from dotagent.desktop.cua import starter_of
 from dotagent.desktop.pointer import PointerOverlay
 from dotagent.desktop.presence import mac_presence
+from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.dot_app import app_path, build_path, runtime_path
 from dotagent.events import EventBus
 from dotagent.help.added import AddedServers, added_server_configs, read_added_servers
@@ -709,8 +710,14 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             else None
         )
         peers: Peers = Peers()
+        owner_hold = RemoteHold(lambda *_: False)
         browsers: BrowserPool = BrowserPool(
-            config.browser, config.server, phone_ports(config.phone.wda_urls), downloads_dir(), peers.threads
+            config.browser,
+            config.server,
+            phone_ports(config.phone.wda_urls),
+            downloads_dir(),
+            peers.threads,
+            owner_hold=owner_hold,
         )
         router: ModelRouter = ModelRouter(config, _call_recorder(store, bus), login_env)
         search_keys: SearchKeys = SearchKeys(
@@ -752,6 +759,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
                 PointerOverlay(config.desktop.show_pointer),
                 mac_presence(config.desktop.away_after_s),
                 starter_of(config.desktop),
+                owner_hold=owner_hold,
             ),
             terminals=Terminals(config.shell.terminal_sessions, config.shell.terminal_idle_s, shell_env),
             web=WebClient(
