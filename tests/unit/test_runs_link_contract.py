@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dotagent.core.ids import new_id
 from dotagent.events import DAEMON_RESTARTED_EVENT, SYSTEM_RUN_ID, DaemonRestarted
-from dotagent.notify.apns import alert_payload, approval_payload, localized_alert_payload
+from dotagent.notify.apns import alert_payload, approval_payload, localized_alert_payload, localized_approval_payload
 from dotagent.notify.owner import OWNER_TOLD_EVENT, told
 from dotagent.notify.private_preview import TaskPreview, private_alert
 from dotagent.notify.push import DRAFT_CREATED_EVENT, finished_message, notice_message, push_message, task_notice
@@ -182,6 +182,7 @@ def test_push_tell_and_activity_builders_emit_the_pinned_routes() -> None:
         alert_payload("A task is done", route),
         localized_alert_payload("A task is done", route),
         approval_payload("Dot asks for approval", route, "apr_1"),
+        localized_approval_payload("Dot asks for approval", route, "apr_1"),
         sealed,
     ):
         assert payload["route"] == route

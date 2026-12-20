@@ -1229,7 +1229,10 @@ minute itself, so a lost end cannot leave the card saying "Working". A long task
 the silent announcement Apple requires for remote starts.
 
 DotNext shows task alerts for a question or approval, a stored successful or failed end, and an end the goal check
-found blocked. The app opens the chat so the owner can read an ask before answering. The phone's language selects the
+found blocked. A low- or medium-risk approval can be answered from its notification (item 3603): **Allow once** and
+**Refuse this step**, both only with the device unlocked, send the decision to the daemon and a local notification
+says how it ended; a question, a secret, a hand-off and a high-risk step still open the chat so the owner reads the
+ask before answering. The phone's language selects the
 English or Turkish task notice. The web uses Settings › General's language for the same task notices. The alert
 contains fixed copy and the chat's route. Task content stays in the chat. A stopped task stays quiet.
 
@@ -1947,9 +1950,15 @@ An **alert** (`alert_payload`):
   independent of the web interface (item 3396): `DotEngine` decodes `#/runs/<run id>` directly (`PhoneRunLink` and
   `runOpened(by:)`) and opens the chat at the top of the run's delegations (`#/runs` without an id opens no run), so
   queued notifications and activity rows keep opening the right chat when the web interface is removed.
-- With a non-Dot Next topic, the daemon can also send a low- or medium-risk approval with
-  `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`. Dot Next opens the chat for approval and
-  question alerts.
+- A low- or medium-risk approval carries `"category": "DOT_APPROVAL"` in `aps` and `"approval_id"` beside `route`
+  (item 3603); Dot Next's copy resolves its title and body by `title-loc-key` and `loc-key` like its other task
+  alerts, and it is the one push that approval sends to the phone: the answerable alert replaces the plain task
+  alert for the same event, sealed preview and badge included. Dot Next registers the category at launch with
+  **Allow once** (`.authenticationRequired`) and **Refuse this step** (`.authenticationRequired` and
+  `.destructive`); an action answers through `POST /api/approvals/{id}/decision` with `remember` off, retrying
+  only a retryable error after 1, 2 and 4 seconds, and a local notification then says the step was allowed,
+  refused, no longer waiting (409 or 404, answered already or expired, and nothing more is sent), or that the
+  answer could not be sent. A tap still opens the chat, as a question alert does.
 
 The **Live Activity** (`DotFleetAttributes` of `ios/Shared`) is told with `live_update_payload` (`"event": "update"`,
 `content-state`, `stale-date`), ended with `live_end_payload` (`"event": "end"`, the last `content-state`,

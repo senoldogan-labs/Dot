@@ -49,6 +49,7 @@ from dotagent.notify.apns import (
     live_update_payload,
     load_key,
     localized_alert_payload,
+    localized_approval_payload,
     provider_token,
     short_title,
 )
@@ -978,12 +979,21 @@ async def test_dotnext_sends_only_task_alerts_and_ends_its_card_with_the_last_ru
         await watch.on_event(_event(run.id, "goal_check", {"decision": "blocked", "final": True}), _NOW + 6)
         await watch.on_event(_event(run.id, "run_finished", {"status": "failed", "goal_blocked": True}), _NOW + 7)
         alerts: list[JsonObject] = [body for _, headers, body in apple.posted if headers["apns-topic"] == config.topic]
+        # Item 3603: one approval, exactly one push to Dot Next, and it carries the category the app answers from.
         assert alerts == [
             {
-                "aps": {"alert": {"title-loc-key": title, "loc-key": ALERT_BODY}, "sound": "default"},
+                "aps": {
+                    "alert": {"title-loc-key": "Dot asks for approval", "loc-key": ALERT_BODY},
+                    "sound": "default",
+                    "category": APPROVAL_CATEGORY,
+                },
                 "route": f"#/runs/{run.id}",
-            }
-            for title in ("Dot asks for approval", "A task is blocked")
+                "approval_id": "apr_1",
+            },
+            {
+                "aps": {"alert": {"title-loc-key": "A task is blocked", "loc-key": ALERT_BODY}, "sound": "default"},
+                "route": f"#/runs/{run.id}",
+            },
         ]
         activity_pushes: list[JsonObject] = [
             body
@@ -1154,6 +1164,8 @@ def _open_preview(key: bytes, phone: str, payload: JsonObject) -> JsonObject:
         ("run_finished", {"status": "done"}, "A task is done", "image"),
         ("run_finished", {"status": "failed"}, "A task failed", "failed"),
         ("approval_requested", {"severity": "question"}, "Dot has a question", "waiting"),
+        # Item 3603: an answerable approval keeps its sealed preview and gains the category, in one push.
+        ("approval_requested", {"severity": "low", "approval_id": "apr_1"}, "Dot asks for approval", "waiting"),
     ],
 )
 async def test_dotnext_enrolled_alerts_carry_only_the_encrypted_safe_outcome(
@@ -1208,6 +1220,11 @@ async def test_dotnext_enrolled_alerts_carry_only_the_encrypted_safe_outcome(
             aps = alerts[device]["aps"]
             assert isinstance(aps, dict)
             assert aps["alert"] == {"title-loc-key": plaintext, "loc-key": ALERT_BODY}
+        if plaintext == "Dot asks for approval":
+            for device in (_DEVICE, _OTHER_DEVICE):
+                aps = alerts[device]["aps"]
+                assert isinstance(aps, dict) and aps["category"] == APPROVAL_CATEGORY
+                assert alerts[device]["approval_id"] == "apr_1"
     finally:
         await store.close()
 
@@ -1388,9 +1405,13 @@ def test_on_event_pure_helpers_classify_system_alerts_approvals_and_row_transiti
     ended: RunRecord = _sample_run("done")
     asked: EventRecord = _event("run-1", "approval_requested", {"approval_id": "apr_1", "severity": "low"})
     expected_payload: JsonObject = approval_payload("Dot asks for approval", "#/runs/run-1", "apr_1")
-    assert run_alert(asked, working, "dev.dotagent.phone") == ApprovalAlert(payload=expected_payload, group="needs_you")
+    legacy_alert = run_alert(asked, working, "dev.dotagent.phone")
+    assert isinstance(legacy_alert, ApprovalAlert)
+    assert legacy_alert.payload == expected_payload and legacy_alert.group == "needs_you"
     dotnext_alert = run_alert(asked, working, DOT_NEXT_TOPIC)
-    assert dotnext_alert is not None and not isinstance(dotnext_alert, ApprovalAlert)
+    assert isinstance(dotnext_alert, ApprovalAlert)
+    assert dotnext_alert.payload == localized_approval_payload("Dot asks for approval", "#/runs/run-1", "apr_1")
+    assert dotnext_alert.group == "needs_you" and dotnext_alert.message.title == "Dot asks for approval"
     assert run_alert(_event("run-1", "run_started", {}), working, DOT_NEXT_TOPIC) is None
 
     resumed = RowChange(status="working", doing=LiveNow(kind="working", line="Working"), ended_at=None)

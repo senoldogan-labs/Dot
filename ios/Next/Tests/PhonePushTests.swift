@@ -1,3 +1,5 @@
+import DotEngine
+import UserNotifications
 import XCTest
 
 @testable import DotNext
@@ -17,5 +19,53 @@ final class PhonePushTests: XCTestCase {
         XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRun: "run-1", tellEvenInOpenChat: false))
         XCTAssertTrue(PhonePush.shouldPresent(run: "run-2", visibleRun: "run-1", tellEvenInOpenChat: true))
         XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRun: nil, tellEvenInOpenChat: false))
+    }
+
+    /// Item 3603: only the category's two actions answer; a tap or a dismissal is neither.
+    func testOnlyTheApprovalActionsAnswer() {
+        XCTAssertEqual(PhonePush.approvalAction(PhonePush.approveAction), true)
+        XCTAssertEqual(PhonePush.approvalAction(PhonePush.denyAction), false)
+        XCTAssertNil(PhonePush.approvalAction(UNNotificationDefaultActionIdentifier))
+        XCTAssertNil(PhonePush.approvalAction(UNNotificationDismissActionIdentifier))
+    }
+
+    func testAnAnswerTheDaemonTookReadsItsStoredStatus() {
+        XCTAssertEqual(PhonePush.outcome(approve: true, status: "approved"), .approved)
+        XCTAssertEqual(PhonePush.outcome(approve: false, status: "denied"), .refused)
+        XCTAssertEqual(PhonePush.outcome(approve: true, status: "denied"), .stale)
+        XCTAssertEqual(PhonePush.outcome(approve: false, status: "expired"), .stale)
+    }
+
+    func testAStaleAnswerIsNotAFailureAndIsNeverRetried() {
+        for code in [409, 404] {
+            let error: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: code, body: "")
+            XCTAssertEqual(PhonePush.outcome(error: error), .stale)
+            XCTAssertNil(PhonePush.retryDelay(attempt: 0, error: error))
+        }
+    }
+
+    func testRetryableErrorsWaitOneTwoFourSecondsThenFail() {
+        let busy: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: 503, body: "")
+        XCTAssertEqual(PhonePush.retryDelay(attempt: 0, error: busy), 1)
+        XCTAssertEqual(PhonePush.retryDelay(attempt: 1, error: busy), 2)
+        XCTAssertEqual(PhonePush.retryDelay(attempt: 2, error: busy), 4)
+        XCTAssertNil(PhonePush.retryDelay(attempt: 3, error: busy))
+        XCTAssertEqual(PhonePush.outcome(error: busy), .failed)
+        let lost: DaemonRequestError = .transport(path: "/api/approvals/apr_1/decision", underlying: URLError(.notConnectedToInternet))
+        XCTAssertEqual(PhonePush.retryDelay(attempt: 0, error: lost), 1)
+    }
+
+    func testARefusalThatWillNotChangeIsNotRetried() {
+        let refused: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: 403, body: "")
+        XCTAssertNil(PhonePush.retryDelay(attempt: 0, error: refused))
+        XCTAssertEqual(PhonePush.outcome(error: refused), .failed)
+    }
+
+    /// Item 3603: only an id of the daemon's shape goes into the decision's request path.
+    func testOnlyAnApprovalIdOfTheDaemonsShapeIsAnswered() {
+        XCTAssertTrue(PhonePush.isApprovalId("apr_mbx3k2q1_a1b2c3"))
+        XCTAssertFalse(PhonePush.isApprovalId("apr_x/../runs"), "no path in an id")
+        XCTAssertFalse(PhonePush.isApprovalId("run_mbx3k2q1_a1b2c3"), "another record's id")
+        XCTAssertFalse(PhonePush.isApprovalId(""))
     }
 }

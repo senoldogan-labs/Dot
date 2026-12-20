@@ -3119,7 +3119,7 @@
       }
     },
     "Allow once": {
-      "comment": "Ask dock: allows this step once\nComponent gallery (debug builds): a heading or sample text",
+      "comment": "Approval notification: allows this step once\nAsk dock: allows this step once\nComponent gallery (debug builds): a heading or sample text",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15956,7 +15956,7 @@
       }
     },
     "Open Dot to see it.": {
-      "comment": "Remote notification: fixed words shown by iOS",
+      "comment": "Approval notification: opens the chat\nRemote notification: fixed words shown by iOS",
       "extractionState": "manual",
       "localizations": {
         "tr": {
@@ -18364,6 +18364,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden çizimler"
+          }
+        }
+      }
+    },
+    "Refuse this step": {
+      "comment": "Approval notification: refuses this step",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu adımı reddet"
           }
         }
       }
@@ -23081,6 +23092,17 @@
         }
       }
     },
+    "That step is no longer waiting.": {
+      "comment": "Approval notification: the approval was already answered or expired",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adım artık beklemiyor."
+          }
+        }
+      }
+    },
     "That step was refused.": {
       "comment": "Why a routine's replay stopped: the owner or a rule refused the step",
       "localizations": {
@@ -27362,6 +27384,17 @@
         }
       }
     },
+    "You allowed that step.": {
+      "comment": "Approval notification: the step was allowed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adıma izin verdin."
+          }
+        }
+      }
+    },
     "You approve every change: files, commands, clicks, messages": {
       "comment": "Approval mode supervised, its hint",
       "localizations": {
@@ -27424,6 +27457,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarayıcısı sende"
+          }
+        }
+      }
+    },
+    "You refused that step.": {
+      "comment": "Approval notification: the step was refused",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O adımı reddettin."
           }
         }
       }
@@ -27677,6 +27721,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtın"
+          }
+        }
+      }
+    },
+    "Your answer could not be sent.": {
+      "comment": "Approval notification: the answer failed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtın gönderilemedi."
           }
         }
       }

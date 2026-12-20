@@ -50,6 +50,7 @@ from dotagent.notify.apns import (
     live_start_payload,
     live_update_payload,
     localized_alert_payload,
+    localized_approval_payload,
     localized_live_start_payload,
     short_title,
 )
@@ -196,10 +197,12 @@ def apns_message(event: EventRecord, message: PushMessage) -> PushMessage:
 
 
 class ApprovalAlert(FrozenModel):
-    """A lock-screen approval alert's APNs payload and push-settings group."""
+    """A lock-screen approval alert's APNs payload, push-settings group, and the message it was made of (which a
+    private preview is described from, as a plain alert's is)."""
 
     payload: JsonObject
     group: PushGroup | None
+    message: PushMessage
 
 
 class RowChange(FrozenModel):
@@ -222,9 +225,15 @@ def run_alert(event: EventRecord, run: RunRecord, topic: str) -> ApprovalAlert |
     if message is None:
         return None
     answerable: str | None = approval_answerable(event)
-    if answerable is not None and topic != DOT_NEXT_TOPIC:
-        payload: JsonObject = approval_payload(message.title, message.route, answerable)
-        return ApprovalAlert(payload=payload, group=message_group(event.kind, message))
+    if answerable is not None:
+        # One approval, one push: the answerable alert replaces the plain task alert for this event on every
+        # topic, Dot Next's included (item 3603); nothing else sends an approval alert for the same event.
+        payload: JsonObject = (
+            localized_approval_payload(message.title, message.route, answerable)
+            if topic == DOT_NEXT_TOPIC
+            else approval_payload(message.title, message.route, answerable)
+        )
+        return ApprovalAlert(payload=payload, group=message_group(event.kind, message), message=message)
     return message
 
 
@@ -334,15 +343,19 @@ class ApnsWatch:
         if self._sender.topic != DOT_NEXT_TOPIC:
             await self._alert(alert_payload(message.title, message.route), group, None)
         elif message.title_tr is not None:
-            preview: TaskPreview | None = None
-            try:
-                preview = await self._describe(run, message)
-            except (StoreError, sqlite3.Error, ValidationError, json.JSONDecodeError):
-                # The optional record lookup must not lose the task alert; never log a record or its error text.
-                log.warning("apns_preview_record_unavailable")
-            await self._alert(localized_alert_payload(message.title, message.route), group, preview)
+            await self._alert(
+                localized_alert_payload(message.title, message.route), group, await self._preview(run, message)
+            )
         else:
             log.info("apns_notice_outside_dotnext_task_alerts", kind=kind)
+
+    async def _preview(self, run: RunRecord | None, message: PushMessage) -> TaskPreview | None:
+        try:
+            return await self._describe(run, message)
+        except (StoreError, sqlite3.Error, ValidationError, json.JSONDecodeError):
+            # The optional record lookup must not lose the task alert; never log a record or its error text.
+            log.warning("apns_preview_record_unavailable")
+            return None
 
     async def _describe(self, run: RunRecord | None, message: PushMessage) -> TaskPreview | None:
         if run is None or not self._preview_keys.enrolled():
@@ -565,7 +578,10 @@ class ApnsWatch:
     async def _alert_for_run(self, event: EventRecord, run: RunRecord) -> None:
         alert: ApprovalAlert | PushMessage | None = run_alert(event, run, self._sender.topic)
         if isinstance(alert, ApprovalAlert):
-            await self._alert(alert.payload, alert.group, None)
+            preview: TaskPreview | None = (
+                await self._preview(run, alert.message) if self._sender.topic == DOT_NEXT_TOPIC else None
+            )
+            await self._alert(alert.payload, alert.group, preview)
         elif alert is not None:
             await self.alert(alert, event.kind, run=run)
 
