@@ -122,9 +122,11 @@ before. A schedule's, a helper's or a review's task has none. The daemon still r
 beside a call's `tool_call` (`agent/narration.py`), in every harness; no model is asked for it, and neither the web
 nor the iPhone draws it as a line. A task you start in a chat says its first words
 the moment it starts (item 2018, `agent/first_words.py`, `[agent] first_words`): *Looking into it…* at once, then in its
-place a line of the main model of what Dot looks at first, written from your message alone while the
-task gets ready and takes its first step ("Looking at your calendar first."), spoken to you, in the informal you where
-your language has one (item 2267). The line is told only while the task has
+place a line of the main model of what Dot looks at first, written from your message and, in a chat with an earlier
+exchange, that exchange too (item 3558: the previous message and what Dot said to it, a question it still waits on
+named as one, so a short follow-up's line fits the chat it is in; a chat's first message is written from that
+message alone, as before) while the task gets ready and takes its first step ("Looking at your calendar first."),
+spoken to you, in the informal you where your language has one (item 2267). The line is told only while the task has
 said nothing yet (no words of its own, no call, no question): once it speaks the call is dropped, so the line is never a
 second voice beside the task's own words, and a model that fails or takes more than 12 s leaves the first words as
 they were. The task's own words take their place (item 2573, the owner's chat of 2026-12-03, where the line stood in one

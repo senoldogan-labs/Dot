@@ -140,6 +140,48 @@ async def test_the_words_come_at_once_and_the_line_takes_their_place_while_the_r
         assert all(LINE not in message.content for message in messages)
 
 
+async def test_a_follow_ups_line_is_asked_with_the_previous_exchange(login_env: dict[str, str]) -> None:
+    """Item 3558: a short follow-up's line is asked with the chat's previous exchange, so it fits the chat it is in;
+    the chat's first message is asked with that message alone, as before."""
+    model: _Model = _Model()
+    model.line.set()
+    async with _running(login_env, model, True) as (runtime, manager):
+        # Each run's step is held until its line has been asked and told, so the line cannot lose the race to the
+        # run's own finish.
+        first: RunRecord = await _start(manager, UI_SOURCE)
+        await _until(runtime, first.id, FIRST_WORDS_EVENT, 2)
+        model.step.set()
+        assert (await manager.wait(first.id)).status == "done"
+        model.step.clear()
+        follow_up: RunRecord = await manager.start(
+            "yes, that one",
+            "task",
+            SCRIPTED_MODEL,
+            first.thread_id,
+            UI_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "yolo",
+            False,
+            (),
+        )
+        await _until(runtime, follow_up.id, FIRST_WORDS_EVENT, 2)
+        model.step.set()
+        assert (await manager.wait(follow_up.id)).status == "done"
+        assert len(model.asked) == 2
+        first_asked: str = model.asked[0].messages[-1].content
+        assert GOAL in first_asked and "PREVIOUS" not in first_asked
+        follow_asked: str = model.asked[1].messages[-1].content
+        assert "yes, that one" in follow_asked
+        assert GOAL in follow_asked and "Done." in follow_asked
+        assert "<<PREVIOUS MESSAGE" in follow_asked and "<<PREVIOUS ANSWER" in follow_asked
+        # The line is still no message of the conversation the run's model reads.
+        messages = await runtime.store.load_messages(first.thread_id, 0)
+        assert all(LINE not in message.content for message in messages)
+
+
 async def test_a_run_that_speaks_first_gets_no_second_voice(login_env: dict[str, str]) -> None:
     model: _Model = _Model()
     async with _running(login_env, model, True) as (runtime, manager):

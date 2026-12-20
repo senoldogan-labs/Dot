@@ -127,6 +127,8 @@ kept as you write them; then **Notes about you** (item 2297, as on the Mac): a n
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
 **Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
 of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
+The fold's chevron sits inside the row's trailing gutter, in the glyph ink; it turns down when the fold opens, and
+stays still under Reduce Motion (item 3564).
 Their connected apps are listed below, and one is added on the Mac alone (Dot runs its command outside the sandbox,
 item 678), though one added can be taken back here. **Maintenance › Snapshots** switches
 the Mac's window captures and their capture and feedback settings (`POST /api/snapshots/settings`). **Maintenance ›

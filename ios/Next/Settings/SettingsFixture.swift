@@ -40,6 +40,9 @@
         case webSearch = "settings-web-search"
         case plugins = "settings-plugins"
         case skillsElsewhere = "settings-skills-elsewhere"
+        /// Skills elsewhere with the first skill's fold open and the next shut (item 3564): the chevron of each fold
+        /// sits inside its row, turning as the fold opens.
+        case skillsElsewhereOpen = "settings-skills-elsewhere-open"
         case snapshots = "settings-snapshots"
         case speed = "settings-speed"
         case licences = "settings-licences"
@@ -102,7 +105,7 @@
             case .channels: .channels
             case .webSearch: .webSearch
             case .plugins: .plugins
-            case .skillsElsewhere: .skillsElsewhere
+            case .skillsElsewhere, .skillsElsewhereOpen: .skillsElsewhere
             case .snapshots: .snapshots
             case .speed: .speed
             case .licences: .licences
@@ -125,7 +128,8 @@
 
         var start: SettingsStart {
             SettingsStart(path: page.map { [$0] } ?? [], query: self == .search ? "approvals" : "",
-                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening)
+                          editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure, connectApps: connectAppsOpening,
+                          opensSkillFold: self == .skillsElsewhereOpen)
         }
 
         func api() -> DaemonAPI {
