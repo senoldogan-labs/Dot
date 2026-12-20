@@ -10,7 +10,7 @@ public struct Engine: Sendable {
 
     /// `folder` is the engine's `v2/` folder (the app group's in the app, a scratch folder in the tests).
     public init(api: DaemonAPI, folder: URL, link: LinkWatcher, clock: any EngineClock, jitter: @escaping @Sendable () -> Double, phoneAsks: PhoneAskLoop? = nil) {
-        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory)), clock: clock)
+        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil), clock: clock)
         let outbox: Outbox = Outbox(
             directory: folder.appending(path: "outbox", directoryHint: .isDirectory), api: api, link: link, clock: clock,
             policy: .delivery, jitter: jitter, maySend: { action in await store.maySend(action) })

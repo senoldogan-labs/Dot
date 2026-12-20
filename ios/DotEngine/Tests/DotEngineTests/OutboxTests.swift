@@ -1140,7 +1140,7 @@ final class RefusedDeleteTests: XCTestCase {
     func testChatsTheMacDeletedStayOutOfTheListBeforeItsNotice() async throws {
         let folder: URL = scratchFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder), clock: ManualClock(at: 1_800_000_000))
+        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder, beforeWrite: nil), clock: ManualClock(at: 1_800_000_000))
         let row: (String) -> ThreadRow = { id in
             ThreadRow(
                 summary: ThreadSummary(
@@ -1173,7 +1173,7 @@ final class RefusedDeleteTests: XCTestCase {
     func testARefusedDeleteIsKeptUntilTheListToldIt() async throws {
         let folder: URL = scratchFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder), clock: ManualClock(at: 1_800_000_000))
+        let store: SyncStore = SyncStore(cache: SyncCache(folder: folder, beforeWrite: nil), clock: ManualClock(at: 1_800_000_000))
         let item: OutboxItem = OutboxItem(id: "k1", action: .delete(thread: "thr_busy"), createdAt: 1)
         await store.outcome(.refused(item, failure: .refused(code: 409, detail: "a run of the chat is at work")))
         let refused: [String: String] = await store.snapshot.refusedDeletes

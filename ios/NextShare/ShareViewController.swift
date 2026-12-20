@@ -150,7 +150,7 @@ final class ShareModel {
     /// once, also offline), then from the Mac when it answers. A list that cannot be read leaves "New chat with Dot".
     func readTargets() async {
         if let folder: URL = Engine.groupFolder(),
-            let kept: CacheEnvelope<ListProjection> = SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory)).loadList(now: Date().timeIntervalSince1970)
+            let kept: CacheEnvelope<ListProjection> = SyncCache(folder: folder.appending(path: "cache", directoryHint: .isDirectory), beforeWrite: nil).loadList(now: Date().timeIntervalSince1970)
         {
             chats = Self.recent(kept.content.rows.map(\.summary))
         }
