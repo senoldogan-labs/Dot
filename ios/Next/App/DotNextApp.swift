@@ -161,8 +161,9 @@ struct RootView: View {
                                     ChatListView(scope: .bot(agent: nil), selection: .constant(nil))
                                 } else {
                                     ChatScreen(
-                                        thread: ChatFixture.thread, initialPanel: fixture.panel, editsFirstQueued: fixture == .editing, find: nil,
-                                        showsEditedFile: fixture == .editedFile)
+                                        thread: ChatFixture.thread, initialPanel: fixture.panel,
+                                        editsFirstQueued: fixture == .editing, find: nil,
+                                        showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered)
                                 }
                             }
                         }

@@ -104,6 +104,10 @@
         /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
         /// working and unread all stand above none — and the "N unread" pill under them.
         case homeFilters = "n2-home-filters"
+        /// An edit cut off before its answer, recovered when the chat opened again (item 3531): the rewind had
+        /// landed on the Mac, so its words stand in the composer and the toast says the chat went back. A fixture
+        /// keeps no draft or rewind note, so the screen is handed the words as recovery would leave them.
+        case recovered = "n2-recovered"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -238,7 +242,8 @@
         private var runB: String {
             switch self {
             case .failed: "failed"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile: "done"
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered:
+                "done"
             default: "running"
             }
         }
@@ -353,6 +358,8 @@
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}"#)
             case .deleted:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Booked Tuesday 14:00."}}"#)
+            case .recovered:
+                events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Tuesday 14:00 and Thursday 10:30 are free; say which and I will book it."}}"#)
             case .shownPage:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"page_shown","data":{"page_id":"page_0123456789ABCDEFGHIJKLMN","title":"Sales by month"}}"#)
             case .charts:
