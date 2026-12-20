@@ -129,7 +129,7 @@ struct BotProfile: View {
         ) { TeamReviewPage(botId: bot.id) }
         .accessibilityIdentifier("profile.review")
         NavigationRow(
-            systemImage: "clock.arrow.circlepath", title: String(localized: "Activity", comment: "Tab bar: what Dot did while the owner was away"),
+            systemImage: "clock.arrow.circlepath", title: String(localized: "Activity", comment: "Bot profile: what Dot did while the owner was away"),
             description: bot.isDot ? nil : String(localized: "What \(bot.record.name) did", comment: "Bot profile: the Activity row of an agent; the argument is its name"),
             detail: nil
         ) { ActivityScreen(scope: bot.isDot ? .all : .agent(bot.id)) }

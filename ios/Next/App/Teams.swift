@@ -100,7 +100,7 @@ struct GroupProfile: View {
         ) { SchedulesPage(editsFirst: false, scope: .chats(chatIds)) }
         .accessibilityIdentifier("profile.routines")
         NavigationRow(
-            systemImage: "clock.arrow.circlepath", title: String(localized: "Activity", comment: "Tab bar: what Dot did while the owner was away"),
+            systemImage: "clock.arrow.circlepath", title: String(localized: "Activity", comment: "Group profile: what its chats did while the owner was away"),
             description: String(localized: "What its chats did", comment: "Group profile: the Activity row"), detail: nil
         ) { ActivityScreen(scope: .chats(chatIds)) }
         .accessibilityIdentifier("profile.activity")

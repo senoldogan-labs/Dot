@@ -77,7 +77,7 @@ struct ChatSwitcherBar: View {
         if !chips.isEmpty { ChatSwitcher(chips: chips, select: go) }
     }
 
-    /// The main chat and this chat's helpers (in a helper's sheet, the main chat and its sisters); empty when there is
+    /// The parent chat and this chat's helpers (in a helper's sheet, the parent chat and its sisters); empty when there is
     /// nowhere to go.
     private var chips: [SwitcherChip] {
         let untitled: String = String(localized: "New chat", comment: "Chat list toolbar: starts a new chat")
@@ -93,10 +93,10 @@ struct ChatSwitcherBar: View {
         guard !helperChats.isEmpty else { return chips }
         let looks: [String: AgentLook] = Dictionary(
             model.agents.compactMap { agent in agent.record.look.map { (agent.record.id, $0) } }, uniquingKeysWith: { first, _ in first })
-        // The main chat comes first: in a helper's sheet it goes back, on the main chat its chip stands for this screen.
+        // The parent chat comes first: in a helper's sheet it goes back, on the parent chat its chip stands for this screen.
         chips.append(
             SwitcherChip(
-                target: .main, title: String(localized: "Main chat", comment: "Chat switcher: the chip of the chat that started the helpers (item 2241)"),
+                target: .main, title: String(localized: "Parent chat", comment: "Chat switcher: the chip of the chat that started the helpers (item 2241)"),
                 agentId: nil, look: nil, mark: nil, current: hop == nil))
         chips += helperChats.map { chat in
             SwitcherChip(

@@ -85,7 +85,7 @@ struct TasksSheet: View {
         }
         .listStyle(.plain)
         .task { fresh = await model.tasks(of: thread) }
-        .inspectorSheet(title: String(localized: "Tasks", comment: "Title of the sheet of a chat's tasks"), close: close)
+        .inspectorSheet(title: String(localized: "This chat's tasks", comment: "Title of the sheet of a chat's tasks"), close: close)
     }
 
     private func row(_ task: ChatTaskView) -> some View {

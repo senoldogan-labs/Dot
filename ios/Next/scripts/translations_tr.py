@@ -1694,7 +1694,6 @@ TR: dict[str, str] = {
     "Syncing messages…": "Mesajlar eşitleniyor…",
     # A chat's tasks (item 2013): the capsule's segment, the sheet, a task's own line, the toast of a routed message.
     "%lld tasks": "%lld görev",
-    "Tasks": "Görevler",
     "Waits for you": "Seni bekliyor",
     "task.stopped": "Durdu",
     "task.open": "Aç",

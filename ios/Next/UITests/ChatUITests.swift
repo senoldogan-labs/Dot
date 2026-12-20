@@ -751,7 +751,7 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// Item 1880: the helpers are no card in the stream; the capsule's people segment opens the Agents sheet, where a
+    /// Item 1880: the helpers are no card in the stream; the capsule's people segment opens the Helpers sheet, where a
     /// working helper's row says what it does in plain words beside its state, clock and model.
     func testTheHelpersLiveBehindTheCapsuleNotInTheStream() {
         let app: XCUIApplication = launch("n2-chat")
@@ -761,7 +761,7 @@ final class ChatUITests: XCTestCase {
         let people: XCUIElement = app.buttons["capsule.helpers"]
         XCTAssertEqual(people.label, "Helpers, 1 of 2 done")
         people.tap()
-        XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Helpers"].waitForExistence(timeout: 5))
         // The sheet's row, not the helper's row in the work log under the sheet (item 1909), which no tap reaches. It
         // names who works on it (item 2760): the bot by the name the daemon sent, its job after it, never its provider,
         // model or level.
@@ -782,7 +782,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(stop.exists, "a working helper can be stopped from the sheet")
         // The sheet stands at the medium detent, its content scaled to the window's width less 16 pt (96 %, as
         // InspectorSheetUITests measures): the target is 44 pt at that scale.
-        let scale: CGFloat = app.navigationBars["Agents"].frame.width / app.windows.firstMatch.frame.width
+        let scale: CGFloat = app.navigationBars["Helpers"].frame.width / app.windows.firstMatch.frame.width
         XCTAssertEqual(stop.frame.height, 44 * scale, accuracy: 1, "\(stop.frame) (scale \(scale))")
         XCTAssertLessThanOrEqual(stop.frame.minY, row.frame.midY, "the Stop stands by the row: \(stop.frame) \(row.frame)")
         let agents: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -839,7 +839,7 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 2019: the helper's chat shows its steps as the chat that started it does unless it chose itself. The stream
-    /// has no helpers row (item 2677), so the capsule's Agents sheet opens it, with the parent's Show steps on or off.
+    /// has no helpers row (item 2677), so the capsule's Helpers sheet opens it, with the parent's Show steps on or off.
     func testAHelperShowsItsStepsAsItsParent() {
         for parentShows in [false, true] {
             let overrides: String = "<dict><key>thr_fixture</key><\(parentShows)/></dict>"
@@ -973,14 +973,14 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
-    /// Item 2760 (the owner's shot of 2026-12-07): every row of the Tasks sheet says who works on it, by the bot's face
+    /// Item 2760 (the owner's shot of 2026-12-07): every row of the This chat's tasks sheet says who works on it, by the bot's face
     /// and name the daemon sent, a deleted bot as gone.
     func testTheTasksSheetSaysWhoWorksOnEachTask() {
         let app: XCUIApplication = launch("n2-tasks")
         let tasks: XCUIElement = app.buttons["capsule.tasks"]
         XCTAssertTrue(tasks.waitForExistence(timeout: 10))
         tasks.tap()
-        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["This chat's tasks"].waitForExistence(timeout: 5))
         let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "tasks.row")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         for (title, worker) in [("Improve my x.com account", "Social Desk"), ("Fill in the Gistsmith form", "Dot"), ("Book the garage", "Unavailable bot")] {

@@ -278,7 +278,7 @@ func pickerHeader(_ kind: PickerKind) -> String {
     case .command: String(localized: "Commands", comment: "Composer picker header: Dot's commands")
     case .prompt: String(localized: "Prompts from connected services", comment: "Composer picker header: starters from connected MCP servers")
     case .skill: String(localized: "Skills", comment: "Composer picker header: the skills a run can use")
-    case .agent: String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers")
+    case .agent: String(localized: "Agents", comment: "Composer picker header: the owner's agents")
     case .team: String(localized: "Teams", comment: "Composer picker header: the owner's teams")
     case .chat: String(localized: "Chats", comment: "Title of the chat list")
     case .account: String(localized: "Accounts", comment: "Composer picker header: the accounts signed in")

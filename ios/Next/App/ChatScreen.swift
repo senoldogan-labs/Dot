@@ -1532,7 +1532,7 @@ struct ChatScreen: View {
     @ToolbarContentBuilder private var header: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
-            Button { panel = .agents } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
+            Button { panel = .agents } label: { AppLabel(String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
             Menu {
                 if activeRun != nil && !stopping {
                     Button { stop() } label: { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
@@ -1630,11 +1630,6 @@ struct ChatScreen: View {
                 .fittedInspectorSheet(title: String(localized: "Plan", comment: "Inspector section: the run's plan"), close: { self.panel = nil })
         case .agents:
             LiveAgentsSheet(thread: thread, members: botChat?.team != nil, close: { self.panel = nil })
-        case .background:
-            BackgroundWorkSheet(
-                items: (view?.background ?? []).map { work in
-                    BackgroundWork(id: work.id, title: work.title, kind: work.kind == "command" ? .command : work.kind == "loop" ? .loop : .subagent)
-                }, close: { self.panel = nil })
         case .tasks:
             TasksSheet(thread: thread, open: { openTask($0) }, close: { self.panel = nil })
         case .chats:

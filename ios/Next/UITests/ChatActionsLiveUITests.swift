@@ -191,9 +191,9 @@ final class ChatActionsLiveUITests: XCTestCase {
         closeSheet(app)
         back(app)
 
-        // A helper: the Agents sheet opens its own chat, which names the chat it works for.
+        // A helper: the Helpers sheet opens its own chat, which names the chat it works for.
         openChat(app, "helper: e2e")
-        app.buttons["Agents"].tap()
+        app.buttons["Helpers"].tap()
         let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'helper.row' AND label CONTAINS[c] %@", "wait for the test")).firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 15))
         // The one helper row (owner 2026-11-28; item 2760): who works on it, never its engine, and a Stop of the row's

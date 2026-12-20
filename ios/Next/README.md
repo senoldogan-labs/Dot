@@ -59,7 +59,7 @@ alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Main
 one folded line that a tap opens; the running work is one pill (plain words and clock | Stop | Plan 1/5 | queued |
 helpers done/total), whose plan and people segments open the plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the run
 stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
-Agents sheet; the stream keeps
+Helpers sheet; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the pill's people segment
 and the switcher strip hold them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item
 2719, `agentEndedWords`). The copy · reaction · time footer is on a run's final answer once it ended;
@@ -135,7 +135,7 @@ Custom connections also appear in **Other connected apps**, and their redacted a
 **Manage plugins** opens the existing installed plugin controls. **iPhone apps** has the iOS permissions that used to
 be managed from Access; Access still shows where they stand, and its rows open Connect apps.
 No "For you" section: the daemon gives no suggestion for services.
-The Activity tab (`Activity/`, item 1826) reads what Dot did on its own: "while you were away" with Mark as read for
+The Activity screen (`Activity/`, item 1826; Dot's profile opens it, there is no tab) reads what Dot did on its own: "while you were away" with Mark as read for
 every device, the drafts that wait (Send and Discard, each asked first), the plugins the scout proposes (Install, Skip), what
 waits, works, is due or ended today (a row opens its chat), and the morning brief, the evening
 check-in, Dot's own initiative and the watchers with their switches; a watcher is added and changed on its page

@@ -5,7 +5,7 @@ import SwiftUI
 // drafts that wait, the plugins the scout proposes, what is in motion today, and the ways Dot comes to the owner (the
 // morning brief, the evening check-in, its own initiative, the watchers), each on the daemon's own routes. The setup of
 // those (times, the watchers' choices) is the Mac's. `ActivityScreen` stands alone (PLAN §27: Dot's profile opens it
-// whole, an agent's profile scoped to its own work); `ActivityTab` is only its wrapper while the tab bar stays.
+// whole, an agent's profile scoped to its own work); `ActivityTab` is only the standalone scene's wrapper (item 3601).
 
 /// What the screens of Activity ask of the one that holds them: open a run's chat, open a chat, say something in the
 /// toast.
@@ -15,14 +15,14 @@ struct ActivityActions {
     let say: (_ words: String, _ symbol: String) -> Void
 }
 
-/// The tab's wrapper: a stack holding the whole screen (to be removed with the tab bar, PLAN §27).
+/// The standalone scene's wrapper: a stack holding the whole screen, for the `activity` launch scene (item 3601).
 struct ActivityTab: View {
     var body: some View {
         NavigationStack { ActivityScreen(scope: .all) }
     }
 }
 
-/// Activity as a screen of its own, pushed in any navigation stack. `.all` shows all of Dot's (the tab, Dot's profile);
+/// Activity as a screen of its own, pushed in any navigation stack. `.all` shows all of Dot's (the standalone scene, Dot's profile);
 /// an agent's scope only that agent's runs and rows (its profile), and a group chat's the runs of its team's chats (its
 /// profile, item 2289), each without what belongs to Dot as a whole (the drafts, the proposals, the brief, the check-in,
 /// its own initiative, the watchers).
@@ -160,7 +160,7 @@ struct ActivityHome: View {
             .readableColumn()
         }
         .background(Tone.ground)
-        .navigationTitle(String(localized: "Activity", comment: "Title of the activity tab"))
+        .navigationTitle(String(localized: "Activity", comment: "Title of the Activity screen"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         // Read when the screen opens, again when the list's stream tells a run, an ask, a draft or a queue moved (no
@@ -316,7 +316,7 @@ struct ActivityHome: View {
     }
 
     private var watchSection: some View {
-        GroupedSection(header: nil, footer: String(localized: "Opens the Mac's live screen; nothing plays until you open it.", comment: "Activity tab: footer under Watch the Mac")) {
+        GroupedSection(header: nil, footer: String(localized: "Opens the Mac's live screen; nothing plays until you open it.", comment: "Activity screen: footer under Watch the Mac")) {
             WatchMacRow()
         }
     }

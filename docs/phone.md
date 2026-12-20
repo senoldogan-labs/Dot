@@ -318,16 +318,16 @@ check from the simulator with no Google key. The same by hand:
    on the phone. A search's **Hidden (N)** row counts the hidden chats it matches and opens those alone, with **Unhide**;
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
-   are the capsule's Agents. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
-   handed out, those that ended too): its main chat and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
+   are the capsule's Helpers. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
+   handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
    between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
-   capsule's tasks segment counts that task with the unread dot and its Tasks sheet marks it, until the task is opened
+   capsule's tasks segment counts that task with the unread dot and its **This chat's tasks** sheet marks it, until the task is opened
    (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
    itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
-   open the parent; each row of the Tasks sheet, and each helper of the Agents sheet and the strip, wears the face of the bot
+   open the parent; each row of the This chat's tasks sheet, and each helper of the Helpers sheet and the strip, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
@@ -1684,16 +1684,17 @@ is a 422); the daemon takes it within the last seven days and never after now. R
 key, or a 422) and answers 200 with the same shape, where the mark stands now: it never moves back and never past now. The
 first visit from any device marks it and shows nothing, so the card never pours out history.
 
-### The Activity tab of Dot Next (item 1826)
+### The Activity screen of Dot Next (item 1826)
 
-The iPhone app's Activity tab shows what the owner needs away from the Mac to watch, answer or direct Dot's own work;
+The iPhone app's Activity screen (Dot's profile › Activity, item 3601; there is no tab) shows what the owner needs
+away from the Mac to watch, answer or direct Dot's own work;
 the setup of it (the brief's time, the model that looks for work) stays on the Mac; a watcher is added and changed in
-Activity › Watchers (item 3443). The tab shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
+Activity › Watchers (item 3443). The screen shows all of Dot's, and so does Dot's profile › Activity. An agent's profile › Activity opens the screen
 limited to that agent (`ActivityScreen(agent:)`, item 2022): it then lists that agent's runs and rows alone (by the
 row's `actor_id` and the run's `agent_id`), leaves out what belongs to Dot as a whole and Mark as read, never marks the
 moment, and counts that agent's runs among the fifty newest the daemon lists, so in a busy week the counts can be lower
 than what it did. Each part is
-read from its own route, so one that fails leaves the others on screen with one notice over the page; the tab reads
+read from its own route, so one that fails leaves the others on screen with one notice over the page; the screen reads
 again every 30 seconds while it is on screen and when it is pulled down.
 
 - **While you were away**: the card of `GET /api/away` against the moment of `GET /api/away/read` (the first visit from
