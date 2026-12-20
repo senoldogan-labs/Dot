@@ -16,6 +16,7 @@ import pytest_asyncio
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
+from dotagent.core.errors import RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -157,10 +158,25 @@ async def test_a_question_open_after_the_time_it_waits_ends_the_run_and_the_answ
 async def test_a_stop_ends_a_run_that_waits_for_its_answers(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [ASK, _finish("Moved 14.6 GB; the installers wait.")]
     async with _session(login_env, turns) as (runtime, manager):
-        run: RunRecord = await _start(manager)
+        async with runtime.bus.subscribe(None) as subscription:
+            run: RunRecord = await _start(manager)
+            left: EventRecord = await _next(subscription, QUESTION_LEFT_EVENT)
         await _waits(runtime, run)
+        card = await runtime.store.get_approval(str(left.data["approval_id"]))
+        assert card.status == "left"
         manager.cancel(run.id)
         assert (await _ended(manager, run)).status == "cancelled"
+        closed = await runtime.store.get_approval(card.id)
+        assert (closed.status, closed.decided_by, closed.note) == ("expired", "system", f"run {run.id} stopped waiting")
+        assert await runtime.store.list_left_questions(run.id) == []
+        events: list[EventRecord] = await runtime.store.list_events(run.id, 0, 10_000)
+        assert [event.data for event in events if event.kind == "approval_decided"] == [
+            {"approval_id": card.id, "status": "expired", "note": closed.note, "decided_by": "system"}
+        ]
+        kinds: list[str] = [event.kind for event in events if event.kind in ("approval_decided", "run_finished")]
+        assert kinds == ["approval_decided", "run_finished"]
+        with pytest.raises(RunConflict):
+            await manager.decide(card.id, True, UI_SOURCE, ANSWER, None)
 
 
 async def test_a_yolo_run_does_not_wait_for_a_question_it_left(login_env: dict[str, str]) -> None:
