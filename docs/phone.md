@@ -688,6 +688,8 @@ pane of glass of items 374 and 401 and the quiet resting box of item 1120 are go
 behind it, and the conversation scrolls under the dock, its last line kept clear of the bar however tall the composer grows.
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task).
+While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
+first; the draft stays in the box.
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
 the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
 under that line, drawn open when one failed. Settings › Chat › Messages has the web's two switches, each off until

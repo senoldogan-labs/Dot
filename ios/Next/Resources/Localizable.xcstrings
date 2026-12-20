@@ -21870,6 +21870,17 @@
         }
       }
     },
+    "Stop the task": {
+      "comment": "Chat menu: stops the whole task at work, keeping the draft in the composer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevi durdur"
+          }
+        }
+      }
+    },
     "Stop the task at work": {
       "comment": "Composer command: what /stop does",
       "localizations": {

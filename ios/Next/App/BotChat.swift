@@ -369,6 +369,9 @@ struct BotHeader: ToolbarContent {
     /// Dot in the middle of the header (item 3009) in place of the pill, in a chat with Dot with its mascot shown; `nil`
     /// elsewhere.
     let mascot: MascotHead?
+    /// **Stop the task** (item 3591): stops the whole task at work from the ⋯ menu, so a draft in the composer (which
+    /// turned the composer's one button into Send) need not be deleted to reach Stop; `nil` with no task at work.
+    var stopTask: (() -> Void)? = nil
 
     /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
     private var pill: some View {
@@ -413,6 +416,12 @@ struct BotHeader: ToolbarContent {
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                if let stopTask {
+                    Button(action: stopTask) { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
+                        .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+                        .accessibilityIdentifier("chat.stopTask")
+                    Divider()
+                }
                 if let call {
                     Button(action: call) { AppMenuLabel(String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"), systemImage: "phone") }
                     .accessibilityIdentifier("botChat.call")

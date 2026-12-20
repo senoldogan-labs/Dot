@@ -1494,7 +1494,8 @@ struct ChatScreen: View {
                 find: {
                     findIndex = 0
                     finding = ""
-                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work))
+                }, library: { panel = .files }, gallery: { panel = .gallery }, call: call, sendResult: sendResult, mascot: mascotHead(work),
+                stopTask: activeRun != nil && !stopping ? { stop() } : nil)
         } else {
             header
         }
@@ -1533,6 +1534,12 @@ struct ChatScreen: View {
             Button { panel = .inspector } label: { AppLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder", textStyle: .body) }
             Button { panel = .agents } label: { AppLabel(String(localized: "Agents", comment: "Chat header quick panel: the chat's helpers"), systemImage: "person.2", textStyle: .body) }
             Menu {
+                if activeRun != nil && !stopping {
+                    Button { stop() } label: { AppMenuLabel(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill") }
+                        .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
+                        .accessibilityIdentifier("chat.stopTask")
+                    Divider()
+                }
                 Button { panel = .gallery } label: { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
                 if let call {
                     Button(action: call) { AppMenuLabel(String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"), systemImage: "phone") }
