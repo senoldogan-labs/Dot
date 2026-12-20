@@ -82,12 +82,15 @@ func firstWordsText(_ text: String) -> String {
     text.isEmpty ? String(localized: "Looking into it…", comment: "Chat message of Dot's, said the moment a task starts, before it has done anything") : text
 }
 
-/// How long a run has worked, as the live line says it beside its words ("12 s", "3 min").
-func workedFor(_ seconds: TimeInterval) -> String {
+/// How long a run has worked, as the live line says it beside its words ("3 min"): whole minutes only, and
+/// nothing in the first minute — the owner does not want the seconds counted while a run is live (item 3629).
+/// The finished run's "Worked for …" fold keeps its seconds (`foldWords`).
+func workedFor(_ seconds: TimeInterval, locale: Locale = .current) -> String? {
     let whole: Int = max(0, Int(seconds))
-    return whole < 60
-        ? String(localized: "\(whole) s", comment: "Work line: how long the run has worked, in seconds")
-        : String(localized: "\(whole / 60) min", comment: "Work line: how long the run has worked, in whole minutes")
+    guard whole >= 60 else { return nil }
+    return String(
+        localized: "\(whole / 60) min", bundle: wordsBundle(locale), locale: locale,
+        comment: "Work line: how long the run has worked, in whole minutes")
 }
 
 /// Who works: the bot's face in the mark's place, in every mode (item 2472, Grok Bot's line beside its face; the web's
@@ -97,8 +100,8 @@ struct WorkLineFace: Equatable {
     let look: AgentLook?
 }
 
-/// Since when the run works, for the live line of "Show steps" off (item 1976): the time beside the words ("· 3 min"),
-/// as a chat with a person shows it.
+/// Since when the run works, for the live line of "Show steps" off (item 1976): the time beside the words
+/// ("· 3 min", whole minutes only, item 3629), as a chat with a person shows it.
 struct WorkLineSpeaker: Equatable {
     let since: Date
 }
@@ -172,10 +175,14 @@ struct WorkLineView: View {
                         .id(words)
                         .transition(.opacity)
                     if let speaker, workLineMoves(now) {
-                        // Once a second, the time only: the words keep their shimmer and fade.
+                        // The time only, in whole minutes and nothing in the first minute (item 3629): the
+                        // words keep their shimmer and fade. The tick stays a second so a chat reopened
+                        // mid-run shows the right minute at once.
                         TimelineView(.periodic(from: speaker.since, by: 1)) { context in
-                            Text(verbatim: "· " + workedFor(context.date.timeIntervalSince(speaker.since)))
-                                .textRole(.footnote).monospacedDigit().foregroundStyle(Tone.tertiary).fixedSize()
+                            if let worked: String = workedFor(context.date.timeIntervalSince(speaker.since)) {
+                                Text(verbatim: "· " + worked)
+                                    .textRole(.footnote).monospacedDigit().foregroundStyle(Tone.tertiary).fixedSize()
+                            }
                         }
                         .accessibilityHidden(true)
                     }

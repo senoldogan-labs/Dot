@@ -282,7 +282,8 @@ struct MascotAtWork: Equatable, Sendable {
 
 /// Dot in the middle of a chat's header (item 3009): the mascot alone on a transparent ground, bigger and with no
 /// glass circle under it (item 3504), the name
-/// under it and the status word under the name while a run works (`atWork`, `nil` when none does). While the empty
+/// under it and the status word under the name while a run works (`atWork`, `nil` when none does), the two on a
+/// glass capsule so they read over the transcript scrolling under the header (item 3629). While the empty
 /// chat's hero shows the large mascot, the header keeps the name and the word alone (`showsPlayer` false): one live
 /// player, and no second character in a pill beside it. VoiceOver reads it as one element: the name, its value the
 /// mascot's state.
@@ -294,6 +295,9 @@ struct MascotHead: View {
     var showsPlayer: Bool = true
 
     static let side: CGFloat = Metric.headerMascot
+    /// The glass capsule's room above and below the name and status word (item 3629); the chat's
+    /// `headerClearance` counts it in the head's height, so the two cannot drift.
+    static let titleVerticalPadding: CGFloat = Space.xxs
 
     var body: some View {
         VStack(spacing: 0) {
@@ -301,11 +305,18 @@ struct MascotHead: View {
                 // No circle, no material: the character stands on the chat itself (item 3504).
                 DotMascot(session: session, feed: feed, size: Self.side)
             }
-            Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
-            if let atWork, atWork.showsWords {
-                Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
-                    .transition(.opacity)
+            // The name and the status word on their own glass capsule, as the back and ⋯ buttons sit in
+            // theirs: bare, they could not be read over text scrolled under the header (item 3629).
+            VStack(spacing: 0) {
+                Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
+                if let atWork, atWork.showsWords {
+                    Text(atWork.words).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
+                        .transition(.opacity)
+                }
             }
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Self.titleVerticalPadding)
+            .interactiveGlass(in: Capsule())
         }
         // The header button around this head keeps its 44 pt target even while the hero holds the player, and
         // the whole head answers the tap, transparent ground and all.
