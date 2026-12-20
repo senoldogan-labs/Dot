@@ -35,6 +35,8 @@
         case memory = "settings-memory"
         /// Memory with notes that scheduled tasks and watchers held back (item 3856).
         case memoryWaiting = "settings-memory-waiting"
+        case saved = "settings-saved"
+        case savedWriteFailure = "settings-saved-write-failure"
         case memoryTrash = "settings-memory-trash"
         case vault = "settings-vault"
         case vaultEmpty = "settings-vault-empty"
@@ -116,6 +118,7 @@
             case .memory, .memoryWaiting: .memory
             case .memoryTrash: .memoryTrash
             case .vault, .vaultEmpty: .vault
+            case .saved, .savedWriteFailure: .saved
             case .agents, .agentsOrdersReadFailure, .agentsOrdersWriteFailure: .agents
             case .keys: .keys
             case .key: .key("OPENROUTER_API_KEY")
@@ -165,6 +168,7 @@
             FixtureDaemonProtocol.scoutEffort = "high"
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
             DecisionsFixture.seed(scene: self)
+            SavedFixture.seed(failOnce: self == .savedWriteFailure)
             VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
@@ -640,6 +644,7 @@
             // file, a new JSON file on one line and a picture, which has no diff.
             case ("GET", let route) where route.hasPrefix("/api/runs/") && route.hasSuffix("/changes"): return (200, Self.runChanges)
             default:
+                if let url = request.url, let saved = SavedFixture.answer(method: method, url: url) { return saved }
                 return KeyFixture.answer(method: method, path: path)
                     ?? VaultFixture.answer(method: method, path: path, body: sentBody()) ?? (404, #"{"detail":"Not Found"}"#)
             }
