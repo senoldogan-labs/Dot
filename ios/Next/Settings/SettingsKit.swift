@@ -47,6 +47,8 @@ enum SettingsPage: Hashable, Sendable {
     case connectApps
     /// The plugins Dot reads, under Access (item 2649).
     case plugins
+    /// One gallery plugin's own page, pushed from the list (item 3614).
+    case plugin(String)
     /// The Chrome Dot works in, under Access (item 2649).
     case browser
 }
