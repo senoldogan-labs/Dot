@@ -1273,15 +1273,30 @@ public enum RunActivity: Sendable, Equatable {
 public func activity(of chat: ChatProjection, run: String) -> RunActivity? {
     if let words: String = chat.writing[run], !words.isEmpty { return .writing }
     if let thought: LiveThought = chat.thinking[run], !thought.text.isEmpty { return .thinking }
+    guard let event: EventRecord = openCall(of: chat, run: run, where: { !silentTools.contains($0) }),
+          let step: HelperStep = helperStep(of: event) else { return nil }
+    return .tool(step)
+}
+
+/// What the wait at work of `run` in `chat` was asked, as its row's detail shows it (item 3559): the arguments of the
+/// first open call of a wait tool, one per line. Empty while the run waits on no call or on no wait tool; a wait that
+/// is at work has no result yet, so it has no output to show. Pure.
+public func waitingDetail(of chat: ChatProjection, run: String) -> String {
+    guard let event: EventRecord = openCall(of: chat, run: run, where: { ToolKind.of($0) == .wait }) else { return "" }
+    return argumentLines(event.data["args"])
+}
+
+/// The open call of `run` in `chat` whose tool `match` takes: the first `tool_call` of the newest step (the events after
+/// its last `assistant` event) that has no `tool_result` yet; `nil` once the run ended or with no such call. Pure.
+private func openCall(of chat: ChatProjection, run: String, where match: (String) -> Bool) -> EventRecord? {
     let events: [EventRecord] = chat.runs[run]?.events ?? []
     guard !events.contains(where: { $0.kind == "run_finished" }) else { return nil }
-    // The calls of the newest step that have no result yet: the first of them is what runs.
     let since: ArraySlice<EventRecord> = events[((events.lastIndex { $0.kind == "assistant" }) ?? -1) + 1..<events.count]
     let done: Set<String> = Set(since.filter { $0.kind == "tool_result" }.compactMap { $0.data["call_id"]?.string })
     for event in since where event.kind == "tool_call" {
-        guard let step: HelperStep = helperStep(of: event), !silentTools.contains(step.tool) else { continue }
+        guard let tool: String = event.data["tool"]?.string, match(tool) else { continue }
         if let call: String = event.data["call_id"]?.string, done.contains(call) { continue }
-        return .tool(step)
+        return event
     }
     return nil
 }
