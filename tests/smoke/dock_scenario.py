@@ -48,7 +48,7 @@ BACKGROUND_COMMAND: str = "cd /tmp && sleep 600  # /Users/someone/Desktop/Projec
 # A command that waits for the owner's approval under the cautious preset.
 ASKING_COMMAND: str = "touch " + " ".join(f"shelf-{number:03}.txt" for number in range(40))
 
-Kind = Literal["work", "ask", "rest"]
+Kind = Literal["work", "outbox", "ask", "rest"]
 # The widest window that gets a phone's dock: one capsule over the composer, its panes in sheets (css/run.css).
 PHONE_WIDTH: int = 720
 
@@ -69,10 +69,15 @@ async def open_sheet(page: Page, segment: str) -> Locator:
 
 
 class _Routing(ScriptedProvider):
-    """The run delegates the two jobs; each helper then waits in a shell command."""
+    """Play the two dock jobs; the outbox needs only inert helpers and a lead that stays active."""
 
-    def __init__(self) -> None:
+    def __init__(self, kind: Kind) -> None:
         super().__init__(PROVIDER, [])
+        self._kind = kind
+        self.helpers_waiting = asyncio.Event()
+        self.lead_waiting = asyncio.Event()
+        self._lead_started = False
+        self._outbox_jobs: set[str] = set()
         calls: tuple[ScriptedCall, ...] = tuple(
             ScriptedCall(tool=DELEGATE_TOOL, arguments={"goal": job}) for job in JOBS
         )
@@ -85,8 +90,19 @@ class _Routing(ScriptedProvider):
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         # A helper's own goal is the second message of its conversation; the run's is the owner's text.
         own: str = repr(request.messages[1]) if len(request.messages) > 1 else ""
-        if any(job in own for job in JOBS):
+        job = next((name for name in JOBS if name in own), None)
+        if job is not None:
+            if self._kind == "outbox":
+                self._outbox_jobs.add(job)
+                if len(self._outbox_jobs) == len(JOBS):
+                    self.helpers_waiting.set()
+                return await asyncio.Future[ModelReply]()
             return await self._helper.complete(request, sink)
+        if self._kind == "outbox" and self._lead_started:
+            # A steer can trigger a model call before the helpers return. Keep this call pending until teardown.
+            self.lead_waiting.set()
+            return await asyncio.Future[ModelReply]()
+        self._lead_started = True
         return await self._lead.complete(request, sink)
 
 
@@ -106,6 +122,7 @@ class Scene:
     helpers: tuple[RunRecord, ...]
     server: DotServer
     stopping: asyncio.Event
+    outbox_lead_waiting: asyncio.Event | None = None
 
     @property
     def port(self) -> int:
@@ -138,10 +155,8 @@ async def _asking(runtime: Runtime, run: RunRecord) -> None:
         await asyncio.sleep(0.05)
 
 
-async def _extras(
-    runtime: Runtime, manager: RunManager, run: RunRecord, address: str, home: Path, advertise: int | None
-) -> None:
-    """A message in the chat's queue, a loop of the chat and a command it left in the background."""
+async def _seed_queue(manager: RunManager, run: RunRecord) -> None:
+    """Preseed the same unrelated queued message for both working scenes."""
     await manager.queue(
         run.thread_id,
         QUEUED,
@@ -157,6 +172,13 @@ async def _extras(
         None,
         UI_SOURCE,
     )
+
+
+async def _extras(
+    runtime: Runtime, manager: RunManager, run: RunRecord, address: str, home: Path, advertise: int | None
+) -> None:
+    """A message in the chat's queue, a loop of the chat and a command it left in the background."""
+    await _seed_queue(manager, run)
     # Behind a proxy the daemon answers to the proxy's port by name, so that is the name the request carries.
     named: dict[str, str] = {} if advertise is None else {"Host": f"127.0.0.1:{advertise}"}
     async with httpx.AsyncClient(
@@ -171,10 +193,10 @@ async def _extras(
 
 @asynccontextmanager
 async def scene(login_env: dict[str, str], kind: Kind, advertise: int | None = None) -> AsyncIterator[Scene]:
-    """A daemon serving the scene ``kind``: ``work`` (two helpers waited on, a queued message, a loop, a command in the
-    background), ``ask`` (the run waits for an approval, with the same queue, loop and command) or ``rest`` (a chat
-    whose run is done). ``advertise`` is the port the daemon answers to by name when a proxy stands in front of it (the
-    daemon refuses a request that names another port than its own)."""
+    """Serve the selected scene: work has real fixture helpers and a queue, loop and background command;
+    outbox has inert waiting helpers and the same seeded message; ask waits for approval; rest is done.
+    When a proxy stands in front, ``advertise`` is its port, which the request's host must match.
+    """
     base: AppConfig = eval_config(load_default_config())
     # Developer mode on (item 3020): the scenes' tests read the technical controls as they were before the switch.
     config: AppConfig = base.model_copy(
@@ -183,8 +205,8 @@ async def scene(login_env: dict[str, str], kind: Kind, advertise: int | None = N
     if kind == "ask":
         config = config.model_copy(update={"policy": config.policy.model_copy(update={"preset": "cautious"})})
     model: ScriptedProvider = (
-        _Routing()
-        if kind == "work"
+        _Routing(kind)
+        if kind in ("work", "outbox")
         else ScriptedProvider(
             PROVIDER,
             [
@@ -238,13 +260,20 @@ async def scene(login_env: dict[str, str], kind: Kind, advertise: int | None = N
                 if kind == "work":
                     helpers = await _both_working(runtime, run.id)
                     await _extras(runtime, manager, run, address, home, advertise)
+                elif kind == "outbox":
+                    assert isinstance(model, _Routing)
+                    async with asyncio.timeout(WAIT_S):
+                        await model.helpers_waiting.wait()
+                    helpers = tuple(r for r in await runtime.store.list_runs(20, None) if r.parent_run_id == run.id)
+                    await _seed_queue(manager, run)
                 elif kind == "ask":
                     await _asking(runtime, run)
                     await _extras(runtime, manager, run, address, home, advertise)
                 else:
                     async with asyncio.timeout(WAIT_S):
                         await manager.wait(run.id)
-                yield Scene(runtime, manager, address, TOKEN, run, helpers, server, stopping)
+                lead_waiting = model.lead_waiting if kind == "outbox" and isinstance(model, _Routing) else None
+                yield Scene(runtime, manager, address, TOKEN, run, helpers, server, stopping, lead_waiting)
             finally:
                 await runtime.terminals.close_all()
                 server.should_exit = True
