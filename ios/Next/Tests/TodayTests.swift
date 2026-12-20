@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DotNext
 
-/// Today on Home (item 3604, slice 2): its sections as pure rules over the thread rows — a chat in two sections
+/// The Today root (items 3604 and 3615): its sections as pure rules over the thread rows — a chat in two sections
 /// counted once, an answered wait lowering the count on return, a group chat recent under its group.
 final class TodayTests: XCTestCase {
     private func row(

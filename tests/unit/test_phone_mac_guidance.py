@@ -11,7 +11,11 @@ LOCALIZED: re.Pattern[str] = re.compile(r'localized:\s*"([^"]+)",\s*comment:\s*"
 # all since item 3443 (the phone adds, edits and deletes a watcher), so it has no row here.
 _GUIDANCE: tuple[tuple[str, str, str], ...] = (
     ("Activity/ActivityHome.swift", "Their times and choices are set on your Mac.", "Change brief and check-in times"),
-    ("Agents/AgentsHome.swift", "New agents are made on your Mac.", "open Bots › + › New bot."),
+    (
+        "Agents/AgentsHome.swift",
+        "New agents are made on your Mac.",
+        "long-press the write button on Chats and tap New bot.",
+    ),
     ("App/Words.swift", "by you on the Mac or the web", "by you elsewhere"),
     (
         "Components/AskDock.swift",

@@ -7521,13 +7521,13 @@
         }
       }
     },
-    "Dot delegates work to bots. To add one, open Bots › + › New bot.": {
-      "comment": "Agents: what agents are for and how to create a bot from the Bots home on iPhone",
+    "Dot delegates work to bots. To add one, long-press the write button on Chats and tap New bot.": {
+      "comment": "Agents: what agents are for and how to create a bot from the write picker on iPhone (item 3615)",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot işi botlara devreder. Bir bot eklemek için Botlar › + › Yeni bot'u aç."
+            "value": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine uzun basıp Yeni bot'a dokun."
           }
         }
       }
@@ -10860,17 +10860,6 @@
         }
       }
     },
-    "Home opens on Today: the pinned bots, what waits for you, what Dot is working on now and your recent chats, with the full chat list one tap away under Chats. Off, as it starts, Home is the chat list alone. Kept on this phone.": {
-      "comment": "Description of the Show Today on Home switch (item 3604)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ana ekran Bugün ile açılır: sabitlenen botlar, seni bekleyenler, Dot'un şu an üzerinde çalıştıkları ve son sohbetlerin; sohbet listesinin tamamı Sohbetler altında bir dokunuş uzağında. Kapalıyken, başlangıçta olduğu gibi, ana ekran yalnızca sohbet listesidir. Bu telefonda saklanır."
-          }
-        }
-      }
-    },
     "How Dot asks": {
       "comment": "Access row: the approval mode and free mode",
       "localizations": {
@@ -13709,17 +13698,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hiç kullanılmadı"
-          }
-        }
-      }
-    },
-    "New": {
-      "comment": "Home: the + menu (a new bot or group chat)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni"
           }
         }
       }
@@ -21107,17 +21085,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'u sohbetlerde göster"
-          }
-        }
-      }
-    },
-    "Show Today on Home": {
-      "comment": "Settings switch: Home shows the Today list (item 3604)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ana ekranda Bugün'ü göster"
           }
         }
       }

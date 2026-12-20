@@ -1850,7 +1850,6 @@ TR.update(
         "Morning brief on, %@.": "Sabah özeti açık, %@.",
         "Morning brief switched off.": "Sabah özeti kapatıldı.",
         "Most decisions made for you": "Senin yerine en çok karar verilenler",
-        "New": "Yeni",
         "New mail": "Yeni e-posta",
         "Next %@": "Sonraki %@",
         "No watchers": "İzleyici yok",

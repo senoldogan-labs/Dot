@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where Dot Next opens on a cold start (item 3619): chats, Dot's main chat, or Today. A named target, not a view: 3615's
-/// tab bar binds `today` and `chats` to its tabs; until then `today` opens Home's Today side for this launch, never changing Show Today on Home.
+/// Where Dot Next opens on a cold start (item 3619): chats, Dot's main chat, or Today. A named target, not a view:
+/// 3615's tab bar binds `today` and `chats` to its roots.
 enum StartScreen: String, Sendable { case chats, dotChat, today }
 
 /// The owner's choice in Settings › General (`PrefKey.startScreen`), kept on this phone alone and never sent to the Mac.
@@ -11,7 +11,7 @@ enum StartScreenChoice: String, CaseIterable, Sendable {
         switch self {
         case .chats: String(localized: "Chats", comment: "General › Start screen: the chats list (item 3619)")
         case .dotChat: String(localized: "Dot's chat", comment: "General › Start screen: Dot's own main chat (item 3619)")
-        case .today: String(localized: "Today", comment: "General › Start screen: Today on Home (item 3619)")
+        case .today: String(localized: "Today", comment: "General › Start screen: the Today root (item 3619)")
         }
     }
     static func chosen(_ raw: String) -> StartScreenChoice { StartScreenChoice(rawValue: raw) ?? .chats }

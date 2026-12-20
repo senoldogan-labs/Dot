@@ -255,7 +255,7 @@ check from the simulator with no Google key. The same by hand:
    General › Notifications off drops the subscription.
 
 4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615, slice 1): **Chats**, **Today** and **Settings**, the
+   stand under a floating glass bar at the foot (item 3615): **Chats**, **Today** and **Settings**, the
    chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
@@ -270,7 +270,7 @@ check from the simulator with no Google key. The same by hand:
    /api/teams/{id}/hide|unhide`, item 2882, and stands in the same Hidden list; a
    chat list's rows swipe the same way, to the left for Hide where they offered Delete, which stays in the row's menu
    with its confirmation, the hidden chats behind the list's own **Hidden (N)** row, `PATCH /api/threads/{id}`
-   `hidden`, sent through the outbox and shown at once), "+" making a new agent that greets in its chat (from its name, what it
+   `hidden`, sent through the outbox and shown at once), the write picker's **New bot** row (below) making a new agent that greets in its chat (from its name, what it
    should do and its instructions, which **Write instructions**, or Create with them left empty, has the Mac's main
    model write to be read and edited before a second Create saves the bot, item 2150, or
    from a template, item 2061: `GET /api/agent-templates`, its questions answered and its suggested schedule added switched
@@ -294,7 +294,9 @@ check from the simulator with no Google key. The same by hand:
    round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
-   **New chat**, the empty chat above it that makes nothing until a message is sent there.
+   **New chat**, the empty chat above it that makes nothing until a message is sent there. At the picker's foot stand
+   **New bot** and **New group chat** (item 3615 slice 2), where the top-right "+" menu stood; there is no "+" on
+   Chats or Today, and no Today | Chats switch or Settings switch for Today — Today is the bar's middle root.
    A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted

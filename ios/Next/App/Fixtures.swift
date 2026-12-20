@@ -157,8 +157,8 @@
         /// Two chats wait on the owner (item 3590): one approval, one question with its topic; the band shows both,
         /// Needs you counts two, Unread wears no number beside the "2 unread" pill.
         case homeWaiting = "n2-home-waiting"
-        /// Today on Home (item 3604): with `-showToday YES -pinnedBots "(ag_scout, ag_writer)"`, the Today | Chats
-        /// switch over the pinned faces, two waiting (the newest also recent), one working, recent chats capped.
+        /// The Today root (items 3604 and 3615): with `-pinnedBots "(ag_scout, ag_writer)"`, the pinned faces,
+        /// two waiting (the newest also recent), one working, recent chats capped.
         case homeToday = "n2-home-today"
         /// Home with the first steps card (item 3595): name and phone done, the rest left, under the filter words.
         case homeFirstSteps = "n2-home-first-steps"
