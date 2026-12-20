@@ -152,8 +152,18 @@ def badged(payload: JsonObject, count: int) -> JsonObject:
 def approval_payload(title: str, route: str, approval_id: str) -> JsonObject:
     """The alert of an approval a run waits for (item 1008), which the app's notification answers on the lock screen:
     Approve and Deny, each after Face ID. It carries the approval's id, never what it asks."""
+    return _approval({"title": title, "body": ALERT_BODY}, route, approval_id)
+
+
+def localized_approval_payload(title: str, route: str, approval_id: str) -> JsonObject:
+    """Dot Next's approval alert (item 3603): the same category and id, with the title and body resolved from the
+    app's string catalogue in the phone's language, as its other task alerts are."""
+    return _approval({"title-loc-key": title, "loc-key": ALERT_BODY}, route, approval_id)
+
+
+def _approval(alert: JsonObject, route: str, approval_id: str) -> JsonObject:
     return {
-        "aps": {"alert": {"title": title, "body": ALERT_BODY}, "sound": "default", "category": APPROVAL_CATEGORY},
+        "aps": {"alert": alert, "sound": "default", "category": APPROVAL_CATEGORY},
         "route": route,
         "approval_id": approval_id,
     }

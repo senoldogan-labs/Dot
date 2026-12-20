@@ -12,6 +12,7 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        PhonePush.registerApprovalCategory()
         // ActivityKit can launch the app in the background to deliver an update token without drawing a window.
         if !LaunchOptions.read(UserDefaults.standard).drawsFixture {
             model.bind(push: push)
@@ -48,10 +49,22 @@ final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completion: @escaping @Sendable () -> Void
     ) {
-        let route: String? = response.notification.request.content.userInfo["route"] as? String
+        let info: [AnyHashable: Any] = response.notification.request.content.userInfo
+        let route: String? = info["route"] as? String
+        let approval: String? = info["approval_id"] as? String
+        let action: String = response.actionIdentifier
         Task { @MainActor in
-            // The delegate already owns the same model the URL handler uses, even before bind or pairing completes.
-            model.openNotification(route: route)
+            if let approve: Bool = PhonePush.approvalAction(action) {
+                // An answer from the notification itself (item 3603): the chat does not open, and the completion
+                // handler waits for the decision and its outcome notice, so iOS keeps the app alive for both.
+                // A fixture scene draws without a Mac and answers nothing.
+                if !LaunchOptions.read(UserDefaults.standard).drawsFixture, let approval, PhonePush.isApprovalId(approval) {
+                    await push.answerApproval(approval, approve: approve, route: route)
+                }
+            } else if action != UNNotificationDismissActionIdentifier {
+                // The delegate already owns the same model the URL handler uses, even before bind or pairing completes.
+                model.openNotification(route: route)
+            }
             completion()
         }
     }
@@ -117,6 +130,151 @@ final class PhonePush {
     /// this phone has not switched Tell me even in the open chat on (item 3540).
     nonisolated static func shouldPresent(run: String, visibleRun: String?, tellEvenInOpenChat: Bool) -> Bool {
         tellEvenInOpenChat || visibleRun != run
+    }
+
+    // MARK: Answering an approval from its notification (item 3603)
+
+    /// The daemon's category for an approval a run waits for (`APPROVAL_CATEGORY` in notify/apns.py).
+    nonisolated static let approvalCategory: String = "DOT_APPROVAL"
+    nonisolated static let approveAction: String = "DOT_APPROVE"
+    nonisolated static let denyAction: String = "DOT_DENY"
+
+    /// How answering from the notification ended, for the notice the owner is told with.
+    enum ApprovalOutcome: Equatable {
+        case approved, refused, stale, failed
+    }
+
+    /// Registers the approval category once at launch, before any pairing or fixture guard: a push that wakes the
+    /// app for an action needs the actions already known to iOS. Both actions need the device unlocked, so a locked
+    /// phone in another hand can neither allow nor refuse the owner's step; Deny is also destructive. Neither
+    /// brings the app to the front.
+    static func registerApprovalCategory() {
+        let approve: UNNotificationAction = UNNotificationAction(
+            identifier: approveAction,
+            title: String(localized: "Allow once", comment: "Approval notification: allows this step once"),
+            options: [.authenticationRequired])
+        let deny: UNNotificationAction = UNNotificationAction(
+            identifier: denyAction,
+            title: String(localized: "Refuse this step", comment: "Approval notification: refuses this step"),
+            options: [.authenticationRequired, .destructive])
+        let category: UNNotificationCategory = UNNotificationCategory(
+            identifier: approvalCategory, actions: [approve, deny], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category])
+    }
+
+    /// Whether a push's approval id has the daemon's shape (`apr_<base36>_<hex>`, `core/ids.py`): anything else is
+    /// never put into a request path.
+    nonisolated static func isApprovalId(_ id: String) -> Bool {
+        id.wholeMatch(of: /apr_[0-9a-z]+_[0-9a-f]+/) != nil
+    }
+
+    /// How long an answer from the notification may take in all, retries included: iOS gives an action's handler
+    /// about 30 s in the background, and the outcome notice must still be posted inside it.
+    nonisolated static let answerBudget: Duration = .seconds(20)
+
+    /// Whether a notification action allows (`true`), refuses (`false`), or is neither (a tap, a dismissal).
+    nonisolated static func approvalAction(_ identifier: String) -> Bool? {
+        switch identifier {
+        case approveAction: true
+        case denyAction: false
+        default: nil
+        }
+    }
+
+    /// The outcome of an answer the daemon took, by the approval's stored status: a status other than the one
+    /// asked for means the step was no longer waiting as asked (answered elsewhere, expired, or kept).
+    nonisolated static func outcome(approve: Bool, status: String) -> ApprovalOutcome {
+        if status == (approve ? "approved" : "denied") { return approve ? .approved : .refused }
+        return .stale
+    }
+
+    /// The outcome of an answer the daemon did not take: 409 and 404 say the approval is no longer waiting
+    /// (answered already, or gone); anything else is a failure the owner must see and answer in the app.
+    nonisolated static func outcome(error: DaemonRequestError) -> ApprovalOutcome {
+        error.statusCode == 409 || error.statusCode == 404 ? .stale : .failed
+    }
+
+    /// How long to wait before trying an answer again, or `nil` to stop: 1, 2 and 4 seconds, and only while the
+    /// error is one a retry can change. A stale or refused answer is never sent again.
+    nonisolated static func retryDelay(attempt: Int, error: DaemonRequestError) -> Int? {
+        let delays: [Int] = [1, 2, 4]
+        guard error.isRetryable, attempt < delays.count else { return nil }
+        return delays[attempt]
+    }
+
+    /// Answers one approval through the daemon's existing decision route and tells the owner how it ended with a
+    /// local notification, never silently. The paired API is read from its stores, as an App Intent reads it, so
+    /// this works while the app was in the background or not running and before the model has loaded.
+    func answerApproval(_ approval: String, approve: Bool, route: String?) async {
+        let outcome: ApprovalOutcome = await withTaskGroup(of: ApprovalOutcome.self) { group in
+            group.addTask { await self.sendDecision(approval, approve: approve) }
+            group.addTask {
+                // Past the budget the answer counts as not sent, and the owner is told so while iOS still runs us.
+                try? await Task.sleep(for: Self.answerBudget)
+                return .failed
+            }
+            let first: ApprovalOutcome = await group.next() ?? .failed
+            group.cancelAll()
+            return first
+        }
+        await tell(outcome, approval: approval, route: route)
+    }
+
+    private func sendDecision(_ approval: String, approve: Bool) async -> ApprovalOutcome {
+        let api: DaemonAPI?
+        do {
+            api = try AppModel.pairedAPI()
+        } catch {
+            Self.log.error("approval answer: the phone key could not be read")
+            return .failed
+        }
+        guard let api else {
+            Self.log.error("approval answer: this phone is not paired")
+            return .failed
+        }
+        var attempt: Int = 0
+        while true {
+            do throws(DaemonRequestError) {
+                let record: ApprovalRecord = try await api.decide(
+                    approval: approval, approve: approve, note: "", remember: false)
+                return Self.outcome(approve: approve, status: record.status)
+            } catch {
+                guard let delay: Int = Self.retryDelay(attempt: attempt, error: error) else {
+                    Self.log.warning(
+                        "approval answer not taken status=\(error.statusCode ?? 0, privacy: .public) attempts=\(attempt + 1, privacy: .public)")
+                    return Self.outcome(error: error)
+                }
+                attempt += 1
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return .failed }
+            }
+        }
+    }
+
+    /// The outcome as a local notification: no category (its actions must not be offered again), the original
+    /// route so a tap opens the chat and the banner shows in the open app, and no badge (the daemon counts it).
+    private func tell(_ outcome: ApprovalOutcome, approval: String, route: String?) async {
+        let content: UNMutableNotificationContent = UNMutableNotificationContent()
+        content.title =
+            switch outcome {
+            case .approved: String(localized: "You allowed that step.", comment: "Approval notification: the step was allowed")
+            case .refused: String(localized: "You refused that step.", comment: "Approval notification: the step was refused")
+            case .stale:
+                String(
+                    localized: "That step is no longer waiting.",
+                    comment: "Approval notification: the approval was already answered or expired")
+            case .failed:
+                String(localized: "Your answer could not be sent.", comment: "Approval notification: the answer failed")
+            }
+        content.body = String(localized: "Open Dot to see it.", comment: "Approval notification: opens the chat")
+        content.sound = .default
+        if let route { content.userInfo = ["route": route] }
+        let request: UNNotificationRequest = UNNotificationRequest(
+            identifier: "approval-\(approval)-\(outcome)", content: content, trigger: nil)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+        } catch {
+            Self.log.error("approval outcome notice failed error=\(error.localizedDescription, privacy: .public)")
+        }
     }
 
     #if DEBUG
