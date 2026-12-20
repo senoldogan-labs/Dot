@@ -101,7 +101,8 @@ async def test_the_installation_token_is_refused_on_every_hold_route(
     calls = [("POST", "/api/desktop/remote-input", {"enabled": True}), ("POST", "/api/desktop/hold/challenge", SCOPE),
              ("POST", "/api/desktop/hold", {"hold_id": HOLD_ID, "signature": "x", **SCOPE}),
              ("POST", f"/api/desktop/hold/{HOLD_ID}/input", INPUT),
-             ("DELETE", f"/api/desktop/hold/{HOLD_ID}", None)]  # fmt: skip
+             ("DELETE", f"/api/desktop/hold/{HOLD_ID}", None),
+             ("GET", "/api/desktop/hold", None)]  # fmt: skip
     with _client(env) as client:
         for method, path, body in calls:
             refused = client.request(method, path, headers=main, json=body)
@@ -138,12 +139,18 @@ async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
         _, bad_start = start()
         bad_start["signature"] = _sign(env.other_face, "not the hold message")
         assert client.post("/api/desktop/hold", headers=env.owner, json=bad_start).status_code == 403
-        env.ctx.remote_hold.fence_shell_restart()
+        restart = env.ctx.remote_hold.fence_shell_restart()
         hold, start_body = start()
         started = client.post("/api/desktop/hold", headers=env.owner, json=start_body)
         assert started.status_code == 200, started.text
         assert started.json()["hold_id"] == hold["hold_id"] and started.json()["expires_at"]
         assert started.json()["warning"] == env.ctx.remote_hold.shell_restart_warning
+        status = client.get("/api/desktop/hold", headers=env.owner)
+        assert status.status_code == 200 and status.json() == {"warning": started.json()["warning"]}
+        env.ctx.remote_hold.confirm_shell_restart(restart)
+        assert client.get("/api/desktop/hold", headers=env.owner).json() == {"warning": None}
+        assert not env.ctx.remote_hold.agent_may_send_input  # The signed lease is independent of restart clearance.
+        env.ctx.remote_hold.fence_shell_restart()
 
         path = f"/api/desktop/hold/{hold['hold_id']}"
         accepted = client.post(f"{path}/input", headers=env.owner, json=INPUT)
