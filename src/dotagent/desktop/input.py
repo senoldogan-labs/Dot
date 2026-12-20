@@ -15,6 +15,7 @@ from AppKit import NSPasteboard, NSPasteboardItem
 from Foundation import NSData
 
 from dotagent.core.errors import DesktopError
+from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.chords import KEYCODES, Chord
 from dotagent.desktop.types import Modifier, Point, presses_return
 
@@ -260,9 +261,11 @@ def post(events: Sequence[TimedEvent], check: Callable[[], None] | None = None) 
     held: int = 0
     since: int = _CHECK_EVERY
     for item in events:
-        if check is not None and held == 0 and since >= _CHECK_EVERY:
-            check()
-            since = 0
+        if held == 0:
+            if check is not None and since >= _CHECK_EVERY:
+                check()
+                since = 0
+            check_call_stop()
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, item.event)
         held = max(0, held + presses(item.event))
         since += 1
@@ -311,6 +314,7 @@ def read_clipboard() -> str | None:
 
 def write_clipboard(text: str) -> None:
     pasteboard: PasteboardLike = NSPasteboard.generalPasteboard()
+    check_call_stop()
     pasteboard.clearContents()
     if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
         raise DesktopError("the clipboard refused the text", {"chars": len(text)})
@@ -343,12 +347,13 @@ def paste_text(source: EventSource, text: str, settle_s: float) -> None:
     the owner copies in between is kept and put back, never cleared for an older clipboard (item 3079)."""
     pasteboard: PasteboardLike = NSPasteboard.generalPasteboard()
     count, previous = _stable_snapshot(pasteboard)
-    ours: int = count
+    ours: int | None = None
     try:
         for _ in range(_CLIPBOARD_TRIES):
             if pasteboard.changeCount() != count:
                 # Copied after the snapshot and before the clear: theirs is the clipboard to put back.
                 count, previous = _stable_snapshot(pasteboard)
+            check_call_stop()
             pasteboard.clearContents()
             # The clear is the paste's own change; writing the text after it moves no count, so a count past this
             # one is someone else's copy (a clear of theirs), never a text that read back differently.
@@ -362,6 +367,7 @@ def paste_text(source: EventSource, text: str, settle_s: float) -> None:
             # and put the text on again.
             count, previous = _stable_snapshot(pasteboard)
         else:
+            check_call_stop()
             pasteboard.clearContents()
             ours = pasteboard.changeCount()
             if not pasteboard.setString_forType_(text, _PLAIN_TEXT_TYPE):
@@ -370,5 +376,5 @@ def paste_text(source: EventSource, text: str, settle_s: float) -> None:
         post(chord_events(source, Chord(key="v", modifiers=("cmd",))))
         time.sleep(settle_s)  # the target reads the pasteboard asynchronously (Electron needs 100-300 ms)
     finally:
-        if pasteboard.changeCount() == ours:
+        if ours is not None and pasteboard.changeCount() == ours:
             _restore_pasteboard(pasteboard, previous)

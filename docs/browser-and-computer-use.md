@@ -869,6 +869,12 @@ why, on the web (`timeline.js`) and in Dot Next (`TranscriptItem.jobReplay`).
 ## Computer use
 
 A signed request for live Mac control pauses new daemon desktop actions while existing actions finish.
+A verified take asks managed workers to stop and gives them up to five seconds to return from that request.
+A stalled worker keeps new managed actions paused until it returns, and its tracked background driver is retired.
+An already-issued OS call can still finish; this is not machine-wide exclusivity. The hold can be granted before a
+retired background driver's processes are gone (up to about four seconds), so a text chunk it already received may
+keep typing, and a drag or key chord already held down still sends its remaining events. An owner copy between the paste
+restore's change-count check and write may still be replaced.
 The same phone can retry the same signed request for two minutes without spending the proof on a busy reply.
 Releasing control never replays input. If a managed script's process group cannot be confirmed gone after a short
 wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.

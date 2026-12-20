@@ -7,7 +7,6 @@ that moves the pointer or presses keys.
 """
 
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -30,6 +29,7 @@ from dotagent.core.outcomes import OutcomeCheck, judge_added, still_on_its_way
 from dotagent.desktop import apps, ax, cua, screen
 from dotagent.desktop import input as hid
 from dotagent.desktop.ax import ElementState
+from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.chords import key_of, parse_chord
 from dotagent.desktop.cua import BackgroundDriver, CuaResult, DriverRefused
 from dotagent.desktop.input import EventSource
@@ -228,22 +228,9 @@ def check_stop(config: DesktopConfig, failsafe_file: Path) -> None:
         raise FailSafeTriggered("the pointer is in the top-left corner of the main screen", {})
 
 
-# The stop of the call the desktop's worker thread is running (item 747): set when the run that made the call stopped
-# or its tool timed out, which cancels the call's coroutine but not the thread, so that a long text typed key by key, a
-# drag or a scroll stops there instead of going on into whatever has the keyboard.
-_call_stop: threading.local = threading.local()
-
-
-def set_call_stop(stop: threading.Event | None) -> None:
-    """Name the stop of the call the current (worker) thread runs; ``None`` once it is done."""
-    _call_stop.event = stop
-
-
 def check_failsafe(env: StepEnv) -> None:
     check_stop(env.config, env.failsafe_file)
-    stop: threading.Event | None = getattr(_call_stop, "event", None)
-    if stop is not None and stop.is_set():
-        raise FailSafeTriggered("the run stopped, or its step ran out of time, while the step was under way", {})
+    check_call_stop()
 
 
 def check_typing(env: StepEnv, inspection: Inspection) -> None:
@@ -1186,6 +1173,7 @@ def _background_click(env: StepEnv, step: Step, inspection: Inspection, count: i
     window: WindowInfo = _window_holding(env, point)
     pixel: tuple[int, int] = _pixel_in(env, driver, window, point)
     button: Literal["left", "right"] = "right" if step.action == "right_click" else "left"
+    check_call_stop()
     result: CuaResult = driver.call("click", cua.click_args(env.app.pid, window.window_id, pixel, button, count))
     verb: str = {"click": "clicked", "double_click": "double-clicked", "right_click": "right-clicked"}[step.action]
     return _effect(f"{verb} {inspection.target} {_through(result)}", None, True, point)
@@ -1209,6 +1197,7 @@ def _background_text(env: StepEnv, step: Step, inspection: Inspection) -> Effect
     sent: int = 0
     for piece in cua.chunks_of(text, cua.TEXT_CHUNK_CHARS):
         check_failsafe(env)
+        check_call_stop()
         try:
             results.append(driver.call("type_text", cua.type_args(env.app.pid, window.window_id, piece)))
         except DriverRefused as refused:
@@ -1234,6 +1223,7 @@ def _background_key(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
     if enters_text(chord):
         _check_secure(env, inspection, "typing")
     window: WindowInfo = _focused_window(env)
+    check_call_stop()
     result: CuaResult = _driver(env).call(
         "press_key", cua.key_args(env.app.pid, window.window_id, chord.key, chord.modifiers)
     )
@@ -1247,6 +1237,7 @@ def _background_scroll(env: StepEnv, step: Step, inspection: Inspection) -> Effe
     window: WindowInfo = _window_holding(env, point)
     pixel: tuple[int, int] = _pixel_in(env, driver, window, point)
     notches: int = cua.notches_of(step.amount or DEFAULT_SCROLL_PX)
+    check_call_stop()
     result: CuaResult = driver.call("scroll", cua.scroll_args(env.app.pid, window.window_id, pixel, direction, notches))
     return _effect(
         f"scrolled {direction} {notches} notches (about {notches * cua.PX_PER_NOTCH} px) over {inspection.target} "
@@ -1336,6 +1327,7 @@ def execute_step(env: StepEnv, step: Step, reviewed: Inspection) -> Effect:
     555)."""
     check_failsafe(env)
     inspection: Inspection = _reviewed_again(env, step, reviewed)
+    check_call_stop()
     if in_background(env, step):
         # A refusal of the driver's, before it sent anything, raises :class:`DriverRefused`: the session then sends
         # the step the Mac's own way (:func:`execute_refused`), noting its input as Dot's own as for any such step.
@@ -1356,7 +1348,9 @@ def execute_refused(env: StepEnv, step: Step, inspection: Inspection, refused: D
             f"({refused.code}), and the owner is at the Mac; nothing was sent",
             {"action": step.action, "background_refused": refused.message},
         )
+    check_call_stop()
     apps.activate(env.app, env.config.activate_timeout_s)
+    check_call_stop()
     # Dot brought the application to the front itself (``activate`` verifies it is): the front a typed step checks
     # against is this one now, not the one before, which would read Dot's own switch as someone else taking the
     # keyboard (the pre-push review).

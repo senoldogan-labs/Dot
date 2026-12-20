@@ -14,6 +14,7 @@ from tests.unit.test_apple_script_timeout import _ctx
 from tests.unit.test_desktop_remote_hold import NOW, READY, SCOPE, _enabled, _hold, _started
 
 from dotagent.core.errors import ToolSteer
+from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import HoldRefused, Lease, RemoteHold
 from dotagent.desktop.script import _owned_spawn
 from dotagent.tools import apple
@@ -61,9 +62,12 @@ def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
     challenge = hold.challenge("phone-a", SCOPE, NOW)
     args = ("phone-a", challenge.hold_id, SCOPE, f"sig:phone-a:{challenge.message('phone-a').decode()}", READY)
     epoch = hold.ticket()
-    with hold.admit(epoch):
+    with hold.admit(epoch):  # Script admissions are not subject to the native-worker deadline.
         with pytest.raises(HoldRefused, match="finishing"):
             hold.start(*args, NOW)
+        if end == "retry":
+            with pytest.raises(HoldRefused, match="finishing"):
+                hold.start(*args, NOW + 110)
         with pytest.raises(ToolSteer, match="paused"):
             hold.ticket()
         assert hold.lease is None
@@ -87,8 +91,14 @@ def test_signed_pending_handover_stops_new_writers_until_retry_or_release(
             hold.start(*args, time.time())
 
 
-async def test_worker_outlives_cancellation_without_releasing_its_reservation() -> None:
+async def test_worker_outlives_cancellation_without_releasing_its_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: 0.0)
     hold = _hold()
+    _enabled(hold)
+    now = time.time()
+    issued = hold.challenge("phone-a", SCOPE, now)
+    proof = f"sig:phone-a:{issued.message('phone-a').decode()}"
+    request = ("phone-a", issued.hold_id, SCOPE, proof, READY, now)
     entered, finish = threading.Event(), threading.Event()
 
     def work() -> None:
@@ -104,11 +114,64 @@ async def test_worker_outlives_cancellation_without_releasing_its_reservation() 
             await caller
         try:
             with pytest.raises(HoldRefused, match="finishing"):
-                _start(hold)
+                hold.start(*request)
             assert hold.lease is None
         finally:
             finish.set()
         await asyncio.wrap_future(worker)
+        assert hold.start(*request) is hold.lease  # A real return need not wait for the deadline.
+
+
+async def test_verified_owner_can_take_after_worker_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    now, monotonic = NOW, 0.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: monotonic, raising=False)
+    hold = _hold()
+    _enabled(hold)
+    request = hold.challenge("phone-a", SCOPE, now)
+    proof = f"sig:phone-a:{request.message('phone-a').decode()}"
+    args = ("phone-a", request.hold_id, SCOPE, proof, READY)
+    epoch = hold.ticket()
+    entered = [threading.Event(), threading.Event()]
+    finish = [threading.Event(), threading.Event()]
+    stop = [WorkerStop(), WorkerStop()]
+
+    def native(index: int) -> None:
+        entered[index].set()
+        assert finish[index].wait(4)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(hold.send, epoch, lambda i=i: native(i), stop=stop[i]) for i in range(2)]
+        try:
+            assert all([await asyncio.to_thread(event.wait, 3) for event in entered])
+            monotonic = 20.0
+            other = hold.challenge("phone-a", SCOPE, now)
+            with pytest.raises(HoldRefused, match="signature"):
+                hold.start("phone-a", other.hold_id, SCOPE, "no proof", READY, now)
+            assert not any(event.is_set() for event in stop) and hold.ticket() == epoch
+            with pytest.raises(HoldRefused, match="finishing"):
+                hold.start(*args, now)
+            assert all(event.is_set() for event in stop)
+            monotonic = 24.99
+            with pytest.raises(HoldRefused, match="finishing"):
+                hold.start(*args, now)
+            monotonic, now = 25.0, NOW + 110  # Same proof, no extension from the intervening retry.
+            owner = hold.start(*args, now)
+            assert not any(worker.done() for worker in workers)
+            finish[0].set()
+            await asyncio.wrap_future(workers[0])
+            assert hold.lease is owner  # One late completion cannot release the owner or the other worker.
+            hold.end("phone-a", owner.hold_id, now, "drop")
+            with pytest.raises(ToolSteer, match="earlier desktop call"):
+                hold.ticket()
+            finish[1].set()
+            await asyncio.wrap_future(workers[1])
+            assert hold.ticket() != epoch
+            with pytest.raises(ToolSteer, match="paused"), hold.admit(epoch):
+                pytest.fail("an action prepared before handover must not replay")
+        finally:
+            for event in finish:
+                event.set()
 
 
 @pytest.mark.parametrize("wait_status", ["normal", "error", "cancelled", "pipes-open", "stuck", "unknown"])

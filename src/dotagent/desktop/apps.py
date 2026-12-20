@@ -20,6 +20,7 @@ from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_search
 from dotagent.desktop import ax
+from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.types import AppInfo, AppKind
 
 _log = get_logger("dotagent.desktop.apps")
@@ -255,6 +256,7 @@ def launch(query: str) -> None:
     if bundle is not None and bundle.name.casefold().endswith(".app"):
         arguments = [os.path.realpath(bundle)]
     for attempt in range(1, _LAUNCH_ATTEMPTS + 1):
+        check_call_stop()
         outcome: subprocess.CompletedProcess[str] = subprocess.run(
             [_OPEN, *arguments], capture_output=True, text=True, timeout=_COMMAND_TIMEOUT_S, check=False
         )
@@ -305,6 +307,7 @@ def open_app(
     running: AppInfo | None = find_app(query, list_apps(), preferred, current)
     if running is not None:
         return running
+    check_call_stop()
     launch(bundle or query)
     deadline: float = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -327,9 +330,11 @@ def _wait_for_front(pid: int, timeout_s: float) -> bool:
 def _raise_through_accessibility(app: AppInfo) -> None:
     """Ask the application to come to the front; the caller verifies the result, so the status codes are not needed."""
     element = ax.app_element(app.pid, _AX_FRONT_TIMEOUT_S)
+    check_call_stop()
     AS.AXUIElementSetAttributeValue(element, "AXFrontmost", True)
     _, window = AS.AXUIElementCopyAttributeValue(element, "AXMainWindow", None)
     if window is not None:
+        check_call_stop()
         AS.AXUIElementPerformAction(window, "AXRaise")
 
 
@@ -340,7 +345,9 @@ def _activate_running(pid: int) -> bool:
     running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     if running is None:
         return False
+    check_call_stop()
     running.unhide()
+    check_call_stop()
     running.activateWithOptions_(AppKit.NSApplicationActivateAllWindows | AppKit.NSApplicationActivateIgnoringOtherApps)
     return True
 
@@ -360,10 +367,13 @@ def activate(app: AppInfo, timeout_s: float) -> None:
     from a background process where the process's own activation may be refused."""
     if frontmost_pid() == app.pid:
         return
+    check_call_stop()
     _raise_through_accessibility(app)
     if _wait_for_front(app.pid, timeout_s / 2):
         return
+    check_call_stop()
     if not (_has_twin(app) and _activate_running(app.pid)):
+        check_call_stop()
         launch(app.bundle_id or app.bundle_path or app.name)
     if _wait_for_front(app.pid, timeout_s):
         return

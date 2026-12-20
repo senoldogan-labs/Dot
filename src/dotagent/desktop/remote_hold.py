@@ -17,6 +17,7 @@ from typing import Concatenate, Literal
 
 from dotagent.core.errors import ToolSteer
 from dotagent.core.logs import get_logger
+from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.safety import app_role, is_secrets_app
 
 log = get_logger(__name__)
@@ -26,6 +27,8 @@ EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked
 
 TTL_S = CHALLENGE_WINDOW_S = 60.0
 _DRAIN_WINDOW_S = 120.0  # one request; covers the 110 s script cap plus cleanup
+_WORKER_HANDOVER_S = 5.0  # from the first verified busy take, regardless of worker age
+_worker_now = time.monotonic
 HARD_CAP_S = 15 * 60.0
 _NONCE_BYTES: int = 16  # 128 bits
 _LOCKED_APPS: frozenset[str] = frozenset({"loginwindow", "securityagent"})
@@ -129,6 +132,13 @@ class PendingHold:
     phone_id: str
     hold_id: str
     deadline: float
+    worker_deadline: float
+
+
+@dataclass
+class _WorkerAdmission:
+    stop: WorkerStop
+    quarantined: bool = False
 
 
 class DesktopInputPaused(ToolSteer):
@@ -151,7 +161,8 @@ class RemoteHold:
     def __init__(self, verify: Verify) -> None:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
-        self._writers = 0
+        self._writers = 0  # script or other admissions without a worker handover deadline
+        self._workers: dict[object, _WorkerAdmission] = {}
         self._script_quarantine: dict[int, Callable[[], bool]] = {}
         self._epoch = 0
         self._planned: ContextVar[int | None] = ContextVar("desktop_input_plan", default=None)
@@ -182,8 +193,7 @@ class RemoteHold:
 
     @contextmanager
     def admit(self, epoch: int) -> Iterator[None]:
-        # Never hold the mutex while the admitted operation runs. Start refuses it until its *worker*
-        # returns, even if the coroutine awaiting it timed out or was cancelled.
+        # Never hold the mutex while the admitted operation runs. The caller owns its real lifetime.
         with self.mutex:
             if self.ticket() != epoch:
                 raise DesktopInputPaused()
@@ -194,9 +204,39 @@ class RemoteHold:
             with self.mutex:
                 self._writers -= 1
 
-    def send[T](self, epoch: int, work: Callable[[], T]) -> T:
-        with self.admit(epoch):
+    def send[T](self, epoch: int, work: Callable[[], T], *, stop: WorkerStop | None = None) -> T:
+        signal = stop if stop is not None else WorkerStop()
+        identity = object()
+        with self.mutex:
+            if self.ticket() != epoch:
+                raise DesktopInputPaused("because this action was prepared before control changed")
+            self._workers[identity] = _WorkerAdmission(signal)
+        try:
+            if signal.is_set():
+                raise DesktopInputPaused("because this call stopped before it could run")
             return work()
+        finally:
+            with self.mutex:
+                worker = self._workers.pop(identity)
+                if worker.quarantined:
+                    log.info("desktop_worker_quarantine_cleared")
+
+    def _workers_still_draining(self) -> bool:
+        active = [worker for worker in self._workers.values() if not worker.quarantined]
+        if self._pending is None or _worker_now() < self._pending.worker_deadline:
+            return bool(active)
+        for worker in active:
+            worker.quarantined = True
+            self._epoch += 1
+            if (retire := worker.stop.retire_driver) is not None:
+                threading.Thread(target=self._close_driver, args=(retire(),), daemon=True).start()
+            log.warning("desktop_worker_quarantined", handover_s=_WORKER_HANDOVER_S)
+        return False
+
+    def _close_driver(self, close: Callable[[], None]) -> None:
+        with self.mutex:
+            pass  # The worker is retired; let the handover release the lock before waiting on its driver.
+        close()
 
     @_serialized
     def quarantine_script(self, group_id: int, is_gone: Callable[[], bool]) -> None:
@@ -285,10 +325,14 @@ class RemoteHold:
             self._spent.add(challenge.nonce)
             self._clear_pending()
             raise
-        if self._writers:
+        if self._workers_still_draining() or self._writers:
             if self._pending is None:
-                self._pending = PendingHold(phone_id, hold_id, now + _DRAIN_WINDOW_S)
+                self._pending = PendingHold(
+                    phone_id, hold_id, now + _DRAIN_WINDOW_S, _worker_now() + _WORKER_HANDOVER_S
+                )
                 self._epoch += 1
+                for worker in self._workers.values():
+                    worker.stop.set()
             self._challenges[hold_id] = challenge
             raise HoldRefused(
                 409, "desktop work is finishing; retry this signed hold within two minutes of the first reply"
@@ -366,6 +410,8 @@ class RemoteHold:
         self._expire(time.time())
         if self.lease is not None or self._pending is not None:
             return "for owner control"
+        if any(worker.quarantined for worker in self._workers.values()):
+            return "because an earlier desktop call has not returned"
         if self._script_may_be_live():
             return "because an earlier script group has not been confirmed stopped"
         return None
