@@ -528,7 +528,7 @@ struct ChatListView: View {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(.title3, weight: .regular))
                         .foregroundStyle(on ? Tone.text : Tone.tertiary)
                         .accessibilityHidden(true)
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace)
+                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
                 }
                 .contentShape(Rectangle())
             }
@@ -537,7 +537,7 @@ struct ChatListView: View {
             .accessibilityAddTraits(on ? [.isSelected] : [])
             .accessibilityIdentifier("chats.row." + row.summary.id)
         } else {
-            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace).accessibilityIdentifier("chats.row." + row.summary.id)
+            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace).accessibilityIdentifier("chats.row." + row.summary.id)
         }
     }
 
@@ -644,7 +644,7 @@ struct HiddenChatsList: View {
                 .listRowBackground(Tone.ground).listRowSeparator(.hidden)
             ForEach(rows, id: \.summary.id) { row in
                 HStack(spacing: Space.s) {
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots), showsFace: scope.showsFace)
+                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
                     Button(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list")) { unhide(row) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("hidden.unhide")
@@ -731,10 +731,12 @@ struct ChatRowModel: Equatable {
     let face: RowFace
     /// Where it stands (item 1920).
     let state: RowState
+    /// The chat's unsent draft words, marked on its row (item 3578); empty when it holds none.
+    let draftWords: String
 
     /// `owner` is whose chat it is on the home (a bot's or a group chat's id, item 3272): the row then wears that
     /// owner's face, as the home's own rows do. Without it the face is the chat's actor's, as a chat list reads it.
-    init(row: ThreadRow, now: Date, bots: [Bot], owner: String? = nil, groups: [GroupChat] = []) {
+    init(row: ThreadRow, now: Date, bots: [Bot], owner: String? = nil, groups: [GroupChat] = [], draft: String = "") {
         id = row.summary.id
         title = row.summary.title
         preview = row.summary.lastMessage
@@ -742,6 +744,7 @@ struct ChatRowModel: Equatable {
         status = chatStatus(of: row)
         face = owner.map { ownerFace(owner: $0, bots: bots, groups: groups) } ?? rowFace(actor: row.summary.actorId, bots: bots)
         state = rowState(row)
+        draftWords = draft
     }
 
     /// The outcome word of a chat at rest whose run ended unseen ("Done", "Failed", "Partly done", "Not verified"); the
@@ -810,6 +813,9 @@ struct ChatRow: View {
 
     var body: some View {
         let row: ListRowMetrics = density.metrics
+        // The one quiet sign of words waiting in the chat (item 3578), recovered ones among them.
+        let draftLine: String? = chat.draftWords.isEmpty ? nil
+            : String(localized: "Draft · \(chat.draftWords)", comment: "Chat row: the chat holds an unsent draft; the argument is its words")
         HStack(alignment: onHome ? .center : .top, spacing: onHome ? Space.m : Space.s) {
             if showsFace && (onHome || !dynamicTypeSize.isAccessibilitySize) {
                 switch chat.face {
@@ -831,7 +837,10 @@ struct ChatRow: View {
                     Spacer(minLength: Space.xs)
                     if !dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
                 }
-                if let outcome = chat.outcome {
+                if let draftLine {
+                    Text(draftLine).textRole(.footnote).foregroundStyle(Tone.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                } else if let outcome = chat.outcome {
                     (Text(outcome.word).fontWeight(.semibold).foregroundStyle(outcome.tone.color)
                         + Text(chat.preview.isEmpty ? "" : " · " + chat.preview).foregroundStyle(Tone.secondary))
                         .textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
@@ -848,7 +857,7 @@ struct ChatRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            [chat.title, rowStateWords(chat.state) ?? chat.outcome?.word, chat.preview, chat.time].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            [chat.title, rowStateWords(chat.state) ?? chat.outcome?.word, draftLine, chat.preview, chat.time].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 

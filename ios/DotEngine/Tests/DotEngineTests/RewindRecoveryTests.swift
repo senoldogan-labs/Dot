@@ -103,4 +103,19 @@ final class RewindRecoveryTests: XCTestCase {
         XCTAssertEqual(joinedRewindWords(held: "newer draft\nmy words", cut: "my words"), "newer draft\nmy words")
         XCTAssertEqual(joinedRewindWords(held: "newer draft", cut: ""), "newer draft")
     }
+
+    /// Item 3578: every held note is settled, not only the open chat's, and the pure rule says where its words go.
+    func testWhereAHeldNotesWordsGo() {
+        func place(open: String?, gone: Bool = false, emptied: Bool = false, delivered: Bool = false) -> RewindNotePlace {
+            rewindNotePlace(thread: "thr_a", openThread: open, chatGone: gone, emptied: emptied, alreadyDelivered: delivered)
+        }
+        XCTAssertEqual(place(open: "thr_a"), .openChat, "the open chat's screen owns its note")
+        XCTAssertEqual(place(open: "thr_b"), .chatDraft, "another chat's words wait in its draft")
+        XCTAssertEqual(place(open: nil), .chatDraft)
+        XCTAssertEqual(place(open: nil, gone: true), .newChatDraft, "a chat that no longer exists")
+        XCTAssertEqual(place(open: nil, emptied: true), .newChatDraft, "a chat the rewind emptied")
+        XCTAssertEqual(place(open: "thr_a", gone: true), .newChatDraft, "gone wins over open: no composer to give back to")
+        XCTAssertEqual(place(open: "thr_a", delivered: true), .alreadyDelivered, "kept for good already: the note ends")
+        XCTAssertEqual(place(open: nil, gone: true, delivered: true), .alreadyDelivered, "delivered wins over gone")
+    }
 }

@@ -104,6 +104,155 @@ extension AppModel {
         return givenBack
     }
 
+    /// Settle every held rewind note (item 3578), on launch and on return to the front, not only the open chat's:
+    /// a note whose words never reached the Mac gives them back into its chat's draft, kept for when the chat
+    /// opens, or a new chat's draft when the chat is gone or the rewind emptied it; nothing is sent without the
+    /// owner. The open chat's note stays its screen's (``recoverRewinds(thread:)``). One pass at a time, a trigger
+    /// that lands while it runs owed another; only a live list settles anything, so which chats are gone is the
+    /// Mac's current word. A note still waiting for its receipt is asked again once the wait is over.
+    func recoverAllRewinds() async {
+        if recoveringAllRewinds { rewindRecoveryOwed = true; return }
+        guard engine != nil, rewindNotes != nil, draftShelf != nil else { return }
+        recoveringAllRewinds = true
+        defer { recoveringAllRewinds = false }
+        var leftNames: [String] = []
+        var waiting: Bool = false
+        var settled: Int = 0
+        repeat {
+            rewindRecoveryOwed = false
+            guard list.freshness == .live, let notes = rewindNotes else { break }
+            for note in notes.notes() where !rewindsInFlight.contains(note.runId) {
+                let outcome = await recoverHeldRewind(note)
+                leftNames += outcome.left
+                waiting = waiting || outcome.waiting
+                if outcome.settled { settled += 1 }
+            }
+        } while rewindRecoveryOwed
+        refreshDraftWords()
+        if !leftNames.isEmpty {
+            var seen: Set<String> = []
+            let named: [String] = leftNames.filter { seen.insert($0).inserted }
+            rewindLeftNotice = leftOutWords(named).trimmingCharacters(in: .whitespaces)
+        }
+        if settled > 0 || !leftNames.isEmpty {
+            logger.notice("held rewind notes settled=\(settled, privacy: .public) filesLeft=\(leftNames.count, privacy: .public)")
+        }
+        if waiting {
+            Task {
+                try? await Task.sleep(for: .seconds(rewindWaitForAnswer + 5))
+                await recoverAllRewinds()
+            }
+        }
+    }
+
+    /// One held note settled into a draft (item 3578): what could not be put back, named; whether its receipt is
+    /// still waited for; whether the note ended. The note ends only once the draft read back holds the words and
+    /// every file; a file that cannot be fetched or kept is named and the note stays, as item 3539 holds.
+    private func recoverHeldRewind(_ note: RewindNote) async -> (left: [String], waiting: Bool, settled: Bool) {
+        var cut: RewindView? = note.cut
+        if cut == nil {
+            guard let api: DaemonAPI = settingsAPI else { return ([], false, false) }
+            let receipt: Result<RewindView?, DaemonRequestError>
+            do throws(DaemonRequestError) {
+                receipt = .success(try await api.rewindReceipt(run: note.runId))
+            } catch {
+                receipt = .failure(error)
+            }
+            switch rewindRecovery(receipt: receipt, askedAt: note.askedAt, now: Date().timeIntervalSince1970) {
+            case .landed(let answered):
+                cut = answered
+                // Kept before any file is fetched: the answer is the only copy of the words if the app goes meanwhile.
+                rewindNotes?.answered(run: note.runId, cut: answered)
+            case .notLanded:
+                rewindNotes?.dropUnanswered(run: note.runId)
+                return ([], false, true)
+            case .waiting:
+                return ([], true, false)
+            case .unknown(let error):
+                logger.warning("a held rewind's receipt could not be read error=\(String(describing: error), privacy: .public)")
+                return ([], false, false)
+            }
+        }
+        guard let cut, let notes = rewindNotes, let shelf = draftShelf, list.freshness == .live,
+              !rewindsInFlight.contains(note.runId),
+              notes.notes().contains(where: { $0.runId == note.runId && $0.askedAt == note.askedAt })
+        else { return ([], false, false) }
+        let gone: Bool = goneChats.contains(note.threadId)
+        let candidate: String = gone || cut.backTo == nil ? Self.newChatDraft : note.threadId
+        let held: PhoneDraft = shelf.read(candidate)
+        let missing: [AttachedFile] = missingRewindFiles(cut, in: held)
+        let delivered: Bool = missing.isEmpty && joinedRewindWords(held: held.words, cut: cut.text) == held.words
+        switch rewindNotePlace(
+            thread: note.threadId, openThread: visiblePushThread, chatGone: gone,
+            emptied: cut.backTo == nil, alreadyDelivered: delivered)
+        {
+        case .alreadyDelivered:
+            notes.end(run: note.runId)
+            return ([], false, true)
+        case .openChat:
+            return ([], false, false)
+        case .chatDraft, .newChatDraft:
+            break
+        }
+        rewindsInFlight.insert(note.runId)
+        defer { rewindsInFlight.remove(note.runId) }
+        let room: Int = max(0, OutgoingAttachment.maximumCount - held.files.count)
+        let (picks, left) = await rewoundPicks(missing, room: room)
+        // The fetch took time, so the writing is one stretch with no wait in it, revalidated as the world now
+        // stands: still paired, list still live, note still held. A chat deleted meanwhile sends its words to a
+        // new chat's draft; a chat opened meanwhile keeps its note for its screen's loaded composer.
+        guard let notes = rewindNotes, let shelf = draftShelf, list.freshness == .live,
+              notes.notes().contains(where: { $0.runId == note.runId && $0.askedAt == note.askedAt })
+        else { return ([], false, false) }
+        var target: String = candidate
+        if target == note.threadId, goneChats.contains(note.threadId) { target = Self.newChatDraft }
+        if target == note.threadId, visiblePushThread == note.threadId { return ([], false, false) }
+        var merged: PhoneDraft = shelf.read(target)
+        let stillMissing: [AttachedFile] = missingRewindFiles(cut, in: merged)
+        var wanted: [String: Int] = [:]
+        for file in stillMissing { wanted[file.name, default: 0] += 1 }
+        var toStage: [ComposerAttachment] = []
+        for pick in picks where wanted[pick.name, default: 0] > 0 {
+            wanted[pick.name, default: 0] -= 1
+            toStage.append(pick)
+        }
+        let fits: Int = max(0, OutgoingAttachment.maximumCount - merged.files.count)
+        let staged: [PhoneDraft.File] = shelf.stage(Array(toStage.prefix(fits)))
+        merged.words = joinedRewindWords(held: merged.words, cut: cut.text)
+        merged.files += staged.filter { file in !merged.files.contains { $0.id == file.id } }
+        shelf.write(merged, to: target)
+        let kept: Bool = shelf.read(target) == merged
+        var leftNames: [String] = left.filter { file in stillMissing.contains { $0.id == file.id } }.map(\.name)
+        leftNames += toStage.dropFirst(fits).map(\.name)
+        var stagedNames: [String: Int] = [:]
+        for file in staged { stagedNames[file.name, default: 0] += 1 }
+        for pick in toStage.prefix(fits) {
+            if stagedNames[pick.name, default: 0] > 0 { stagedNames[pick.name, default: 0] -= 1 } else { leftNames.append(pick.name) }
+        }
+        if kept, leftNames.isEmpty {
+            notes.end(run: note.runId)
+            return ([], false, true)
+        }
+        if !kept {
+            logger.error("a recovered rewind could not be kept in its draft")
+            leftNames += stillMissing.map(\.name)
+        }
+        return (leftNames, false, false)
+    }
+
+    /// A rewound message's files not already in a draft's manifest, by name and size, each held file standing for
+    /// one of the message's (item 3578, as `rewindFilesNotInBox` counts the composer's picks).
+    private func missingRewindFiles(_ cut: RewindView, in held: PhoneDraft) -> [AttachedFile] {
+        var counts: [String: Int] = [:]
+        for file in held.files { counts["\(file.name)\u{1}\(file.count)", default: 0] += 1 }
+        var missing: [AttachedFile] = []
+        for file in cut.files {
+            let key: String = "\(file.name)\u{1}\(file.size)"
+            if counts[key, default: 0] > 0 { counts[key, default: 0] -= 1 } else { missing.append(file) }
+        }
+        return missing
+    }
+
     /// A rewound message's files as composer picks (item 3535), fetched from the Mac one by one: a video or a sound
     /// streamed to a file of the phone's, any other as its bytes. What cannot come back — no room in the box, past
     /// its kind's limit, no Mac to ask, or a fetch that failed — is left out and returned, for the toast to name;

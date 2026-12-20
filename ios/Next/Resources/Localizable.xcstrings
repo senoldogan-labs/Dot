@@ -8319,6 +8319,17 @@
         }
       }
     },
+    "Draft · %@": {
+      "comment": "Chat row: the chat holds an unsent draft; the argument is its words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taslak · %@"
+          }
+        }
+      }
+    },
     "Drafts": {
       "comment": "VoiceOver: a row of draft cards in the chat that slides sideways",
       "localizations": {

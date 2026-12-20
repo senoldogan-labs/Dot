@@ -1150,8 +1150,11 @@ here** and a **Retry** that could not send put the message's words and files bac
 3535): the words at once, the files fetched from the Mac (`GET /api/attachments/{id}/download`, a video or a sound
 streamed to a file of the phone's) and joining when they arrive, kept with the draft as any pick is. A file that
 cannot be fetched, is past its kind's limit or finds no room in the box is left out and named in the toast, never
-dropped in silence; sent again, the files go as new attachments. `/loop` leaves
-the draft and its files in the composer until its first message is kept: a loop that is not made leaves them as they are,
+dropped in silence; sent again, the files go as new attachments. On launch and on return to the front the phone
+settles every held rewind note, not only the open chat's (item 3578): words that never reached the Mac go back
+into their chat's draft, kept for when it opens — a new chat's draft when the chat is gone or the rewind emptied
+it — marked "Draft · …" on the chat's row, and nothing is sent without the owner. `/loop` leaves the draft and its
+files in the composer until its first message is kept: a loop that is not made leaves them as they are,
 and after a loop that was made while its first send could not be kept, the same command sends again and makes no second
 loop, also after the owner left the chat and came back (the app model remembers it; closing the app forgets it, and the
 composer's text changing away from the command forgets it too). When the connection or the model is replaced, the old
