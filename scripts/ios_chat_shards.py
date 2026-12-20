@@ -90,6 +90,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAnAnswerTheFinishSaysAgainStandsOnce",
         "testChartCardsDrawWhereTheyWereShown",
         "testHoldingAMessageOpensItsReactionsAndMenu",
+        "testRecoveredRewindWordsStandInTheComposer",
         "testLargeFilesOpenAndScrollWithoutAHitch",
         "testShowStepsOffShowsNoStepAndNoWorkedForAFailedOneNeither",
         "testTheJumpButtonComesWhenTheOwnerScrollsUpAndLeavesWithATap",
