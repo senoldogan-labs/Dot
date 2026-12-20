@@ -22,13 +22,17 @@ class World:
         self.ch = self.hold.challenge("phone-a", SCOPE, time.time())
         self.started, self.publish, self.signals = asyncio.Event(), threading.Event(), asyncio.Queue()
         self.exited = self.gone = self.deny = False
-        self.path, self.record, self.out = path, path / "41.json", bytearray()
+        self.path, self.record, self.out = path, path / ".managed-shell-v1-fixture", bytearray()
+        self.gate, control = os.pipe()
+        self.child.stdin = os.fdopen(control, "wb")
         fd, self.writer = os.pipe()
         self.child.stdout = os.fdopen(fd, "rb")
         os.write(self.writer, b"fixture")
         loop = asyncio.get_running_loop()
 
-        def launch(*_, **_kw):
+        def launch(argv, **kwargs):
+            assert self.record.read_bytes() == b"P"
+            assert argv[-2] == owned_shell.journal.GATE and kwargs["pass_fds"] == (int(argv[-1]),)
             loop.call_soon_threadsafe(self.started.set)
             assert self.publish.wait(3)
             return self.child
@@ -47,16 +51,26 @@ class World:
             elif self.gone:
                 raise ProcessLookupError
 
-        def forget(_):
-            assert not self.child.wait.called
-            self.record.unlink(missing_ok=True)
-
         mp.setattr(os, "waitid", peek)
         mp.setattr(os, "killpg", signal_group)
         mp.setattr(owned_shell, "Popen", launch)
+        self.legacy = Mock()
+        mp.setattr(owned_shell, "record_group", self.legacy)
+        real_retire = owned_shell.journal.Receipt.retire
+
+        def retire(receipt):
+            assert not self.child.wait.called
+            real_retire(receipt)
+
+        def forget(_):
+            assert not self.child.wait.called
+
+        self.forgot = Mock(side_effect=forget)
+        mp.setattr(owned_shell, "forget_group", self.forgot)
+        mp.setattr(owned_shell.journal.Receipt, "retire", retire)
         mp.setattr(owned_shell, "leader_only", lambda _: self.gone)
-        mp.setattr(owned_shell, "record_group", lambda *args: self.record.touch())
-        mp.setattr(owned_shell, "forget_group", forget)
+        mp.setattr(owned_shell.journal, "dot_home", lambda: path)
+        mp.setattr(owned_shell.journal, "uuid4", Mock(return_value=Mock(hex="fixture")))
 
     async def run(self):
         return await owned_shell.managed_command(("fixture",), self.path, {}, "run", 30, self.out.extend, self.hold)
@@ -71,6 +85,8 @@ class World:
     async def finish(self):
         self.exited = self.gone = True
         await asyncio.wait_for(asyncio.gather(*owned_shell._tasks), 2)
+        self.child.stdin.close()
+        os.close(self.gate)
 
 
 @pytest.mark.parametrize("background", [True, False])
@@ -86,11 +102,13 @@ async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkey
     with pytest.raises(HoldRefused, match="finishing"):
         w.take()
     w.publish.set()
-    assert await asyncio.wait_for(w.signals.get(), 2) is not background
+    assert await asyncio.wait_for(w.signals.get(), 2) is True
     if not background:
-        with pytest.raises(ToolExecutionError):
+        with pytest.raises(owned_shell.DesktopInputPaused, match="before releasing"):
             await work
-    assert w.record.exists() is not background and not w.child.wait.called
+        assert os.read(w.gate, 1) == b""
+    w.legacy.assert_called_once_with(41, "run", "shell", "fixture")
+    assert w.forgot.called is background
     with pytest.raises(HoldRefused, match="finishing"):
         w.take()
     monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: float("inf"))
@@ -99,6 +117,7 @@ async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkey
     assert not w.hold.agent_may_send_input
     await w.finish()
     assert w.hold.agent_may_send_input and not w.record.exists()
+    w.forgot.assert_called_once_with(41)
 
 
 async def test_lost_pin_quarantines_without_signaling_or_guessing_absence(tmp_path, monkeypatch):
@@ -112,7 +131,8 @@ async def test_lost_pin_quarantines_without_signaling_or_guessing_absence(tmp_pa
     w.drop()
     assert not w.hold.agent_may_send_input
     await w.finish()
-    assert w.signals.empty() and w.hold.agent_may_send_input and w.record.exists()
+    assert w.signals.empty() and w.hold.agent_may_send_input and not w.record.exists()
+    w.forgot.assert_not_called()
 
 
 async def test_timeout_cannot_uncancel_a_queued_launch(tmp_path, monkeypatch):
@@ -136,3 +156,19 @@ async def test_timeout_cannot_uncancel_a_queued_launch(tmp_path, monkeypatch):
     await w.finish()
     assert not w.started.is_set()
     w.child.stdout.close()
+
+
+@pytest.mark.parametrize("fail", ["legacy", "activation"])
+async def test_failed_gate_aborts_without_losing_direct_child(tmp_path, monkeypatch, fail):
+    w = World(tmp_path, monkeypatch)
+    if fail == "legacy":
+        w.legacy.side_effect = OSError("legacy write fault")
+    else:
+        monkeypatch.setattr(os, "set_blocking", Mock(side_effect=BlockingIOError))
+    w.publish.set()
+    os.close(w.writer)
+    with pytest.raises((ToolExecutionError, BlockingIOError)):
+        await w.run()
+    assert w.child.stdin.closed and os.read(w.gate, 1) == b"" and w.record.exists()
+    await w.finish()
+    assert not w.record.exists() and w.child.wait.called
