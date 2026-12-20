@@ -42,6 +42,9 @@ struct HomeShell: View {
     /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
     /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
     @State private var lastChatSettled: Bool = false
+    /// The start screen choice (item 3619) and this launch's Today side (`true` Today, `false` Chats, `nil` as before).
+    @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
+    @State private var startsOnToday: Bool? = nil
 
     var body: some View {
         if let settings {
@@ -59,7 +62,7 @@ struct HomeShell: View {
                 openSettings: { settingsOpening = SettingsOpening(start: $0) }, settingsReturns: settingsReturns,
                 newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
                 openWritePicker: { showsWritePicker = true; Task { await model.loadAgents() } },
-                startsSearch: startsSearch)
+                startsOnToday: startsOnToday, startsSearch: startsSearch)
                 .textArea(.list)
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
@@ -173,6 +176,7 @@ struct HomeShell: View {
         // The chat last open, once the list as first read (the cache, or the Mac's answer) can say whether it is
         // still there (item 3444). A push or a link that opened the app is already asking by then, and wins.
         .onChange(of: model.list.revision, initial: true) { _, _ in restoreLastChat() }
+        .onChange(of: model.agents.isEmpty, initial: true) { _, _ in restoreLastChat() }
         .onChange(of: model.requestedRun) { _, run in
             if run != nil { lastChatSettled = true }
         }
@@ -186,24 +190,27 @@ struct HomeShell: View {
         }
     }
 
-    /// Opens the chat last open on a cold launch (item 3444), or settles for Home: a push or a link wins, a chat
-    /// deleted or hidden since falls back with no toast, and its memory is forgotten either way it cannot open.
+    /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or link wins, and with nothing to restore the owner's choice decides.
     private func restoreLastChat() {
         guard restoresLastChat, !lastChatSettled, selection == nil else { return }
-        if model.requestedRun != nil || model.pairingStartWaiting != nil {
-            lastChatSettled = true
-            return
-        }
-        // Nothing read yet (no cache, the Mac not answered): the list cannot say, so the decision waits for it.
-        guard model.list.revision != nil else { return }
+        let pending: Bool = model.requestedRun != nil || model.pairingStartWaiting != nil
+        let choice: StartScreenChoice = StartScreenChoice.chosen(startScreenRaw)
+        guard pending || (model.list.revision != nil && (choice != .dotChat || !model.agents.isEmpty || model.agentsProblem != nil)) else { return }
         lastChatSettled = true
-        let saved: LastChat? = LastChatStore.load()
+        let saved: LastChat? = pending ? nil : LastChatStore.load()
         let row: ThreadRow? = saved.flatMap { last in model.list.rows.first { $0.summary.id == last.thread } }
         let seen: LastChatSeen = lastChatSeen(
             inList: row != nil, hidden: row?.summary.hiddenAt != nil,
             deleted: saved.map { model.goneChats.contains($0.thread) } ?? false, mayHaveMore: model.mayHaveMoreChats)
-        guard let saved, lastChatOpens(saved: saved, mac: model.host?.name, launch: .ordinary, seen: seen) else {
+        let restores: Bool = saved.map { lastChatOpens(saved: $0, mac: model.host?.name, launch: .ordinary, seen: seen) } ?? false
+        guard restores, let saved else {
             if saved != nil { LastChatStore.clear() }
+            let dotChat: String? = model.agentsProblem != nil && model.agents.isEmpty ? nil : model.bots.first { $0.id == dotAgentId }?.opens?.summary.id
+            switch startScreen(choice: choice, pendingLink: pending, restoringLastChat: false, dotChatExists: dotChat != nil) {
+            case .chats: if !pending { startsOnToday = false }
+            case .dotChat: if let dotChat { selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
+            case .today: startsOnToday = true
+            }
             return
         }
         // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
@@ -552,6 +559,8 @@ struct HomeList: View {
     let openApps: () -> Void
     /// A long press on the write button (item 3573): the picker of bots to write to.
     let openWritePicker: () -> Void
+    /// The side of the Today | Chats switch this launch starts on (item 3619), nil leaves it as it always was.
+    let startsOnToday: Bool?
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
@@ -610,6 +619,8 @@ struct HomeList: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
+        // A start screen at Today or Chats (item 3619) picks the side for this launch; the switch itself is untouched.
+        .onChange(of: startsOnToday, initial: true) { _, side in if let side { todaySide = side } }
         // "/" on Home while its search field is unfocused (item 3556); elsewhere it types, or is the composer's.
         .background {
             if slashFocusesSearch, !searchFocused, profileOf == nil, !showsHidden {
@@ -634,7 +645,7 @@ struct HomeList: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s) {
-                if !searching, model.homeFilter == .all, !showToday || !todaySide { unreadPill }
+                if !searching, model.homeFilter == .all, !(showToday || startsOnToday == true) || !todaySide { unreadPill }
                 bottomBar
             }
         }
@@ -749,7 +760,7 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         offlineLine
-        if showToday {
+        if showToday || startsOnToday == true {
             Picker(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch"), selection: $todaySide) {
                 Text(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")).tag(true)
                 Text(String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")).tag(false)
@@ -758,7 +769,7 @@ struct HomeList: View {
             .padding(.horizontal, Space.gutter).padding(.top, Space.s)
             .accessibilityIdentifier("home.todaySwitch")
         }
-        if showToday, todaySide {
+        if showToday || startsOnToday == true, todaySide {
             TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
         } else {
             chats

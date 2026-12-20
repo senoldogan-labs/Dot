@@ -95,6 +95,7 @@ struct GeneralPage: View {
     @AppStorage(PrefKey.shakeToReport) private var shakeToReport: Bool = true
     @AppStorage(PrefKey.dictationLanguage) private var dictationRaw: String = DictationLanguage.app.rawValue
     @AppStorage(PrefKey.sendKey) private var sendKeyRaw: String = SendKey.modEnter.rawValue
+    @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
     @State private var appLanguage: AppLanguage = AppLanguage.chosen(.standard)
     @Environment(\.locale) private var locale: Locale
 
@@ -112,6 +113,13 @@ struct GeneralPage: View {
                         language.keep(.standard)
                     }
                     .accessibilityIdentifier("general.language.\(language.rawValue)")
+                }
+            }
+            GroupedSection(
+                header: String(localized: "Start screen", comment: "General: where Dot Next opens on a cold start (item 3619)"),
+                footer: String(localized: "Dot opens here on a cold start. A link or a notification still opens first.", comment: "General: footer under the start screen choice (item 3619)")) {
+                ForEach(StartScreenChoice.allCases, id: \.self) { choice in
+                    RadioRow(title: choice.title, description: nil, isSelected: StartScreenChoice.chosen(startScreenRaw) == choice) { startScreenRaw = choice.rawValue }.accessibilityIdentifier("general.startScreen.\(choice.rawValue)")
                 }
             }
             GroupedSection(
