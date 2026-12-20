@@ -23,7 +23,7 @@ from dotagent.mcp.builtin import (
 from dotagent.mcp.connection import ELICITATIONS_FIELD
 from dotagent.mcp.elicitation import ElicitationRecord, elicitation_note
 from dotagent.mcp.hub import McpHub, tool_parameters
-from dotagent.mcp.masking import masked_error, masked_mcp_result, masked_mcp_text
+from dotagent.mcp.masking import masked_error, masked_mcp_text
 from dotagent.mcp.naming import PREFIX
 from dotagent.mcp.types import McpAnswer, McpTool
 from dotagent.policy.types import ActionInfo, Flag
@@ -562,7 +562,7 @@ async def _render_answered(tool: McpTool, answered: McpAnswer, nonce: str, conte
     rendered: ToolResult = await render_call_result(
         tool.server,
         tool.remote_name,
-        masked_mcp_result(answered.result),
+        answered.result,
         _text_budget(context.output_chars),
         config.desktop.screenshot_max_edge,
         config.desktop.jpeg_quality,

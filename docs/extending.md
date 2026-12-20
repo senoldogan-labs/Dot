@@ -810,7 +810,8 @@ owner asked for, leaves the server out with the reason instead, and so does a se
 Before, any of these left the whole server out. Plugins add their
 servers too (see [Skills and plugins](#skills-and-plugins)); their names become `<plugin>-<server>`. MCP results are
 untrusted content, and so is an error that a server answers a call with: the model reads its words inside the fence as
-data, and the run is marked untrusted (item 551). An answer longer than one result holds is kept whole in
+data, and the run is marked untrusted (item 551). If the server also returns structured data, Dot puts the masked
+JSON after the original blocks unless one text block already holds the same complete JSON value. An answer longer than one result holds is kept whole in
 `<workspace>/mcp-results/<server>-<tool>-<time>-<id>.txt` (item 494): the result shows the lines at its start that fit,
 inside the fence, and then says where the file is, how long it is and the line to read on from with `read_file`. The
 stderr of a stdio server goes to `<logs>/mcp-<name>.log`. A tool whose name sends or posts is a message for you
