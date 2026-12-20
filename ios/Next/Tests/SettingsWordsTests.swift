@@ -1,4 +1,5 @@
 import DotEngine
+import SwiftUI
 import XCTest
 
 @testable import DotNext
@@ -15,6 +16,22 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(clockWords(date, format: .twentyFour, locale: english), "14:05")
         XCTAssertTrue(clockWords(date, format: .twelve, locale: english).hasPrefix("2:05"), clockWords(date, format: .twelve, locale: english))
         XCTAssertTrue(clockWords(date, format: .twelve, locale: english).contains("PM"))
+    }
+
+    /// Item 3552: the theme drawn is the light pick on a light screen and the dark pick on a dark one; with no dark
+    /// pick kept (or one this build does not know) a dark screen draws the light pick, and an unknown light pick is
+    /// Obsidian, as before.
+    func testTheDrawnThemeIsThePickForTheSchemeOnScreen() {
+        let same: ThemePicks = ThemePicks(lightRaw: "sepia", darkRaw: nil)
+        XCTAssertEqual(same.drawn(scheme: .light), .sepia)
+        XCTAssertEqual(same.drawn(scheme: .dark), .sepia, "no dark pick: dark follows light")
+        let split: ThemePicks = ThemePicks(lightRaw: "sepia", darkRaw: "nord")
+        XCTAssertEqual(split.drawn(scheme: .light), .sepia)
+        XCTAssertEqual(split.drawn(scheme: .dark), .nord)
+        XCTAssertEqual(ThemePicks(lightRaw: "sepia", darkRaw: "retired").drawn(scheme: .dark), .sepia, "an unknown dark pick reads as same as light")
+        XCTAssertEqual(ThemePicks(lightRaw: "retired", darkRaw: nil).drawn(scheme: .light), .obsidian, "an unknown light pick is Obsidian")
+        XCTAssertEqual(ThemePicks(lightRaw: "retired", darkRaw: "nord").drawn(scheme: .dark), .nord, "the dark pick stands beside it")
+        XCTAssertEqual(ThemePicks(lightRaw: "nord", darkRaw: "nord").dark, .nord, "a kept dark pick equal to the light one is still the dark pick")
     }
 
     func testOnlyTheMacsOwnOriginLoadsInTheWebView() throws {

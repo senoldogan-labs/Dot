@@ -32,8 +32,12 @@ enum PrefKey {
     static let movingFaces: String = "movingFaces"
     /// Whether the welcome of an empty Dot streamed already (item 2185): once, then at once, until a chat exists.
     static let welcomeStreamed: String = "welcomeStreamed"
-    /// The theme the app draws in, an `AppTheme` id (item 2282).
+    /// The theme the app draws in while the screen is light, an `AppTheme` id (item 2282); the web keeps its own
+    /// under `dot.theme`, in the browser.
     static let theme: String = "theme"
+    /// The theme for a dark screen, an `AppTheme` id (item 3552); absent, the dark screen draws the light pick, as
+    /// the web's `dot.themeDark` does in the browser. This phone only: it never goes to the Mac.
+    static let themeDark: String = "themeDark"
     /// Whether Dot's messages stand in a bubble or plain on the page (item 2283), a `DotMessageStyle`; the web keeps the
     /// same values under its own key (`dot.messageStyle`, in the browser).
     static let dotMessageStyle: String = "dotMessageStyle"
@@ -59,6 +63,22 @@ enum PrefKey {
     /// Whether a new chat with Dot shows the day (item 3553, off until turned on; the web keeps its own under
     /// `dot.homeDay`, in the browser). This phone only: it never goes to the Mac.
     static let showHomeDay: String = "showHomeDay"
+}
+
+/// The themes picked for a light screen and a dark one (item 3552, the web's `themePicks()`): the light pick always
+/// names a theme (an unknown id is Obsidian, as before), and a dark pick of `nil` — no value kept, or one this build
+/// does not know — follows the light pick.
+struct ThemePicks: Equatable, Sendable {
+    let light: AppTheme
+    let dark: AppTheme?
+
+    init(lightRaw: String, darkRaw: String?) {
+        light = AppTheme.chosen(lightRaw)
+        dark = darkRaw.flatMap { AppTheme(rawValue: $0) }
+    }
+
+    /// The theme drawn in `scheme`: the dark pick on a dark screen when one is kept, the light pick otherwise.
+    func drawn(scheme: ColorScheme) -> AppTheme { scheme == .dark ? (dark ?? light) : light }
 }
 
 extension AppTheme {
@@ -270,17 +290,23 @@ enum DictationLanguage: String, CaseIterable, Sendable {
     }
 }
 
-/// Applies the appearance preferences to everything beneath (the app's root). The theme goes on every window scene's
-/// trait overrides (`ThemeTrait`), so that what the scene presents (sheets, alerts, UIKit's bars) draws in it too.
+/// Applies the appearance preferences to everything beneath (the app's root). The theme drawn (item 3552: the light
+/// or the dark pick, by the scheme on screen) goes on every window scene's trait overrides (`ThemeTrait`), so that
+/// what the scene presents (sheets, alerts, UIKit's bars) draws in it too.
 struct AppearancePreferences: ViewModifier {
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
     @AppStorage(PrefKey.theme) private var themeRaw: String = AppTheme.standard.rawValue
+    @AppStorage(PrefKey.themeDark) private var themeDarkRaw: String?
     @Environment(\.dynamicTypeSize) private var systemSize: DynamicTypeSize
+    /// The iPhone's own scheme: this modifier stands above its own `preferredColorScheme`, so the environment still
+    /// says what the system says, and a forced choice must win over it below.
+    @Environment(\.colorScheme) private var systemScheme: ColorScheme
 
     func body(content: Content) -> some View {
         let scheme: ColorSchemeChoice = ColorSchemeChoice(rawValue: schemeRaw) ?? .system
         let size: TextSizeChoice = TextSizeChoice(rawValue: sizeRaw) ?? .system
+        let drawn: AppTheme = ThemePicks(lightRaw: themeRaw, darkRaw: themeDarkRaw).drawn(scheme: scheme.scheme ?? systemScheme)
         Group {
             if let fixed = size.dynamicTypeSize {
                 content.preferredColorScheme(scheme.scheme).dynamicTypeSize(fixed)
@@ -290,8 +316,9 @@ struct AppearancePreferences: ViewModifier {
         }
         // The size the text areas (chat, list, details) count their steps from, whatever is presented above one another.
         .environment(\.appTextSize, size.dynamicTypeSize ?? systemSize)
-        .onChange(of: themeRaw, initial: true) { _, raw in
-            let theme: AppTheme = AppTheme.chosen(raw)
+        // A system flip while the app is open (the choice System) moves the environment, so the drawn theme and the
+        // trait move with it and every `Tone` colour resolves again.
+        .onChange(of: drawn, initial: true) { _, theme in
             for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
                 scene.traitOverrides.appTheme = theme
             }

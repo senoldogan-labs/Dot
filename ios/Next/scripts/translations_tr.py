@@ -379,7 +379,6 @@ TR: dict[str, str] = {
     "Tasks are handed this note again.": "Bu not görevlere yeniden veriliyor.",
     "%lld to check": "%lld kontrol bekliyor",
     # Items 2282 and 2283: the themes of the web on the phone (the web's Turkish names), and Dot's messages in a bubble or plain.
-    "Theme": "Tema",
     "Neutral": "Nötr",
     "Paper": "Kâğıt",
     "Clean": "Temiz",
