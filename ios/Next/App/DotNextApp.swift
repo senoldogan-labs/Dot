@@ -219,11 +219,12 @@ struct RootView: View {
                         }
                     }
                     .onAppear {
-                        model.showFixture(fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air")
+                        // The group chat's Chats sheet lists the team's chats from the team the scene carries.
+                        model.showFixture(
+                            fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air",
+                            teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
                         // A fixture scene opens on its filter, or on every chat (item 3562).
                         model.homeFilter = fixture.homeFilter ?? .all
-                        // The group chat's Chats sheet lists the team's chats from the teams the model has read.
-                        if fixture == .group { model.teams = [ChatFixture.groupTeam] }
                         if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
                         if fixture == .homeFirstSteps {
                             model.fixtureFirstSteps = FirstStepsView(fresh: true, steps: [
