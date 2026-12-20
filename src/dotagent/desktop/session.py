@@ -9,7 +9,6 @@ shows only what changed.
 import asyncio
 import contextlib
 import subprocess
-import threading
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -44,6 +43,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.desktop import actions, apps, ax, memory, perms, safety, screen, shots, views
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import Effect, Inspection, SecureFieldCheck, StepEnv
+from dotagent.desktop.call_stop import WorkerStop, set_call_stop
 from dotagent.desktop.cua import DriverRefused, DriverStart, NoDriver, RunningDriver
 from dotagent.desktop.memory import AppMemory, ThreadDesktop
 from dotagent.desktop.pointer import PointerOverlay, label_of
@@ -674,18 +674,18 @@ class DesktopSession:
         # still there.
         self._fronts: dict[str, _Front] = {}
 
-    async def _call[T](self, work: Callable[[], T]) -> T:
+    async def _call[T](self, work: Callable[[], T], *, input_epoch: int | None = None) -> T:
         """``work`` on the desktop's worker thread. A call whose coroutine is cancelled (the run stopped, its tool timed
         out) cannot stop the thread: it sets the call's stop, which the steps' failsafe checks read between keys, so
         the step ends at the next check instead of typing on (item 747)."""
-        stop: threading.Event = threading.Event()
+        stop = WorkerStop()
 
         def run() -> T:
-            actions.set_call_stop(stop)
+            set_call_stop(stop)
             try:
-                return work()
+                return work() if input_epoch is None else self.remote_hold.send(input_epoch, work, stop=stop)
             finally:
-                actions.set_call_stop(None)
+                set_call_stop(None)
 
         try:
             return await asyncio.get_running_loop().run_in_executor(self._pool, run)
@@ -694,7 +694,7 @@ class DesktopSession:
             raise
 
     async def _input[T](self, work: Callable[[], T]) -> T:
-        return await self._call(partial(self.remote_hold.send, self.remote_hold.ticket(), work))
+        return await self._call(work, input_epoch=self.remote_hold.ticket())
 
     @contextlib.asynccontextmanager
     async def _input_turn(self) -> AsyncIterator[None]:
@@ -1477,9 +1477,7 @@ class DesktopSession:
             return
         try:
             async with self._turn():
-                name: str | None = await self._call(
-                    partial(self.remote_hold.send, front.epoch, partial(self._give_front_job, front))
-                )
+                name: str | None = await self._call(partial(self._give_front_job, front), input_epoch=front.epoch)
         except (DesktopInputPaused, DesktopError) as error:
             _log.info("desktop_front_not_given_back", thread=thread_id, error=error.message)
             return

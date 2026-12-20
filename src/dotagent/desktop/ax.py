@@ -16,6 +16,7 @@ import objc
 from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_menu_title
+from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.types import INTERACTIVE_ROLES, AXElement, Node, Point, Rect, Snapshot, SnapshotScope
 
 _log = get_logger("dotagent.desktop.ax")
@@ -576,12 +577,14 @@ def read_value(element: AXElement, pid: int) -> str | None:
 
 
 def perform(element: AXElement, action: str, pid: int) -> None:
+    check_call_stop()
     code: int = int(AS.AXUIElementPerformAction(element, action))
     if code != 0:
         raise failure(code, f"{action} failed", pid, action, acting=True)
 
 
 def set_attribute(element: AXElement, attribute: str, value: str | bool, pid: int) -> None:
+    check_call_stop()
     code: int = int(AS.AXUIElementSetAttributeValue(element, attribute, value))
     if code != 0:
         raise failure(code, f"cannot set {attribute}", pid, attribute, acting=True)

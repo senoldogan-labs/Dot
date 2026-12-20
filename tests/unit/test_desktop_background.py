@@ -17,6 +17,7 @@ from dotagent.desktop import actions, apps, ax, cua, screen, session
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import Inspection, StepEnv
 from dotagent.desktop.ax import ElementState
+from dotagent.desktop.call_stop import set_call_stop
 from dotagent.desktop.cua import CuaResult, NoDriver
 from dotagent.desktop.presence import OwnerPresence
 from dotagent.desktop.safety import StepContext
@@ -398,14 +399,14 @@ def test_a_stop_during_a_long_text_ends_it_within_one_piece(
 
     driver: _StopsAfter = _StopsAfter(stops)
     text: str = "x" * (cua.TEXT_CHUNK_CHARS * 3 + 7)
-    actions.set_call_stop(stop)
+    set_call_stop(stop)
     try:
         with pytest.raises(FailSafeTriggered):
             actions.execute_step(
                 replace(env, background=driver), Step(action="type", text=text), _inspection(_MAIL.pid)
             )
     finally:
-        actions.set_call_stop(None)
+        set_call_stop(None)
     typed: list[str] = [str(arguments["text"]) for tool, arguments in driver.calls if tool == "type_text"]
     assert typed == [text[: cua.TEXT_CHUNK_CHARS]] and mac == []
 
@@ -477,6 +478,25 @@ async def test_a_step_the_driver_refuses_goes_the_macs_own_way_and_says_so(
     assert [report.outcome for report in gone.steps] == ["done"], gone.steps
     assert "with the Mac's own pointer and keyboard: cua-driver refused it" in gone.steps[0].detail
     assert mac == [("chord", "tab")] and activated == [_MAIL.pid] and len(noted) == 1
+
+
+def test_worker_stop_during_fallback_activate_prevents_the_later_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stop = threading.Event()
+    monkeypatch.setattr(apps, "activate", lambda app, timeout_s: stop.set())
+    monkeypatch.setattr(actions, "_on_the_mac", lambda *args: pytest.fail("fallback posted after worker stop"))
+    set_call_stop(stop)
+    try:
+        with pytest.raises(FailSafeTriggered, match="desktop call was stopped"):
+            actions.execute_refused(
+                _env(tmp_path, False, None),
+                Step(action="key", key="tab"),
+                _inspection(_MAIL.pid),
+                cua.DriverRefused("refused", "same_pid_keyboard_ambiguity", {}),
+            )
+    finally:
+        set_call_stop(None)
 
 
 def test_a_refused_typed_step_with_a_ref_checks_the_front_dot_brought_forward(

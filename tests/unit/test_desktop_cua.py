@@ -5,14 +5,16 @@ driver and no screen."""
 import json
 import os
 import sys
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from dotagent.config import DesktopConfig, load_default_config
-from dotagent.core.errors import DesktopError
+from dotagent.core.errors import DesktopError, FailSafeTriggered
 from dotagent.desktop import cua
+from dotagent.desktop.call_stop import set_call_stop
 from dotagent.desktop.cua import CuaBinary, CuaDriver, CuaFrame
 from dotagent.desktop.types import Point, Rect
 
@@ -251,3 +253,23 @@ def test_the_driver_is_not_given_the_secrets_of_dots_environment(monkeypatch: py
     given: dict[str, str] = cua._child_env()
     assert "OPENAI_API_KEY" not in given and "GH_TOKEN" not in given
     assert given["PATH"] == os.environ["PATH"] and given["CUA_DRIVER_EMBEDDED"] == "1"
+
+
+def test_stopped_worker_does_not_restart_a_driver_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop = threading.Event()
+    driver = CuaDriver.__new__(CuaDriver)
+    driver._lock, driver._call_timeout_s = threading.Lock(), 1
+    monkeypatch.setattr(CuaDriver, "alive", property(lambda _: True))
+
+    def answer(method: str, tool: str, params: object, timeout: float) -> dict[str, object]:
+        assert tool == "press_key"  # No restart or resend follows the stopped request.
+        stop.set()
+        return {"result": {"isError": True, "content": [{"type": "text", "text": cua._SESSION_ENDED}]}}
+
+    monkeypatch.setattr(driver, "_request", answer)
+    set_call_stop(stop)
+    try:
+        with pytest.raises(FailSafeTriggered, match="desktop call was stopped"):
+            driver.call("press_key", {})
+    finally:
+        set_call_stop(None)

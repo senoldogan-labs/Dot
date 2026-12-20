@@ -36,6 +36,7 @@ from pydantic import JsonValue
 from dotagent.config import DesktopConfig
 from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
+from dotagent.desktop.call_stop import check_call_stop, note_driver
 from dotagent.desktop.types import Point, Rect
 from dotagent.tools.env_filter import hides_secret
 
@@ -365,6 +366,7 @@ class CuaDriver:
     def __init__(self, binary: Path, start_timeout_s: float, call_timeout_s: float) -> None:
         self._call_timeout_s: float = call_timeout_s
         self._lock: threading.Lock = threading.Lock()
+        self._closing = threading.Lock()
         self._next_id: int = 0
         self._buffer: bytes = b""
         self._folder: Path = Path(tempfile.mkdtemp(prefix="dotcua.", dir=_SOCKET_ROOT))
@@ -437,6 +439,8 @@ class CuaDriver:
         with self._lock:
             if not self.alive:
                 raise DesktopError("cua-driver is not running; nothing was sent", {"tool": tool, **self._tail()})
+            note_driver(self.retire)
+            check_call_stop()
             began: float = time.monotonic()
             try:
                 message: Mapping[str, JsonValue] = self._request(
@@ -473,13 +477,20 @@ class CuaDriver:
             )
         return result
 
-    def close(self) -> None:
-        """Stop the proxy and the daemon and remove the private folder."""
+    def retire(self) -> Callable[[], None]:
+        """Mark this instance unusable now; the caller closes its processes without the arbiter or transport locks."""
         self._closed = True
-        for process in (self._proxy, self._serve):
-            if process is None or process.poll() is not None:
-                continue
+        return self.close
+
+    def close(self) -> None:
+        """Stop the proxy and daemon once, including while a worker is in a request."""
+        if not self._closing.acquire(blocking=False):
+            return
+        self._closed = True
+        processes = [p for p in (self._serve, self._proxy) if p is not None and p.poll() is None]
+        for process in processes:
             process.terminate()
+        for process in processes:
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -518,7 +529,8 @@ class CuaDriver:
         try:
             proxy.stdin.write(json.dumps(message).encode() + b"\n")
             proxy.stdin.flush()
-        except OSError as error:
+        except (OSError, ValueError) as error:
+            # ValueError: a retire closed the pipe while this write was under way (item 3533).
             raise DesktopError("cua-driver's proxy closed its input", {"error": str(error), **self._tail()}) from error
 
     def _request(

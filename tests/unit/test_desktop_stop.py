@@ -17,6 +17,7 @@ from dotagent.core.errors import DesktopError, FailSafeTriggered
 from dotagent.desktop import actions, screen
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import StepEnv, execute_step
+from dotagent.desktop.call_stop import set_call_stop
 from dotagent.desktop.session import DesktopSession
 from dotagent.desktop.types import Point, Step
 
@@ -76,6 +77,26 @@ def test_the_stop_never_comes_between_a_press_and_its_release(monkeypatch: pytes
     with pytest.raises(FailSafeTriggered):
         hid.post([hid.TimedEvent(kind, 0.0) for kind in kinds], check)
     assert posted == kinds[:15] and checked_at == [0, 15]
+
+
+def test_worker_stop_still_releases_an_already_posted_button(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop = threading.Event()
+    posted: list[int] = []
+
+    def sent(tap: int, event: int) -> None:
+        posted.append(event)
+        stop.set()
+
+    monkeypatch.setattr(hid.Quartz, "CGEventPost", sent)
+    monkeypatch.setattr(hid.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(hid, "presses", lambda event: event)
+    set_call_stop(stop)
+    try:
+        with pytest.raises(FailSafeTriggered, match="desktop call was stopped"):
+            hid.post([hid.TimedEvent(kind, 0.0) for kind in (1, -1, 1, -1)])
+    finally:
+        set_call_stop(None)
+    assert posted == [1, -1]
 
 
 async def test_a_step_whose_run_stopped_stops_typing_though_its_thread_cannot_be_cancelled(

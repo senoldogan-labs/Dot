@@ -4,6 +4,7 @@ of them at the next step, and the batch goes on once they stepped away. A fake i
 accessibility calls and the events are replaced, so nothing reaches the screen."""
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -12,15 +13,16 @@ from typing import Any, cast
 
 import pytest
 from tests.unit.test_agent_desktop_hold import _start
+from tests.unit.test_desktop_remote_hold import READY, SCOPE, _enabled
 
 from dotagent.config import DesktopConfig, load_default_config
 from dotagent.core.errors import OwnerAtTheMac, RunCancelled, ToolSteer
 from dotagent.core.outcomes import StepReport
-from dotagent.desktop import actions, ax, session
+from dotagent.desktop import actions, ax, cua, session
 from dotagent.desktop import input as hid
 from dotagent.desktop.actions import Effect, Inspection, StepEnv
 from dotagent.desktop.presence import OWN_INPUT_SLACK_S, OwnerPresence, OwnInput, is_away, owner_input_at
-from dotagent.desktop.remote_hold import RemoteHold
+from dotagent.desktop.remote_hold import HoldRefused, RemoteHold
 from dotagent.desktop.safety import StepContext
 from dotagent.desktop.session import DesktopSession, StepReview, no_browser_chrome
 from dotagent.desktop.types import ActOutcome, AppInfo, DisplayInfo, Rect, Step
@@ -455,3 +457,50 @@ async def test_held_mac_sends_no_click_or_text(step: Step, tmp_path: Path, monke
         assert sent == [step] and outcome.steps[0].dispatched == "sent"
     finally:
         await desktop.close()
+
+
+async def test_worker_handoff_closes_only_its_inflight_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk, _ = _batch_session(tmp_path, monkeypatch, _Mac(), lambda _: None)
+    hold = desk.remote_hold = RemoteHold(lambda *_: True)
+    clock = 0.0
+    monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: clock)
+    entered, closed = threading.Event(), threading.Event()
+    caller = threading.current_thread()
+    driver = cua.CuaDriver.__new__(cua.CuaDriver)
+    driver._lock, driver._call_timeout_s, driver._closed = threading.Lock(), 1, False
+    monkeypatch.setattr(cua.CuaDriver, "alive", property(lambda self: not self._closed))
+
+    def request(*args: object) -> dict[str, object]:
+        entered.set()
+        assert closed.wait(3)
+        return {"result": {"structuredContent": {"effect": "confirmed"}}}
+
+    def close() -> None:
+        assert threading.current_thread() is not caller and driver._lock.locked() and not closed.is_set()
+        with hold.mutex:  # The worker is blocked in the driver's read, not holding this arbiter.
+            assert driver._closed and hold.lease is not None
+        closed.set()
+
+    monkeypatch.setattr(driver, "_request", request)
+    monkeypatch.setattr(driver, "close", close)
+    _enabled(hold)
+    now = time.time()
+    issued = hold.challenge("phone-a", SCOPE, now)
+    proof = ("phone-a", issued.hold_id, SCOPE, "inert proof", READY, now)
+    worker = asyncio.create_task(desk._input(lambda: driver.call("type_text", {})))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        with pytest.raises(HoldRefused, match="finishing"):
+            hold.start(*proof)
+        assert not closed.is_set()
+        clock = 5.0
+        monkeypatch.setattr(desk, "_background", object())
+        lease = hold.start(*proof)
+        assert await asyncio.to_thread(closed.wait, 2)
+        await worker
+        assert hold.lease is lease
+    finally:
+        closed.set()
+        await asyncio.gather(worker, return_exceptions=True)
+        desk._background = None
+        await desk.close()
