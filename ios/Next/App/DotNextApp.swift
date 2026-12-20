@@ -53,11 +53,12 @@ struct DotNextApp: App {
     }
 #endif
 
-/// Where the app opens (PLAN §27: bots, not tabs): the home, or the home with the settings sheet open. `chats` is the
-/// home's old name, kept for the scripts that still launch it.
+/// Where the app opens (item 3615): one of the three roots under the floating bar. `home` and `chats` are the
+/// Chats root's old names, kept for the scripts that still launch them.
 enum HomeScene: String, CaseIterable, Hashable, Sendable {
     case home
     case chats
+    case today
     case settings
     /// Activity standing alone, as Dot's profile opens it (`scripts/e2e_activity.sh`).
     case activity
@@ -180,7 +181,8 @@ struct RootView: View {
                             // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is Today over the same home, with `-showToday YES` (item 3604).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
-                                startsSearch: fixture == .searchFinds ? "afternoons" : nil)
+                                startsSearch: fixture == .searchFinds ? "afternoons" : nil,
+                                initialTab: fixture == .homeToday ? .today : .chats, initialSettings: nil)
                                 .environment(\.listDensity, fixture == .homeCompact ? .compact : .comfortable)
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
@@ -237,7 +239,11 @@ struct RootView: View {
                     .modifier(FixtureGroupChat(shows: fixture == .group))
                     .modifier(FixtureTaskChats(shows: fixture == .taskChats))
                 case .settingsFixture(let fixture):
-                    paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start))
+                    // The settings root scene stands as the owner sees it, under the floating bar (item 3615);
+                    // a page scene stands alone, as before.
+                    paired(fixture == .root
+                        ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start)
+                        : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil))
                         .onAppear { model.showSettingsFixture(fixture) }
                 case .reportSent:
                     // The sent card as the sheet shows it, on the sheet's ground with its gutters (item 3560).
@@ -265,9 +271,11 @@ struct RootView: View {
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):
-                paired(HomeShell(opensFirstChat: false, restoresLastChat: false, settings: scene == .settings ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed) : nil))
-            case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil))
-            case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil))
+                paired(HomeShell(
+                    opensFirstChat: false, restoresLastChat: false, settings: nil,
+                    initialTab: scene == .today ? .today : scene == .settings ? .settings : .chats, initialSettings: nil))
+            case .liveChat: paired(HomeShell(opensFirstChat: true, restoresLastChat: false, settings: nil, initialTab: .chats, initialSettings: nil))
+            case nil: paired(HomeShell(opensFirstChat: false, restoresLastChat: true, settings: nil, initialTab: .chats, initialSettings: nil))
             }
         }
         // The chat screen made once, unseen, after the launch's first frame (item 2637): the first chat opens as fast as the next.

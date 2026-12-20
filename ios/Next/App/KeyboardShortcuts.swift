@@ -93,9 +93,3 @@ struct PhoneCommands: Commands {
         }
     }
 }
-
-/// One opening of the settings sheet (item 3556): a fresh identity, so ⌥⌘A retargets an open sheet to Appearance.
-struct SettingsOpening: Identifiable, Sendable {
-    let id: UUID = UUID()
-    let start: SettingsStart
-}

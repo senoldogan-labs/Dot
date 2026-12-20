@@ -31,6 +31,86 @@ struct AdaptiveSplit<Item: Hashable, Sidebar: View, Detail: View, Placeholder: V
     }
 }
 
+/// The phone's three roots (item 3615, slice 1): Chats, Today and Settings, under one floating glass bar.
+/// There is no Bots root: bots stand in Chats as they did on Home.
+enum HomeTab: String, CaseIterable, Hashable, Sendable {
+    case chats
+    case today
+    case settings
+
+    var title: String {
+        switch self {
+        case .chats: String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")
+        case .today: String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")
+        case .settings: String(localized: "Settings", comment: "Title of the settings tab")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .chats: "bubble.left.and.bubble.right"
+        case .today: "sun.max"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+/// The root standing behind a chat a notification, a push or a link opened (item 3615): Chats, from whichever
+/// root the owner was on — a notification read on Settings lands on the chat, and going back lands on Chats.
+func homeTabAfterChatOpens(_ tab: HomeTab) -> HomeTab { .chats }
+
+/// The start the Settings root stands on after a switch of roots (item 3615): leaving Settings forgets a page a
+/// first step or a shortcut named, so the bar's Settings tab opens on Settings' own page next time, as each
+/// opening of the old sheet did.
+func settingsStartAfterSwitch(from old: HomeTab, to new: HomeTab, start: SettingsStart) -> SettingsStart {
+    old == .settings && new != .settings
+        ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)
+        : start
+}
+
+/// Whether the floating bar stands (item 3615): never over a pushed chat, never while the keyboard is up.
+/// The bar is a bottom safe-area inset of the root, so the home indicator is respected where it does stand.
+func homeTabBarShows(chatPushed: Bool, keyboardUp: Bool) -> Bool { !chatPushed && !keyboardUp }
+
+/// The floating glass bar of the three roots (item 3615): the chosen root on a darker rounded pill, each
+/// root a 44 pt target with its name as the VoiceOver label and the selected trait on the chosen one. The
+/// round write button stands beside it, handed in by the shell that owns writing.
+struct HomeTabBar<Compose: View>: View {
+    @Binding var tab: HomeTab
+    @ViewBuilder let compose: () -> Compose
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            HStack(spacing: Space.xxs) {
+                ForEach(HomeTab.allCases, id: \.self) { root in
+                    Button { tab = root } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: root.systemImage).font(.system(.body, weight: .medium))
+                            Text(root.title).textRole(.footnote).fontWeight(tab == root ? .semibold : .regular).lineLimit(1)
+                        }
+                        .foregroundStyle(tab == root ? Tone.text : Tone.secondary)
+                        .frame(maxWidth: .infinity, minHeight: Metric.hit)
+                        .background(tab == root ? Tone.nested : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(root.title)
+                    .accessibilityAddTraits(tab == root ? [.isSelected] : [])
+                    .accessibilityIdentifier("home.tab.\(root.rawValue)")
+                }
+            }
+            .padding(Space.xxs)
+            .interactiveGlass(in: Capsule())
+            compose()
+        }
+        .floatingControlGroup(spacing: Space.s)
+        .padding(.horizontal, Space.gutter)
+        .padding(.bottom, Space.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.tabBar")
+    }
+}
+
 /// A quick panel of a chat (plan §18): the glass capsule of the header and the floating capsule open these sheets.
 enum ChatPanel: String, Identifiable, Sendable {
     case agents
