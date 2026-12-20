@@ -57,6 +57,13 @@ def test_turn_event_maps_heard_and_said_turns_with_rounded_seconds() -> None:
 
 def test_start_failure_line_shows_runtime_refusal_and_hides_transport_errors() -> None:
     words = WORDS["en"]
+    refusal = RuntimeError("Gemini Live refused the setup (close 1007: Request contains an invalid argument.)")
+    line = _start_failure_line(refusal, words)
+    assert "close 1007: Request contains an invalid argument." in line
+    assert "Settings" in line
+    turkish = _start_failure_line(refusal, WORDS["tr"])
+    assert "Konuşma başlayamadı" in turkish
+    assert "close 1007" in turkish
     assert _start_failure_line(RuntimeError("unknown voice model"), words) == "unknown voice model"
     assert _start_failure_line(OSError("network unreachable"), words) == words.unreachable
     assert _start_failure_line(TimeoutError("handshake timed out"), words) == words.unreachable

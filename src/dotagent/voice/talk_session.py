@@ -184,8 +184,19 @@ def _turn_event(turn: Turn | None) -> tuple[str, float] | None:
 
 
 def _start_failure_line(error: Exception, words: TalkWords) -> str:
-    """The line shown to the page when ``conversation.start()`` raises ``error``."""
-    return str(error) if isinstance(error, RuntimeError) else words.unreachable
+    """The line shown to the page when ``conversation.start()`` raises ``error``.
+
+    Cadence's refusal of the connection or the setup carries Google's reason in
+    parentheses (item 3571); the page hears it in the owner's language, with the
+    reason kept for the owner to act on, instead of the raw English alone.
+    """
+    if not isinstance(error, RuntimeError):
+        return words.unreachable
+    text = str(error)
+    if text.startswith("Gemini Live refused"):
+        reason = text[text.index("(") + 1 : -1] if text.endswith(")") and "(" in text else text
+        return words.refused.format(reason=reason)
+    return text
 
 
 def _lag_line(lags: list[float]) -> dict[str, float]:
