@@ -425,6 +425,13 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
    Shift+Return always adds a line, and ⌘Return keeps sending in both choices. On a touch screen Return always adds a
    line and the round send button sends (item 3542).
 
+   A hardware keyboard also has the web's four shortcuts (item 3556): **⌘K** goes Home and puts the cursor in its
+   search (on an iPad the sidebar stays beside the chat), **⇧⌘O** opens Dot's empty new chat from anywhere (a sheet
+   closes first), its composer focused, and creates nothing until a message is sent there — **⌥⌘A** opens Settings ›
+   Appearance, and **⇧⌥⌘A** moves to the next colour scheme (System, Light, Dark) and says which. **/** searches too, but only on Home while its search field is not
+   focused, so it never takes the composer's slash. Holding ⌘ on an iPad lists the four with their names. Touch is
+   unchanged.
+
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Messages and supported queue changes go into a durable outbox and

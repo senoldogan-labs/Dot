@@ -27,6 +27,7 @@ struct DotNextApp: App {
                 #endif
                 .onOpenURL { url in model.open(url: url) }
         }
+        .commands { PhoneCommands() }
         .onChange(of: scenePhase) { _, phase in model.scene(phase) }
     }
 }

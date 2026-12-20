@@ -17,7 +17,14 @@ struct HomeShell: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
-    @State private var showsSettings: Bool = false
+    /// The settings sheet's opening (item 3556): a fresh one each time, so ⌥⌘A retargets an open sheet to Appearance.
+    @State private var settingsOpening: SettingsOpening?
+    /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
+    @State private var searchFocusRequest: Int = 0
+    /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
+    @State private var newChatRequest: Int = 0
+    /// The colour scheme ⇧⌥⌘A cycles, kept where Appearance keeps it (item 3556).
+    @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @State private var showsNewBot: Bool = false
     @State private var showsApps: Bool = false
     @State private var showsNewTeam: Bool = false
@@ -41,14 +48,16 @@ struct HomeShell: View {
     private var home: some View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
-                selection: $selection, openSettings: { showsSettings = true }, newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true },
-                openApps: { showsApps = true })
+                selection: $selection, searchFocusRequest: searchFocusRequest,
+                slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam,
+                openSettings: { settingsOpening = SettingsOpening(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) },
+                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true })
                 .textArea(.list)
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
             // bot on the iPad's detail column (item 1923's review).
             BotChatScreen(
-                route: route, back: { selection = nil })
+                route: route, back: { selection = nil }, newChatRequest: newChatRequest)
                 .id(route)
         } placeholder: {
             EmptyState(
@@ -58,9 +67,11 @@ struct HomeShell: View {
             )
             .background(Tone.ground)
         }
-        .sheet(isPresented: $showsSettings) {
-            SettingsSheet(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed), close: { showsSettings = false })
+        .sheet(item: $settingsOpening) { opening in
+            SettingsSheet(start: opening.start, close: { settingsOpening = nil })
         }
+        .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
+            search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
             NewBotSheet(
                 made: { record in
@@ -90,7 +101,7 @@ struct HomeShell: View {
             switch await model.resolveRun(run, rootThread: nil) {
             case .success(let target):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
-                showsSettings = false
+                settingsOpening = nil
                 showsNewBot = false
                 showsApps = false
                 // A run of a group chat opens under its team's header (the screen finds the team by the chat).
@@ -177,6 +188,66 @@ struct HomeShell: View {
         // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
         let owner: String = model.bot(of: saved.thread)?.id ?? model.group(of: saved.thread)?.id ?? saved.bot
         selection = BotRoute(bot: owner, thread: saved.thread, find: nil)
+    }
+
+    // MARK: The hardware keyboard (item 3556)
+
+    /// Whether a sheet of the shell stands open, which a key first closes.
+    private var sheetOpen: Bool { settingsOpening != nil || showsNewBot || showsApps || showsNewTeam }
+
+    private func closeSheets() {
+        settingsOpening = nil
+        showsNewBot = false
+        showsApps = false
+        showsNewTeam = false
+    }
+
+    /// After a sheet or a pushed chat has had its moment to go, so the ask lands on the screen it names.
+    @MainActor private func afterGoing(_ act: @escaping () -> Void) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            act()
+        }
+    }
+
+    /// ⌘K: Home (the iPad's sidebar stays beside its chat), its sheets closed, the search field focused.
+    @MainActor private func keySearch() {
+        let going: Bool = sheetOpen || (sizeClass != .regular && selection != nil)
+        closeSheets()
+        if sizeClass != .regular { selection = nil }
+        if going { afterGoing { searchFocusRequest += 1 } } else { searchFocusRequest += 1 }
+    }
+
+    /// ⇧⌘O: Dot's empty new chat (item 3556), from Home, a bot or group chat, or a sheet: sheets close, the
+    /// selection moves to Dot, and its screen pushes the empty chat (`newChatRequest`). The key makes nothing on
+    /// the Mac and moves no main chat — no Start fresh; sending in the empty chat is what starts the chat.
+    @MainActor private func keyNewChat() {
+        let dot: BotRoute = BotRoute(bot: dotAgentId, thread: nil, find: nil)
+        let going: Bool = sheetOpen || selection != dot
+        closeSheets()
+        selection = dot
+        if going { afterGoing { if selection == dot { newChatRequest += 1 } } } else { newChatRequest += 1 }
+    }
+
+    /// ⌥⌘A: the settings sheet at Appearance, made anew when it already stands open.
+    @MainActor private func keyAppearance() {
+        let otherSheet: Bool = showsNewBot || showsApps || showsNewTeam
+        showsNewBot = false
+        showsApps = false
+        showsNewTeam = false
+        let opening: SettingsOpening = SettingsOpening(
+            start: SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed))
+        if otherSheet { afterGoing { settingsOpening = opening } } else { settingsOpening = opening }
+    }
+
+    /// ⇧⌥⌘A: the next colour scheme, written where Appearance writes it, and said in a toast as the web says it.
+    @MainActor private func keyCycleScheme() {
+        let next: ColorSchemeChoice = ColorSchemeChoice.chosen(schemeRaw).next
+        schemeRaw = next.rawValue
+        toast = ToastMessage(
+            id: UUID(),
+            text: String(localized: "Color scheme: \(next.title)", comment: "Toast: the colour scheme ⇧⌥⌘A moved to (item 3556)"),
+            systemImage: "paintbrush", actionTitle: nil)
     }
 }
 
@@ -277,6 +348,10 @@ struct UnreadMark: View {
 /// Dot, the owner's group chats, then the bots.
 struct HomeList: View {
     @Binding var selection: BotRoute?
+    /// ⌘K asked for the search field, counted (item 3556).
+    let searchFocusRequest: Int
+    /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
+    let slashFocusesSearch: Bool
     let openSettings: () -> Void
     let newBot: () -> Void
     let newTeam: () -> Void
@@ -331,6 +406,16 @@ struct HomeList: View {
             .readableColumn()
         }
         .scrollDismissesKeyboard(.interactively)
+        .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
+        // "/" on Home while its search field is unfocused (item 3556); elsewhere it types, or is the composer's.
+        .background {
+            if slashFocusesSearch, !searchFocused, profileOf == nil, !showsHidden {
+                Button { focusSearch() } label: { Color.clear.frame(width: 1, height: 1) }
+                    .keyboardShortcut("/", modifiers: [])
+                    .opacity(0).allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .refreshable {
             await model.loadAgents()
             await model.loadTeams()
@@ -761,6 +846,13 @@ struct HomeList: View {
     private func open(_ route: BotRoute) {
         searchFocused = false
         selection = route
+    }
+
+    /// ⌘K or "/" (item 3556): the search of everything, its field focused.
+    private func focusSearch() {
+        scope = .all
+        searching = true
+        searchFocused = true
     }
 
     /// Hides the bot (item 2465): a flag on the Mac, and the toast says its work goes on, with an Undo.

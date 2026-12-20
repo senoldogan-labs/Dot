@@ -3,6 +3,7 @@
   "Applies only to Dot Next.": "Yalnızca Dot Next için geçerlidir.",
   "Applies only to Dot Next. Dot Next opens in it the next time it starts.": "Yalnızca Dot Next için geçerlidir. Dot Next bir sonraki açılışta bu dille açılır.",
   "Applies to a hardware keyboard. On a touch screen Return always breaks a line, and the round send button sends.": "Donanım klavyesinde geçerlidir. Dokunmatik ekranda Return her zaman satır atlar ve yuvarlak gönder düğmesi gönderir.",
+  "Color scheme: %@": "Renk düzeni: %@",
   "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.": "Dot, hiçbir kuralın bilmediği tıklama ve adımlara ve hedef modundaki bir görevin iddiasına ikinci kez bakmayı bırakır. Denetçinin sana soracağı adımlar sormadan ilerleyebilir.",
   "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.": "Dot, bağlı ilk mikrofonu kullanır. Sırayı değiştirmek için basılı tutup sürükle. Kablolu ve Bluetooth mikrofonlar, onlarla ilk kez dikte edene kadar Diğer altında görünür. Adı olan bir mikrofonu unutmak için sola kaydır.",
   "Gemini checks the clicks and steps no rule knows.": "Gemini, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
