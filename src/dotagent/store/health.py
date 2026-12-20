@@ -14,13 +14,22 @@ from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
 
 from dotagent.core.errors import StoreError
 from dotagent.core.types import FrozenModel
+from dotagent.store.correction_receipts import (
+    CORRECTION_RECEIPT_PREFIX,
+    CORRECTION_RETIRED_PREFIX,
+    CORRECTION_UNDO_PREFIX,
+    CORRECTION_UNDONE_PREFIX,
+    correction_key_bounds,
+)
 from dotagent.store.endings import Ending, classify_ending
 from dotagent.store.failed import failed_result_sql
+from dotagent.store.kinds import NOTE_KINDS, MemoryKind
 from dotagent.store.models import RunStatus
 
 # The sources of runs that are no work of Dot's: a line it keeps in a chat (``proactive.NOTICE_SOURCE``) and an eval's
@@ -237,4 +246,83 @@ def read_skipping(database: Path) -> SkippedSchedules:
     return SkippedSchedules(
         total=_int(rows[0][2]) if rows else 0,
         examples=tuple(Skipping(name=str(row[0]), in_row=_int(row[1])) for row in rows),
+    )
+
+
+_CORRECTION_WARN_RECEIPTS = 3072
+_CORRECTION_WARN_BYTES = 2 * 1024 * 1024
+
+
+class NoteFootprint(FrozenModel):
+    kind: MemoryKind | Literal["unclassified"]
+    rows: int = Field(ge=0)
+    text_bytes: int = Field(ge=0)
+
+
+class LedgerFootprint(FrozenModel):
+    rows: int = Field(ge=0)
+    key_value_bytes: int = Field(ge=0)
+
+
+class CorrectionHistoryFootprint(FrozenModel):
+    correction_receipts: LedgerFootprint
+    undo_receipts: LedgerFootprint
+    undone_markers: LedgerFootprint
+    retired_markers: LedgerFootprint
+
+
+class MemoryStoreFootprint(FrozenModel):
+    """Logical bytes at the time of this read, not the database's physical size."""
+
+    notes: tuple[NoteFootprint, ...]
+    correction_history: CorrectionHistoryFootprint
+    warning_reason: Literal["correction_history_near_capacity"] | None
+
+
+def _note_footprint(connection: sqlite3.Connection) -> tuple[NoteFootprint, ...]:
+    kinds = (*NOTE_KINDS, "lesson")
+    marks = ",".join("?" * len(kinds))
+    rows = connection.execute(
+        f"SELECT CASE WHEN kind IN ({marks}) THEN kind ELSE 'unclassified' END,"
+        " COUNT(*), SUM(length(CAST(content AS BLOB))) FROM memories GROUP BY 1 ORDER BY 1",
+        kinds,
+    )
+    return tuple(NoteFootprint(kind=kind, rows=count, text_bytes=size) for kind, count, size in rows)
+
+
+def _ledger_footprint(connection: sqlite3.Connection, prefix: str) -> LedgerFootprint:
+    count, size = connection.execute(
+        "SELECT COUNT(*), COALESCE(SUM(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB))), 0)"
+        " FROM kv WHERE key >= ? AND key < ?",
+        correction_key_bounds(prefix),
+    ).fetchone()
+    return LedgerFootprint(rows=count, key_value_bytes=size)
+
+
+def read_memory_store_footprint(database: Path) -> MemoryStoreFootprint:
+    """Read only grouped SQL counts and lengths in one snapshot. No note, key or value leaves SQLite. Blocking."""
+    try:
+        with closing(_connect(database)) as connection:
+            connection.execute("BEGIN")
+            notes = _note_footprint(connection)
+            history = CorrectionHistoryFootprint(
+                correction_receipts=_ledger_footprint(connection, CORRECTION_RECEIPT_PREFIX),
+                undo_receipts=_ledger_footprint(connection, CORRECTION_UNDO_PREFIX),
+                undone_markers=_ledger_footprint(connection, CORRECTION_UNDONE_PREFIX),
+                retired_markers=_ledger_footprint(connection, CORRECTION_RETIRED_PREFIX),
+            )
+    except sqlite3.Error as error:
+        raise StoreError("the memory store footprint could not be read", {}) from error
+    total = sum(
+        rows.key_value_bytes
+        for rows in (
+            history.correction_receipts,
+            history.undo_receipts,
+            history.undone_markers,
+            history.retired_markers,
+        )
+    )
+    warn = history.correction_receipts.rows >= _CORRECTION_WARN_RECEIPTS or total >= _CORRECTION_WARN_BYTES
+    return MemoryStoreFootprint(
+        notes=notes, correction_history=history, warning_reason="correction_history_near_capacity" if warn else None
     )

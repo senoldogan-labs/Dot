@@ -16,6 +16,12 @@ if TYPE_CHECKING:
     from dotagent.memory.correction import OwnerConfirmation
 
 CORRECTION_RECEIPT_PREFIX = "memory-correction:v1:"
+CORRECTION_RECEIPT_LIMIT = 4096
+
+
+def correction_key_bounds(prefix: str) -> tuple[str, str]:
+    """The indexed binary range for a correction namespace ending in a colon."""
+    return prefix, prefix[:-1] + ";"
 
 
 class CorrectionReceipt(FrozenModel):
@@ -117,7 +123,9 @@ async def index_correction_retirements(db: aiosqlite.Connection, read: Callable[
         if await cursor.fetchone() is not None:
             return
     prefix = CORRECTION_RECEIPT_PREFIX
-    async with db.execute("SELECT key, value FROM kv WHERE key >= ? AND key < ?", (prefix, prefix[:-1] + ";")) as rows:
+    async with db.execute(
+        "SELECT key, value FROM kv WHERE key >= ? AND key < ?", correction_key_bounds(prefix)
+    ) as rows:
         try:
             async for row in rows:
                 receipt = CorrectionReceipt.model_validate_json(row["value"])

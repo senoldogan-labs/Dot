@@ -61,6 +61,7 @@ from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.correction_receipts import (
+    CORRECTION_RECEIPT_LIMIT,
     CORRECTION_RECEIPT_PREFIX,
     CORRECTION_RETIRED_PREFIX,
     CORRECTION_RETIRED_SQL,
@@ -71,6 +72,7 @@ from dotagent.store.correction_receipts import (
     CorrectionReceipt,
     CorrectionUndoReceipt,
     OwnerUndoConfirmation,
+    correction_key_bounds,
     correction_request,
     correction_version,
     index_correction_retirements,
@@ -8462,6 +8464,8 @@ class Store:
                 return already
             if await self._undo_correction_receipt_in(event_id) is not None:
                 raise CorrectionWriteRefused(CorrectionRefusal.EVENT_USED, event_id)
+            if await self._correction_history_full():
+                raise CorrectionWriteRefused(CorrectionRefusal.CAPACITY, event_id)
             return await self._write_correction_in(confirmation, facts, vector, max_chars, run_tainted, guard)
 
         expected = await self._unit(statements)
@@ -8469,6 +8473,14 @@ class Store:
         if readback != expected:
             raise StoreError("committed correction receipt could not be verified", {"event_id": event_id})
         return expected
+
+    async def _correction_history_full(self) -> bool:
+        """Only inside the correction write unit. Stop at the admission limit even on an older, larger store."""
+        row = await self._one(
+            "SELECT 1 FROM kv WHERE key >= ? AND key < ? LIMIT 1 OFFSET ?",
+            (*correction_key_bounds(CORRECTION_RECEIPT_PREFIX), CORRECTION_RECEIPT_LIMIT - 1),
+        )
+        return row is not None
 
     async def _write_correction_in(
         self,
