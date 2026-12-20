@@ -60,6 +60,12 @@ from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
+from dotagent.store.correction_receipts import (
+    CORRECTION_RECEIPT_PREFIX,
+    CorrectionReceipt,
+    correction_request,
+    correction_version,
+)
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
 from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
@@ -186,6 +192,7 @@ from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
     from dotagent.agent.attachments import AttachedFile
+    from dotagent.memory.correction import ObservedFact, OwnerConfirmation
 
 # How many help texts one SELECT asks for by text (SQLite binds up to 32,766 values a statement).
 _HELP_VECTORS_ASKED: int = 500
@@ -8347,18 +8354,110 @@ class Store:
         await self._db.commit()
         return await self.get_memory(record.id) if cursor.rowcount > 0 else None
 
+    async def memory_correction_receipt(self, event_id: str) -> CorrectionReceipt | None:
+        """Read a committed result, even if its predecessor or successor later changed."""
+        async with self._write_lock:
+            return await self._correction_receipt_in(event_id)
+
+    async def _correction_receipt_in(self, event_id: str) -> CorrectionReceipt | None:
+        stored = await self.kv_get(CORRECTION_RECEIPT_PREFIX + event_id)
+        if stored is None:
+            return None
+        try:
+            receipt = CorrectionReceipt.model_validate_json(stored)
+        except ValidationError as error:
+            raise StoreError("stored correction receipt is invalid", {"event_id": event_id}) from error
+        if receipt.event_id != event_id:
+            raise StoreError("stored correction receipt names a different event", {"event_id": event_id})
+        return receipt
+
+    async def commit_memory_correction(
+        self,
+        confirmation: "OwnerConfirmation",
+        facts: Sequence["ObservedFact"],
+        vector: Sequence[float] | None,
+        *,
+        max_chars: int,
+        run_tainted: bool,
+    ) -> CorrectionReceipt:
+        """Commit a verified owner correction; the internal caller supplies independently scoped candidate IDs.
+
+        Scope is not stored on a note. Never infer it from its text or display subject, and never trust a tool's
+        arguments as consent. A locked readback after the transaction is the only success response.
+        """
+        event_id = confirmation.event_id
+        request = correction_request(confirmation)
+
+        async def statements() -> CorrectionReceipt:
+            already = await self._correction_receipt_in(event_id)
+            if already is not None:
+                if already.request != request:
+                    raise RunConflict("confirmation already used for a different correction", {"event_id": event_id})
+                return already
+            return await self._write_correction_in(confirmation, facts, vector, request, max_chars, run_tainted)
+
+        expected = await self._unit(statements)
+        readback = await self.memory_correction_receipt(event_id)
+        if readback != expected:
+            raise StoreError("committed correction receipt could not be verified", {"event_id": event_id})
+        return expected
+
+    async def _write_correction_in(
+        self,
+        confirmation: "OwnerConfirmation",
+        facts: Sequence["ObservedFact"],
+        vector: Sequence[float] | None,
+        request: str,
+        max_chars: int,
+        run_tainted: bool,
+    ) -> CorrectionReceipt:
+        from dotagent.memory.correction import CorrectionRefusal, resolve_correction
+        from dotagent.memory.service import CORE_TAG, REST_TAG, checked_text, normalize_text
+
+        rows = {note.id: note for note in await self.get_memories([fact.note.id for fact in facts])}
+        current = [fact.model_copy(update={"note": rows[fact.note.id]}) for fact in facts if fact.note.id in rows]
+        draft = confirmation.draft
+        decision = resolve_correction(draft, confirmation, current, now=time.time(), run_tainted=run_tainted)
+        if isinstance(decision, CorrectionRefusal):
+            raise RunConflict(f"correction refused: {decision.value}", {"event_id": confirmation.event_id})
+        old = decision.predecessor
+        checked = checked_text(draft.content, max_chars)
+        if checked != normalize_text(draft.content):
+            raise RunConflict("correction text changed during validation", {"event_id": confirmation.event_id})
+        # Owner authorship makes this note protected. A run's core tag must not turn it into a standing note.
+        tags = tuple(tag for tag in old.tags if tag != CORE_TAG)
+        new = await self._insert_memory(checked, tags, None, old.agent_id, vector, old.expires_at, False)
+        await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (old.subject, new.id))
+        await self._retire_memory_in(old.id, (*old.tags, REST_TAG), new.id)
+        receipt = CorrectionReceipt(
+            event_id=confirmation.event_id,
+            request=request,
+            predecessor_id=old.id,
+            successor_id=new.id,
+            predecessor_version=correction_version(await self.get_memory(old.id)),
+            successor_version=correction_version(await self.get_memory(new.id)),
+        )
+        await self._db.execute(
+            "INSERT INTO kv(key, value) VALUES(?, ?)",
+            (CORRECTION_RECEIPT_PREFIX + receipt.event_id, receipt.model_dump_json()),
+        )
+        return receipt
+
     @_writing
     async def retire_memory(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> MemoryRecord:
         """Put a note aside for the newer note ``replaced_by`` (item 306): it rests with ``tags`` (which hold ``rest``)
         and says what replaced it; its text, its vector and ``updated_at`` stay, as with :meth:`set_memory_tags`."""
+        await self._retire_memory_in(memory_id, tags, replaced_by)
+        await self._db.commit()
+        return await self.get_memory(memory_id)
+
+    async def _retire_memory_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:
         tag_text: str = ",".join(tags)
         await self._db.execute(
             "UPDATE memories SET tags = ?, replaced_by = ?, rested_at = COALESCE(rested_at, ?) WHERE id = ?",
             (tag_text, replaced_by, time.time(), memory_id),
         )
         await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), memory_id))
-        await self._db.commit()
-        return await self.get_memory(memory_id)
 
     @_writing
     async def rest_memory(self, memory_id: str, tags: Sequence[str], when: float) -> MemoryRecord:
