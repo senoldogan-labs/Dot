@@ -21130,6 +21130,17 @@
         }
       }
     },
+    "Showing your latest %lld chats.": {
+      "comment": "Chats list end: the Mac answers no more chats than the argument, so only the latest stand here",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yeni %lld sohbetin gösteriliyor."
+          }
+        }
+      }
+    },
     "Shown in the Finder on your Mac.": {
       "comment": "File preview: the file was shown in the Finder on the Mac",
       "localizations": {
