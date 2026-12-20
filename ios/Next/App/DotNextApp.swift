@@ -166,7 +166,7 @@ struct RootView: View {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
-                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline
+                            || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline || fixture == .homeToday
                             || fixture == .homeTasks
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
@@ -177,7 +177,7 @@ struct RootView: View {
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
                             // the owner over the list, the band's first two (item 3590); `n2-home-offline` is the same home
                             // with no link, so the quiet line stands over the band (item 3593); `n2-home-tasks` has a row
-                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602).
+                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is Today over the same home, with `-showToday YES` (item 3604).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil)

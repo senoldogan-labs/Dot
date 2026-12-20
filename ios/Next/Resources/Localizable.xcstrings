@@ -1648,7 +1648,7 @@
       }
     },
     "%lld waiting for you": {
-      "comment": "New chat's day: how many things wait for the owner",
+      "comment": "New chat's day: how many things wait for the owner\nToday: the waits-on-you heading; the argument is how many chats wait on the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4863,7 +4863,7 @@
       }
     },
     "Chats": {
-      "comment": "Title of the chat list",
+      "comment": "Home: the Chats side of the Today and Chats switch\nTitle of the chat list",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7713,6 +7713,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışıyor"
+          }
+        }
+      }
+    },
+    "Dot is working now": {
+      "comment": "Today: the heading over the chats at work now",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot şu an çalışıyor"
           }
         }
       }
@@ -10834,6 +10845,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ev"
+          }
+        }
+      }
+    },
+    "Home opens on Today: the pinned bots, what waits for you, what Dot is working on now and your recent chats, with the full chat list one tap away under Chats. Off, as it starts, Home is the chat list alone. Kept on this phone.": {
+      "comment": "Description of the Show Today on Home switch (item 3604)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana ekran Bugün ile açılır: sabitlenen botlar, seni bekleyenler, Dot'un şu an üzerinde çalıştıkları ve son sohbetlerin; sohbet listesinin tamamı Sohbetler altında bir dokunuş uzağında. Kapalıyken, başlangıçta olduğu gibi, ana ekran yalnızca sohbet listesidir. Bu telefonda saklanır."
           }
         }
       }
@@ -18281,7 +18303,7 @@
       }
     },
     "Recent chats": {
-      "comment": "Bot profile: the owner's newest chats with this bot\nShare sheet: the chats the message can go into",
+      "comment": "Bot profile: the owner's newest chats with this bot\nShare sheet: the chats the message can go into\nToday: the heading over the newest chats",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20973,7 +20995,7 @@
       }
     },
     "Show %lld more": {
-      "comment": "Away card: shows the rest of its lists",
+      "comment": "Away card: shows the rest of its lists\nToday: shows the rest of a section",
       "localizations": {
         "en": {
           "variations": {
@@ -21030,6 +21052,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'u sohbetlerde göster"
+          }
+        }
+      }
+    },
+    "Show Today on Home": {
+      "comment": "Settings switch: Home shows the Today list (item 3604)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana ekranda Bugün'ü göster"
           }
         }
       }
@@ -24947,7 +24980,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: the section of today's runs",
+      "comment": "Activity: the section of today's runs\nHome: the Today side of the Today and Chats switch",
       "localizations": {
         "tr": {
           "stringUnit": {

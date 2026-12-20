@@ -641,6 +641,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
+    @AppStorage(PrefKey.showToday) private var showToday: Bool = false
     @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
     private var reactions: ReactionPreferences { model.reactionPreferences }
@@ -694,6 +695,13 @@ struct ChatSettingsPage: View {
                         comment: "Description of the Show the day in a new chat switch (item 3553)"),
                     isOn: $showHomeDay)
                 .accessibilityIdentifier("settings.showHomeDay")
+                ToggleRow(
+                    systemImage: "sun.max", title: String(localized: "Show Today on Home", comment: "Settings switch: Home shows the Today list (item 3604)"),
+                    description: String(
+                        localized: "Home opens on Today: the pinned bots, what waits for you, what Dot is working on now and your recent chats, with the full chat list one tap away under Chats. Off, as it starts, Home is the chat list alone. Kept on this phone.",
+                        comment: "Description of the Show Today on Home switch (item 3604)"),
+                    isOn: $showToday)
+                .accessibilityIdentifier("settings.showToday")
                 ToggleRow(
                     systemImage: "face.smiling", title: String(localized: "Moving faces", comment: "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)"),
                     description: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"),
