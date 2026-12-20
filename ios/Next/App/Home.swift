@@ -2,9 +2,9 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-// The home (PLAN §27, item 1881; item 3615): three roots under a floating glass bar — Chats (Dot large and
-// centred, then one row per agent), Today, and Settings as a root of its own, no sheet and no close button. At
-// the bottom of Chats and Today the apps button and the search of bots, chats and words; beside the bar the
+// The home (PLAN §27, item 1881; item 3615): three roots under a floating glass bar — Chats (Dot's plain row
+// pinned at the top, then one row per agent, item 3625), Today, and Settings as a root of its own, no sheet and
+// no close button. At the bottom of Chats and Today the apps button and the search of bots, chats and words; beside the bar the
 // round write button, a long press opening the picker of bots (item 3573), whose foot makes a bot or a group
 // chat (a team) — the top-right "+" of before slice 2 stands there now.
 
@@ -480,8 +480,9 @@ func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], mut
 }
 
 /// Home's rows with the chats that wait on the owner first (pure, item 3624): the waiting chats, the one that moved
-/// last first, each once, then the other rows in the order they came in. Home's All list draws the waiting chats at
-/// the top, Needs you lists them alone and the Unread filter lists them before ordinary unread chats.
+/// last first, each once, then the other rows in the order they came in. Home's All list draws the waiting chats
+/// directly under Dot's row (item 3625), Needs you lists them alone and the Unread filter lists them before
+/// ordinary unread chats.
 func homeRowsWaitingFirst(_ rows: [UnreadChat]) -> [UnreadChat] {
     var seen: Set<String> = []
     let unique: [UnreadChat] = rows.filter { seen.insert($0.id).inserted }
@@ -868,22 +869,13 @@ struct HomeList: View {
         }
     }
 
-    /// The Chats root's full list (items 3604, 3615, 3616 and 3624): its large title and round search button, the
-    /// filter chips under them, the waiting rows, the first steps and every row, as they stand.
+    /// The Chats root's full list (items 3604, 3615, 3616, 3624 and 3625): its large title and round search
+    /// button, the filter chips under them, then in All Dot's row pinned at the top with the waiting rows
+    /// directly under it, the first steps and every other row, as they stand (`everyRow`).
     @ViewBuilder private var chats: some View {
         chatsHeader
         offlineLine
         filterChips
-        let waiting: [UnreadChat] = waitingRows
-        if !waiting.isEmpty {
-            ForEach(waiting) { chat in waitingRow(chat, arrivesFromHome: false) }
-        }
-        // Below the waiting rows (and the offline line, item 3593): the first steps of a fresh Dot (item 3595).
-        if model.homeFilter == .all, !searching {
-            FirstStepsCard(
-                settingsReturns: settingsReturns, openSettings: openSettings,
-                openChat: { open(BotRoute(bot: dotAgentId, thread: nil, find: nil)) })
-        }
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
             everyRow
@@ -1002,8 +994,8 @@ struct HomeList: View {
         .contentMargins(.horizontal, Space.gutter, for: .scrollContent)
     }
 
-    /// The waiting chats Home's All list draws at its top (item 3624): every chat that waits on the owner, newest
-    /// first, and none while a search stands or a narrower filter lists its own rows.
+    /// The waiting chats Home's All list draws directly under Dot's row (items 3624 and 3625): every chat that
+    /// waits on the owner, newest first, and none while a search stands or a narrower filter lists its own rows.
     private var waitingRows: [UnreadChat] {
         guard model.homeFilter == .all, !searching else { return [] }
         return homeRowsWaitingFirst(waitingChats(bots: bots, groups: model.groups))
@@ -1018,7 +1010,7 @@ struct HomeList: View {
     }
 
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot. A chat waiting on the owner is
-    /// the waiting row All lists at its top (item 3624), opening the chat on its ask; the rest keep their filter's
+    /// the waiting row All lists under Dot's row (items 3624 and 3625), opening the chat on its ask; the rest keep their filter's
     /// route. The waiting rows stand first.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
         LazyVStack(spacing: 0) {
@@ -1038,10 +1030,18 @@ struct HomeList: View {
         }
     }
 
-    /// Every bot and group chat.
+    /// Every bot and group chat in All (item 3625): Dot's plain row pinned at the top, above every other row,
+    /// the waiting rows directly under it, then the first steps of a fresh Dot, the outbox and the rest.
     @ViewBuilder private var everyRow: some View {
-        if let dot = bots.first {
-            featured(dot).id(dot.id)
+        if let dot = bots.first(where: { $0.isDot }) {
+            dotRow(dot)
+        }
+        ForEach(waitingRows) { chat in waitingRow(chat, arrivesFromHome: false) }
+        // Below Dot's row and the waiting rows: the first steps of a fresh Dot (item 3595).
+        if model.homeFilter == .all, !searching {
+            FirstStepsCard(
+                settingsReturns: settingsReturns, openSettings: openSettings,
+                openChat: { open(BotRoute(bot: dotAgentId, thread: nil, find: nil)) })
         }
         // A new chat still in the outbox (not yet taken by the Mac) shows at once, with where it stands.
         ForEach(model.pendingChats) { pending in
@@ -1086,7 +1086,7 @@ struct HomeList: View {
         return (rows.filter { model.pinnedBots.contains($0.id) }, rows.filter { !model.pinnedBots.contains($0.id) })
     }
 
-    /// One row of Home's list, a group chat's or a bot's (Dot's is the featured row above it).
+    /// One row of Home's list below Dot's, a group chat's or a bot's.
     @ViewBuilder private func homeRow(_ item: ChatListItem) -> some View {
         switch item {
         case .group(let group):
@@ -1147,28 +1147,20 @@ struct HomeList: View {
         .id(bot.id)
     }
 
-    /// Dot, large and centred (Grok's featured bot, in Dot's own face).
-    private func featured(_ dot: Bot) -> some View {
-        Button { open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil, arrivesFromHome: true)) } label: {
-            VStack(spacing: Space.s) {
-                LivingBotFace(id: dot.id, look: dot.record.look, size: 84, alive: botState(dot).isLive)
-                    .overlay { BotStateRing(state: botState(dot), size: 96) }
-                    .overlay(alignment: .bottomTrailing) {
-                        if dot.asks > 0 || (dot.unread > 0 && !model.mutedBots.contains(dot.id)) {
-                            Circle().fill(Tone.action).frame(width: 16, height: 16).overlay(Circle().stroke(Tone.ground, lineWidth: 3))
-                        }
-                    }
-                Text(dot.record.name).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-            }
-            .padding(.top, Space.l)
-            .padding(.bottom, Space.xxl)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+    /// Dot's row (item 3625): an ordinary plain chat row, like the other bots' (`BotRowView`, whose
+    /// `home.bot.dot` identifier and `botLabel` it keeps), pinned at the top of All for good — no swipe to hide
+    /// it, and its menu (`menu(dot)`) offers no pin, hide or delete. A tap opens the chat the row describes,
+    /// as the large centred face it replaces did.
+    private func dotRow(_ dot: Bot) -> some View {
+        Button {
+            open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil, arrivesFromHome: true))
+        } label: {
+            BotRowView(bot: dot, muted: model.mutedBots.contains(dot.id), pinned: model.pinnedBots.contains(dot.id), now: .now)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressStyle())
+        .background(selection?.bot == dot.id ? Tone.nested : Color.clear)
         .contextMenu { menu(dot) }
-        .accessibilityLabel(botLabel(dot, muted: model.mutedBots.contains(dot.id)))
-        .accessibilityIdentifier("home.bot.dot")
+        .id(dot.id)
     }
 
     @ViewBuilder private func menu(_ bot: Bot) -> some View {
