@@ -4,9 +4,9 @@
   "Create a bot first.": "Önce bir bot oluştur.",
   "Create a bot or choose a ready team below.": "Bir bot oluştur ya da aşağıdaki hazır takımlardan birini seç.",
   "Dot assigns work by role in group chats.": "Dot, grup sohbetlerinde işi role göre dağıtır.",
-  "Dot delegates work to bots. To add one, open Bots › + › New bot.": "Dot işi botlara devreder. Bir bot eklemek için Botlar › + › Yeni bot'u aç.",
   "Existing bots with matching names join unchanged. Missing bots are created.": "Aynı addaki mevcut botlar değişmeden katılır. Eksik botlar oluşturulur.",
   "No bots in this group. Tap Edit to add one.": "Bu grupta bot yok. Eklemek için Düzenle'ye dokun.",
   "Task ended.": "Görev bitti.",
-  "You control this page.": "Bu sayfayı sen kontrol ediyorsun."
+  "You control this page.": "Bu sayfayı sen kontrol ediyorsun.",
+  "Dot delegates work to bots. To add one, long-press the write button on Chats and tap New bot.": "Dot işleri botlara devreder. Bir bot eklemek için Sohbetler'de yazma düğmesine uzun basıp Yeni bot'a dokun."
 }

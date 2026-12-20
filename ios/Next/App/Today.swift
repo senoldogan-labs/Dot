@@ -1,10 +1,9 @@
 import DotEngine
 import SwiftUI
 
-// Today on Home (item 3604, slice 2), behind Settings › Chat › Show Today on Home, off until turned on: the
-// Today | Chats switch, the pinned bots' faces under it, and the sections the thread rows Home already holds
-// feed — waits on you, Dot at work now, recent chats — with no read of their own, so an answered wait is gone
-// and its count lower on return. Chats is today's full list moved whole; off, Home is exactly today's Home.
+// The Today root (items 3604 and 3615): the pinned bots' faces and the sections the thread rows Home already
+// holds feed — waits on you, Dot at work now, recent chats — with no read of their own, so an answered wait is
+// gone and its count lower on return. It stands as the floating bar's middle root; Chats is the full list.
 
 /// One chat of a Today section: the chat, the bot or group chat it opens under, and that owner's name where the row wears it.
 struct TodayChat: Identifiable, Equatable {

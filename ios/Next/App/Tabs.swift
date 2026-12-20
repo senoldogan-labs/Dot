@@ -40,8 +40,8 @@ enum HomeTab: String, CaseIterable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .chats: String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")
-        case .today: String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")
+        case .chats: String(localized: "Chats", comment: "Home: the Chats root of the floating bar (item 3615)")
+        case .today: String(localized: "Today", comment: "Home: the Today root of the floating bar (item 3615)")
         case .settings: String(localized: "Settings", comment: "Title of the settings tab")
         }
     }

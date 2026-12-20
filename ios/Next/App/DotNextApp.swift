@@ -178,7 +178,7 @@ struct RootView: View {
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
                             // the owner over the list, the band's first two (item 3590); `n2-home-offline` is the same home
                             // with no link, so the quiet line stands over the band (item 3593); `n2-home-tasks` has a row
-                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is Today over the same home, with `-showToday YES` (item 3604).
+                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is the Today root over the same home (items 3604 and 3615).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil,

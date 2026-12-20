@@ -68,8 +68,6 @@ enum PrefKey {
     /// Whether a new chat with Dot shows the day (item 3553, off until turned on; the web keeps its own under
     /// `dot.homeDay`, in the browser). This phone only: it never goes to the Mac.
     static let showHomeDay: String = "showHomeDay"
-    /// Whether Home shows Today (item 3604, off until turned on). This phone only: it never goes to the Mac.
-    static let showToday: String = "showToday"
     /// The sections opened past their three rows on Home and in the chats list (item 3572), one key a section:
     /// `sectionOpened.` and the section's id; the web keeps its own under `dot.sideOpened`, in the browser.
     static func sectionOpened(_ section: String) -> String { "sectionOpened." + section }

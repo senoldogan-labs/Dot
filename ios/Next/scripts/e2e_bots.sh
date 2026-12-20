@@ -65,9 +65,9 @@ case "$only" in
         'any(r["source"] == "welcome" and "Call no tool" in r["goal"] for r in d)'
     ;;
 esac
-# The "+": a bot made from a template greeted, and a group chat of Scribe whose box started a chat with the team.
+# The write picker's foot (item 3615 slice 2): a bot made from a template greeted, and a group chat of Scribe whose box started a chat with the team.
 case "$only" in
-*/BotsLiveUITests | *testThePlus*)
+*/BotsLiveUITests | *testTheWritePickerMakes*)
     curl -fsS -H "$main" "$base/api/teams" | check "the group chat Desk holds Scribe" \
         'any(t["record"]["name"] == "Desk" and [m["name"] for m in t["members"]] == ["Scribe"] for t in d)'
     curl -fsS -H "$main" "$base/api/runs?limit=40" | check "the team's box started a run of its own" \

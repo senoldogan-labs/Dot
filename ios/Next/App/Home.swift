@@ -2,10 +2,11 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-// The home (PLAN §27, item 1881; item 3615 slice 1): three roots under a floating glass bar — Chats (Dot large and
-// centred, then one row per agent; "+" makes a bot or a group chat, a team), Today, and Settings as a root of its
-// own, no sheet and no close button. At the bottom of Chats and Today the apps button and the search of bots,
-// chats and words; beside the bar the round write button, a long press opening the picker of bots (item 3573).
+// The home (PLAN §27, item 1881; item 3615): three roots under a floating glass bar — Chats (Dot large and
+// centred, then one row per agent), Today, and Settings as a root of its own, no sheet and no close button. At
+// the bottom of Chats and Today the apps button and the search of bots, chats and words; beside the bar the
+// round write button, a long press opening the picker of bots (item 3573), whose foot makes a bot or a group
+// chat (a team) — the top-right "+" of before slice 2 stands there now.
 
 /// The app's shell: the home, a bot's chat pushed from it (the iPad: the home as the sidebar, the chat as the detail),
 /// and the sheets the home opens.
@@ -103,6 +104,8 @@ struct HomeShell: View {
         .sheet(isPresented: $showsWritePicker) {
             WritePickerSheet(
                 openMain: { bot in openWrite(bot, newChat: false) }, openNew: { bot in openWrite(bot, newChat: true) },
+                newBot: { showsWritePicker = false; afterGoing { showsNewBot = true } },
+                newTeam: { showsWritePicker = false; afterGoing { showsNewTeam = true } },
                 close: { showsWritePicker = false })
         }
         .onChange(of: model.list.ordered.isEmpty, initial: true) { _, empty in
@@ -227,7 +230,7 @@ struct HomeShell: View {
                 selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest,
                 slashFocusesSearch: selection == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
                 openSettings: openSettings, settingsReturns: settingsReturns,
-                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
+                openApps: { showsApps = true },
                 startsSearch: startsSearch)
                 .textArea(.list)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -670,7 +673,7 @@ struct WriteButton: View {
 /// Dot, the owner's group chats, then the bots.
 struct HomeList: View {
     @Binding var selection: BotRoute?
-    /// The root standing (item 3615): Chats or Today here; the 3604 switch below moves between the same two.
+    /// The root standing (item 3615): Chats or Today here, chosen on the floating bar.
     @Binding var tab: HomeTab
     /// ⌘K asked for the search field, counted (item 3556).
     let searchFocusRequest: Int
@@ -680,8 +683,6 @@ struct HomeList: View {
     let openSettings: (SettingsStart) -> Void
     /// Returns from the Settings root, counted, for the first steps card's fresh read (items 3595 and 3615).
     let settingsReturns: Int
-    let newBot: () -> Void
-    let newTeam: () -> Void
     let openApps: () -> Void
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
@@ -709,11 +710,6 @@ struct HomeList: View {
     /// When a bot's row last moved under a swipe (`swipedJustNow`).
     @State private var swipedAt: Date?
     @FocusState private var searchFocused: Bool
-    /// Today on Home (item 3604), off until turned on in Settings. Slice 1 of item 3615 keeps the switch and
-    /// the Today | Chats segmented switch it shows; removing both is slice 2. The Today root itself stands
-    /// either way, as the bar's middle root.
-    @AppStorage(PrefKey.showToday) private var showToday: Bool = false
-
     private var bots: [Bot] { model.bots }
 
     var body: some View {
@@ -779,23 +775,12 @@ struct HomeList: View {
             if phase == .active, model.fixtureMac == nil { model.homeFilter = .all }
         }
         .navigationTitle(tab == .today
-            ? String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")
+            ? String(localized: "Today", comment: "Home: the Today root of the floating bar (item 3615)")
             : String(localized: "Bots", comment: "Title of the home: the list of bots"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(action: newBot) { AppMenuLabel(String(localized: "New bot", comment: "Home: makes a new bot"), systemImage: "person.crop.circle.badge.plus") }
-                        .accessibilityIdentifier("home.newBot.bot")
-                    Button(action: newTeam) { AppMenuLabel(String(localized: "New group chat", comment: "Home: makes a group chat with some bots"), systemImage: "person.3") }
-                        .accessibilityIdentifier("home.newTeam")
-                } label: {
-                    AppLabel(String(localized: "New", comment: "Home: the + menu (a new bot or group chat)"), systemImage: "plus", textStyle: .body)
-                }
-                .accessibilityIdentifier("home.newBot")
-            }
         }
         .onAppear {
             guard let startsSearch, !startsSearch.isEmpty, query.isEmpty else { return }
@@ -874,18 +859,6 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         offlineLine
-        if showToday {
-            // The 3604 switch, kept for slice 1 (item 3615): it moves between the bar's Chats and Today roots.
-            Picker(
-                String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch"),
-                selection: Binding(get: { tab == .today }, set: { tab = $0 ? .today : .chats })) {
-                Text(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")).tag(true)
-                Text(String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")).tag(false)
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            .padding(.horizontal, Space.gutter).padding(.top, Space.s)
-            .accessibilityIdentifier("home.todaySwitch")
-        }
         if tab == .today {
             TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
         } else {
@@ -893,8 +866,8 @@ struct HomeList: View {
         }
     }
 
-    /// Today's full list, moved whole behind the Chats side of the switch (item 3604), and Home itself while
-    /// the switch is off: the filter words, the waiting band, the first steps and every row, as they stand.
+    /// The Chats root's full list (items 3604 and 3615): the filter words, the waiting band, the first steps
+    /// and every row, as they stand.
     @ViewBuilder private var chats: some View {
         filterChips
         if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
@@ -1474,12 +1447,15 @@ struct HiddenBotsSheet: View {
 
 /// The bots to write to (item 3573), a long press on Home's write button: Dot first, then the other bots of Home's
 /// list in its order, each with its face, its name and how many of its chats are unread and at work, and its main
-/// chat or a new empty one to open. The counts are the list data Home already has: unread as a bot's row counts it
+/// chat or a new empty one to open; at its foot, New bot and New group chat (item 3615 slice 2, where the
+/// top-right "+" menu stood). The counts are the list data Home already has: unread as a bot's row counts it
 /// (a muted bot's unread stands at none, as its row shows), working as Home's Working filter counts it
 /// (`homeChatsAtWork`). Hidden bots and bots that exist only inside a team stand where Home leaves them.
 struct WritePickerSheet: View {
     let openMain: (Bot) -> Void
     let openNew: (Bot) -> Void
+    let newBot: () -> Void
+    let newTeam: () -> Void
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
 
@@ -1492,9 +1468,34 @@ struct WritePickerSheet: View {
                     .listRowBackground(Tone.sheet)
                     .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
             }
+            makeRow(
+                title: String(localized: "New bot", comment: "Home: makes a new bot"),
+                systemImage: "person.crop.circle.badge.plus", identifier: "home.newBot", action: newBot)
+            makeRow(
+                title: String(localized: "New group chat", comment: "Home: makes a group chat with some bots"),
+                systemImage: "person.3", identifier: "home.newTeam", action: newTeam)
         }
         .listStyle(.plain)
         .inspectorSheet(title: String(localized: "Write to a bot", comment: "Title of the picker a long press on Home's write button opens"), close: close)
+    }
+
+    /// A making row at the picker's foot (item 3615 slice 2): the old "+" menu's two entries, identifiers kept.
+    private func makeRow(title: String, systemImage: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Space.m) {
+                Image(systemName: systemImage)
+                    .font(.system(.body, weight: .medium)).foregroundStyle(Tone.text)
+                    .frame(width: 40, height: 40)
+                Text(title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: Metric.hit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Tone.sheet)
+        .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+        .accessibilityIdentifier(identifier)
     }
 
     private func row(_ bot: Bot) -> some View {

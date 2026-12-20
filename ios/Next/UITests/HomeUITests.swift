@@ -202,6 +202,9 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(writer.label.contains("1 unread · 0 working"), writer.label)
         XCTAssertLessThan(dot.frame.minY, scout.frame.minY, "Dot first, then the other bots")
         XCTAssertLessThan(scout.frame.minY, writer.frame.minY, "Scout before Writer")
+        // At the picker's foot, New bot and New group chat (item 3615 slice 2), where the top-right "+" stood.
+        XCTAssertTrue(app.buttons["home.newBot"].exists, "the picker's New bot row")
+        XCTAssertTrue(app.buttons["home.newTeam"].exists, "the picker's New group chat row")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "home-write-picker"
         shot.lifetime = .keepAlways
