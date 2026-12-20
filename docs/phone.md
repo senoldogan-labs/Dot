@@ -391,13 +391,22 @@ check from the simulator with no Google key. The same by hand:
 
 On the iPhone's home the filters are plain words, **All**, **Needs you**, **Working** and **Unread** (item 3519):
 no capsules, the chosen word in bold ink with a short underline, the others grey, and each narrower word's count
-beside it when there is one (**All** lists bots and groups, so it carries none). The web sidebar keeps its own.
+beside it when there is one (**All** lists bots and groups, so it carries none; **Unread** wears none, since the
+**N unread** pill already says it, item 3590). The web sidebar keeps its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
 A filter with no chats shows one empty state in the list's place, centred under the words: an icon from the app's
 own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
 it as one element (item 3562).
+
+While chats wait on the owner, a band stands over **All**'s list, under the filter words (item 3590): **N waiting for
+you**, then the first two waiting chats, the one that moved last first. Each item names its chat and what it wants
+(**Approval needed**, or a question's short topic from the Mac, such as **Pick a day**); a tap opens that chat on its
+ask, and the rest stay in **Needs you**. With no preview (an older Mac) the item shows only the kind and ask count;
+with nothing waiting the band draws nothing. `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word, the
+band, the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
+**N unread** pill count `unreadCount`. The band reads `ask` from the list response already read: no new route or launch request.
 
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
 its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals
@@ -1734,7 +1743,7 @@ open is this one call, made beside the stream's.
 
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
-parent's chat).
+parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts.
 
 **`GET /api/threads/{id}/stream?cursors=<run id>:<event id>,...`** is the chat's event stream. `cursors` names, for
 each run the client shows, the newest event id it holds of that run (take it from `newest_events` for the newest run);

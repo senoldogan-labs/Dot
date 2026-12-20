@@ -250,7 +250,7 @@ struct MascotAtWork: Equatable, Sendable {
     let words: String
     let showsWords: Bool
 
-    init(_ now: WorkNow, line: ChatWorkLine, allowsWords: Bool = true) {
+    init(_ now: WorkNow, line: ChatWorkLine, allowsWords: Bool) {
         words = mascotStatusWords(now)
         // The live line is more precise than Thinking: the word stands down while it shows; VoiceOver keeps the state.
         let thinking: Bool = switch now {

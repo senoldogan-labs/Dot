@@ -351,7 +351,7 @@ struct ChatScreen: View {
             return MascotAtWork(work.now, line: work.line, allowsWords: !(asksOpen && work.now == .waitingForYou))
         }
         guard startingSince != nil || activeRun != nil else { return nil }
-        return MascotAtWork(.typing, line: .none)
+        return MascotAtWork(.typing, line: .none, allowsWords: true)
     }
 
     /// Dot in the middle of Dot's own header (item 3009) while Settings › Chat › Show Dot in chats is on. A chat opened

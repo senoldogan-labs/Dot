@@ -1764,7 +1764,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["secret.field.HOST_PASS"].waitForExistence(timeout: 3), "a card of several secrets")
         app.buttons["Next ask"].tap()
         XCTAssertTrue(app.staticTexts["5 / 5"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Allow once"].exists, "a kept step is allowed once")
+        XCTAssertTrue(app.buttons["Allow once"].exists, "a kept step's button says Allow once")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "left-asks"
         shot.lifetime = .keepAlways
