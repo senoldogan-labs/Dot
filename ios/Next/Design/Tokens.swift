@@ -203,8 +203,9 @@ enum Metric {
     /// owner's ask (item 3605).
     static let headerMascot: CGFloat = 64
     /// How far the header's whole head — mascot, name and status word — stands below the bar's centre
-    /// (item 3605): lower, clear of the Dynamic Island, with the 44 pt target kept.
-    static let headerMascotDrop: CGFloat = 8
+    /// (items 3605 and 3629): lower, clear of the Dynamic Island and the status bar, so the mascot's whole
+    /// animation shows while a run works, with the 44 pt target kept.
+    static let headerMascotDrop: CGFloat = 28
     static let bubbleFraction: CGFloat = 0.85
     /// Dot's bubble may be wider than the owner's: its answers are longer, and fewer lines read faster (item 2122).
     static let answerBubbleFraction: CGFloat = 0.92

@@ -399,12 +399,13 @@ struct ChatScreen: View {
     /// this much clear room under the bar, sized for the head at its tallest (status word shown) so the chip row
     /// under it never moves as work starts and stops, and the hard scroll-edge band covers the whole head instead
     /// of its dividing line running through the status word. The head also stands `headerMascotDrop` lower
-    /// (item 3605), and the room grows by the drop. No room where the head is the name alone (the hero
+    /// (items 3605 and 3629), and the room grows by the drop and by the glass capsule's padding around the
+    /// name and status word (item 3629). No room where the head is the name alone (the hero
     /// holds the player) or the pill stands instead: both fit inside the bar.
     private func headerClearance(_ work: ActiveWork?, hero: Bool) -> CGFloat {
         guard mascotHead(work, hero: hero)?.showsPlayer == true else { return 0 }
         let head: CGFloat = Metric.headerMascot + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
-            + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight
+            + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight + MascotHead.titleVerticalPadding * 2
         return max(0, (head - 52) / 2) + Metric.headerMascotDrop + Space.xs
     }
 
