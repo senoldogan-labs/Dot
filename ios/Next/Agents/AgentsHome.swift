@@ -259,8 +259,7 @@ struct AgentProfilePage: View {
                         accessory: .detail(record.tools.isEmpty ? String(localized: "All actions", comment: "Agents: every tool") : String(localized: "\(record.tools.count) actions", comment: "Agents: a number of tools")))
                     if !record.instructions.isEmpty {
                         ListRow(systemImage: nil, title: String(localized: "Instructions", comment: "Agents: an agent's instructions"), description: nil, accessory: .none)
-                        Text(record.instructions).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
+                        AgentInstructions(text: record.instructions)
                     }
                 }
             }
@@ -290,5 +289,72 @@ struct AgentProfilePage: View {
         case .failure(let box): problem = box.failure
         }
         opening = false
+    }
+}
+
+/// An agent's instructions under Advanced (item 3565): long ones stand folded to their first four lines behind
+/// **Show all**, so the page is not mostly that text; **Show less** folds them again. Whether they are long is
+/// measured, not guessed: hidden copies at the same width give the folded and the whole height, and the control
+/// stands only when the whole is taller, so short instructions show no control at any text size. VoiceOver reads
+/// the whole text even while folded, and the control says whether it stands expanded or collapsed. Editing stays
+/// on the profile's edit page (item 3515); this only reads.
+struct AgentInstructions: View {
+    let text: String
+    @State private var open: Bool
+    @State private var foldedHeight: CGFloat = 0
+    @State private var wholeHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    /// The lines shown while folded.
+    static let foldedLines: Int = 4
+
+    /// `startsOpen` is for the debug scene that draws the open state; the page itself always starts folded.
+    init(text: String, startsOpen: Bool = false) {
+        self.text = text
+        _open = State(initialValue: startsOpen)
+    }
+
+    private var long: Bool { wholeHeight > foldedHeight + 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(text).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
+                .lineLimit(open ? nil : Self.foldedLines)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { measures }
+                .accessibilityLabel(text)
+            if long {
+                Button(
+                    open
+                        ? String(localized: "Show less", comment: "Agents: folds an agent's long instructions again")
+                        : String(localized: "Show all", comment: "Agents: unfolds an agent's long instructions")
+                ) { open.toggle() }
+                .textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                .frame(minHeight: Metric.hit)
+                .accessibilityValue(
+                    open
+                        ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
+                        : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+                .accessibilityIdentifier("agents.instructions.toggle")
+            }
+        }
+        .padding(Space.groupedGutter)
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
+    }
+
+    /// The folded and whole heights of the text at the width it is drawn, from hidden copies that take no room.
+    private var measures: some View {
+        ZStack {
+            measure(lineLimit: Self.foldedLines) { foldedHeight = $0 }
+            measure(lineLimit: nil) { wholeHeight = $0 }
+        }
+    }
+
+    private func measure(lineLimit: Int?, height: @escaping (CGFloat) -> Void) -> some View {
+        Text(text).textRole(.body).lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: height)
     }
 }
