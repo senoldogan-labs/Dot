@@ -62,13 +62,19 @@ from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
 from dotagent.store.correction_receipts import (
     CORRECTION_RECEIPT_PREFIX,
+    CORRECTION_RETIRED_PREFIX,
+    CORRECTION_RETIRED_SQL,
     CORRECTION_UNDO_PREFIX,
     CORRECTION_UNDONE_PREFIX,
+    CorrectedMemoryResave,
+    CorrectionFollowupSkipped,
     CorrectionReceipt,
     CorrectionUndoReceipt,
     OwnerUndoConfirmation,
     correction_request,
     correction_version,
+    index_correction_retirements,
+    mark_correction_retirement,
     undo_request,
 )
 from dotagent.store.costs import uses_by_day, uses_of_runs, uses_of_schedules
@@ -1252,7 +1258,7 @@ def _queued(row: aiosqlite.Row, mode_audit: str | None) -> QueuedMessage:
 # one that no merge put aside before one that did (item 584: the merged note stands for the notes it was made of).
 _SAME_TEXT: str = (
     "SELECT * FROM memories WHERE content = ? AND (agent_id IS ? OR agent_id IS NULL)"
-    " ORDER BY merged_into IS NOT NULL, agent_id IS NULL LIMIT 1"
+    f" ORDER BY merged_into IS NOT NULL, agent_id IS NULL, {CORRECTION_RETIRED_SQL} LIMIT 1"
 )
 # The orders of the list of notes (item 584), by the name :data:`MemoryOrder` gives: SQL written here, never taken from
 # a request.
@@ -2251,6 +2257,7 @@ async def _migrate(connection: aiosqlite.Connection, path: Path) -> None:
         for version, step in _MIGRATIONS:
             if version > found:
                 await step(connection)
+        await index_correction_retirements(connection, _memory)
         if found != SCHEMA_VERSION:
             # A pragma takes no parameter; the version is this module's own integer.
             await connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION:d}")
@@ -7787,6 +7794,7 @@ class Store:
         async def statements() -> tuple[MemoryRecord, bool]:
             row: aiosqlite.Row | None = await self._one(_SAME_TEXT, (content, agent_id))
             if row is not None:
+                await self._require_resavable(str(row["id"]), after_save=False)
                 return _memory(row), False
             return (
                 await self._insert_memory(content, tags, source_run, agent_id, vector, expires_at, tainted),
@@ -8138,19 +8146,25 @@ class Store:
     async def set_memory_tags(self, memory_id: str, tags: Sequence[str]) -> MemoryRecord:
         """Replace the tags of a memory; its text, its vector and ``updated_at`` stay: what the note says did not
         change, so a retag (the nightly ``rest``, merged tags) makes it no newer than its correction, nor a change a
-        running run is handed (item 157)."""
-        tag_text: str = ",".join(tags)
-        await self._db.execute("UPDATE memories SET tags = ? WHERE id = ?", (tag_text, memory_id))
-        await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), memory_id))
+        running run is handed (item 157). It is not fenced against a correction's marker (item 3610): its callers
+        are the nightly ``rest`` and merges, while a resave retags through :meth:`resave_memory_match`, which is."""
+        await self._retag_memory_in(memory_id, ",".join(tags))
         await self._db.commit()
         return await self.get_memory(memory_id)
 
-    @_writing
+    async def _retag_memory_in(self, memory_id: str, tag_text: str) -> None:
+        await self._db.execute("UPDATE memories SET tags = ? WHERE id = ?", (tag_text, memory_id))
+        await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), memory_id))
+
     async def set_memory_subject(self, memory_id: str, subject: str) -> MemoryRecord:
         """Give a note the ``subject`` its run named (item 1729); its text, tags, vector and ``updated_at`` stay."""
-        await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (subject, memory_id))
-        await self._db.commit()
-        return await self.get_memory(memory_id)
+
+        async def statements() -> MemoryRecord:
+            await self._require_resavable(memory_id, after_save=True)
+            await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (subject, memory_id))
+            return await self.get_memory(memory_id)
+
+        return await self._unit(statements)
 
     async def memories_with_subject(self, subject: str, agent_id: str | None) -> list[MemoryRecord]:
         """The notes of ``subject`` that a run of ``agent_id`` (``None`` for Dot) is handed, the oldest first:
@@ -8323,6 +8337,37 @@ class Store:
         row = await self._one(_SAME_TEXT, (content, agent_id))
         return None if row is None else _memory(row)
 
+    async def _require_resavable(self, memory_id: str, *, after_save: bool) -> None:
+        if await self._one(f"SELECT 1 FROM memories WHERE id = ? AND {CORRECTION_RETIRED_SQL}", (memory_id,)):
+            raise CorrectionFollowupSkipped() if after_save else CorrectedMemoryResave()
+
+    async def resave_memory_match(
+        self, content: str, agent_id: str | None, tags: tuple[str, ...], expires_at: float | None, tainted: bool
+    ) -> MemoryRecord:
+        """Re-read the exact current match and apply a legacy resave only if its retirement is not receipt-backed."""
+        from dotagent.memory.service import REST_TAG, merged_resave_tags
+
+        async def statements() -> MemoryRecord:
+            note = await self.find_memory_by_content(content, agent_id)
+            if note is None:
+                raise RunConflict("the matching note changed while saving; try again", {})
+            await self._require_resavable(note.id, after_save=False)
+            if note.merged_into is not None:
+                note = next(iter(await self.get_memories([note.merged_into])), note)
+                await self._require_resavable(note.id, after_save=False)
+            if tainted and not note.tainted:
+                return note
+            merged = merged_resave_tags(note.tags, tags)
+            expiry = note.expires_at if note.pinned_at is not None or note.source_run is None else expires_at
+            if REST_TAG in note.tags or note.expires_at != expiry:
+                awake = ",".join(tag for tag in merged if tag != REST_TAG)
+                await self._wake_memory_in(note.id, awake, time.time(), expiry)
+            elif merged != note.tags:
+                await self._retag_memory_in(note.id, ",".join(merged))
+            return await self.get_memory(note.id)
+
+        return await self._unit(statements)
+
     @_writing
     async def wake_memory(
         self, memory_id: str, tags: Sequence[str], when: float, expires_at: float | None
@@ -8330,15 +8375,17 @@ class Store:
         """Give a note ``tags`` and write it anew at ``when`` (its ``updated_at``), holding until ``expires_at``: a
         resting lesson learnt again is awake, its rest is counted from now, and no newer note replaces it. Its text and
         vector stay."""
-        tag_text: str = ",".join(tags)
+        await self._wake_memory_in(memory_id, ",".join(tags), when, expires_at)
+        await self._db.commit()
+        return await self.get_memory(memory_id)
+
+    async def _wake_memory_in(self, memory_id: str, tag_text: str, when: float, expires_at: float | None) -> None:
         await self._db.execute(
             "UPDATE memories SET tags = ?, updated_at = ?, expires_at = ?, replaced_by = NULL, merged_into = NULL,"
             " rested_at = NULL WHERE id = ?",
             (tag_text, when, expires_at, memory_id),
         )
         await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), memory_id))
-        await self._db.commit()
-        return await self.get_memory(memory_id)
 
     @_writing
     async def keep_memory_proposal(
@@ -8458,6 +8505,7 @@ class Store:
         new = await self._insert_memory(checked, tags, None, old.agent_id, vector, old.expires_at, False)
         await self._db.execute("UPDATE memories SET subject = ? WHERE id = ?", (old.subject, new.id))
         await self._retire_memory_in(old.id, (*old.tags, REST_TAG), new.id)
+        await mark_correction_retirement(self._db, old.id, new.id, confirmation.event_id)
         receipt = CorrectionReceipt(
             event_id=confirmation.event_id,
             request=correction_request(confirmation),
@@ -8554,14 +8602,22 @@ class Store:
         )
         await self._db.execute("UPDATE memories_fts SET tags = ? WHERE id = ?", (fold_search(tag_text), old.id))
         await self._retire_memory_in(new.id, (*new.tags, REST_TAG), old.id)
+        await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + old.id,))
+        await mark_correction_retirement(self._db, new.id, old.id, proof.event_id)
 
-    @_writing
     async def retire_memory(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> MemoryRecord:
         """Put a note aside for the newer note ``replaced_by`` (item 306): it rests with ``tags`` (which hold ``rest``)
         and says what replaced it; its text, its vector and ``updated_at`` stay, as with :meth:`set_memory_tags`."""
-        await self._retire_memory_in(memory_id, tags, replaced_by)
-        await self._db.commit()
-        return await self.get_memory(memory_id)
+
+        async def statements() -> MemoryRecord:
+            await self._require_resavable(replaced_by, after_save=True)
+            await self._require_resavable(memory_id, after_save=True)
+            # A note the owner woke can be put aside by legacy supersede again; its old proof does not authorize it.
+            await self._db.execute("DELETE FROM kv WHERE key = ?", (CORRECTION_RETIRED_PREFIX + memory_id,))
+            await self._retire_memory_in(memory_id, tags, replaced_by)
+            return await self.get_memory(memory_id)
+
+        return await self._unit(statements)
 
     async def _retire_memory_in(self, memory_id: str, tags: Sequence[str], replaced_by: str) -> None:
         tag_text: str = ",".join(tags)
