@@ -62,7 +62,7 @@ struct OwnerMessageActions: ViewModifier {
     let item: String
     let text: String
     let thread: String
-    let toComposer: (String) -> Void
+    let toComposer: (String) -> Bool
     /// Puts the message's words in the composer as a quote (item 1972).
     let quote: (String) -> Void
     let tell: (ToastMessage) -> Void
@@ -147,11 +147,11 @@ struct OwnerMessageActions: ViewModifier {
         guard let run else { return }
         rewinding = true
         Task {
-            let outcome: Result<RewindView, SettingsFailureBox> = await model.editFromHere(run: run.id, files: files)
+            let outcome: Result<RewindView, SettingsFailureBox> = await model.editFromHere(run: run, files: files)
             rewinding = false
             switch outcome {
             case .success(let cut):
-                toComposer(cut.text)
+                if toComposer(cut.text) { model.endRewind(run: run.id) } else { model.releaseRewind(run: run.id) }
                 tell(ToastMessage(id: UUID(), text: rewoundWords(cut), systemImage: "arrow.uturn.backward", actionTitle: nil))
             case .failure(let box):
                 failure = failureWords(box.failure, macPlace: String(localized: "the chat on the web", comment: "Where on the Mac a chat's action is done"))

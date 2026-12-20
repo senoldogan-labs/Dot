@@ -79,6 +79,11 @@ final class AppModel {
     @ObservationIgnored private var galleryReads: [String: (id: UUID, cursor: String?, task: Task<SettingsFailure?, Never>)] = [:]
     @ObservationIgnored private(set) var galleryEpoch = UUID()
     @ObservationIgnored private var sweptDrafts = false
+    /// Rewinds this phone is asking for now (item 3531): the note of one is this ask's, not recovery's, and a second
+    /// surface cannot ask for the same rewind while the first is in flight.
+    @ObservationIgnored var rewindsInFlight: Set<String> = []
+    /// Chats whose rewind notes are being settled now (item 3531), so two triggers cannot settle the same note twice.
+    @ObservationIgnored var recoveringRewinds: Set<String> = []
     private(set) var outbox: [OutboxItem] = []
     private(set) var outboxReadNotice: OutboxReadNotice?
     /// Online-only queue sends still in flight, shared by every instance of the queue sheet.
@@ -755,7 +760,10 @@ final class AppModel {
             // The next pairing writes over it (`PhoneKeyStore.save` updates in place), so the pairing screen still opens.
             logger.error("the phone's key could not be deleted error=\(error.description, privacy: .public)")
         }
-        if fixtureMac == nil { phoneDrafts.erase() }
+        if fixtureMac == nil {
+            phoneDrafts.erase()
+            RewindNoteShelf(defaults: .standard).erase()
+        }
         hosts.forget()
         // The last chat open was that Mac's (item 3444): unpairing forgets it with the key.
         LastChatStore.clear()
@@ -1380,13 +1388,23 @@ extension AppModel {
         return phoneDrafts
     }
 
+    /// The rewind notes (item 3531), gated as the drafts are: fixtures neither read nor write them, and unpairing
+    /// forgets them with the drafts, so another Mac's same-id chat cannot surface this one's words.
+    var rewindNotes: RewindNoteShelf? {
+        guard fixtureMac == nil, !forgetting, phase != .unpaired else { return nil }
+        return RewindNoteShelf(defaults: .standard)
+    }
+
     func draft(of thread: String) -> String { draftShelf?.read(thread).words ?? "" }
 
-    func keep(draft: String, of thread: String) {
-        guard let shelf = draftShelf, list.deleted[thread] == nil else { return }
+    /// Whether the words were kept in the chat's draft: a deleted chat's are not, and a fixture keeps none.
+    @discardableResult
+    func keep(draft: String, of thread: String) -> Bool {
+        guard let shelf = draftShelf, list.deleted[thread] == nil else { return false }
         var saved = shelf.read(thread)
         saved.words = draft
         shelf.write(saved, to: thread)
+        return true
     }
 
     func keepExtras(quote: String?, files: [ComposerAttachment], of thread: String) -> Bool {

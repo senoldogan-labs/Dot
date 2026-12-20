@@ -94,4 +94,13 @@ final class RewindRecoveryTests: XCTestCase {
         XCTAssertFalse(unknownWhetherRewound(.unproven(host: Self.host)))
         XCTAssertFalse(unknownWhetherRewound(.proofUnanswered(host: Self.host, detail: "words")))
     }
+
+    func testRecoveredWordsGoAheadOfTheDraftAndNeverTwice() {
+        XCTAssertEqual(joinedRewindWords(held: "", cut: "my words"), "my words")
+        XCTAssertEqual(joinedRewindWords(held: "  my words\n", cut: "my words"), "my words")
+        XCTAssertEqual(joinedRewindWords(held: "newer draft", cut: "my words"), "my words\n\nnewer draft")
+        XCTAssertEqual(joinedRewindWords(held: "my words\n\nnewer draft", cut: "my words"), "my words\n\nnewer draft")
+        XCTAssertEqual(joinedRewindWords(held: "newer draft\nmy words", cut: "my words"), "newer draft\nmy words")
+        XCTAssertEqual(joinedRewindWords(held: "newer draft", cut: ""), "newer draft")
+    }
 }

@@ -5,7 +5,9 @@ import Foundation
 /// in the composer (the web's `retry`: the message is never lost between the two calls).
 enum RetryOutcome: Sendable {
     case sent(RunRecord)
-    case leftInComposer(RewindView, SettingsFailure)
+    /// The rewind's run, its answer and why the send failed: the caller ends the rewind's note (item 3531) once the
+    /// words are in the composer.
+    case leftInComposer(String, RewindView, SettingsFailure)
 }
 
 // The doings behind a chat's message actions and the run inspector's depth (package W4). Each is the owner's own tap,
@@ -13,8 +15,89 @@ enum RetryOutcome: Sendable {
 // again. They go to the paired Mac's daemon (or a debug fixture's), as Settings' reads and writes do.
 extension AppModel {
     /// Edit from here (item 282): the chat goes back to before the run's message; the words come back for the composer.
-    func editFromHere(run: String, files: RewindFiles) async -> Result<RewindView, SettingsFailureBox> {
-        await write { api throws(DaemonRequestError) in try await api.rewind(run: run, files: files) }
+    /// A note of the rewind is kept before it is asked for (item 3531), as on the web: if the answer is lost, the
+    /// daemon is asked for its receipt at once, and if that cannot be read either, the note stays for the recovery
+    /// when the chat next opens. The note is let go by `endRewind` only once the words are in a box for good, or sent.
+    func editFromHere(run: RunRecord, files: RewindFiles) async -> Result<RewindView, SettingsFailureBox> {
+        guard let api: DaemonAPI = settingsAPI else {
+            return .failure(SettingsFailureBox(failure: .unreachable))
+        }
+        // A fixture's rewind keeps no note, as it keeps no draft; a paired phone's always does.
+        let notes = rewindNotes
+        guard !rewindsInFlight.contains(run.id) else {
+            return .failure(SettingsFailureBox(failure: .other(String(localized: "This message is already being taken back.", comment: "Edit from here or Retry while the same rewind is already in flight"))))
+        }
+        let alreadyHeld: Bool = notes?.begin(run: run.id, thread: run.threadId) ?? false
+        rewindsInFlight.insert(run.id)
+        // On success the ask keeps owning the note until `endRewind` or `releaseRewind`: Retry still has to send,
+        // and Edit still has to put the words in the composer, so recovery must not settle the note meanwhile.
+        do throws(DaemonRequestError) {
+            let cut: RewindView = try await api.rewind(run: run.id, files: files)
+            notes?.answered(run: run.id, cut: cut)
+            return .success(cut)
+        } catch {
+            if unknownWhetherRewound(error), let cut = try? await api.rewindReceipt(run: run.id) {
+                notes?.answered(run: run.id, cut: cut)
+                return .success(cut)
+            }
+            // A known refusal made nothing now. A note this ask created is let go; one held from an earlier ask may be
+            // that ask's landed rewind (the daemon refuses a second), so it stays for recovery to settle.
+            if !unknownWhetherRewound(error), !alreadyHeld { notes?.dropUnanswered(run: run.id) }
+            rewindsInFlight.remove(run.id)
+            return .failure(SettingsFailureBox(failure: settingsFailure(error)))
+        }
+    }
+
+    /// The words of the rewind of `run` are in a box for good, or sent: its note is let go (item 3531).
+    func endRewind(run: String) {
+        rewindsInFlight.remove(run)
+        rewindNotes?.end(run: run)
+    }
+
+    /// The words could not be kept for good now (a queue edit stands in the composer's place, or the chat is
+    /// deleted): the note stays for recovery, and this ask stops owning it so recovery can settle it.
+    func releaseRewind(run: String) { rewindsInFlight.remove(run) }
+
+    /// Settle this chat's held rewind notes (item 3531) when it opens: a note with the daemon's answer gives its words
+    /// back into the chat's draft at once; a note without one is settled by the receipt — landed gives the words back,
+    /// never made lets the note go (the message is still in the chat), and waiting or unknown keeps it untouched.
+    /// Words only: the answer's files are item 3535's. Returns the answers given back, for the screen's toast.
+    func recoverRewinds(thread: String) async -> [RewindView] {
+        guard rewindNotes != nil, draftShelf != nil, list.deleted[thread] == nil,
+              !recoveringRewinds.contains(thread) else { return [] }
+        recoveringRewinds.insert(thread)
+        defer { recoveringRewinds.remove(thread) }
+        var givenBack: [RewindView] = []
+        for note in rewindNotes?.notes(for: thread) ?? [] where !rewindsInFlight.contains(note.runId) {
+            var cut: RewindView? = note.cut
+            if cut == nil {
+                guard let api: DaemonAPI = settingsAPI else { continue }
+                let receipt: Result<RewindView?, DaemonRequestError>
+                do throws(DaemonRequestError) {
+                    receipt = .success(try await api.rewindReceipt(run: note.runId))
+                } catch {
+                    receipt = .failure(error)
+                }
+                switch rewindRecovery(receipt: receipt, askedAt: note.askedAt, now: Date().timeIntervalSince1970) {
+                case .landed(let answered): cut = answered
+                case .notLanded: rewindNotes?.dropUnanswered(run: note.runId)
+                case .waiting, .unknown: break
+                }
+            }
+            guard let cut else { continue }
+            // The receipt read took time: settle only a note still held as read, in a chat still kept, on a phone
+            // still paired, and not owned by an ask that started meanwhile.
+            guard let notes = rewindNotes, let shelf = draftShelf, list.deleted[thread] == nil,
+                  !rewindsInFlight.contains(note.runId),
+                  notes.notes(for: thread).contains(where: { $0.runId == note.runId && $0.askedAt == note.askedAt })
+            else { continue }
+            var draft = shelf.read(thread)
+            draft.words = joinedRewindWords(held: draft.words, cut: cut.text)
+            shelf.write(draft, to: thread)
+            notes.end(run: note.runId)
+            givenBack.append(cut)
+        }
+        return givenBack
     }
 
     /// New chat from here (item 2864): a chat of its own that holds the chat up to and including the answer of `run`; the
@@ -25,7 +108,7 @@ extension AppModel {
 
     /// Retry (item 1185): the rewind, then the message again with the chat's choices, in the chat the rewind left.
     func retry(run: RunRecord, files: RewindFiles, choices: ChatChoices?) async -> Result<RetryOutcome, SettingsFailureBox> {
-        switch await editFromHere(run: run.id, files: files) {
+        switch await editFromHere(run: run, files: files) {
         case .failure(let failure):
             return .failure(failure)
         case .success(let cut):
@@ -33,8 +116,11 @@ extension AppModel {
             let efforts: [String] = models.flatMap(\.models).first { $0.ref == ref }?.efforts ?? []
             let body: RetryRun = retryRun(cut: cut, choices: choices, past: run, efforts: efforts, key: UUID().uuidString)
             switch await write({ api throws(DaemonRequestError) in try await api.startRun(body) }) {
-            case .success(let started): return .success(.sent(started))
-            case .failure(let failure): return .success(.leftInComposer(cut, failure.failure))
+            case .success(let started):
+                endRewind(run: run.id)
+                return .success(.sent(started))
+            case .failure(let failure):
+                return .success(.leftInComposer(run.id, cut, failure.failure))
             }
         }
     }
