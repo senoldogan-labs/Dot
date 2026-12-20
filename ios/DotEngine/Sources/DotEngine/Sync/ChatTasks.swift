@@ -38,6 +38,19 @@ public func capsuleTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits || ($0.unread == true && !$0.own) }.count
 }
 
+/// Whether a chat opened from its Home row or a row of the Unread list opens its This chat's tasks sheet on arrival (item 3602,
+/// pure): two or more lanes whose end the owner has not seen, or the chat's own unseen end with at least one unseen
+/// lane. A single unseen lane alone opens that lane directly (item 3126); a lane waiting on the owner has its own band
+/// and notice and opens nothing; `thread` must be the chat's own screen (`tasks.chatId`), and any arrival that is not
+/// from Home or the Unread list (`arrivedFromHome` false) never opens the sheet.
+public func opensTasksOnArrival(tasks: TasksView?, thread: String, arrivedFromHome: Bool) -> Bool {
+    guard arrivedFromHome, let tasks, tasks.chatId == thread else { return false }
+    let lanes: Set<String> = Set(tasks.tasks.filter { !$0.own && $0.unread == true }.map(\.threadId))
+    guard !lanes.isEmpty else { return false }
+    if lanes.count >= 2 { return true }
+    return tasks.tasks.contains { $0.own && $0.threadId == thread && $0.unread == true }
+}
+
 /// How many tasks of the chat hold an end the owner has not seen (item 2756): the capsule's segment marks them, and the
 /// sheet each such row.
 public func unreadTaskCount(_ tasks: TasksView?) -> Int {

@@ -880,7 +880,7 @@ struct HomeList: View {
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
-                Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil)) } label: {
+                Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil, arrivesFromHome: filter == .unread)) } label: {
                     ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
@@ -965,7 +965,7 @@ struct HomeList: View {
         return Button {
             // The release of a swipe reaches the Button too: it opens nothing then.
             guard !swipedJustNow(swipedAt, now: .now) else { return }
-            open(BotRoute(bot: group.id, thread: group.rowChat(muted: muted).thread, find: nil))
+            open(BotRoute(bot: group.id, thread: group.rowChat(muted: muted).thread, find: nil, arrivesFromHome: true))
         } label: {
             TeamRowView(group: group, muted: muted, pinned: model.pinnedBots.contains(group.id), now: .now)
                 .swipeToHide(
@@ -986,7 +986,7 @@ struct HomeList: View {
             // The release of a swipe reaches the Button too: it opens nothing then.
             guard !swipedJustNow(swipedAt, now: .now) else { return }
             // The chat the row describes (item 2840): where it needs the owner, else where something is unread.
-            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: muted).thread, find: nil))
+            open(BotRoute(bot: bot.id, thread: bot.rowChat(muted: muted).thread, find: nil, arrivesFromHome: true))
         } label: {
             BotRowView(bot: bot, muted: muted, pinned: model.pinnedBots.contains(bot.id), now: .now)
                 .swipeToHide(
@@ -1002,7 +1002,7 @@ struct HomeList: View {
 
     /// Dot, large and centred (Grok's featured bot, in Dot's own face).
     private func featured(_ dot: Bot) -> some View {
-        Button { open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil)) } label: {
+        Button { open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil, arrivesFromHome: true)) } label: {
             VStack(spacing: Space.s) {
                 LivingBotFace(id: dot.id, look: dot.record.look, size: 84, alive: botState(dot).isLive)
                     .overlay { BotStateRing(state: botState(dot), size: 96) }
