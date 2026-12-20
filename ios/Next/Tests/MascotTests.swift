@@ -33,6 +33,28 @@ final class MascotTests: XCTestCase {
         }
     }
 
+    /// Item 3605 (issue #2939): the hero holds the player only while the transcript is truly empty; a chat
+    /// with a message whose run has not arrived as a run yet keeps the mascot in its header, never nowhere.
+    func testTheHeroHoldsThePlayerOnlyWhileTheChatIsTrulyEmpty() {
+        func place(
+            showsMascot: Bool = true, withDot: Bool = true, loaded: Bool = true, hasItems: Bool = false,
+            hasPending: Bool = false, starting: Bool = false, hasPlaceholder: Bool = false
+        ) -> MascotPlacement {
+            mascotPlacement(
+                showsMascot: showsMascot, withDot: withDot, loaded: loaded, hasItems: hasItems,
+                hasPending: hasPending, starting: starting, hasPlaceholder: hasPlaceholder)
+        }
+        XCTAssertEqual(place(), .hero, "a loaded, empty chat with Dot greets with the large mascot")
+        XCTAssertEqual(place(hasItems: true), .header, "one sent message and its answer: the header holds it")
+        XCTAssertEqual(place(hasPending: true), .header, "a pending message is a message")
+        XCTAssertEqual(place(starting: true), .header, "a run starting is no longer an empty chat")
+        XCTAssertEqual(place(hasPlaceholder: true), .header, "a notice in place of the transcript is not empty")
+        XCTAssertEqual(place(loaded: false), .header, "still loading: no hero flash, the header holds it")
+        XCTAssertEqual(place(showsMascot: false), .none, "Show Dot in chats off")
+        XCTAssertEqual(place(withDot: false), .none, "an agent's, a team's and a helper's chat wear their own faces")
+        XCTAssertEqual(place(showsMascot: false, hasItems: true), .none)
+    }
+
     func testOnlyTheLiveLineTakesOverTheThinkingCaption() {
         for now: WorkNow in [.queued, .typing, .thinking] {
             let head = MascotAtWork(now, line: .live, allowsWords: true)

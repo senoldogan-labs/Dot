@@ -907,6 +907,23 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(typing.waitForExistence(timeout: 5))
     }
 
+    /// Item 3605 (issue #2939): right after the first message and its answer, Dot's header holds the mascot —
+    /// never no mascot anywhere — and no hero stands in the transcript. Dark, as the owner saw it.
+    func testAfterTheFirstMessageTheHeaderHoldsTheMascot() {
+        let app = launch(
+            "n2-first-message",
+            defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-colorScheme", "dark"])
+        XCTAssertTrue(app.buttons["botChat.pill"].waitForExistence(timeout: 10), "Dot's header stands")
+        XCTAssertTrue(
+            app.staticTexts["Hello Dot, what can you do for me?"].waitForExistence(timeout: 10),
+            "the first message stands")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.hero"].exists, "no hero under the header's mascot")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "first-message-dark"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Item 2240: with the steps opened from the live line while the model thinks, the stream's "Thinking" row stands
     /// alone; the line under it only folds the steps back (the owner's shot of two "Thinking" rows, 2026-11-30).
     func testWithTheStepsOpenTheThinkingIsSaidOnce() {

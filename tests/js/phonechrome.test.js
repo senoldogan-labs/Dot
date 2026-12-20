@@ -33,23 +33,28 @@ test("content cards do not draw decorative separator outlines", () => {
   assert.match(source("Components/ShownChartCard"), /AxisGridLine\(\)/);
 });
 
-test("the chat header mascot stands on the chat, and a hard scroll edge separates its title (items 3504 and 3570)", () => {
+test("the chat header mascot stands on the chat, larger and lower, with no bar over Dot's chat (items 3504, 3570 and 3605)", () => {
   const head = source("Components/MascotView").split("struct MascotHead")[1].split("struct TypingBubble")[0];
   assert.doesNotMatch(head, /interactiveGlass|glassEffect|\.background\(/);
   assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
   assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
   const tokens = source("Design/Tokens");
   const side = Number(tokens.match(/headerMascot: CGFloat = (\d+)/)[1]);
-  assert.ok(side > 40, "the header mascot is bigger than the 40 pt it was in its glass circle");
+  assert.equal(side, 64, "the header mascot is 64 pt (item 3605), bigger than the 40 pt glass circle it was in");
+  assert.match(tokens, /headerMascotDrop: CGFloat = 8/, "and its head stands 8 pt lower");
+  assert.match(head, /\.offset\(y: showsPlayer \? Metric\.headerMascotDrop : 0\)/);
   const chat = source("App/ChatScreen");
   assert.match(chat, /\.toolbarBackground\(\.hidden, for: \.navigationBar\)/);
   assert.match(chat, /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
-  assert.doesNotMatch(chat, /scrollEdgeEffectHidden/);
+  // In Dot's own chat the band itself is the background the owner asked away (item 3605): no lighter bar, no
+  // hairline, in light and dark alike. Other chats keep the hard edge item 3570 gave them.
+  assert.match(chat, /\.scrollEdgeEffectHidden\(showsMascot && withDot, for: \.top\)/);
+  assert.match(source("App/Live"), /\.scrollEdgeEffectHidden\(true, for: \.top\)/, "the new chat's day strip too");
   // The chip row stands in a top safe-area bar, not an inset, so the hard edge's band extends under the mascot
   // head where it hangs below the navigation bar and under the chips, instead of its line crossing the status word.
   assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{[\s\S]*?ChatSwitcherBar\(/);
   assert.doesNotMatch(chat, /\.safeAreaInset\(edge: \.top\)/);
-  assert.match(chat, /headerClearance\(work\)/);
+  assert.match(chat, /headerClearance\(work, hero: mascotHero\(items: items, placeholder: false\)\)/);
   assert.match(source("Settings/SettingsKit"), /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
   const header = source("App/BotChat");
   assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);

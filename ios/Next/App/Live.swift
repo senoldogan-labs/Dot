@@ -1150,6 +1150,9 @@ struct BotNewChat: View {
                     }
                     .padding(.horizontal, Space.gutter)
                 }
+                // No scroll-edge band over the new chat either (item 3605): the day strip scrolls under a
+                // header with no background of its own, as in Dot's chat.
+                .scrollEdgeEffectHidden(true, for: .top)
                 .frame(maxHeight: 280)
             }
         }
