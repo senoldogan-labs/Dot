@@ -191,7 +191,12 @@ struct RootView: View {
                                     ChatScreen(
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,
                                         editsFirstQueued: fixture == .editing, find: nil,
-                                        showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered)
+                                        showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered,
+                                        // `n2-waiting` shows its opened detail at launch (item 3569); `-DotNextWaitingOpen NO`
+                                        // keeps the line folded until a tap, as the UI test's first launch checks.
+                                        waitingStartsOpen: fixture == .waiting
+                                            && (UserDefaults.standard.object(forKey: "DotNextWaitingOpen") == nil
+                                                || UserDefaults.standard.bool(forKey: "DotNextWaitingOpen")))
                                 }
                             }
                         }

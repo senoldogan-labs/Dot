@@ -103,7 +103,8 @@ extension UIColor {
     }
 }
 
-/// The palette as SwiftUI colours. Every view draws with these and nothing else (no `Color.blue`, no system tints).
+/// The palette as SwiftUI colours. Every view draws with these and nothing else (no `Color.blue`, no system tints);
+/// a provider's mark alone wears its brand colour, through `providerMark`.
 enum Tone {
     static let ground: Color = Color(uiColor: .dynamic(\.ground))
     static let card: Color = Color(uiColor: .dynamic(\.card))
@@ -138,6 +139,22 @@ enum Tone {
             let palette: Palette = Palette.of(traits.appTheme, PaletteVariant.of(traits))
             return UIColor(rgb: palette.text).withAlphaComponent(palette.separatorOpacity)
         })
+
+    /// A provider's mark in its brand colour (item 3568). The palette has no brand roles, so the two coloured brands
+    /// are fixed values: the clay of the web's `--mark-claude` in both appearances, and a blue that lightens in the
+    /// dark. The rest are monochrome ink, and a provider with no mark of its own is quiet.
+    static func providerMark(_ provider: String) -> Color {
+        switch provider {
+        case "anthropic", "claude_code":
+            Color(uiColor: UIColor(rgb: RGB(hex: 0xD97757)))
+        case "google", "antigravity":
+            Color(uiColor: UIColor { traits in UIColor(rgb: RGB(hex: traits.userInterfaceStyle == .dark ? 0x8AB4F8 : 0x4285F4)) })
+        case "openai", "opencode", "opencode_go", "openrouter", "ollama":
+            text
+        default:
+            secondary
+        }
+    }
 }
 
 /// Spacing on the reference's 3.5 pt rhythm, with the gutters the plan fixes (16 on a phone page, 14 in grouped lists).

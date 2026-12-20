@@ -683,7 +683,9 @@ say what it waits on; a generic line such as "Working" is ignored and what the w
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
 A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
 **Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row (item 3559; the X floated above the line before, issue #2881).
+the X stand centred on one row (item 3559; the X floated above the line before, issue #2881). When the box opens, the
+chat scrolls its end above the floating capsule and the composer, so the whole box stays clear of them at every text
+size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
 than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).
@@ -730,10 +732,14 @@ models they hold), each model with a tick and a star; under them the Options as 
 words: Reasoning (the model's own levels in full words, opening in place), Fast mode as a switch only for a model that
 has it, Approvals, and Plan first as a switch; then Mode, and How Dot works with its switches; the search of the models stays at the
 sheet's foot. A pick keeps the sheet open; Done, Close, a tap on the dim above it or a drag of its head down puts it
-away. In DotNext, the composer's model chip opens a sheet with a star and one icon per provider down the left.
-Tap the star for favourites or a provider for its models. Tap a row's star to save it on this phone without changing
-the selection. The tick is the chat's pick; **Default** marks the Mac's main model. The row names the route. The search
-at the foot searches across providers while retaining a favourites or free filter. Its menu also opens recent picks.
+away. In DotNext, the composer's model chip opens a sheet whose models stand on one panel: a star and one
+brand-coloured mark per provider down a rail on the left, a hairline, then the lane's models under its name, on the
+sheet's own ground. Tap the star for favourites or a provider for its models. Each row is one line — the mark in its
+brand colour, the name, a **Default** chip on the Mac's main model, the tick on the chat's pick, whose row alone is
+filled, and a star; tap the star to save the model on this phone without changing the selection. A row names its route
+only where the lane's heading does not: in favourites, recent, free and the search results, not in a provider's own
+lane. The search at the foot searches across providers while retaining a favourites or free filter. Its menu also
+opens recent picks.
 Below the list, Options offers Reasoning, **This message only** (Ultrathink or Ultracode, when the model has their level;
 the word ultrathink or ultracode in the message arms it too), supported Fast mode, Mode (Auto, Task, Chat or Research),
 Goal mode and Plan first (except in Chat mode). These controls require developer mode; Approvals does not. Done keeps the mode, model, level, speed, approvals and goal

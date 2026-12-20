@@ -52,8 +52,14 @@ jobs:
         run: >-
           uv export --frozen --no-emit-project --no-emit-package cadence-voice --format requirements-txt
           -o "$RUNNER_TEMP/requirements.txt"
+      # orjson 3.13.0's four advisories of 2026-12-20 (PYSEC-2026-4403 to 4406) have no fixed release yet (item
+      # 3574). Dot never imports orjson: it comes only through camoufox, the web-research browser's launcher, which
+      # encodes its own launch settings with it. Each ignore leaves as soon as orjson ships a fix and the lock moves to it.
       - name: pip-audit
-        run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+        run: >-
+          uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405
+          --ignore-vuln PYSEC-2026-4406
 
   npm:
     runs-on: ubuntu-latest
