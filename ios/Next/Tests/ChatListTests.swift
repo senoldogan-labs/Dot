@@ -357,4 +357,19 @@ final class ChatListTests: XCTestCase {
         let quiet: [Bot] = DotEngine.bots(agents: [], rows: Array(rows.suffix(2)), pinned: [], fallbackDot: dot, gone: [], teams: [])
         XCTAssertTrue(homeWaitingBand(bots: quiet, groups: []).isEmpty, "nothing waiting draws nothing")
     }
+
+    /// Item 3595: the first steps card shows only for a fresh Dot with a step left and not hidden; rows keep
+    /// their fixed order and an unnamed step is left out.
+    func testFirstStepsShowOnlyFreshWithAStepLeft() {
+        func view(fresh: Bool, done: [String]) -> FirstStepsView {
+            FirstStepsView(fresh: fresh, steps: ["chat", "name", "phone", "later"].map {
+                .init(id: $0, done: done.contains($0))
+            })
+        }
+        XCTAssertEqual(firstStepRows(view(fresh: true, done: ["name"])).map(\.id), ["name", "phone", "chat"])
+        XCTAssertTrue(showsFirstSteps(view(fresh: true, done: ["name"]), hidden: false))
+        XCTAssertFalse(showsFirstSteps(view(fresh: true, done: ["name"]), hidden: true), "hidden for good")
+        XCTAssertFalse(showsFirstSteps(view(fresh: false, done: []), hidden: false), "not fresh")
+        XCTAssertFalse(showsFirstSteps(view(fresh: true, done: ["name", "phone", "chat"]), hidden: false), "all done")
+    }
 }

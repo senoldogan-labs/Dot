@@ -14,6 +14,11 @@ private struct ProposalAtBody: Encodable { let at: Double }
 extension DaemonAPI {
     public func assistant() async throws(DaemonRequestError) -> AssistantView { try await get("/api/assistant", query: []) }
 
+    /// `GET /api/assistant/first-steps`: the first steps of a fresh Dot and which are done (item 3595).
+    public func firstSteps() async throws(DaemonRequestError) -> FirstStepsView {
+        try await get("/api/assistant/first-steps", query: [])
+    }
+
     public func changeAssistant(_ change: AssistantChange) async throws(DaemonRequestError) -> AssistantView {
         try await send("PUT", "/api/assistant", body: Self.json(change))
     }

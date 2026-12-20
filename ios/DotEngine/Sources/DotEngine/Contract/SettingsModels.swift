@@ -38,6 +38,19 @@ public struct DeveloperModeChange: Codable, Sendable, Hashable {
     }
 }
 
+/// `GET /api/assistant/first-steps` (item 3595): whether Dot is fresh (its first run not two weeks old) and which
+/// of the first steps are done, by the server's id (`name`, `passwords`, `imessage`, `phone`, `apps`, `chat`).
+public struct FirstStepsView: Codable, Sendable, Hashable {
+    public struct Step: Codable, Sendable, Hashable {
+        public let id: String
+        public let done: Bool
+        public init(id: String, done: Bool) { self.id = id; self.done = done }
+    }
+    public let fresh: Bool
+    public let steps: [Step]
+    public init(fresh: Bool, steps: [Step]) { self.fresh = fresh; self.steps = steps }
+}
+
 /// The body of `PUT /api/assistant`: what changes (the daemon updates only the fields sent).
 public struct AssistantChange: Codable, Sendable, Hashable {
     public let name: String

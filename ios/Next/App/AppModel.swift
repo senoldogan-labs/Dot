@@ -194,6 +194,8 @@ final class AppModel {
 
     /// The daemon a Settings fixture serves from memory (debug builds; `nil` in the shipped app).
     private(set) var fixtureAPI: DaemonAPI?
+    /// The first steps a fixture scene hands Home's card (item 3595, debug scenes); `nil` in the shipped app.
+    var fixtureFirstSteps: FirstStepsView?
 
     #if DEBUG
         /// Draws Settings on a fixture daemon (`SettingsFixture`): the pages read it through the real `DaemonAPI`.
