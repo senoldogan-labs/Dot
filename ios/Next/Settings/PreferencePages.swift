@@ -101,6 +101,9 @@ struct GeneralPage: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "General", comment: "Settings row")) {
+            // Small titled groups of one to three short rows (item 3618, as on Chat): a choice's explanation is the
+            // footnote under its card, a switch's the footnote under its row, never squeezed beside the switch. No
+            // explanation is lost, only moved.
             GroupedSection(
                 header: String(localized: "Language", comment: "General section: the app's language"),
                 footer: appLanguage.isSpoken(running: Bundle.main.preferredLocalizations.first ?? "")
@@ -137,20 +140,26 @@ struct GeneralPage: View {
                     }
                 }
             }
-            GroupedSection(header: String(localized: "Timestamps", comment: "General section: how clocks read"), footer: nil) {
+            GroupedSection(
+                header: String(localized: "Timestamps", comment: "General section: how clocks read"),
+                footer: String(localized: "How the time of day reads in chats and lists.", comment: "General: footer under the timestamps (item 3618)")
+            ) {
                 ForEach(TimestampFormat.allCases, id: \.self) { format in
                     RadioRow(title: format.title, description: clockWords(sampleTime, format: format, locale: locale), isSelected: timestampRaw == format.rawValue) { timestampRaw = format.rawValue }
                 }
             }
             GroupedSection(header: String(localized: "Confirmations", comment: "General section: which actions ask first"), footer: nil) {
-                ToggleRow(systemImage: "trash", title: String(localized: "Ask before deleting a chat", comment: "General: confirm deleting a chat"), description: nil, isOn: $confirmDelete, footnote: nil)
+                ToggleRow(
+                    systemImage: "trash", title: String(localized: "Ask before deleting a chat", comment: "General: confirm deleting a chat"), description: nil,
+                    isOn: $confirmDelete,
+                    footnote: String(localized: "Off: deleting a chat asks nothing and deletes it at once.", comment: "General: what asking before deleting does (item 3618)"))
             }
             GroupedSection(header: String(localized: "Problems", comment: "General section: reporting a problem (item 3138)"), footer: nil) {
                 ToggleRow(
                     systemImage: "iphone.radiowaves.left.and.right",
                     title: String(localized: "Shake to report a problem", comment: "General: shaking opens a problem report (item 3138)"),
-                    description: String(localized: "Shaking the iPhone opens a report with a picture of the screen.", comment: "General: what shake to report does (item 3138)"),
-                    isOn: $shakeToReport, footnote: nil)
+                    description: nil, isOn: $shakeToReport,
+                    footnote: String(localized: "Shaking the iPhone opens a report with a picture of the screen.", comment: "General: what shake to report does (item 3138)"))
                     .accessibilityIdentifier("general.shakeToReport")
             }
             GroupedSection(
@@ -167,10 +176,11 @@ struct GeneralPage: View {
             GroupedSection(header: String(localized: "Advanced", comment: "General section: developer mode (item 3020)"), footer: nil) {
                 ToggleRow(
                     systemImage: "hammer", title: String(localized: "Developer mode", comment: "General: shows the technical controls too (item 3020)"),
-                    description: String(
+                    description: nil,
+                    isOn: Binding(get: { model.developerMode }, set: { on in switchDeveloperMode(on) }),
+                    footnote: String(
                         localized: "Shows the technical controls too: health and version details, Problems, Diagnostics, Speed, a task's cost and model, and a chat's mode, goal mode, plan first, reasoning and fast mode. Kept on your Mac, for the web and this iPhone alike.",
-                        comment: "General: what developer mode shows (item 3020)"),
-                    isOn: Binding(get: { model.developerMode }, set: { on in switchDeveloperMode(on) }), footnote: nil)
+                        comment: "General: what developer mode shows (item 3020)"))
                     .disabled(switchingDeveloper)
                     .accessibilityIdentifier("general.developerMode")
             }

@@ -79,10 +79,13 @@ headerless group — you, **Access**, **Usage**, **Saved** — then **General** 
 **System** (Maintenance, Backups, and developer mode's rows), the headers small, secondary and sentence case as
 written, as every grouped section's header now is. Every row is one line: an outline symbol, the title, a short
 value where the list already has one (the Mac's name by yours, the notes to check on Access) and a chevron.
-The preference pages follow the list (item 3618, slice 1: **Chat**): small titled groups of one to three one-line
-switch rows — Chat's are **Feel**, **Steps**, **Messages**, **Today** and **Reactions** — with a switch's long
-explanation as a footnote under its row in secondary ink instead of squeezed beside the switch, so no explanation
-is lost and the row stays one line. The list's bell, paintbrush, gear and clock (**Notifications**, **Appearance**,
+The preference pages follow the list (item 3618, slice 1: **Chat**; slice 2: **General**): small titled groups of
+one to three short rows — Chat's are **Feel**, **Steps**, **Messages**, **Today** and **Reactions**, General's
+**Language**, **Start screen**, **Messages**, **Timestamps**, **Confirmations**, **Problems**, **Voice** and
+**Advanced** — with a switch's long explanation as a footnote under its row in secondary ink instead of squeezed
+beside the switch, and a choice's explanation as the footnote under its card, so no explanation is lost and the row
+stays short: on General, **Ask before deleting a chat**, **Shake to report a problem** and **Developer mode** carry
+their explanations that way, and every group ends with its footnote. The list's bell, paintbrush, gear and clock (**Notifications**, **Appearance**,
 **General**, **Scheduled tasks**) draw as outline system symbols, as those names do wherever they stand in the
 app, and **Channels** wears an envelope, so no two rows share a glyph and none reads filled beside the rest.
 
