@@ -110,6 +110,8 @@ struct ComposerView: View {
     /// Opens the chat's settings sheet from the chip; `nil` shows no chip.
     let openSettings: (() -> Void)?
     let suggestions: ComposerSuggestions
+    /// The field takes the focus as the composer appears (⇧⌘O's empty chat, item 3556); touch is unchanged elsewhere.
+    var focusesOnAppear: Bool = false
     @FocusState private var isFocused: Bool
     @State private var voice: VoiceInput = VoiceInput()
     /// The chat's Talk session (item 2744: started from the ⋯ menu, on the call screen): why it could not start or why
@@ -176,6 +178,7 @@ struct ComposerView: View {
             dismissedSuggestionsFor = nil
         }
         .onChange(of: quote) { _, now in if now != nil { isFocused = true } }
+        .onAppear { if focusesOnAppear { isFocused = true } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 voice.leftTheScreen()
