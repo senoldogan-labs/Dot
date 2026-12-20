@@ -36,6 +36,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [all], timeout: 5), .completed, "All shows its own empty state: \(empty.label)")
         XCTAssertTrue(empty.label.contains("Start a chat with Dot, or make a bot to begin."), empty.label)
         XCTAssertFalse(app.staticTexts["No chats yet"].exists, "still one element for VoiceOver")
+        XCTAssertTrue(app.descendants(matching: .any)["home.bot.dot"].exists, "Dot's row stays above All's words: it is the way into a chat with Dot")
     }
 
     /// The empty state follows the chosen text size.

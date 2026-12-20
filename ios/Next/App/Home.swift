@@ -591,7 +591,11 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         filterChips
-        if let filter = emptyFilter {
+        if emptyFilter == .all {
+            // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
+            everyRow
+            HomeFilterEmptyState(filter: .all).padding(.top, Space.xl)
+        } else if let filter = emptyFilter {
             // Centred between the filter words and the bottom bar, as a whole page's empty state is (item 3562).
             HomeFilterEmptyState(filter: filter)
                 .containerRelativeFrame(.vertical) { length, _ in
