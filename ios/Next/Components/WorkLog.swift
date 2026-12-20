@@ -772,22 +772,13 @@ struct ThoughtRow: View {
     }
 }
 
-/// Dot's mark on a row of its own tools (item 1769), as another coding agent marks its own calls with its name: Dot's face in the quiet
-/// ink of the work log, the size of a tool's symbol, scaling with the text.
+/// Dot's own tools carry its saved face, at the same text-scaled size as the other tool symbols.
 struct DotMark: View {
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
 
     var body: some View {
-        ZStack {
-            Circle().fill(Tone.tertiary)
-            HStack(spacing: size * 0.15) {
-                Capsule().fill(Tone.ground).frame(width: size * 0.12, height: size * 0.24)
-                Capsule().fill(Tone.ground).frame(width: size * 0.12, height: size * 0.24)
-            }
-            .offset(y: -size * 0.02)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        DotFace(size: size)
+            .accessibilityHidden(true)
     }
 }
 

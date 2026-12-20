@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // A bot's face (PLAN §27, item 1881): the character the web draws for an agent (`character/skins.js`, items 101-102),
-// still: its shape as the web's radial profile, its colour among the twelve, and two eyes cut out of the body. An agent
+// still: its shape as the web's radial profile, its colour among the twelve, and two rounded eyes. An agent
 // without a look wears the shape and colour of its id's hue (`hues.js`), so it has the same face on the web and here.
 
 /// The eight shapes of the web's customiser, as radial profiles of `samples` radii (angle 0 to the right, y down).
@@ -185,6 +185,9 @@ enum BotColour: String, CaseIterable, Sendable {
         }
     }
 
+    /// In light appearance the ink body itself is almost black. Let its eyes show the actual surface behind it.
+    func needsCutoutEyes(in scheme: ColorScheme) -> Bool { self == .ink && scheme == .light }
+
     private static func rgb(_ hex: UInt32) -> UIColor {
         UIColor(red: Double((hex >> 16) & 0xff) / 255, green: Double((hex >> 8) & 0xff) / 255, blue: Double(hex & 0xff) / 255, alpha: 1)
     }
@@ -216,7 +219,7 @@ func hueHash(_ id: String) -> UInt32 {
     return hash
 }
 
-/// A bot's face at a size: the body in its colour, two eyes cut out of it.
+/// A bot's face at rest, in its saved shape and colour.
 struct BotFace: View {
     let id: String
     let look: AgentLook?
@@ -227,6 +230,21 @@ struct BotFace: View {
     }
 }
 
+/// The same pair of eyes at every size. Only a glance, a blink and the shape's optical centre can move them.
+struct FaceEyes {
+    let width: CGFloat
+    let height: CGFloat
+    let spacing: CGFloat
+    let offset: CGSize
+
+    init(size: CGFloat, shape: BotShape, pose: FacePose) {
+        width = size * 0.11
+        height = size * 0.22 * pose.open
+        spacing = size * 0.15
+        offset = CGSize(width: size * pose.glance, height: size * shape.eyeDrop)
+    }
+}
+
 /// A bot's face in a pose: the eyes where the pose looks, as open as it says (the whole face's bob and turn are its
 /// wearer's, `LivingFace`).
 struct BotFaceDrawing: View {
@@ -234,25 +252,24 @@ struct BotFaceDrawing: View {
     let look: AgentLook?
     let size: CGFloat
     let pose: FacePose
+    @Environment(\.colorScheme) private var scheme: ColorScheme
 
     var body: some View {
         let (shape, colour): (BotShape, BotColour) = botLook(id: id, look: look)
-        ProfileShape(radii: shape.radii)
-            .fill(colour.color)
-            .mask {
-                ZStack {
-                    Rectangle()
-                    HStack(spacing: size * 0.15) {
-                        Capsule().frame(width: size * 0.11, height: size * 0.22 * pose.open)
-                        Capsule().frame(width: size * 0.11, height: size * 0.22 * pose.open)
-                    }
-                    .offset(x: size * pose.glance, y: size * shape.eyeDrop)
-                    .blendMode(.destinationOut)
-                }
-                .compositingGroup()
+        let eyes = FaceEyes(size: size, shape: shape, pose: pose)
+        ZStack {
+            ProfileShape(radii: shape.radii).fill(colour.color)
+            HStack(spacing: eyes.spacing) {
+                Capsule().frame(width: eyes.width, height: eyes.height)
+                Capsule().frame(width: eyes.width, height: eyes.height)
             }
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+            .foregroundStyle(.black)
+            .offset(eyes.offset)
+            .blendMode(colour.needsCutoutEyes(in: scheme) ? .destinationOut : .normal)
+        }
+        .compositingGroup()
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
