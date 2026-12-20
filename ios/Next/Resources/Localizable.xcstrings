@@ -980,6 +980,28 @@
         }
       }
     },
+    "%lld due today": {
+      "comment": "New chat's day: how many things are due today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld bugün zamanı geliyor"
+          }
+        }
+      }
+    },
+    "%lld ended today": {
+      "comment": "New chat's day: how many tasks ended today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld bugün bitti"
+          }
+        }
+      }
+    },
     "%lld failed": {
       "comment": "Away card: tasks that failed",
       "localizations": {
@@ -1614,6 +1636,17 @@
         }
       }
     },
+    "%lld waiting for you": {
+      "comment": "New chat's day: how many things wait for the owner",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld seni bekliyor"
+          }
+        }
+      }
+    },
     "%lld without asking": {
       "comment": "Away card: decisions the mode that asks only to pay let through",
       "localizations": {
@@ -2089,6 +2122,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotoğraflar'dan bir resim okunamadı."
+          }
+        }
+      }
+    },
+    "A quiet day so far": {
+      "comment": "New chat's day: nothing works, waits, ended or is due today",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdilik sakin bir gün"
           }
         }
       }
@@ -16149,6 +16193,17 @@
         }
       }
     },
+    "Over the composer of a new chat with Dot, one line of what is going on today; under it, what waits for you, what works, what is due today and what ended. Off, as it starts, a new chat is Dot's greeting and the composer alone. Kept on this phone.": {
+      "comment": "Description of the Show the day in a new chat switch (item 3553)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ile yeni bir sohbetin yazma kutusunun üstünde, bugün neler olduğuna dair tek satır; altında seni bekleyenler, çalışanlar, bugün zamanı gelenler ve bitenler. Kapalıyken, başlangıçta olduğu gibi, yeni sohbet yalnızca Dot'un selamı ve yazma kutusudur. Bu telefonda saklanır."
+          }
+        }
+      }
+    },
     "Overloaded": {
       "comment": "VoiceOver: a bot that carries too much",
       "localizations": {
@@ -20757,6 +20812,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Botu ve kısa sonucu, iPhone önizlemeleri Kilit Açıkken olarak ayarlandığında göster. Telefon kilitliyken gelen bildirim genel kalır ve Canlı Etkinlik ad göstermez."
+          }
+        }
+      }
+    },
+    "Show the day in a new chat": {
+      "comment": "Settings switch: a new chat with Dot shows the day (item 3553)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Günü yeni bir sohbette göster"
           }
         }
       }

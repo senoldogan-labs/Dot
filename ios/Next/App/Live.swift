@@ -854,6 +854,11 @@ struct BotNewChat: View {
     let team: TeamDetail?
     /// The chat was kept in the outbox under this key.
     let opened: (String) -> Void
+    #if DEBUG
+        /// The day's sample activity, handed in by the fixture scene alone (item 3553): never in a release build,
+        /// where the day reads the Mac or, with its switch off, nothing.
+        var homeDaySample: ActivityView? = nil
+    #endif
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
     @State private var text: String = ""
@@ -867,6 +872,12 @@ struct BotNewChat: View {
     private var bot: Bot? { model.bots.first { $0.id == botId } }
     /// Settings › Chat › Show Dot in chats (item 3009): Dot in the header of a new chat with Dot as in the chat it starts.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
+    /// Settings › Chat › Messages › Show the day in a new chat (item 3553): off until turned on, kept on this phone.
+    @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
+    /// The day's activity, read only while the day shows; `nil` before it lands and whenever it does not show.
+    @State private var dayActivity: ActivityView?
+    /// A Today strip row's chat, opened over the new chat.
+    @State private var openedDayChat: String?
     /// Dot's mascot session for the empty chat (item 3067): the greeting's large mascot is the one player, so the
     /// header keeps Dot's name alone. At rest while the owner writes: typing is no signal.
     @State private var mascot: MascotSession = MascotSession()
@@ -875,6 +886,9 @@ struct BotNewChat: View {
 
     /// Whether the greeting shows the large mascot: a new chat with Dot alone, the mascot on (item 3067).
     private var mascotGreeting: Bool { showsMascot && team == nil && botId == dotAgentId }
+
+    /// Whether the day stands in this new chat (item 3553): its switch on, under the mascot greeting's own gate.
+    private var showsDay: Bool { homeDayShown(switchOn: showHomeDay, mascotGreeting: mascotGreeting) }
 
     /// Dot in the middle of the header of a new chat with Dot (item 3009), its name alone while the greeting's
     /// mascot shows (item 3067).
@@ -934,6 +948,13 @@ struct BotNewChat: View {
                 )
                 .padding(.horizontal, Space.s)
             }
+            if showsDay {
+                // The now line over the composer (item 3553); the strip under it, below.
+                Text(dayActivity.map(homeDayNowLine) ?? String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
+                    .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.horizontal, Space.gutter).padding(.bottom, Space.xs)
+                    .accessibilityIdentifier("homeDay.now")
+            }
             ComposerView(
                 text: $text, attachments: $attachments, quote: .constant(nil),
                 placeholder: team != nil ? String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box") : bot.map { $0.isDot ? String(localized: "Message Dot", comment: "Placeholder of the composer") : askPlaceholder($0.record.name) }
@@ -944,8 +965,16 @@ struct BotNewChat: View {
             .disabled(keepingMessage)
             .padding(.horizontal, Space.s)
             .padding(.bottom, Space.xs)
+            if showsDay, let dayActivity, !homeDaySections(dayActivity).isEmpty {
+                // The Today strip under the composer (item 3553), in its own scroll so the composer stays put.
+                ScrollView { HomeDayStrip(activity: dayActivity, open: openDayRow).padding(.horizontal, Space.gutter) }
+                    .frame(maxHeight: 280)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationDestination(item: $openedDayChat) { thread in
+            ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
+        }
         // A container: its own name for the tests, and the composer's and the greeting's kept (an identifier on a plain
         // stack is handed down to every element in it, so the composer's field read as "botNewChat").
         .accessibilityElement(children: .contain)
@@ -957,6 +986,11 @@ struct BotNewChat: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .task { await model.loadModels() }
         .task { await model.loadPalette() }
+        // The day reads the activity when it shows, again as the list's stream tells a run moved and when the link
+        // is up again (item 3553); off, `loadHomeDay` reads nothing and marks nothing.
+        .task(id: "\(showsDay)-\(model.heard)-\(model.transport == .up)") {
+            dayActivity = await loadHomeDay(shown: showsDay) { await readDay() }
+        }
         // The new chat keeps its half-written words like a chat does (and holds those a reset left unsent).
         .onChange(of: draftKey, initial: true) { _, key in
             let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
@@ -1020,6 +1054,24 @@ struct BotNewChat: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("newChat.greeting")
+    }
+
+    /// The activity the day draws: the fixture scene's sample in a debug build, else the Mac's own read.
+    private func readDay() async -> ActivityView? {
+        #if DEBUG
+            if let homeDaySample { return homeDaySample }
+        #endif
+        return await model.read { api throws(DaemonRequestError) in try await api.activity() }.value
+    }
+
+    /// A Today strip row opens its run's chat, as Activity's rows do (item 3553).
+    private func openDayRow(_ row: ActivityRow) {
+        guard let run = runOpened(by: row) else { return }
+        Task {
+            if case .success(let target) = await model.resolveRun(run, rootThread: row.rootThreadId) {
+                openedDayChat = target.thread
+            }
+        }
     }
 
     private func send() {

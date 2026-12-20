@@ -112,6 +112,9 @@
         /// (item 3541): with `-showAutoLines YES -showWorkTime YES` in Hide all, the approved line and the
         /// "Worked for" fold stand; the yolo step draws no line either way.
         case lines = "n2-lines"
+        /// A new chat with Dot showing the day (item 3553): with `-showHomeDay YES`, the now line over the composer
+        /// and the capped Today strip under it, from the sample handed to the view (`homeDaySample`).
+        case homeDay = "n2-home-day"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -515,6 +518,26 @@
         /// are led by the team, as the group chat's list counts a team's chats (item 2983).
         private static func otherTeamChatJSON(now: Double) -> String {
             #"{"summary":{"id":"thr_team_week","title":"The week's newsletter","source":"phone","created_at":\#(now - 86400),"updated_at":\#(now - 7200),"pinned_at":null,"run_count":1,"latest_run_id":"run_w","latest_status":"done","latest_created_at":\#(now - 8000),"unread":true,"actor_id":"team_writers","last_message":"The newsletter is ready","last_role":"assistant"},"revision":3,"asks":0}"#
+        }
+
+        /// The day `n2-home-day` shows (item 3553): three waiting (the strip caps at two), one working, one due and
+        /// one ended, handed to the new chat's view; debug builds only, as the whole file is.
+        static func homeDaySample(now: Double) -> ActivityView {
+            func row(_ id: String, _ section: String, _ kind: String, _ title: String, _ status: String, _ since: Double) -> ActivityRow {
+                ActivityRow(
+                    id: id, section: section, kind: kind, title: title, detail: "", since: since, href: "#/runs/\(id)",
+                    runId: id, status: status, minutes: nil, tokens: nil, steps: nil, parentRunId: nil, rootThreadId: nil,
+                    actorId: nil, threadId: nil)
+            }
+            return ActivityView(
+                waiting: [
+                    row("run_w1", "waiting", "approval", "Book the dentist for Tuesday", "waiting", now - 900),
+                    row("run_w2", "waiting", "question", "Which day suits you for the car service?", "waiting", now - 1800),
+                    row("run_w3", "waiting", "approval", "Send the invoice to the landlord", "waiting", now - 2700),
+                ],
+                working: [row("run_a1", "working", "run", "Find out why the site's build fails on CI", "running", now - 600)],
+                endedDelegated: [], recent: [row("run_r1", "recent", "run", "Summarise yesterday's meeting", "done", now - 7200)],
+                due: [row("run_d1", "due", "schedule", "The morning brief", "scheduled", now + 3600)], generatedAt: now)
         }
 
         /// The team whose group chat `n2-group` is.

@@ -580,6 +580,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.showMascot) private var showMascot: Bool = true
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
+    @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
     @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
@@ -618,6 +619,13 @@ struct ChatSettingsPage: View {
                         comment: "Description of the Show working time switch (item 3541)"),
                     isOn: $showWorkTime)
                 .accessibilityIdentifier("settings.showWorkTime")
+                ToggleRow(
+                    systemImage: "sun.max", title: String(localized: "Show the day in a new chat", comment: "Settings switch: a new chat with Dot shows the day (item 3553)"),
+                    description: String(
+                        localized: "Over the composer of a new chat with Dot, one line of what is going on today; under it, what waits for you, what works, what is due today and what ended. Off, as it starts, a new chat is Dot's greeting and the composer alone. Kept on this phone.",
+                        comment: "Description of the Show the day in a new chat switch (item 3553)"),
+                    isOn: $showHomeDay)
+                .accessibilityIdentifier("settings.showHomeDay")
                 ToggleRow(
                     systemImage: "face.smiling", title: String(localized: "Moving faces", comment: "Settings switch: Dot's mascot and the bots' faces move while they work (item 3548)"),
                     description: String(localized: "Off: Dot's mascot and every bot's face stand still, as they do under Reduce Motion.", comment: "Description of the Moving faces switch (item 3548)"),
