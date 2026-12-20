@@ -11,7 +11,7 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.paths import skills_dir
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.plugins.types import Plugin
-from dotagent.skills.discover import find_skill_files
+from dotagent.skills.discover import SkillFile, find_skill_entries, find_skill_files
 from dotagent.skills.parse import parse_others_skill, parse_skill
 from dotagent.skills.types import SKILL_NAME_PATTERN, Skill, SkillCatalog, SkillProblem
 
@@ -104,19 +104,23 @@ type FileStamp = tuple[int, int, int]
 _READ: dict[tuple[str, str], tuple[FileStamp, Skill]] = {}
 
 
+def _stamp_of(status: os.stat_result) -> FileStamp:
+    """The stamp of ``status`` (:data:`FileStamp`)."""
+    return (status.st_mtime_ns, status.st_size, status.st_ino)
+
+
 def file_stamp(file: Path) -> FileStamp | None:
     """How ``file`` stands now (:data:`FileStamp`), ``None`` when it cannot be read."""
     try:
         status: os.stat_result = file.stat()
     except OSError:
         return None
-    return (status.st_mtime_ns, status.st_size, status.st_ino)
+    return _stamp_of(status)
 
 
-def _remembered(file: Path, kind: str, parse: Callable[[], Skill]) -> Skill:
+def _remembered(file: Path, kind: str, parse: Callable[[], Skill], stamp: FileStamp | None) -> Skill:
     """The skill ``parse`` reads from ``file``, or the one read before while the file's stamp is the same. The stamp is
     taken before the file is read, so a file written in between is read again the next time."""
-    stamp: FileStamp | None = file_stamp(file)
     key: tuple[str, str] = (str(file), kind)
     held: tuple[FileStamp, Skill] | None = _READ.get(key)
     if stamp is not None and held is not None and held[0] == stamp:
@@ -127,30 +131,14 @@ def _remembered(file: Path, kind: str, parse: Callable[[], Skill]) -> Skill:
     return skill
 
 
-def _identity(file: Path) -> tuple[int, int] | Path:
-    """What ``file`` is, whichever link it is reached through: its device and inode, or its resolved path when it
-    cannot be read."""
-    try:
-        status: os.stat_result = file.stat()
-    except OSError:
-        return file.resolve()
-    return (status.st_dev, status.st_ino)
+def _read_skill(file: Path, source: str, stamp: FileStamp | None) -> Skill:
+    """The skill ``file`` holds, with the stamp the walk took before reading it."""
+    return _remembered(file, source, lambda: parse_others_skill(file, _text(file), source), stamp)
 
 
-def read_skill(file: Path, source: str) -> Skill:
-    """The skill ``file`` holds, one the owner or a plugin brought, read as Claude Code reads it (item 1723: one without
-    a frontmatter loads, :func:`parse_others_skill`); one that cannot be read as UTF-8 text, or is no skill the loader
-    reads, raises :class:`SkillError`. A file unchanged since it was read is not read again (:func:`_remembered`)."""
-    return _remembered(file, source, lambda: parse_others_skill(file, _text(file), source))
-
-
-def read_playbook(file: Path) -> Skill:
-    """The skill ``file`` holds, one of Dot's own playbooks (learned or taught), with its frontmatter
-    (:func:`parse_skill`), and named as its folder is. A skill of another folder may go by a name its folder does not
-    carry (item 948), but a playbook is kept, dated, listed and dropped by its folder's name (items 557 and 585): one
-    named otherwise would be found under another playbook's record, so it raises :class:`SkillError`, for the catalog
-    and the playbooks' list alike. A file unchanged since it was read is not read again (:func:`_remembered`)."""
-    skill: Skill = _remembered(file, PLAYBOOK_SOURCE, lambda: parse_skill(file, _text(file), PLAYBOOK_SOURCE))
+def _read_playbook(file: Path, stamp: FileStamp | None) -> Skill:
+    """The playbook ``file`` holds, with the stamp the walk took before reading it, named as its folder is."""
+    skill: Skill = _remembered(file, PLAYBOOK_SOURCE, lambda: parse_skill(file, _text(file), PLAYBOOK_SOURCE), stamp)
     if skill.name != file.parent.name:
         raise SkillError(
             "the name in SKILL.md is not the name of its folder, which a skill Dot learned or was taught must carry",
@@ -159,12 +147,28 @@ def read_playbook(file: Path) -> Skill:
     return skill
 
 
-def _root_skill_files(root: SkillRoot) -> tuple[Path, ...] | SkillProblem:
-    """The SKILL.md files under ``root``, or the problem explaining why the root cannot be read."""
+def read_skill(file: Path, source: str) -> Skill:
+    """The skill ``file`` holds, one the owner or a plugin brought, read as Claude Code reads it (item 1723: one without
+    a frontmatter loads, :func:`parse_others_skill`); one that cannot be read as UTF-8 text, or is no skill the loader
+    reads, raises :class:`SkillError`. A file unchanged since it was read is not read again (:func:`_remembered`)."""
+    return _read_skill(file, source, file_stamp(file))
+
+
+def read_playbook(file: Path) -> Skill:
+    """The skill ``file`` holds, one of Dot's own playbooks (learned or taught), with its frontmatter
+    (:func:`parse_skill`), and named as its folder is. A skill of another folder may go by a name its folder does not
+    carry (item 948), but a playbook is kept, dated, listed and dropped by its folder's name (items 557 and 585): one
+    named otherwise would be found under another playbook's record, so it raises :class:`SkillError`, for the catalog
+    and the playbooks' list alike. A file unchanged since it was read is not read again (:func:`_remembered`)."""
+    return _read_playbook(file, file_stamp(file))
+
+
+def _root_skill_files(root: SkillRoot) -> tuple[SkillFile, ...] | SkillProblem:
+    """The SKILL.md files under ``root`` with their stat, or the problem explaining why the root cannot be read."""
     if not root.path.is_dir():
         return SkillProblem(path=root.path, reason="the skills directory does not exist")
     try:
-        return find_skill_files(root.path)
+        return find_skill_entries(root.path)
     except SkillError as exc:
         return SkillProblem(path=root.path, reason=_reason(exc))
 
@@ -191,10 +195,14 @@ def _place_skill(skill: Skill, file: Path, root: SkillRoot, known: Mapping[str, 
     return SkillProblem(path=file, reason=f"another skill is already called {skill.name}: {kept.root}", shadowed=True)
 
 
-def _load_root_skill(file: Path, root: SkillRoot, known: Mapping[str, Skill]) -> Skill | SkillProblem | None:
-    """Read ``file`` for ``root`` and place it against ``known``."""
+def _load_root_skill(
+    file: Path, root: SkillRoot, known: Mapping[str, Skill], stamp: FileStamp | None
+) -> Skill | SkillProblem | None:
+    """Read ``file`` for ``root``, with the ``stamp`` the walk took, and place it against ``known``."""
     try:
-        skill: Skill = read_playbook(file) if root.source == PLAYBOOK_SOURCE else read_skill(file, root.source)
+        skill: Skill = (
+            _read_playbook(file, stamp) if root.source == PLAYBOOK_SOURCE else _read_skill(file, root.source, stamp)
+        )
     except SkillError as exc:
         return SkillProblem(path=file, reason=_reason(exc))
     return _place_skill(skill, file, root, known)
@@ -217,18 +225,19 @@ def load_catalog(roots: Sequence[SkillRoot]) -> SkillCatalog:
     seen: set[tuple[int, int] | Path] = set()
     kept: set[str] = set()
     for root in roots:
-        found: tuple[Path, ...] | SkillProblem = _root_skill_files(root)
+        found: tuple[SkillFile, ...] | SkillProblem = _root_skill_files(root)
         if isinstance(found, SkillProblem):
             problems.append(found)
             continue
-        for file in found:
+        for file, status in found:
             kept.add(str(file))
-            # The file itself, by its device and inode (one stat, where resolving the path took one per part of it).
-            real: tuple[int, int] | Path = _identity(file)
+            # The file itself, by its device and inode, from the stat the walk took (item 3534: one stat per file,
+            # used for its identity and its stamp).
+            real: tuple[int, int] = (status.st_dev, status.st_ino)
             if real in seen:
                 continue
             seen.add(real)
-            outcome: Skill | SkillProblem | None = _load_root_skill(file, root, skills)
+            outcome: Skill | SkillProblem | None = _load_root_skill(file, root, skills, _stamp_of(status))
             if isinstance(outcome, SkillProblem):
                 problems.append(outcome)
             elif outcome is not None:

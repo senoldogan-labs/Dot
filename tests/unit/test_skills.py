@@ -810,6 +810,55 @@ def test_a_skill_of_a_folder_no_longer_offered_is_let_go_of_while_a_deleted_one_
     assert any(path == str(second / "beta" / "SKILL.md") for path, _ in _READ)
 
 
+def test_each_skill_file_is_stat_ed_once_per_load_and_the_catalog_is_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3534: the walk stats each SKILL.md once and the catalog uses that result for the file's identity and
+    its stamp; the same skills come back, in the same order, with the same problems, as objects kept from the first
+    load."""
+    root: Path = tmp_path / "skills"
+    _skill_dir(root, "alpha", _simple("alpha"))
+    _skill_dir(root, "group/skills/beta", _simple("beta"))
+    _skill_dir(root, "broken", "---\nname: broken\n")
+    solo: Path = _skill_dir(tmp_path / "solo", "gamma", _simple("gamma"))
+    (root / "gamma").symlink_to(solo, target_is_directory=True)
+    roots: tuple[SkillRoot, ...] = (SkillRoot(path=root, source="home"), SkillRoot(path=solo, source="config"))
+    first: SkillCatalog = load_catalog(roots)
+    assert [skill.name for skill in first.skills] == ["alpha", "gamma", "beta"]
+    assert [problem.path.name for problem in first.problems] == ["SKILL.md"]
+    real_stat = os.stat
+    stats: dict[str, int] = {}
+
+    def counting_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        text: str = os.fspath(path)  # type: ignore[arg-type]
+        if text.endswith("SKILL.md") and text.startswith(str(tmp_path)):
+            stats[text] = stats.get(text, 0) + 1
+        return real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "stat", counting_stat)
+    again: SkillCatalog = load_catalog(roots)
+    monkeypatch.undo()
+    assert [skill.name for skill in again.skills] == [skill.name for skill in first.skills]
+    assert all(kept is again.skills[index] for index, kept in enumerate(first.skills))
+    assert again.problems == first.problems
+    walked: dict[str, int] = {
+        str(root / "SKILL.md"): 1,
+        str(root / "alpha" / "SKILL.md"): 1,
+        str(root / "broken" / "SKILL.md"): 1,
+        str(root / "gamma" / "SKILL.md"): 1,
+        str(root / "group" / "SKILL.md"): 1,
+        str(root / "group" / "skills" / "SKILL.md"): 1,
+        str(root / "group" / "skills" / "beta" / "SKILL.md"): 1,
+        str(solo / "SKILL.md"): 1,
+    }
+    assert stats == walked
+    # A file that changed is read again from its new stamp, and the result is still the same shape.
+    (root / "alpha" / "SKILL.md").write_text(_simple("alpha").replace("Do alpha.", "Do alpha twice."), encoding="utf-8")
+    changed: SkillCatalog = load_catalog(roots)
+    assert [skill.name for skill in changed.skills] == ["alpha", "gamma", "beta"]
+    assert changed.skills[0].body == "Do alpha twice." and changed.skills[0] is not first.skills[0]
+
+
 def test_place_skill_reports_a_plugin_clash_when_its_renamed_name_is_also_taken(tmp_path: Path) -> None:
     """A plugin skill whose name and ``<plugin>-<skill>`` fallback are both already taken is left out as shadowed."""
     first: Skill = Skill(
