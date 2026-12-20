@@ -1,3 +1,4 @@
+import DotEngine
 import SwiftUI
 import UIKit
 
@@ -52,6 +53,9 @@ enum PrefKey {
     /// Whether a finished task in Hide all keeps its "Worked for …" line (item 3541, off until turned on; the web
     /// keeps its own under `dot.workTime`, in the browser). This phone only: it never goes to the Mac.
     static let showWorkTime: String = "showWorkTime"
+    /// The key that sends with a hardware keyboard (item 3542), the raw value of `SendKey`: the web keeps its own
+    /// under `dot.sendKey`, in the browser. This phone only: it never goes to the Mac.
+    static let sendKey: String = "sendKey"
 }
 
 extension AppTheme {
@@ -74,6 +78,24 @@ extension AppTheme {
         case .forest: String(localized: "Forest", comment: "Appearance › Theme: moss and pine")
         case .graphite: String(localized: "Graphite", comment: "Appearance › Theme: neutral greys with a white action")
         case .highContrast: String(localized: "High contrast", comment: "Appearance › Theme: pure black and white, bold accents")
+        }
+    }
+}
+
+extension SendKey {
+    /// The choice's label in Settings › General › Messages: Apple's key names.
+    var title: String {
+        switch self {
+        case .enter: String(localized: "Return", comment: "General › Messages: Return sends (item 3542)")
+        case .modEnter: String(localized: "⌘Return", comment: "General › Messages: ⌘Return sends (item 3542)")
+        }
+    }
+
+    /// What the choice does, under its label.
+    var detail: String {
+        switch self {
+        case .enter: String(localized: "Return sends; Shift+Return breaks a line.", comment: "General › Messages: what Return does (item 3542)")
+        case .modEnter: String(localized: "⌘Return sends; Return breaks a line.", comment: "General › Messages: what ⌘Return does (item 3542)")
         }
     }
 }

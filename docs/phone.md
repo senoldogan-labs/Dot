@@ -420,6 +420,11 @@ and actions are changed on the Mac, under **Advanced** on the bot’s page in Ag
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 
+   With a hardware keyboard, Settings › General › Messages chooses what sends: **Return** sends and Shift+Return adds a
+   line, or **⌘Return** sends and Return adds a line (the default). An open command list takes a plain Return first;
+   Shift+Return always adds a line, and ⌘Return keeps sending in both choices. On a touch screen Return always adds a
+   line and the round send button sends (item 3542).
+
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Messages and supported queue changes go into a durable outbox and
