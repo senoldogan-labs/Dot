@@ -80,6 +80,7 @@ from dotagent.scheduler.notices import BY_HAND_LEVEL, notify_level, said_nothing
 from dotagent.scheduler.owner_wait import owner_wait_of
 from dotagent.scheduler.plans import schedule_zone
 from dotagent.scheduler.precheck import CHECK_TIMEOUT_S, CheckVerdict, failure_line, opening_with_check, run_check
+from dotagent.scheduler.random_cron import stabilize_crons
 from dotagent.scheduler.recovery import (
     OUTSIDE_OPENING_REASON,
     SCHEDULE_RETRY_EVENT,
@@ -443,7 +444,8 @@ class Scheduler:
         if self._loop is not None:
             raise RunConflict("the scheduler is already running", {})
         store: Store = self._runtime.store
-        for record in await store.list_schedules():
+        records = await store.list_schedules()
+        for record in records:
             if record.last_status in _UNFINISHED:
                 if record.last_status == "running":
                     await self._settle_or_interrupt(record)
@@ -452,6 +454,7 @@ class Scheduler:
                 else:
                     await store.set_schedule_status(record.id, "interrupted")
                 log.warning("schedule_interrupted", schedule_id=record.id, status=record.last_status)
+        await stabilize_crons(store, records, self._zone, self._runtime.config.scheduler.min_interval_s, time.time())
         self._loop = asyncio.create_task(self._tick_forever(), name="scheduler")
         return self._loop
 
