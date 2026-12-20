@@ -37,6 +37,26 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(foldWords(fold, locale: english), "Worked for 2m 14s", "how long only, no counts (item 1904)")
     }
 
+    /// Item 3620: the box names the bot it writes to, in Turkish with the name's own dative suffix — back and front
+    /// vowels, the buffer `y` after a vowel, the last word of a longer name, and the plain `a` fallback for a name
+    /// with no vowel or ending in a digit.
+    func testTheBoxNamesTheBotWithItsTurkishSuffix() {
+        XCTAssertEqual(messagePlaceholder("Dot", locale: turkish), "Dot'a yaz")
+        XCTAssertEqual(messagePlaceholder("Scout", locale: turkish), "Scout'a yaz")
+        XCTAssertEqual(messagePlaceholder("Vesper", locale: turkish), "Vesper'e yaz")
+        XCTAssertEqual(messagePlaceholder("Elif", locale: turkish), "Elif'e yaz")
+        XCTAssertEqual(messagePlaceholder("Nova", locale: turkish), "Nova'ya yaz")
+        XCTAssertEqual(messagePlaceholder("Ece", locale: turkish), "Ece'ye yaz")
+        XCTAssertEqual(messagePlaceholder("İnci", locale: turkish), "İnci'ye yaz")
+        XCTAssertEqual(messagePlaceholder("Irmak", locale: turkish), "Irmak'a yaz")
+        XCTAssertEqual(messagePlaceholder("X Radar", locale: turkish), "X Radar'a yaz")
+        XCTAssertEqual(messagePlaceholder("Research Desk", locale: turkish), "Research Desk'e yaz")
+        XCTAssertEqual(messagePlaceholder("Brr", locale: turkish), "Brr'a yaz", "no vowel takes the a fallback")
+        XCTAssertEqual(messagePlaceholder("Ece2", locale: turkish), "Ece2'a yaz", "a digit ending takes the a fallback")
+        XCTAssertEqual(messagePlaceholder("Scout", locale: english), "Message Scout")
+        XCTAssertEqual(messagePlaceholder("Dot", locale: english), "Message Dot")
+    }
+
     func testFindInChatSearchesTheWordsOfTheChatNotTheToolOutput() {
         let items: [TranscriptItem] = [
             .owner(id: "u:1", text: "Book the garage", delivery: nil, files: []),

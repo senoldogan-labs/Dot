@@ -1002,6 +1002,7 @@ struct BotNewChat: View {
     #endif
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.botChat) private var botChat: BotChat?
+    @Environment(\.locale) private var locale: Locale
     @State private var text: String = ""
     @State private var attachments: [ComposerAttachment] = []
     @State private var loadedDraft: String?
@@ -1126,7 +1127,7 @@ struct BotNewChat: View {
             }
             ComposerView(
                 text: $text, attachments: $attachments, quote: .constant(nil),
-                placeholder: team != nil ? String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box") : bot.map { $0.isDot ? String(localized: "Message Dot", comment: "Placeholder of the composer") : askPlaceholder($0.record.name) }
+                placeholder: team != nil ? String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box") : bot.map { messagePlaceholder($0.record.name, locale: locale) }
                     ?? String(localized: "Message Dot", comment: "Placeholder of the composer"),
                 buttons: composerButtons(
                     hasContent: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty, runActive: false, editing: false),

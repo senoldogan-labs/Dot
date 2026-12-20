@@ -48,6 +48,32 @@ func foldWords(_ fold: WorkFold, locale: Locale) -> String {
     return String(localized: "Worked for \(took)", bundle: wordsBundle(locale), locale: locale, comment: "Work fold: how long a stretch of work took; the argument is a duration")
 }
 
+/// The composer's placeholder in a bot's chat (item 3620): "Message Scout" in English, and in Turkish the name with
+/// its dative suffix, "Scout'a yaz" / "Dot'a yaz" — a format string cannot carry the suffix, so Turkish is built
+/// here and the catalog's Turkish for "Message %@" is only the fallback a mismatched bundle would read.
+func messagePlaceholder(_ name: String, locale: Locale) -> String {
+    if locale.language.languageCode?.identifier == "tr" {
+        return "\(name)'\(turkishDativeSuffix(of: name)) yaz"
+    }
+    return String(
+        localized: "Message \(name)", bundle: wordsBundle(locale), locale: locale,
+        comment: "Placeholder of the composer in a bot's chat; the argument is the bot's name")
+}
+
+/// The Turkish dative suffix of a name (item 3620), by spelling: the last word's last vowel picks `a` (back vowels
+/// a/ı/o/u) or `e` (front e/i/ö/ü), and a name ending in a vowel takes the buffer `y` first (`ya`/`ye`). A last word
+/// with no vowel, or a name ending in a digit, takes the plain `a` fallback.
+private func turkishDativeSuffix(of name: String) -> String {
+    let word: String = name.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? name
+    let lowered: String = word.lowercased(with: Locale(identifier: "tr"))
+    guard let last: Character = lowered.last, !last.isNumber else { return "a" }
+    let back: Set<Character> = ["a", "ı", "o", "u", "â", "û"]
+    let front: Set<Character> = ["e", "i", "ö", "ü", "î"]
+    guard let vowel: Character = lowered.last(where: { back.contains($0) || front.contains($0) }) else { return "a" }
+    let buffer: String = back.contains(last) || front.contains(last) ? "y" : ""
+    return buffer + (back.contains(vowel) ? "a" : "e")
+}
+
 /// A tool call's line: the plain verb of its kind and its target ("Read /src/app.py", "Ran git status"); one of Dot's
 /// own tools by its phrase ("Search notes · deploy"), any other by its name in words, never the raw name (item 1769).
 func toolLine(_ entry: ToolEntry) -> String {

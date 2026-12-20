@@ -233,7 +233,8 @@ struct RootView: View {
                     }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.
-                    .modifier(FixtureDotChat(shows: fixture != .group && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
+                    .modifier(FixtureBotChat(shows: fixture == .botChat))
+                    .modifier(FixtureDotChat(shows: fixture != .group && fixture != .botChat && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
                     .modifier(FixtureGroupChat(shows: fixture == .group))
                     .modifier(FixtureTaskChats(shows: fixture == .taskChats))
                 case .settingsFixture(let fixture):
@@ -357,6 +358,27 @@ struct RootView: View {
                         \.chatSwitch,
                         ChatSwitch(
                             open: ChatFixture.thread, scope: .botChats(bot: dotAgentId, agent: nil), select: { _ in }))
+            } else {
+                content
+            }
+        }
+    }
+
+    /// The `n2-bot-chat` scene: the fixture's chat as Scout's, a named bot's header pill over the box that names
+    /// Scout (item 3620). The profile tap has nowhere to go in a fixture, as in the group scene.
+    struct FixtureBotChat: ViewModifier {
+        let shows: Bool
+
+        func body(content: Content) -> some View {
+            if shows {
+                content.environment(
+                    \.botChat,
+                    BotChat(
+                        record: AgentRecord(
+                            id: "ag_scout", name: "Scout", role: "Finds leads", instructions: "", effort: nil,
+                            approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil, pausedAt: nil,
+                            refuses: nil),
+                        team: nil, back: {}, openProfile: {}, menu: { _ in }, freshOffer: nil))
             } else {
                 content
             }
