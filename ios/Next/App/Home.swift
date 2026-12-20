@@ -986,20 +986,25 @@ struct HomeList: View {
     /// The home's filters as capsule chips under the title (item 3616, replacing item 3519's underlined words):
     /// the chosen chip filled, each narrower chip's count inside it, wrapping onto the next row when the words
     /// are large instead of clipping. Each chip is a 44 pt target (`Chip`).
+    /// One line that scrolls sideways (the T3 Code and ChatGPT pattern): the chips never wrap to a second row with
+    /// one chip alone under the rest.
     private var filterChips: some View {
-        FlowLayout(spacing: Space.xs) {
-            ForEach(HomeFilter.choices, id: \.self) { filter in
-                // The Unread chip wears no number (item 3590): the "N unread" pill says the count once, from
-                // `unreadCount`; the Needs you chip counts `waitingCount`.
-                let count: Int? = filter == .unread ? nil : homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
-                Chip(title: filter.title, systemImage: nil, isSelected: model.homeFilter == filter, count: count) {
-                    model.homeFilter = filter
+        ScrollView(.horizontal) {
+            HStack(spacing: Space.xs) {
+                ForEach(HomeFilter.choices, id: \.self) { filter in
+                    // The Unread chip wears no number (item 3590): the "N unread" pill says the count once, from
+                    // `unreadCount`; the Needs you chip counts `waitingCount`.
+                    let count: Int? = filter == .unread ? nil : homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
+                    Chip(title: filter.title, systemImage: nil, isSelected: model.homeFilter == filter, count: count) {
+                        model.homeFilter = filter
+                    }
+                    .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
+                    .accessibilityIdentifier("home.filter.\(filter.rawValue)")
                 }
-                .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
-                .accessibilityIdentifier("home.filter.\(filter.rawValue)")
             }
         }
-        .padding(.horizontal, Space.gutter)
+        .scrollIndicators(.hidden)
+        .contentMargins(.horizontal, Space.gutter, for: .scrollContent)
     }
 
     /// The waiting chats Home's All list draws at its top (item 3624): every chat that waits on the owner, newest

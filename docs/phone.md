@@ -427,7 +427,7 @@ On the iPhone's Chats root the filters are capsule chips under the title, **All*
 and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
 chip's count stands inside it when there is one (**All** lists bots and groups, so it carries none; **Unread**
 wears none, since the **N unread** pill already says it, item 3590), each chip is a 44 pt target, and the chips
-wrap onto the next row at large text sizes instead of clipping. The web sidebar keeps its own.
+stand on one line that scrolls sideways when they do not all fit, never wrapping one chip onto a row of its own. The web sidebar keeps its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands
 as the home's own rows stand (item 3272): its owner's face — Dot's, the bot's in its colour, or the group chat's
 bots — at the same size, spacing and pitch as in **All**, never the neutral person glyph.
