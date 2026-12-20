@@ -176,8 +176,8 @@ struct RootView: View {
                             // with the compact row density (item 3554); `n2-home-filters-empty` opens on Working with
                             // no chats, the empty state of item 3562; `n2-search-finds` opens the search on "afternoons"
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
-                            // the owner over the list, the band's first two (item 3590); `n2-home-offline` is the same home
-                            // with no link, so the quiet line stands over the band (item 3593); `n2-home-tasks` has a row
+                            // the owner over the list as waiting rows at the top (items 3590 and 3624); `n2-home-offline`
+                            // is the same home with no link, so the quiet line stands over the waiting rows (item 3593); `n2-home-tasks` has a row
                             // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-today` is the Today root over the same home (items 3604 and 3615).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,

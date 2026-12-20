@@ -922,10 +922,22 @@ struct ChatRow: View {
     /// 44 pt face, `Space.m` to the words, one line each and the 72 pt pitch of a bot's or group chat's row, the
     /// page gutter inside it. In a chat list it keeps that list's smaller pitch.
     var onHome: Bool = false
+    /// What a chat waiting on the owner wants (item 3624), from `waitingWords`: the second line then says it in
+    /// `Tone.warn`, an accent dot stands where the time would, and VoiceOver reads the title and what it wants.
+    var waitingWords: String? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.listDensity) private var density: ListDensity
 
     private var faceSize: CGFloat { onHome ? 44 : 32 }
+
+    /// The row's top right: an accent dot for a chat waiting on the owner, else its time (item 3624).
+    @ViewBuilder private var trailing: some View {
+        if waitingWords != nil {
+            Circle().fill(Tone.action).frame(width: 8, height: 8).accessibilityHidden(true)
+        } else {
+            RowTrailing(time: chat.time)
+        }
+    }
 
     var body: some View {
         let row: ListRowMetrics = density.metrics
@@ -951,9 +963,12 @@ struct ChatRow: View {
                     Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     Spacer(minLength: Space.xs)
-                    if !dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
+                    if !dynamicTypeSize.isAccessibilitySize { trailing }
                 }
-                if let draftLine {
+                if let waitingWords {
+                    Text(waitingWords).textRole(.footnote).foregroundStyle(Tone.warn)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                } else if let draftLine {
                     Text(draftLine).textRole(.footnote).foregroundStyle(Tone.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 } else if let outcome = chat.outcome {
@@ -965,7 +980,7 @@ struct ChatRow: View {
                         state: chat.state, preview: chat.preview,
                         lineLimit: dynamicTypeSize.isAccessibilitySize ? (onHome ? 3 : 2) : 1)
                 }
-                if dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
+                if dynamicTypeSize.isAccessibilitySize { trailing }
             }
         }
         .padding(.horizontal, onHome ? Space.gutter : 0)
@@ -973,7 +988,9 @@ struct ChatRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            [chat.title, rowStateWords(chat.state) ?? chat.outcome?.word, draftLine, chat.preview, chat.time].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            waitingWords.map { [chat.title, $0].joined(separator: ", ") }
+                ?? [chat.title, rowStateWords(chat.state) ?? chat.outcome?.word, draftLine, chat.preview, chat.time]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 

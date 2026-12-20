@@ -324,8 +324,9 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(footer(selecting: true), ChatListFooter(hiddenCount: nil, showsMoreChats: false, showsCapNote: false))
     }
 
-    /// Item 3590: the waiting and unread counts are one pure rule each; Needs you word, band and badge share the
-    /// waiting count, Unread filter and pill the unread count; the band takes two, and no preview shows kind and count.
+    /// Items 3590 and 3624: the waiting and unread counts are one pure rule each; Needs you word and badge share the
+    /// waiting count, Unread filter and pill the unread count; the waiting rows come first, each once, newest first,
+    /// and no preview shows kind and count.
     func testWaitingAndUnreadCountsComeFromOnePureRule() throws {
         func chat(_ id: String, status: String, asks: Int, unread: Bool, ask: String = "") throws -> ThreadRow {
             let preview: String = ask.isEmpty ? "" : ",\"ask\":\(ask)"
@@ -349,14 +350,18 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(waitingCount(bots: built, groups: []), 3)
         XCTAssertEqual(homeFilterCount(.needsYou, bots: built, groups: [], muted: []), 3)
         XCTAssertEqual(ListProjection.drawn(rows: rows).needsYou, 3, "the badge")
-        XCTAssertEqual(homeWaitingBand(bots: built, groups: []).count, 2, "the band's first two")
+        let mixed: [UnreadChat] = [
+            UnreadChat(owner: "dot", row: rows[3]), UnreadChat(owner: "dot", row: rows[1]), UnreadChat(owner: "dot", row: rows[4]),
+        ]
+        XCTAssertEqual(homeRowsWaitingFirst(mixed).map(\.id), ["question", "working", "unread"], "the waiting row first, then the rest in order")
+        XCTAssertEqual(homeRowsWaitingFirst(mixed + [mixed[1]]).map(\.id), ["question", "working", "unread"], "each chat once")
         XCTAssertEqual(unreadCount(bots: built, groups: [], muted: []), 4)
         XCTAssertEqual(homeFilterCount(.unread, bots: built, groups: [], muted: []), 4, "the pill's one list")
         XCTAssertEqual(waitingWords(rows[0]), String(localized: "Approval needed", comment: "Ask dock title: an approval"))
         XCTAssertEqual(waitingWords(rows[1]), "Pick a day")
         XCTAssertTrue(waitingWords(rows[2]).hasSuffix("· 3"), "no preview: the kind and how many asks")
         let quiet: [Bot] = DotEngine.bots(agents: [], rows: Array(rows.suffix(2)), pinned: [], fallbackDot: dot, gone: [], teams: [])
-        XCTAssertTrue(homeWaitingBand(bots: quiet, groups: []).isEmpty, "nothing waiting draws nothing")
+        XCTAssertTrue(homeRowsWaitingFirst(waitingChats(bots: quiet, groups: [])).isEmpty, "nothing waiting draws no waiting row")
     }
 
     /// Item 3595: the first steps card shows only for a fresh Dot with a step left and not hidden; rows keep

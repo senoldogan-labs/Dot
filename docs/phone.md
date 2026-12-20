@@ -353,7 +353,7 @@ check from the simulator with no Google key. The same by hand:
    itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
    open the parent; when the owner opens that parent from its Home row or a row of the Unread list with several
    unseen lanes, or with the chat's own unseen end and at least one unseen lane, its **This chat's tasks** sheet is already open on
-   arrival (item 3602); any other way into the chat (search, notification, the waiting band, a link, going back)
+   arrival (item 3602); any other way into the chat (search, notification, a waiting row on All, a link, going back; a waiting row on the Unread list counts as a row of that list)
    opens no sheet, and a lane waiting on the owner opens nothing by itself (its band and notice say so); each row of the This chat's tasks sheet, and each helper of the Helpers sheet and the strip, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
@@ -427,15 +427,18 @@ A filter with no chats shows one empty state in the list's place, centred under 
 own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
 it as one element (item 3562).
 
-While chats wait on the owner, a band stands over **All**'s list, under the filter words (item 3590): **N waiting for
-you**, then the first two waiting chats, the one that moved last first. Each item names its chat and what it wants
-(**Approval needed**, or a question's short topic from the Mac, such as **Pick a day**); a tap opens that chat on its
-ask, and the rest stay in **Needs you**. With no preview (an older Mac) the item shows only the kind and ask count;
-with nothing waiting the band draws nothing. `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word, the
-band, the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
-**N unread** pill count `unreadCount`. The band reads `ask` from the list response already read: no new route or launch request.
+While chats wait on the owner, **All** lists them at the top of its list, under the filter words (item 3624): no band
+stands there any more. Each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
+the warning tone naming what it wants (**Approval needed**, or a question's short topic from the Mac, such as **Pick a
+day**), and a small accent dot where the time stands — and a tap opens that chat on its ask. With no preview (an older
+Mac) the second line shows only the kind and ask count. The rows come one per waiting chat, the one that moved last
+first, above Dot and the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
+**Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
+ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
+the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
+**N unread** pill count `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
 
-Below the waiting band, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
+Below the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
 opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
