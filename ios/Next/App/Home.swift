@@ -85,7 +85,10 @@ struct HomeShell: View {
         shell
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        .onChange(of: tab) { old, new in if old == .settings, new != .settings { settingsReturns += 1 } }
+        .onChange(of: tab) { old, new in
+            if old == .settings, new != .settings { settingsReturns += 1 }
+            settingsStart = settingsStartAfterSwitch(from: old, to: new, start: settingsStart)
+        }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {

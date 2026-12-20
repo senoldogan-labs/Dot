@@ -59,6 +59,15 @@ enum HomeTab: String, CaseIterable, Hashable, Sendable {
 /// root the owner was on — a notification read on Settings lands on the chat, and going back lands on Chats.
 func homeTabAfterChatOpens(_ tab: HomeTab) -> HomeTab { .chats }
 
+/// The start the Settings root stands on after a switch of roots (item 3615): leaving Settings forgets a page a
+/// first step or a shortcut named, so the bar's Settings tab opens on Settings' own page next time, as each
+/// opening of the old sheet did.
+func settingsStartAfterSwitch(from old: HomeTab, to new: HomeTab, start: SettingsStart) -> SettingsStart {
+    old == .settings && new != .settings
+        ? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)
+        : start
+}
+
 /// Whether the floating bar stands (item 3615): never over a pushed chat, never while the keyboard is up.
 /// The bar is a bottom safe-area inset of the root, so the home indicator is respected where it does stand.
 func homeTabBarShows(chatPushed: Bool, keyboardUp: Bool) -> Bool { !chatPushed && !keyboardUp }

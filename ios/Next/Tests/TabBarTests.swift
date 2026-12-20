@@ -24,4 +24,15 @@ final class TabBarTests: XCTestCase {
         XCTAssertFalse(homeTabBarShows(chatPushed: false, keyboardUp: true))
         XCTAssertFalse(homeTabBarShows(chatPushed: true, keyboardUp: true))
     }
+
+    /// A page a first step or ⌥⌘A named is forgotten once the owner leaves Settings, so the bar's Settings tab opens
+    /// on Settings' own page next time; staying on Settings or moving between Chats and Today keeps the start.
+    func testLeavingSettingsForgetsTheNamedPage() {
+        let root: SettingsStart = SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)
+        let named: SettingsStart = SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed)
+        XCTAssertEqual(settingsStartAfterSwitch(from: .settings, to: .chats, start: named), root)
+        XCTAssertEqual(settingsStartAfterSwitch(from: .settings, to: .today, start: named), root)
+        XCTAssertEqual(settingsStartAfterSwitch(from: .chats, to: .settings, start: named), named)
+        XCTAssertEqual(settingsStartAfterSwitch(from: .chats, to: .today, start: named), named)
+    }
 }
