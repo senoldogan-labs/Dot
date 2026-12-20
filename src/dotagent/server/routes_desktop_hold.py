@@ -58,6 +58,10 @@ class HoldView(FrozenModel):  # one answer shape for the five routes; unanswered
     warning: str | None = None
 
 
+class HoldStatus(FrozenModel):
+    warning: str | None
+
+
 @asynccontextmanager
 async def _mapped() -> AsyncIterator[None]:
     try:
@@ -128,6 +132,11 @@ def _enable_routes(router: APIRouter, deps: _HoldDeps) -> None:
 
 
 def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
+    @router.get("/desktop/hold")
+    async def status(http: Request) -> HoldStatus:
+        asking_phone(http)
+        return HoldStatus(warning=deps.hold.shell_restart_warning)
+
     @router.post("/desktop/hold/challenge")
     async def challenge(body: ScopeBody, http: Request) -> HoldView:
         phone: str = asking_phone(http)

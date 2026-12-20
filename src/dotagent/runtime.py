@@ -4,7 +4,8 @@ import asyncio
 import os
 import sys
 import time
-from contextlib import AsyncExitStack
+from collections.abc import Callable
+from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -151,7 +152,7 @@ from dotagent.tools.scope import build_scope_add_tool, build_scope_list_tool
 from dotagent.tools.search_chats import build_search_chats_tools
 from dotagent.tools.security import build_security_tool
 from dotagent.tools.shell import build_shell_tool, child_env, read_login_env
-from dotagent.tools.shell_journal import unresolved as managed_shell_recovery_unresolved
+from dotagent.tools.shell_journal import RestartProof, capture_restart, observe_restart
 from dotagent.tools.skill import build_skill_tool
 from dotagent.tools.skill_save import build_skill_save_tool
 from dotagent.tools.team import build_team_tools
@@ -657,10 +658,62 @@ def _startup_keys(config: AppConfig) -> tuple[bool, bool, bool]:
     )
 
 
-async def reconcile_shell_startup(hold: RemoteHold) -> None:
-    if await asyncio.to_thread(managed_shell_recovery_unresolved):
-        hold.fence_shell_restart()
+async def _wait_shell_recovery() -> None:
+    await asyncio.sleep(5)
+
+
+async def _shell_observation[T](work: Callable[[], T]) -> T:
+    job = asyncio.get_running_loop().run_in_executor(None, work)
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        # Keep the original descriptors alive until the read-only worker stops using them.
+        while not job.done():
+            try:
+                await asyncio.shield(job)
+            except asyncio.CancelledError:
+                continue
+        raise
+
+
+async def _watch_shell_restart(hold: RemoteHold, ready: asyncio.Future[None]) -> None:
+    proofs: list[RestartProof] = []
+    try:
+        opaque = await _shell_observation(partial(capture_restart, proofs))
+        with hold.mutex:
+            if hold.shell_restart_warning is not None or not (opaque or proofs):
+                ready.set_result(None)
+                return
+            original = hold.fence_shell_restart()
         log.warning("managed_shell_restart_unresolved")
+        ready.set_result(None)
+        if opaque:
+            return
+        while True:
+            await _wait_shell_recovery()
+            clear = await _shell_observation(partial(observe_restart, proofs))
+            if clear is not False:
+                if clear:
+                    hold.confirm_shell_restart(original)
+                return
+    except Exception as exc:  # noqa: BLE001 - any unexpected startup observation failure must fail closed
+        if not ready.done():
+            hold.fence_shell_restart()
+            ready.set_result(None)
+        log.warning("managed_shell_restart_observation_failed", error_type=type(exc).__name__)
+    finally:
+        with ExitStack() as closing:
+            for proof in proofs:
+                closing.callback(proof.file.close)
+
+
+async def reconcile_shell_startup(hold: RemoteHold) -> None:
+    if hold.shell_recovery_ready is None:
+        ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        hold.shell_recovery_ready = ready
+        hold.shell_recovery_task = asyncio.create_task(_watch_shell_restart(hold, ready), name="managed-shell-restart")
+        hold.shell_recovery_task.add_done_callback(lambda _: ready.cancel())
+    await asyncio.shield(hold.shell_recovery_ready)
 
 
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
@@ -670,8 +723,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
     from dotagent.desktop.snapshots import SnapshotService
 
     protected, dot_paths, sandbox = confinement.protected, confinement.dot_paths, confinement.sandbox
-    # Reject an invalid zone before starting threads that can prompt for or create keys; cancelling their wait
-    # does not interrupt the worker.
+    # Reject an invalid zone before workers can prompt for or create keys; canceling a wait does not stop a worker.
     schedule_zone: ZoneInfo = await asyncio.to_thread(resolve_zone, config.scheduler.timezone)
     shell_env: dict[str, str] = child_env(login_env, config.shell.pass_env)
     # Reinstall the masks from cards before any service sees a previously held secret (item 857).
@@ -719,6 +771,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         peers: Peers = Peers()
         owner_hold = RemoteHold(lambda *_: False)
+        cleanup.push_async_callback(owner_hold.close_shell_recovery)
         if shell_startup == "standalone":
             await reconcile_shell_startup(owner_hold)
         browsers: BrowserPool = BrowserPool(
@@ -837,3 +890,4 @@ async def close_runtime(runtime: Runtime) -> None:
         closing.push_async_callback(runtime.awake.stop)
         closing.push_async_callback(runtime.work_awake.stop)
         closing.push_async_callback(runtime.terminals.aclose)
+        closing.push_async_callback(runtime.desktop.remote_hold.close_shell_recovery)

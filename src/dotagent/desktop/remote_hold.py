@@ -4,6 +4,7 @@ Pure and in memory only: the signed-enable allowlist, one-use challenges, the si
 targets and inert receipts. Nothing here sends input; a restart forgets all of it.
 """
 
+import asyncio
 import hashlib
 import threading
 import time
@@ -161,7 +162,9 @@ class RemoteHold:
     def __init__(self, verify: Verify) -> None:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
-        self.shell_restart_warning: str | None = None
+        self._shell_restart: object | None = None
+        self.shell_recovery_ready: asyncio.Future[None] | None = None
+        self.shell_recovery_task: asyncio.Task[None] | None = None
         self._writers = 0  # script or other admissions without a worker handover deadline
         self._shells: dict[threading.Event, threading.Event] = {}
         self._workers: dict[object, _WorkerAdmission] = {}
@@ -437,15 +440,33 @@ class RemoteHold:
     def agent_may_send_input(self) -> bool:
         return self._agent_pause_reason() is None
 
+    @property
     @_serialized
-    def fence_shell_restart(self) -> None:
-        if self.shell_restart_warning is None:
-            self.shell_restart_warning = "Managed shell work could not be confirmed clear after restart."
+    def shell_restart_warning(self) -> str | None:
+        return "Managed shell work could not be confirmed clear after restart." if self._shell_restart else None
+
+    @_serialized
+    def fence_shell_restart(self) -> object:
+        if self._shell_restart is None:
             self._epoch += 1
+        self._shell_restart = object()
+        return self._shell_restart
+
+    @_serialized
+    def confirm_shell_restart(self, original: object) -> None:
+        if self._shell_restart is not None and self._shell_restart is original:
+            self._shell_restart = None
+            self._epoch += 1
+
+    async def close_shell_recovery(self) -> None:
+        if (task := self.shell_recovery_task) is not None:
+            if not task.cancelling():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     def _agent_pause_reason(self) -> str | None:
         self._expire(time.time())
-        if self.shell_restart_warning is not None:
+        if self._shell_restart is not None:
             return "until managed shell clearance after restart is confirmed"
         if self.lease is not None or self._pending is not None:
             return "for owner control"
