@@ -755,7 +755,6 @@ TR: dict[str, str] = {
     "Started": "Başladı",
     "State": "Durum",
     "Stop dictating": "Dikteyi durdur",
-    "Stops the task that waits for this answer": "Bu yanıtı bekleyen görevi durdurur",
     "That message already started; your words stay here": "O mesaj zaten başladı; yazdıkların burada kalıyor",
     "The Claude plan's usage limit was reached": "Claude planının kullanım sınırına ulaşıldı",
     "The Mac refused the answer": "Mac yanıtı reddetti",
@@ -2621,9 +2620,7 @@ TR.update({})
 TR.update(
     {
         "Allow": "İzin ver",
-        "Not now": "Şimdi değil",
         "More ways to allow": "Diğer izin seçenekleri",
-        "Asks again next time": "Bir dahaki sefere yeniden sorar",
         "Steps of this kind go without asking in this chat": "Bu türden adımlar bu sohbette sormadan yapılır",
         "Allow all": "Tümüne izin ver",
         "Approve %lld actions": "%lld eylemi onayla",

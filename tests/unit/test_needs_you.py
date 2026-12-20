@@ -2,6 +2,7 @@
 (and the one it recommended), the requests for a secret (who asks, never what), the hand-offs, and what a run left for
 the owner; newest first, with a count. The records are the store's own, and the runs at work are named by the test."""
 
+import asyncio
 import json
 import time
 from pathlib import Path
@@ -221,5 +222,27 @@ async def test_a_handoff_is_told_by_the_host_of_its_page_and_a_fixed_line_with_n
         assert next(item for item in after.items if item.id == older.id).title == "Dot needs you on a.test"
         # The run ends: what it parked at is no longer waited for.
         assert {item.id for item in (await read_needs_you(store, {other.id: other}, _NOW)).items} == {broken.id}
+    finally:
+        await store.close()
+
+
+async def test_the_chat_list_reads_each_chats_ask_count_and_newest_kind_and_topic_in_one_query(tmp_path: Path) -> None:
+    """Item 3590: the waiting band's ask preview comes from the same one query as the ask counts."""
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        run: RunRecord = await _run(store, "Book")
+        await store.create_approval(run.id, "shell", "Run", "medium", {})
+        await asyncio.sleep(0.002)
+        await store.create_approval(
+            run.id, "ask_user", "Which day?", "question", {"header": " Pick a day\nmore", "question": "Which?"}
+        )
+        await asyncio.sleep(0.002)
+        decided = await store.create_approval(run.id, "shell", "Old", "high", {})
+        await store.decide_approval(decided.id, "approved", "ui", "")
+        other: RunRecord = await _run(store, "Send")
+        await store.create_approval(other.id, "shell", "Send", "high", {"header": "Ignored"})
+        overview = await store.thread_ask_overview()
+        assert overview == {run.thread_id: (2, "question", "Pick a day"), other.thread_id: (1, "approval", "")}
+        assert await store.ask_counts() == {chat: count for chat, (count, _, _) in overview.items()}
     finally:
         await store.close()

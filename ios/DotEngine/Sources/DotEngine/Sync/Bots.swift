@@ -377,6 +377,30 @@ public func unreadChats(bots: [Bot], groups: [GroupChat], muted: Set<String>, ex
         .sorted { ($0.row.summary.updatedAt, $0.id) > ($1.row.summary.updatedAt, $1.id) }
 }
 
+/// The chats that wait on the owner (pure, item 3590): one list for Home's Needs you list, its waiting band and the
+/// Chats badge, from the one rule `needsOwner`.
+public func waitingChats(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
+    needsOwnerChats(bots: bots, groups: groups, except: nil)
+}
+
+/// How many chats wait on the owner (pure, item 3590): the Needs you word and the waiting band's heading, the same
+/// count as `waitingChats`.
+public func waitingCount(bots: [Bot], groups: [GroupChat]) -> Int {
+    waitingChats(bots: bots, groups: groups).count
+}
+
+/// How many rows wait on the owner (pure, item 3590): the Chats badge and the Needs-you section (`ListProjection`),
+/// from the same `needsOwner` rule as `waitingChats`.
+public func waitingCount(rows: [ThreadRow]) -> Int {
+    rows.filter(needsOwner).count
+}
+
+/// How many chats the one Unread list holds (pure, item 3590): Home's "N unread" pill and its Unread filter, the chats
+/// that wait on the owner and the ordinarily unread together, each once, a muted bot's unread left out.
+public func unreadCount(bots: [Bot], groups: [GroupChat], muted: Set<String>) -> Int {
+    unreadChats(bots: bots, groups: groups, muted: muted, except: nil).count
+}
+
 /// What the home's search finds (PLAN §27: bots, chats, messages, files): the bots whose name or role holds every word
 /// and the group chats whose name does (item 2277, shown with the bots), the chats whose title or last line does, the
 /// daemon's finds in what the chats say (a chat named once), and the files of the chats whose name holds the words.

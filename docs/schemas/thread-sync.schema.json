@@ -370,6 +370,30 @@
       "title": "ApprovalRecord",
       "type": "object"
     },
+    "AskPreview": {
+      "additionalProperties": false,
+      "description": "What a chat's newest waiting ask wants, for the home's waiting band (item 3590): its kind (a question, or\nanything else as an approval) and a question's short topic from its header, empty when it has none.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "question",
+            "approval"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "topic": {
+          "default": "",
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "AskPreview",
+      "type": "object"
+    },
     "AttachmentKind": {
       "enum": [
         "image",
@@ -2823,8 +2847,19 @@
     },
     "ThreadRow": {
       "additionalProperties": false,
-      "description": "A chat of the list, its revision and how many asks wait in it (a helper's among them); ``helpers``, how many of\nits helpers its run waits on, at work; ``background``, what works for it with no run of it waiting (its view's\n:class:`BackgroundWork`), so that a row says it waits on helpers or on that work (item 1920). A helper's start and\nend, one let go, a background command and a loop each move the chat's revision, so the list's refresh tells them.",
+      "description": "A chat of the list, its revision and how many asks wait in it (a helper's among them); ``helpers``, how many of\nits helpers its run waits on, at work; ``background``, what works for it with no run of it waiting (its view's\n:class:`BackgroundWork`), so that a row says it waits on helpers or on that work (item 1920); ``ask``, what the\nnewest waiting ask wants (item 3590), absent when none waits or from an older daemon. A helper's start and\nend, one let go, a background command and a loop each move the chat's revision, so the list's refresh tells them.",
       "properties": {
+        "ask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskPreview"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "asks": {
           "title": "Asks",
           "type": "integer"

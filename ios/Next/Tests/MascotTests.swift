@@ -35,15 +35,15 @@ final class MascotTests: XCTestCase {
 
     func testOnlyTheLiveLineTakesOverTheThinkingCaption() {
         for now: WorkNow in [.queued, .typing, .thinking] {
-            let head = MascotAtWork(now, line: .live)
+            let head = MascotAtWork(now, line: .live, allowsWords: true)
             XCTAssertFalse(head.showsWords)
             XCTAssertEqual(head.words, mascotStatusWords(now))
-            XCTAssertTrue(MascotAtWork(now, line: .none).showsWords)
+            XCTAssertTrue(MascotAtWork(now, line: .none, allowsWords: true).showsWords)
         }
-        XCTAssertTrue(MascotAtWork(.thinking, line: .fold).showsWords)
+        XCTAssertTrue(MascotAtWork(.thinking, line: .fold, allowsWords: true).showsWords)
         let search = HelperStep(tool: "web_search", target: "", line: "", at: 0)
         for now: WorkNow in [.tool(search), .waitingForYou, .waitingAway, .stopping, .writing] {
-            XCTAssertTrue(MascotAtWork(now, line: .live).showsWords, "\(now)")
+            XCTAssertTrue(MascotAtWork(now, line: .live, allowsWords: true).showsWords, "\(now)")
         }
         XCTAssertFalse(MascotAtWork(.waitingForYou, line: .live, allowsWords: false).showsWords, "an open ask card hides the header's waiting word")
     }

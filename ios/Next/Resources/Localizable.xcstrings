@@ -16942,6 +16942,17 @@
         }
       }
     },
+    "Pick a day": {
+      "comment": "Home waiting band: a sample question's short topic (debug builds)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gün seç"
+          }
+        }
+      }
+    },
     "Pictures": {
       "comment": "Problem report: header above the screen pictures (item 3138)",
       "localizations": {
