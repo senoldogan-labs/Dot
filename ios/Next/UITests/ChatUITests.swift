@@ -1023,24 +1023,70 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
     }
 
+    /// Item 3594: an ordinary failure shows the Mac's plain failure line first, with the raw record behind one closed
+    /// Details fold; a result nothing verified says so with its advice to check what exists before trying again and
+    /// never shows a success mark.
     func testAFailedRunShowsTheDaemonReason() {
-        for ending in ["failed", "unverified"] {
-            let app = launch("n2-failed", defaults: ["-DotNextFixtureFailureReason", ending])
-            let reason = app.staticTexts["end.failureReason.run_b"]
-            for _ in 0..<4 where !reason.exists { app.swipeUp() }
-            XCTAssertTrue(reason.waitForExistence(timeout: 10), ending)
-            XCTAssertTrue(app.staticTexts["end.line"].exists, "\(ending): the status stands apart from the reason")
-            app.terminate()
-        }
+        let failed = launch("n2-failed", defaults: ["-DotNextFixtureFailureReason", "failed"])
+        let reason = failed.staticTexts["end.failureReason.run_b"]
+        for _ in 0..<4 where !reason.exists { failed.swipeUp() }
+        XCTAssertTrue(reason.waitForExistence(timeout: 10), "failed: the Mac's plain line stands")
+        XCTAssertEqual(failed.staticTexts["end.line"].label, "The task failed")
+        XCTAssertFalse(failed.staticTexts["end.record.run_b"].exists, "the raw record starts folded")
+        let details = failed.buttons["end.details.run_b"]
+        for _ in 0..<6 where !details.isHittable { failed.swipeUp() }
+        XCTAssertEqual(details.value as? String, "Collapsed")
+        XCTAssertGreaterThanOrEqual(details.frame.height, 44)
+        XCTAssertEqual(failed.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 1, "one Details fold")
+        details.tap()
+        let record = failed.staticTexts["end.record.run_b"]
+        XCTAssertTrue(record.waitForExistence(timeout: 5), "Details opens the record")
+        XCTAssertTrue(record.label.contains("The model answered HTTP 529"), record.label)
+        XCTAssertEqual(details.value as? String, "Expanded")
+        failed.terminate()
+        let unverified = launch("n2-failed", defaults: ["-DotNextFixtureFailureReason", "unverified"])
+        let advice = unverified.staticTexts["end.advice.run_b"]
+        for _ in 0..<4 where !advice.exists { unverified.swipeUp() }
+        XCTAssertTrue(advice.waitForExistence(timeout: 10), "unverified: advice to check before retrying")
+        XCTAssertEqual(advice.label, "Check what already exists before you try again.")
+        XCTAssertTrue(unverified.staticTexts["end.line"].label.hasPrefix("Not verified:"))
+        XCTAssertFalse(unverified.staticTexts["end.failureReason.run_b"].exists)
+        XCTAssertFalse(unverified.buttons["end.details.run_b"].exists, "no raw record to fold")
+        unverified.terminate()
     }
 
-    /// Item 1904: a failed run ends in one plain row, "The task failed · <reason>" (with Continue and Retry as text
-    /// buttons on it when offered). With the steps hidden (Hide all, as the app ships) there is no "Worked for" line
-    /// (item 2572); in Show all the finished run's fold says how long it worked, no counts.
+    /// Item 3594: `n2-failed-ends` shows both kinds of failed end together.
+    func testBothFailedEndsStandInOneScene() {
+        let app: XCUIApplication = launch("n2-failed-ends", defaults: [])
+        let advice: XCUIElement = app.staticTexts["end.advice.run_u"]
+        for _ in 0..<4 where !advice.exists { app.swipeUp() }
+        XCTAssertTrue(advice.waitForExistence(timeout: 10), "the unverified end asks to check what exists")
+        let plain: XCUIElement = app.staticTexts["end.failureReason.run_b"]
+        for _ in 0..<4 where !plain.exists { app.swipeUp() }
+        XCTAssertTrue(plain.waitForExistence(timeout: 5), "the ordinary failure keeps its plain line")
+        XCTAssertFalse(app.staticTexts["end.record.run_b"].exists, "the raw record starts folded")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 1, "one Details fold")
+    }
+
+    /// Item 1904 and 3594: a failed run ends in one plain row, "The task failed", with its raw record behind one
+    /// closed Details fold (with Continue and Retry as text buttons on it when offered). With the steps hidden (Hide
+    /// all, as the app ships) there is no "Worked for" line (item 2572); in Show all the finished run's fold says how
+    /// long it worked, no counts.
     func testAFailedRunIsOnePlainRowAndTheFoldSaysOnlyHowLong() {
         let hidden: XCUIApplication = launch("n2-failed", defaults: ["-toolCallMode", "hideAll"])
-        let failed: XCUIElement = hidden.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The task failed · The model answered HTTP 529")).firstMatch
-        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        let line: XCUIElement = hidden.staticTexts["end.line"]
+        for _ in 0..<4 where !line.exists { hidden.swipeUp() }
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertEqual(line.label, "The task failed")
+        XCTAssertFalse(hidden.staticTexts["end.record.run_b"].exists, "the raw record starts folded")
+        XCTAssertFalse(
+            hidden.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The model answered HTTP 529")).firstMatch.exists,
+            "the raw text stands only behind Details")
+        let details = hidden.buttons["end.details.run_b"]
+        for _ in 0..<4 where !details.isHittable { hidden.swipeUp() }
+        XCTAssertTrue(details.exists)
+        details.tap()
+        XCTAssertTrue(hidden.staticTexts["end.record.run_b"].waitForExistence(timeout: 5), "Details opens the record")
         // The fixture's run offers no Continue or Retry (its chat has no newest detail); the row is its line alone.
         XCTAssertFalse(hidden.buttons["end.retry"].exists)
         XCTAssertTrue(

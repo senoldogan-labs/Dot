@@ -43,8 +43,11 @@
         case editing = "n2-editing"
         /// The composer after an edit: the message's words and its file back in the box (item 3535).
         case editedFile = "n2-edited-file"
-        /// A run that failed, then one the usage limit stopped.
+        /// A run that failed, then one the usage limit stopped; `-DotNextFixtureFailureReason failed|unverified` adds
+        /// the Mac's failure line or the not-verified end.
         case failed = "n2-failed"
+        /// A service failure and a result nothing verified side by side (item 3594): plain line + Details fold, and advice.
+        case failedEnds = "n2-failed-ends"
         /// The phone offline with nothing saved of the chat.
         case offline = "n2-offline"
         /// No link, with a cached chat and a known last contact.
@@ -308,7 +311,7 @@
 
         private var runB: String {
             switch self {
-            case .failed: "failed"
+            case .failed, .failedEnds: "failed"
             case .stoppedAsk: "cancelled"
             case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines:
                 "done"
@@ -316,7 +319,22 @@
             }
         }
 
+        /// `n2-failed-ends` (item 3594): a result nothing verified and a service failure, side by side.
+        private func failedEndsViewJSON(now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 900),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[{"id":"run_u","thread_id":"thr_fixture","goal":"Fill in the dentist's booking form for next week.","mode":"task","model":"claude_code:opus","status":"failed","created_at":\(now - 600),"finished_at":\(now - 540),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":2100,"output_tokens":600,"approvals":"auto","end_reason":"unverified","failure_reason":"Not verified: Dot could not confirm all of it."},{"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"failed","created_at":\(now - 300),"finished_at":\(now - 240),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":3212,"output_tokens":813,"approvals":"auto","failure_reason":"The service had a fault of its own. Send a message here in a while to go on."}],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
+        /// The two events of `n2-failed-ends`: unverified adds no raw error; the service failure records the raw 529.
+        private func failedEndsEventsJSON(now: Double) -> String {
+            """
+            [{"id":1,"run_id":"run_u","ts":\(now - 540),"kind":"run_finished","data":{"status":"failed","result":"","end_reason":"unverified"}},{"id":2,"run_id":"run_b","ts":\(now - 240),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}]
+            """
+        }
+
         private func viewJSON(now: Double) -> String {
+            if self == .failedEnds { return failedEndsViewJSON(now: now) }
             let queue: String =
                 panel == .queue || self == .editing || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
@@ -363,16 +381,18 @@
             let failed = #""status":"failed""#
             switch UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") {
             case "failed":
-                return json.replacingOccurrences(of: failed, with: failed + #","failure_reason":"The service could not finish this task.""#)
+                return json.replacingOccurrences(
+                    of: failed, with: failed + #","failure_reason":"The service had a fault of its own. Send a message here in a while to go on.""#)
             case "unverified":
                 return json.replacingOccurrences(
-                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Dot could not confirm the reservation.""#)
+                    of: failed, with: failed + #","end_reason":"unverified","failure_reason":"Not verified: Dot could not confirm all of it.""#)
             default:
                 return json
             }
         }
 
         private func eventsJSON(now: Double) -> String {
+            if self == .failedEnds { return failedEndsEventsJSON(now: now) }
             let a: Double = now - 3000
             let b: Double = now - 2475
             var events: [String] = [
@@ -436,7 +456,11 @@
                 events.append(
                     #"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"assistant","data":{"text":"Two posts and five replies are drafted for tonight: replies to [Brandon Coates](https://x.com/brandoncoates), https://x.com/dg_codes_apps and https://x.com/rashem48.","step":5}}"#)
             case .failed:
-                events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}"#)
+                let unverified: Bool = UserDefaults.standard.string(forKey: "DotNextFixtureFailureReason") == "unverified"
+                events.append(
+                    unverified
+                        ? #"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","end_reason":"unverified"}}"#
+                        : #"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The model answered HTTP 529: overloaded. Try again in a minute."}}}"#)
             case .deleted:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 60),"kind":"run_finished","data":{"status":"done","result":"Booked Tuesday 14:00."}}"#)
             case .recovered:
