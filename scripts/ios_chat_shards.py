@@ -77,6 +77,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers",
         "testTheLiveLineReplacesTheTypingBubble",
         "testWithTheStepsOpenTheThinkingIsSaidOnce",
+        "testTheApprovedAndWorkingTimeLinesShowWithTheirSwitchesOn",
     ),
     "chat3": (
         "testACardOfSeveralSecretsTakesEachFieldAndWaitsForTheKeyFile",
