@@ -61,13 +61,20 @@ def _fail(reply: Reply, exc: Exception) -> None:
         reply.set_exception(exc)
 
 
-def _request_stop(pid: int, reply: Reply, expired: bool) -> None:
+def _signal_pinned(pid: int) -> None:
     try:
         os.killpg(pid, signal.SIGKILL)  # The setsid child is still anchored by waitid(WNOWAIT).
     except ProcessLookupError:
         pass
     except OSError as exc:
-        _fail(reply, ToolExecutionError("managed shell stop could not be confirmed", {"pid": pid, "errno": exc.errno}))
+        raise ToolExecutionError("managed shell stop could not be confirmed", {"pid": pid, "errno": exc.errno}) from exc
+
+
+def _request_stop(pid: int, reply: Reply, expired: bool) -> None:
+    try:
+        _signal_pinned(pid)
+    except ToolExecutionError as exc:
+        _fail(reply, exc)
         return
     if not reply.done():
         if expired:
@@ -78,14 +85,32 @@ def _request_stop(pid: int, reply: Reply, expired: bool) -> None:
 
 async def _after_pin_lost(child: Popen[bytes]) -> None:
     child.returncode = -1  # ECHILD: do not let Popen's destructor wait on the numeric PID again.
+    reported_denial = False
     while True:
         try:
             os.killpg(child.pid, 0)  # Read-only. Without the pin, no nonzero signal or receipt removal.
         except ProcessLookupError:
             return
+        except PermissionError:
+            if not reported_denial:
+                log.warning("managed_shell_absence_check_denied")
+                reported_denial = True
         except OSError:
             pass
         await asyncio.sleep(1.0)
+
+
+def _finish_drain(pid: int, code: int, reply: Reply, needs_stop: bool, forget: Callable[[], None]) -> None:
+    if needs_stop:
+        # The leader already exited but output did not close. The watcher still owns the
+        # unreaped leader. Keep the receipt until clearance, even when the signal was accepted.
+        try:
+            _signal_pinned(pid)
+        except ToolExecutionError:
+            log.warning("managed_shell_pipe_cleanup_unconfirmed")
+    else:
+        forget()
+    reply.set_result((code, False))  # This is the command's natural result, not a timeout or owner interruption.
 
 
 async def _watch(
@@ -122,17 +147,16 @@ async def _watch(
             await asyncio.sleep(0.25)
             continue
         owner, expired = stop.is_set(), code is None and t >= deadline
-        quarantined = owner and quarantine.is_set()
         ordinary = expired or cancelled.is_set() or tries > 0
-        due = owner > lane or (ordinary and (tries < 2 or quarantined) and t >= retry)
+        due = owner > lane or (ordinary and (tries < 2 or owner) and t >= retry)
         if not clear and due:
-            tries, lane, retry = tries + 1 if owner == lane else 1, int(owner), t + (10.0 if quarantined else 2.0)
+            tries, lane = (tries + 1 if owner == lane else 1), int(owner)
+            retry = t + (10.0 if owner and (quarantine.is_set() or tries >= 2) else 2.0)
             _request_stop(child.pid, reply, expired and not owner)
         if isinstance(code, int) and not reply.done():
             drain = t + 0.4 if drain is None else drain
             if eof.is_set() or t >= drain:
-                forget()
-                reply.set_result((code, False))
+                _finish_drain(child.pid, code, reply, not (eof.is_set() or clear), forget)
         await asyncio.sleep(0.25 if reply.done() else 0.05)
 
 
