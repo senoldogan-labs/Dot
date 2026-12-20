@@ -135,6 +135,15 @@ class PromptNote(Protocol):
     @property
     def subject(self) -> str | None: ...
 
+    @property
+    def replaced_by(self) -> str | None: ...
+
+    @property
+    def merged_into(self) -> str | None: ...
+
+    @property
+    def rested_at(self) -> float | None: ...
+
 
 def stands(record: MemoryRecord) -> bool:
     """Whether ``record`` stands for every run (item 613): tagged ``core`` and the owner's own, a note they wrote or one
@@ -383,20 +392,34 @@ def expired(record: PromptNote, now: float) -> bool:
     return record.expires_at is not None and record.expires_at <= now
 
 
+def retired(record: PromptNote) -> bool:
+    """Whether a note was put aside and no run is handed it again (item 3621): tagged ``rest``, replaced by a newer
+    note (``replaced_by``), merged into another (``merged_into``) or dated as resting (``rested_at``, which waking,
+    undoing and restoring clear). The one rule every prompt path shares: the notes a run starts with (the standing
+    ones and the user's own), the notes handed while it works (through :func:`resting`) and, in its SQL form, the
+    store's briefs of the user's notes (:meth:`~dotagent.store.db.Store.user_memory_briefs`). A correction's
+    successor is the owner's own note, so the owner's exemption from resting by age never exempted it from this: the
+    note it replaced stayed in the prompt beside it. Whether its time ran out is :func:`expired`, judged apart."""
+    return (
+        REST_TAG in record.tags
+        or record.replaced_by is not None
+        or record.merged_into is not None
+        or record.rested_at is not None
+    )
+
+
 def resting(record: MemoryRecord, now: float, rest_days: int, score: MemoryScore | None, min_uses: int) -> bool:
-    """Whether a note rests: its time ran out (:func:`expired`), or it is the agent's (the user's notes and the ones the
-    owner pinned, the standing ones among them, never rest otherwise; a run's ``core`` note rests as any of a run's
-    until the owner pins it, item 613) and either it was retired (tagged ``rest``: replaced by a newer note), or no run
-    was handed it in ``rest_days`` days since it was last handed or written (item 306: a note handed once long ago goes
-    stale like one never handed), or its ``score`` (how the runs handed it lately ended) is negative over at least
-    ``min_uses`` runs. A resting note is not handed to a run on its own; a search still finds it unless it was retired
-    or its time ran out."""
-    if expired(record, now):
+    """Whether a note rests: its time ran out (:func:`expired`), it was retired (:func:`retired`, whoever wrote it
+    and pinned or not), or it is the agent's (the user's notes and the ones the owner pinned, the standing ones
+    among them, never rest otherwise; a run's ``core`` note rests as any of a run's until the owner pins it, item
+    613) and either no run was handed it in ``rest_days`` days since it was last handed or written (item 306: a note
+    handed once long ago goes stale like one never handed), or its ``score`` (how the runs handed it lately ended)
+    is negative over at least ``min_uses`` runs. A resting note is not handed to a run on its own; a search still
+    finds it unless it was retired or its time ran out."""
+    if expired(record, now) or retired(record):
         return True
     if record.pinned_at is not None or record.source_run is None:
         return False
-    if REST_TAG in record.tags:
-        return True
     if score is not None and score.handed >= min_uses and score.done < score.failed:
         return True
     return max(record.created_at, record.updated_at, record.last_used_at or 0.0) < now - rest_days * 86400.0
@@ -680,7 +703,8 @@ async def _starting_notes(
     first), the agent's own notes and then Dot's notes related to ``query`` (the goal and the earlier goals of its
     thread; by fit and the agent's own scores) that do not rest (:func:`resting`). Only the notes the run may be
     handed are among them (:func:`visible_to`); a note that does not fit is left to ``memory`` (action
-    search). A note saved while reading outside content (``tainted``) is never among them (item 384): the start notes
+    search). A retired note (:func:`retired`) is never among them, standing or the user's own (item 3621). A note
+    saved while reading outside content (``tainted``) is never among them (item 384): the start notes
     are handed as trusted data, with no reader in between, so it is left to ``memory_search``, whose answer
     counts as outside content, and the notes left out so are counted (``tainted_left_out``).
 
@@ -697,12 +721,16 @@ async def _starting_notes(
     tagged, candidates, written = await asyncio.gather(
         index.store.memories_with_tag(CORE_TAG, _FETCH_NOTES),
         recall_for(index, query, config.candidate_pool, agent_id),
-        index.store.user_memory_briefs(_FETCH_NOTES),
+        index.store.user_memory_briefs(_FETCH_NOTES, REST_TAG),
     )
     standing: list[MemoryRecord] = [
         record
         for record in tagged
-        if stands(record) and visible_to(record, agent_id) and not expired(record, now) and _stands_in(record, plan)
+        if stands(record)
+        and visible_to(record, agent_id)
+        and not retired(record)
+        and not expired(record, now)
+        and _stands_in(record, plan)
     ]
     similarities: dict[str, float] = {hit.record.id: hit.similarity for hit in candidates if hit.similarity is not None}
     known: set[str] = {record.id for record in standing}
@@ -712,6 +740,7 @@ async def _starting_notes(
             for record in written
             if record.id not in known
             and visible_to(record, agent_id)
+            and not retired(record)
             and not expired(record, now)
             and _stands_in(record, plan)
         ],

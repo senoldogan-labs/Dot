@@ -105,6 +105,8 @@ async def test_a_store_from_before_the_item_opens_with_its_notes_whole(tmp_path:
         await store.close()
     connection: sqlite3.Connection = sqlite3.connect(path)
     try:
+        # The index of item 3621 names two of the columns and was not there before the item either.
+        connection.execute("DROP INDEX memories_user_notes")
         for column in _COLUMNS:
             connection.execute(f"ALTER TABLE memories DROP COLUMN {column}")
         connection.execute("DROP TABLE memory_trash")
