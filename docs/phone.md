@@ -180,7 +180,9 @@ Voice, on your Mac (`/api/voice/streams`, as the web page does). A pause while y
 recognizer closes what was said before it and starts the next words from empty, and the composer keeps both, in
 order (item 2048). Settings › Voice also orders the microphones voice input
 takes (a wired or Bluetooth one is named the first time it is used). **Talk to Dot** (item 2739) is in Dot Next
-too, as **Call <name>** in the chat's ⋯ menu (item 2744), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
+too, as **Call <name>** in the chat's ⋯ menu (item 2744) and as the voice-chat button in the empty composer's
+microphone place (item 3620: the microphone returns as soon as there are words, files or a quote, and a new chat
+the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words, asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
@@ -1176,8 +1178,8 @@ call and never shows it. It speaks Turkish or English, following the Mac's langu
 
 ## Attachments on Dot Next and the web
 
-In a new or existing Dot Next chat, tap **+** to open the photo library for photos and videos, take a photo or record a
-video with Camera, or choose a document with Files. The phone re-encodes video for a target size, not a preset
+In a new or existing Dot Next chat, tap **+** to take a photo or record a video with Camera, open the photo library
+for photos and videos, or choose a document with Files — in that order (item 3620). The phone re-encodes video for a target size, not a preset
 (item 1933): H.264 at 1.8 Mbps with 80 kbps AAC sound, its longest side at most 1280 pixels, at most 30 frames a
 second, so a minute is about 14 MB and a quarter of an hour fits the limit. It shows the video's thumbnail, duration and
 upload size. A video or a sound goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's
