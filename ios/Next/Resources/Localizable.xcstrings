@@ -2517,17 +2517,6 @@
         }
       }
     },
-    "Accounts, apps and permissions": {
-      "comment": "Settings: the line under Connect apps",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hesaplar, uygulamalar ve izinler"
-          }
-        }
-      }
-    },
     "Action": {
       "comment": "Rules detail: the action’s tool name",
       "localizations": {
@@ -4175,7 +4164,7 @@
       }
     },
     "Bots": {
-      "comment": "Group chat: the bots of the team\nTitle of the home: the list of bots",
+      "comment": "Group chat: the bots of the team\nSettings section: schedules, skills and agents\nTitle of the home: the list of bots",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5778,6 +5767,17 @@
         }
       }
     },
+    "Connections": {
+      "comment": "Settings section: the apps, channels and services Dot connects to",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantılar"
+          }
+        }
+      }
+    },
     "Contact": {
       "comment": "Vault: new contact details",
       "localizations": {
@@ -6787,7 +6787,7 @@
       }
     },
     "Devices": {
-      "comment": "Access row: the phones paired with Dot",
+      "comment": "Access row: the phones paired with Dot\nSettings section: the paired Mac and phones",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10138,7 +10138,7 @@
       }
     },
     "General": {
-      "comment": "Settings row",
+      "comment": "Settings row\nSettings section: this phone's preference pages",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -17460,7 +17460,7 @@
       }
     },
     "Preferences": {
-      "comment": "Memory document: preferences heading\nSettings section for this device",
+      "comment": "Memory document: preferences heading",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28345,17 +28345,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yardımcı"
-          }
-        }
-      }
-    },
-    "iMessage and progress messages": {
-      "comment": "Settings: the line under Channels",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "iMessage ve ilerleme mesajları"
           }
         }
       }
