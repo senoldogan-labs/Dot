@@ -193,7 +193,23 @@ def _answer(result: ToolResult, remote_tool: str) -> str:
     assert found is not None, result.text
     assert (found["server"], found["tool"]) == ("fixture", remote_tool)
     assert result.untrusted
-    return found["body"]
+    body: str = found["body"]
+    # Typed scalar tools on this server return their text AND a distinct {"result": value} record.
+    if not result.is_error and remote_tool in {
+        "add",
+        "echo",
+        "notes.save",
+        "wipe",
+        "environment",
+        "slow",
+        "process_id",
+    }:
+        text, separator, record = body.rpartition("\n")
+        assert separator and json.loads(record) == {
+            "result": int(text) if remote_tool in {"add", "process_id"} else text
+        }
+        return text
+    return body
 
 
 async def _count_processes(marker: str) -> int:
@@ -429,8 +445,9 @@ async def test_a_long_answer_is_kept_whole_in_a_file_whose_reading_is_untrusted(
     assert long.untrusted and not long.is_error
     assert len(long.text) <= runtime.config.agent.tool_output_chars
     (kept,) = await asyncio.to_thread(lambda: list(kept_dir.iterdir()))
-    assert await asyncio.to_thread(kept.read_text, encoding="utf-8") == body
-    assert f"{len(body)} characters in 5000 lines" in long.text and str(kept) in long.text
+    combined = body + "\n" + json.dumps({"result": body}, separators=(",", ":"))
+    assert await asyncio.to_thread(kept.read_text, encoding="utf-8") == combined
+    assert f"{len(combined)} characters in 5001 lines" in long.text and str(kept) in long.text
 
     # Read back as the model is told to, the file still counts as what the server wrote.
     read, _ = await _call(runtime, "read_file", {"path": str(kept), "offset": 4999})

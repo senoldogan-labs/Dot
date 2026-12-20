@@ -1341,17 +1341,6 @@
         }
       }
     },
-    "%lld s": {
-      "comment": "Work line: how long the run has worked, in seconds",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld sn"
-          }
-        }
-      }
-    },
     "%lld scheduled checks with no changes, ~%@ word pieces saved": {
       "comment": "Usage: scheduled times that ran no model, and the tokens that saved",
       "localizations": {

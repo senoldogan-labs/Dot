@@ -746,7 +746,9 @@ on the pages that scroll (the chats, Settings, Memory) the window alone scrolls,
 pane of glass of items 374 and 401 and the quiet resting box of item 1120 are gone), with no band of the page's colour
 behind it, and the conversation scrolls under the dock, its last line kept clear of the bar however tall the composer grows.
 
-In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+In Dot Next, Hide all and Zen hide failed steps while the task works. The live line says what the task is doing —
+with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
+seconds (item 3629) — and has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box.
 Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
@@ -786,10 +788,12 @@ chat scrolls its end above the floating capsule and the composer, so the whole b
 size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character at
-64 pt, standing 8 pt lower, on a transparent ground, with no glass circle under it, and the bot's name under it
-(items 3504 and 3605). The header itself has no background colour of its own, scrolled or unscrolled, in light
-and dark alike; only the back button and the ⋯ menu sit in their own glass over the chat, and the mascot stands
-on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
+64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island, on a
+transparent ground, with no glass circle under it, and the bot's name and status word under it on their own
+glass capsule, so they read over the transcript scrolling under the header (items 3504, 3605 and 3629). The
+header itself has no background colour of its own, scrolled or unscrolled, in light
+and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
+and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
 header keeps the row of chat chips clear of the head. Other chats, and the pages of Settings, keep the system's
 hard scroll-edge effect at the top (item 3570): the scrolled text stops at a clear band under the title instead
