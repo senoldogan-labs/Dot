@@ -10,6 +10,7 @@ import time
 import pytest
 
 from dotagent.core.errors import ConfigError
+from dotagent.policy import engine
 from dotagent.policy.engine import (
     RULE_MATCH_TIMEOUT_S,
     decide_off_loop,
@@ -86,10 +87,13 @@ def test_a_later_hand_off_is_read_after_the_first_fit_and_a_slow_one_refuses_the
     assert time.process_time() - started < RULE_MATCH_TIMEOUT_S + 1.0
 
 
-async def test_judging_slow_rules_off_the_loop_lets_the_loop_run() -> None:
+async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 3498: five rules that each backtrack for a good part of the cap without fitting held the daemon's
     event loop for their whole walk when the gate judged a step on it. Judged off the loop, a task ticking every
-    10 ms keeps ticking with no long gap, and the decision is the one the preset makes when no rule fits."""
+    10 ms keeps ticking with no long gap, and the decision is the one the preset makes when no rule fits. The cap
+    is raised here (item 3537): on a slow runner one walk passed the real 0.25 s cap and failed the test with the
+    timeout's own error, which is not what this test is about."""
+    monkeypatch.setattr(engine, "RULE_MATCH_TIMEOUT_S", 5.0)
     rules: list[RuleRecord] = [
         _rule(r"(a|aa)+$").model_copy(update={"id": f"slow-{at}", "position": at, "behavior": "ask"}) for at in range(5)
     ]
