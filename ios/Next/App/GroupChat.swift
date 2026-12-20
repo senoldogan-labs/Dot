@@ -85,7 +85,9 @@ struct GroupChatScreen: View {
 
     @ViewBuilder private var content: some View {
         if let thread = shownThread {
-            ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil)
+            ChatScreen(
+                thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil,
+                arrivesFromHome: route.arrivesFromHome && thread == route.thread)
                 .id(model.startedChats.first { $0.value == thread }?.key ?? thread)
                 // The team's chats, behind the Chats button of the composer, as a bot's are (item 2722).
                 .environment(

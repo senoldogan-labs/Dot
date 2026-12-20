@@ -167,6 +167,7 @@ struct RootView: View {
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
                             || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline
+                            || fixture == .homeTasks
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
@@ -175,7 +176,8 @@ struct RootView: View {
                             // no chats, the empty state of item 3562; `n2-search-finds` opens the search on "afternoons"
                             // with one message find and one file find (item 3577); `n2-home-waiting` has two chats waiting on
                             // the owner over the list, the band's first two (item 3590); `n2-home-offline` is the same home
-                            // with no link, so the quiet line stands over the band (item 3593).
+                            // with no link, so the quiet line stands over the band (item 3593); `n2-home-tasks` has a row
+                            // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil)
