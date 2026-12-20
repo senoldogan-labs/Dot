@@ -61,6 +61,7 @@ from dotagent.scheduler.idle import IdleState
 from dotagent.scheduler.recovery import ScheduleRetries
 from dotagent.scheduler.watch import WatchState
 from dotagent.server.phone_metrics import _Kept
+from dotagent.store.correction_receipts import CorrectionReceipt
 from dotagent.store.daily import DailyMetric
 from dotagent.store.models import (
     AgentLook,
@@ -96,6 +97,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "CliCommandLine": CliCommandLine,
     "ConnectedServers": ConnectedServers,
     "ContextParts": ContextParts,
+    "CorrectionReceipt": CorrectionReceipt,
     "DailyMetric": DailyMetric,
     "DraftMailbox": DraftMailbox,
     "EvalReport": EvalReport,
