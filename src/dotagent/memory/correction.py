@@ -5,6 +5,7 @@ from enum import StrEnum
 from math import isfinite
 from typing import Literal
 
+from dotagent.core.errors import RunConflict
 from dotagent.core.types import FrozenModel
 from dotagent.memory.service import JOURNAL_TAG, REST_TAG, expired, normalize_text, stands
 from dotagent.store.correction_receipts import CorrectionReceipt, correction_version
@@ -66,6 +67,19 @@ class CorrectionRefusal(StrEnum):
     NOT_CURRENT = "not_current"
     AMBIGUOUS = "ambiguous"
     PROTECTED = "protected"
+    SECRET = "secret"
+    INVALID_TEXT = "invalid_text"
+    EXPIRED = "expired"
+    UNAVAILABLE = "unavailable"
+    UNKNOWN_RESULT = "unknown_result"
+    EVENT_USED = "event_used"
+
+
+class CorrectionWriteRefused(RunConflict):
+    def __init__(self, reason: CorrectionRefusal, event_id: str) -> None:
+        self.reason = reason
+        message = "confirmation already used" if reason is CorrectionRefusal.EVENT_USED else "correction refused"
+        super().__init__(f"{message}: {reason.value}", {"event_id": event_id})
 
 
 def _confirmed(draft: CorrectionDraft, proof: OwnerConfirmation, now: float) -> bool:
@@ -131,12 +145,14 @@ def _target(
     return match.note
 
 
-def _names_successor(proof: OwnerConfirmation, prior: CorrectionReceipt | None) -> bool:
-    note = proof.draft.previous.note
+def _names_successor(
+    draft: CorrectionDraft, prior: CorrectionReceipt | None, prior_id: str | None, event_id: str
+) -> bool:
+    note = draft.previous.note
     return (
         prior is not None
-        and prior.event_id == proof.prior_correction_id
-        and prior.event_id != proof.event_id
+        and prior.event_id == prior_id
+        and prior.event_id != event_id
         and prior.successor_id == note.id
         and note.source_run is None
         and note.origin == "owner"
@@ -156,6 +172,26 @@ def resolve_correction(
     """Plan only against trusted scoped candidates and a prior receipt read by the store in its write unit."""
     if confirmation is None or not _confirmed(draft, confirmation, now):
         return CorrectionRefusal.NO_CONFIRMATION
+    if run_tainted:
+        return CorrectionRefusal.PROTECTED
+    predecessor = review_target(
+        draft, facts, now=now, prior=prior, prior_id=confirmation.prior_correction_id, event_id=confirmation.event_id
+    )
+    if isinstance(predecessor, CorrectionRefusal):
+        return predecessor
+    return CorrectionPlan(confirmation=confirmation, predecessor=predecessor)
+
+
+def review_target(
+    draft: CorrectionDraft,
+    facts: Sequence[ObservedFact],
+    *,
+    now: float,
+    prior: CorrectionReceipt | None,
+    prior_id: str | None,
+    event_id: str,
+) -> MemoryRecord | CorrectionRefusal:
+    """Validate a candidate for review. This is not authorization to write."""
     if draft.intent != "replace":
         return CorrectionRefusal.NOT_REPLACEMENT
     old = draft.previous.note
@@ -164,13 +200,6 @@ def resolve_correction(
     content = normalize_text(draft.content)
     if not content or content == normalize_text(old.content):
         return CorrectionRefusal.NO_CHANGE
-    if run_tainted:
+    if (prior_id is not None or prior is not None) and not _names_successor(draft, prior, prior_id, event_id):
         return CorrectionRefusal.PROTECTED
-    if (confirmation.prior_correction_id is not None or prior is not None) and not _names_successor(
-        confirmation, prior
-    ):
-        return CorrectionRefusal.PROTECTED
-    predecessor = _target(draft, facts, now, prior)
-    if isinstance(predecessor, CorrectionRefusal):
-        return predecessor
-    return CorrectionPlan(confirmation=confirmation, predecessor=predecessor)
+    return _target(draft, facts, now, prior)

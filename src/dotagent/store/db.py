@@ -8384,24 +8384,26 @@ class Store:
         *,
         max_chars: int,
         run_tainted: bool,
+        guard: Callable[[], Awaitable[None]] | None,
     ) -> CorrectionReceipt:
         """Commit a verified owner correction; the internal caller supplies independently scoped candidate IDs.
 
         Scope is not stored on a note. Never infer it from its text or display subject, and never trust a tool's
         arguments as consent. A locked readback after the transaction is the only success response.
         """
+        from dotagent.memory.correction import CorrectionRefusal, CorrectionWriteRefused
+
         event_id = confirmation.event_id
-        request = correction_request(confirmation)
 
         async def statements() -> CorrectionReceipt:
             already = await self._correction_receipt_in(event_id)
             if already is not None:
-                if already.request != request:
-                    raise RunConflict("confirmation already used for a different correction", {"event_id": event_id})
+                if already.request != correction_request(confirmation):
+                    raise CorrectionWriteRefused(CorrectionRefusal.EVENT_USED, event_id)
                 return already
             if await self._undo_correction_receipt_in(event_id) is not None:
-                raise RunConflict("confirmation already used for an undo", {"event_id": event_id})
-            return await self._write_correction_in(confirmation, facts, vector, request, max_chars, run_tainted)
+                raise CorrectionWriteRefused(CorrectionRefusal.EVENT_USED, event_id)
+            return await self._write_correction_in(confirmation, facts, vector, max_chars, run_tainted, guard)
 
         expected = await self._unit(statements)
         readback = await self.memory_correction_receipt(event_id)
@@ -8414,11 +8416,11 @@ class Store:
         confirmation: "OwnerConfirmation",
         facts: Sequence["ObservedFact"],
         vector: Sequence[float] | None,
-        request: str,
         max_chars: int,
         run_tainted: bool,
+        guard: Callable[[], Awaitable[None]] | None,
     ) -> CorrectionReceipt:
-        from dotagent.memory.correction import CorrectionRefusal, resolve_correction
+        from dotagent.memory.correction import CorrectionRefusal, CorrectionWriteRefused, resolve_correction
         from dotagent.memory.service import CORE_TAG, REST_TAG, checked_text, normalize_text
 
         rows = {note.id: note for note in await self.get_memories([fact.note.id for fact in facts])}
@@ -8428,15 +8430,17 @@ class Store:
         prior = None
         if prior_id is not None and await self.kv_get(CORRECTION_UNDONE_PREFIX + prior_id) is None:
             prior = await self._correction_receipt_in(prior_id)
+        if guard is not None:
+            await guard()  # No Store calls while this transaction holds the write lock.
         decision = resolve_correction(
             draft, confirmation, current, now=time.time(), run_tainted=run_tainted, prior=prior
         )
         if isinstance(decision, CorrectionRefusal):
-            raise RunConflict(f"correction refused: {decision.value}", {"event_id": confirmation.event_id})
+            raise CorrectionWriteRefused(decision, confirmation.event_id)
         old = decision.predecessor
         checked = checked_text(draft.content, max_chars)
         if checked != normalize_text(draft.content):
-            raise RunConflict("correction text changed during validation", {"event_id": confirmation.event_id})
+            raise CorrectionWriteRefused(CorrectionRefusal.NOT_CURRENT, confirmation.event_id)
         # Owner authorship makes this note protected. A run's core tag must not turn it into a standing note.
         tags = tuple(tag for tag in old.tags if tag != CORE_TAG)
         new = await self._insert_memory(checked, tags, None, old.agent_id, vector, old.expires_at, False)
@@ -8444,7 +8448,7 @@ class Store:
         await self._retire_memory_in(old.id, (*old.tags, REST_TAG), new.id)
         receipt = CorrectionReceipt(
             event_id=confirmation.event_id,
-            request=request,
+            request=correction_request(confirmation),
             predecessor_id=old.id,
             successor_id=new.id,
             predecessor_version=correction_version(await self.get_memory(old.id)),
@@ -8454,6 +8458,8 @@ class Store:
             "INSERT INTO kv(key, value) VALUES(?, ?)",
             (CORRECTION_RECEIPT_PREFIX + receipt.event_id, receipt.model_dump_json()),
         )
+        if guard is not None:
+            await guard()
         return receipt
 
     async def memory_correction_undo_receipt(self, event_id: str) -> CorrectionUndoReceipt | None:
