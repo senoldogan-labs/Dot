@@ -279,5 +279,6 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
         )
         digest.update((build_system_prompt(inputs) + "\0" + rules_digest(rules_text(inputs), "")).encode())
     # Captured on 03d553e before these four optional preferences were rendered, and recaptured when item 3241 removed
-    # the two Safari lines from the prompt (the safari group line and the safari_read, safari_act mention).
-    assert digest.hexdigest() == "297a75cdcfd2c1b237e57b973154d8f41e755d7950328ce9cbbcb9f8c3208c5e"
+    # the two Safari lines from the prompt (the safari group line and the safari_read, safari_act mention), and again
+    # when item 3579 added "greet" to the Communication line and the goal checker's rule.
+    assert digest.hexdigest() == "8ce1809c7d52855cfe4415926ceea07265033782d6fa4982eb8461ab92120693"
