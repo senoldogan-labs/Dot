@@ -30,7 +30,9 @@
         /// The queue sheet over a working chat.
         case queue = "n2-queue"
         /// A run waiting in `wait_until` for a background command (item 3559): the waiting line names the command, and a
-        /// tap on it opens what the wait was asked under the line, beside Details and the X that ends it.
+        /// tap on it opens what the wait was asked under the line, beside Details and the X that ends it. The scene
+        /// opens with the box shown (item 3569), so the screenshot shows it whole above the floating capsule and composer
+        /// at every text size; `-DotNextWaitingOpen NO` keeps it folded until a tap.
         case waiting = "n2-waiting"
         case queueIdle = "n2-queue-idle"
         case queueOffline = "n2-queue-offline"
