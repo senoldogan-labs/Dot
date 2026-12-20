@@ -256,8 +256,8 @@ final class HomeUITests: XCTestCase {
         let waiting: XCUIElement = app.descendants(matching: .any)["home.waiting.thr_fixture"].firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 15), "the waiting row shows (item 3624)")
         let dot: XCUIElement = app.descendants(matching: .any)["home.bot.dot"].firstMatch
-        XCTAssertTrue(dot.waitForExistence(timeout: 5), "Dot's row stands in All")
-        XCTAssertLessThan(waiting.frame.minY, dot.frame.minY, "the waiting row stands above Dot: \(waiting.frame) over \(dot.frame)")
+        XCTAssertTrue(dot.waitForExistence(timeout: 5), "Dot's plain row stands pinned at the top of All (item 3625)")
+        XCTAssertLessThanOrEqual(dot.frame.maxY, waiting.frame.minY + 0.5, "the waiting row stands directly under Dot's row: \(dot.frame) over \(waiting.frame)")
         let banner: XCUIElement = app.staticTexts["Your Mac could not be reached."]
         let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: banner)

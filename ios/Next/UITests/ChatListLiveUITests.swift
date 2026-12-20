@@ -42,7 +42,7 @@ final class ChatListLiveUITests: XCTestCase {
     /// already on the empty chat. Identifiers only, never visible words.
     private func openNewChat(_ app: XCUIApplication) {
         let dot: XCUIElement = app.buttons["home.bot.dot"]
-        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
+        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot's plain row pinned at the top of All")
         dot.tap()
         let empty: XCUIElement = any(app, "botNewChat").firstMatch
         let menu: XCUIElement = app.buttons["botChat.menu"]
@@ -137,7 +137,7 @@ final class ChatListLiveUITests: XCTestCase {
     /// header pill opens its profile, and the profile's Chats row (`profile.chats`) opens the list. Identifiers only.
     private func openChatsList(_ app: XCUIApplication) {
         let dot: XCUIElement = app.buttons["home.bot.dot"]
-        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot, featured on the home")
+        XCTAssertTrue(dot.waitForExistence(timeout: 30), "Dot's plain row pinned at the top of All")
         dot.tap()
         let pill: XCUIElement = app.buttons["botChat.pill"]
         XCTAssertTrue(pill.waitForExistence(timeout: 20), "Dot's header pill")

@@ -276,7 +276,8 @@ check from the simulator with no Google key. The same by hand:
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
    opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
    (item 3619; Chats by default, Today standing on the Today root, Dot's chat pushed over Chats), the
-   owner's bots (items 1881-1885): Dot large on top and one row
+   owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
+   (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
    per agent with its face and its latest line (a swipe to the left on a bot's row, or Hide in its menu, hides it, item
    2465: it stands in the one **Hidden (N)** row at the end of the list, which opens them with Unhide and a tap that
    opens the bot; its schedules, watchers and runs go on, as the toast says, with Undo, and while one of its chats waits
@@ -437,18 +438,18 @@ A filter with no chats shows one empty state in the list's place, centred under 
 own set in the quiet ink, a short title and one calm sentence; it follows the chosen text size, and VoiceOver reads
 it as one element (item 3562).
 
-While chats wait on the owner, **All** lists them at the top of its list, under the filter words (item 3624): no band
+While chats wait on the owner, **All** lists them directly under Dot's row (items 3624 and 3625): no band
 stands there any more. Each waiting chat is an ordinary chat row — its owner's face and its title, its second line in
 the warning tone naming what it wants (**Approval needed**, or a question's short topic from the Mac, such as **Pick a
 day**), and a small accent dot where the time stands — and a tap opens that chat on its ask. With no preview (an older
 Mac) the second line shows only the kind and ask count. The rows come one per waiting chat, the one that moved last
-first, above Dot and the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
+first, under Dot's row and above the bot and group rows; **Needs you** keeps its count and lists the same waiting rows, and the
 **Unread** filter puts them before ordinary unread chats. `homeRowsWaitingFirst` orders the rows with the waiting
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
 the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the Unread filter and
 **N unread** pill count `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
 
-Below the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
+Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595, the web's item 811):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
 opens its page (General, Access › Vault, Channels, Devices, Connect apps; the last opens Dot's chat). Home reads
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
