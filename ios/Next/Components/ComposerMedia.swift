@@ -256,6 +256,24 @@ func rewoundFiles(
     return (picks, left)
 }
 
+/// A recovered rewind's files still to fetch (item 3539): one already in the box under the same name and size is
+/// back already — an earlier recovery put it there but could not end the note — so it is not fetched or put back
+/// twice. Each file in the box stands for one of the message's, so two of a name and size both come back when
+/// only one is in the box. A file of the same name and size the owner attached counts as back too: a missed fetch
+/// is the cautious side, a second copy sent is not. Pure.
+func rewindFilesNotInBox(_ files: [AttachedFile], box: [ComposerAttachment]) -> [AttachedFile] {
+    var held: [String: Int] = [:]
+    for pick in box {
+        if let outgoing = pick.outgoing { held["\(outgoing.name)\u{1}\(outgoing.byteCount)", default: 0] += 1 }
+    }
+    return files.filter { file in
+        let key: String = "\(file.name)\u{1}\(file.size)"
+        guard let count: Int = held[key], count > 0 else { return true }
+        held[key] = count - 1
+        return false
+    }
+}
+
 /// Owns a temporary media copy beyond the system picker's callback.
 final class MovieFile: Sendable, Equatable, Transferable {
     let url: URL

@@ -62,17 +62,17 @@ extension AppModel {
     func releaseRewind(run: String) { rewindsInFlight.remove(run) }
 
     /// Settle this chat's held rewind notes (item 3531) when it opens: a note with the daemon's answer gives its words
-    /// back into the chat's draft at once; a note without one is settled by the receipt — landed gives the words back,
-    /// never made lets the note go (the message is still in the chat), and waiting or unknown keeps it untouched.
-    /// Words only: recovering the answer's files here is a follow-up slice (its item number is reserved when it
-    /// starts), so an interrupted restore brings back words only for now. Returns the answers given back, for the
-    /// screen's toast.
-    func recoverRewinds(thread: String) async -> [RewindView] {
+    /// and files back (item 3539); a note without one is settled by the receipt — landed gives them back, never made
+    /// lets the note go (the message is still in the chat), and waiting or unknown keeps it untouched. The screen
+    /// puts each answer back in the composer the way a restore does (item 3535) and ends the note only once the
+    /// words and files are kept for good, so this returns the run with its answer, owned by the caller until it calls
+    /// ``endRewind(run:)`` or ``releaseRewind(run:)``, and ends nothing itself.
+    func recoverRewinds(thread: String) async -> [(run: String, cut: RewindView)] {
         guard rewindNotes != nil, draftShelf != nil, list.deleted[thread] == nil,
               !recoveringRewinds.contains(thread) else { return [] }
         recoveringRewinds.insert(thread)
         defer { recoveringRewinds.remove(thread) }
-        var givenBack: [RewindView] = []
+        var givenBack: [(run: String, cut: RewindView)] = []
         for note in rewindNotes?.notes(for: thread) ?? [] where !rewindsInFlight.contains(note.runId) {
             var cut: RewindView? = note.cut
             if cut == nil {
@@ -92,15 +92,14 @@ extension AppModel {
             guard let cut else { continue }
             // The receipt read took time: settle only a note still held as read, in a chat still kept, on a phone
             // still paired, and not owned by an ask that started meanwhile.
-            guard let notes = rewindNotes, let shelf = draftShelf, list.deleted[thread] == nil,
+            guard let notes = rewindNotes, draftShelf != nil, list.deleted[thread] == nil,
                   !rewindsInFlight.contains(note.runId),
                   notes.notes(for: thread).contains(where: { $0.runId == note.runId && $0.askedAt == note.askedAt })
             else { continue }
-            var draft = shelf.read(thread)
-            draft.words = joinedRewindWords(held: draft.words, cut: cut.text)
-            shelf.write(draft, to: thread)
-            notes.end(run: note.runId)
-            givenBack.append(cut)
+            // The recovery owns the note now, as an ask does, until the screen ends or releases it: a recovery that
+            // starts while this one's files are being fetched passes it over instead of fetching them again.
+            rewindsInFlight.insert(note.runId)
+            givenBack.append((run: note.runId, cut: cut))
         }
         return givenBack
     }
