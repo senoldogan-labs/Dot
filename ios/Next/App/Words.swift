@@ -60,18 +60,45 @@ func messagePlaceholder(_ name: String, locale: Locale) -> String {
         comment: "Placeholder of the composer in a bot's chat; the argument is the bot's name")
 }
 
-/// The Turkish dative suffix of a name (item 3620), by spelling: the last word's last vowel picks `a` (back vowels
-/// a/ı/o/u) or `e` (front e/i/ö/ü), and a name ending in a vowel takes the buffer `y` first (`ya`/`ye`). A last word
-/// with no vowel, or a name ending in a digit, takes the plain `a` fallback.
+/// The Turkish dative suffix of a name (item 3620), by how the last word is said: a word with vowels by its last
+/// vowel, `a` (back a/ı/o/u) or `e` (front e/i/ö/ü), with the buffer `y` after a vowel (`ya`/`ye`); a number by
+/// its last spoken word ("T3" is "te üç": `e`; "Ece2" is "iki": `ye`); a word with no vowel by its letters' names
+/// ("Brr" is "be re re": `ye`).
 private func turkishDativeSuffix(of name: String) -> String {
     let word: String = name.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? name
     let lowered: String = word.lowercased(with: Locale(identifier: "tr"))
-    guard let last: Character = lowered.last, !last.isNumber else { return "a" }
-    let back: Set<Character> = ["a", "ı", "o", "u", "â", "û"]
-    let front: Set<Character> = ["e", "i", "ö", "ü", "î"]
-    guard let vowel: Character = lowered.last(where: { back.contains($0) || front.contains($0) }) else { return "a" }
-    let buffer: String = back.contains(last) || front.contains(last) ? "y" : ""
-    return buffer + (back.contains(vowel) ? "a" : "e")
+    guard let last: Character = lowered.last else { return "a" }
+    if last.isNumber {
+        let digits: String = String(lowered.reversed().prefix(while: \.isNumber).reversed())
+        return suffixBySound(turkishSpokenTail(digits))
+    }
+    if lowered.contains(where: { turkishVowels.contains($0) }) { return suffixBySound(lowered) }
+    return last == "x" ? "e" : "ye"
+}
+
+private let turkishBackVowels: Set<Character> = ["a", "ı", "o", "u", "â", "û"]
+private let turkishVowels: Set<Character> = turkishBackVowels.union(["e", "i", "ö", "ü", "î"])
+
+/// The suffix of a word with a vowel: the last vowel picks a or e, a final vowel takes the buffer y.
+private func suffixBySound(_ word: String) -> String {
+    guard let vowel: Character = word.last(where: { turkishVowels.contains($0) }), let last: Character = word.last
+    else { return "a" }
+    let buffer: String = turkishVowels.contains(last) ? "y" : ""
+    return buffer + (turkishBackVowels.contains(vowel) ? "a" : "e")
+}
+
+/// The last word said of a number written in digits: its last non-zero place ("12" "iki", "20" "yirmi",
+/// "300" "yüz", "1000" "bin"), "sıfır" for zero.
+private func turkishSpokenTail(_ digits: String) -> String {
+    let ones: [String] = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"]
+    let tens: [String] = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"]
+    let values: [Int] = digits.compactMap(\.wholeNumberValue)
+    guard let unit: Int = values.last else { return "sıfır" }
+    if unit != 0 || values.count == 1 { return ones[unit] }
+    let ten: Int = values.count >= 2 ? values[values.count - 2] : 0
+    if ten != 0 { return tens[ten] }
+    let hundred: Int = values.count >= 3 ? values[values.count - 3] : 0
+    return hundred != 0 ? "yüz" : "bin"
 }
 
 /// A tool call's line: the plain verb of its kind and its target ("Read /src/app.py", "Ran git status"); one of Dot's

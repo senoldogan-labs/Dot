@@ -38,8 +38,8 @@ final class ChatWordsTests: XCTestCase {
     }
 
     /// Item 3620: the box names the bot it writes to, in Turkish with the name's own dative suffix — back and front
-    /// vowels, the buffer `y` after a vowel, the last word of a longer name, and the plain `a` fallback for a name
-    /// with no vowel or ending in a digit.
+    /// vowels, the buffer `y` after a vowel, the last word of a longer name, a number by its last spoken word and a
+    /// name with no vowel by its letters' names.
     func testTheBoxNamesTheBotWithItsTurkishSuffix() {
         XCTAssertEqual(messagePlaceholder("Dot", locale: turkish), "Dot'a yaz")
         XCTAssertEqual(messagePlaceholder("Scout", locale: turkish), "Scout'a yaz")
@@ -51,8 +51,14 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(messagePlaceholder("Irmak", locale: turkish), "Irmak'a yaz")
         XCTAssertEqual(messagePlaceholder("X Radar", locale: turkish), "X Radar'a yaz")
         XCTAssertEqual(messagePlaceholder("Research Desk", locale: turkish), "Research Desk'e yaz")
-        XCTAssertEqual(messagePlaceholder("Brr", locale: turkish), "Brr'a yaz", "no vowel takes the a fallback")
-        XCTAssertEqual(messagePlaceholder("Ece2", locale: turkish), "Ece2'a yaz", "a digit ending takes the a fallback")
+        XCTAssertEqual(messagePlaceholder("Brr", locale: turkish), "Brr'ye yaz", "no vowel: said by its letters, be re re")
+        XCTAssertEqual(messagePlaceholder("Ece2", locale: turkish), "Ece2'ye yaz", "a number by its last word, iki")
+        XCTAssertEqual(messagePlaceholder("T3", locale: turkish), "T3'e yaz", "te üç")
+        XCTAssertEqual(messagePlaceholder("Bot 6", locale: turkish), "Bot 6'ya yaz", "altı")
+        XCTAssertEqual(messagePlaceholder("Agent 10", locale: turkish), "Agent 10'a yaz", "on")
+        XCTAssertEqual(messagePlaceholder("R2D20", locale: turkish), "R2D20'ye yaz", "yirmi")
+        XCTAssertEqual(messagePlaceholder("X100", locale: turkish), "X100'e yaz", "yüz")
+        XCTAssertEqual(messagePlaceholder("Box", locale: turkish), "Box'a yaz")
         XCTAssertEqual(messagePlaceholder("Scout", locale: english), "Message Scout")
         XCTAssertEqual(messagePlaceholder("Dot", locale: english), "Message Dot")
     }
