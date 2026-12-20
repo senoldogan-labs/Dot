@@ -370,11 +370,11 @@ struct ChatListView: View {
                     .listRowBackground(Tone.ground)
             }
             let grouped: ChatListSections = chatListSections(rows)
-            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, identifier: "chats.section.pinned")
-            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, identifier: "chats.section.needsYou")
+            section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, key: "pinned", identifier: "chats.section.pinned")
+            section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, key: "needsYou", identifier: "chats.section.needsYou")
             // What works and the rest flow together with no head (item 3519): a head stands only where it acts.
-            section(nil, grouped.working + grouped.recent, identifier: nil)
-            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, identifier: "chats.section.dotsWork")
+            section(nil, grouped.working + grouped.recent, key: "recent", identifier: nil)
+            section(String(localized: "Dot's own work", comment: "Chat list section: the chats of Dot's schedules, initiative and code reviews"), grouped.dotsWork, key: "dotsWork", identifier: "chats.section.dotsWork")
             let hidden: Int = hiddenRows.count
             if hidden > 0, !selecting, query.isEmpty {
                 Button { showsHidden = true } label: {
@@ -546,10 +546,19 @@ struct ChatListView: View {
         listStatus(model)
     }
 
-    @ViewBuilder private func section(_ title: String?, _ rows: [ThreadRow], identifier: String?) -> some View {
+    /// One section of the chats list (item 3572): its rows behind a cap of three while closed, with a quiet "Show more
+    /// (N)" row under them and "Show less" when open, remembered for this section on this phone (`FoldedRows`). Rows
+    /// at work, waiting on the owner or unread count first and never fold; Select and a search show every row, as the
+    /// web sidebar opens its sections then. `key` names the section for the stored choice and the button's identifier.
+    @ViewBuilder private func section(_ title: String?, _ rows: [ThreadRow], key: String, identifier: String?) -> some View {
         if !rows.isEmpty {
             Section {
-                ForEach(rows, id: \.summary.id) { row in
+                FoldedRows(
+                    section: "chats." + key, items: rows, id: \.summary.id,
+                    kept: { row in rowState(row) != .rest || row.summary.unread || row.asks > 0 },
+                    current: { selection == $0.summary.id },
+                    showsAll: selecting || !query.trimmingCharacters(in: .whitespaces).isEmpty
+                ) { row in
                     selectableRow(row)
                         .tag(row.summary.id)
                         .listRowBackground(selection == row.summary.id ? Tone.nested : Tone.ground)

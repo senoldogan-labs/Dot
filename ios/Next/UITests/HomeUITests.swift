@@ -39,6 +39,45 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["home.bot.dot"].exists, "Dot's row stays above All's words: it is the way into a chat with Dot")
     }
 
+    /// A section with more than three rows shows three at rest with a quiet "Show more (N)" row; a tap shows every
+    /// row and reads "Show less", and the open choice stays after a relaunch (item 3572). The one running chat and the
+    /// one unread chat count first and never fold behind the cap.
+    func testASectionShowsThreeRowsAndRemembersShowMore() {
+        let app: XCUIApplication = launch("n2-chats-fold")
+        let rows: NSPredicate = NSPredicate(format: "identifier BEGINSWITH 'chats.row.'")
+        let more: XCUIElement = app.buttons["chats.recent.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15), "the section's Show more row")
+        // A section left open by an earlier run is folded first, so every run starts from the three rows.
+        if more.label == "Show less" { more.tap() }
+        let folded: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show more (5)"), object: more)
+        XCTAssertEqual(XCTWaiter.wait(for: [folded], timeout: 5), .completed, "the row names the hidden count: \(more.label)")
+        XCTAssertEqual(app.descendants(matching: .any).matching(rows).count, 3, "three rows at rest")
+        XCTAssertTrue(app.descendants(matching: .any)["chats.row.thr_fold_work"].exists, "the running chat counts first and never folds")
+        XCTAssertTrue(app.descendants(matching: .any)["chats.row.thr_fold_unread"].exists, "the unread chat counts first and never folds")
+        XCTAssertFalse(app.descendants(matching: .any)["chats.row.thr_fold_rest4"].exists, "the fourth chat at rest stands behind Show more")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "chats-section-folded"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        more.tap()
+        let open: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show less"), object: more)
+        XCTAssertEqual(XCTWaiter.wait(for: [open], timeout: 5), .completed, "open, the row reads Show less: \(more.label)")
+        let fourth: XCUIElement = app.descendants(matching: .any)["chats.row.thr_fold_rest4"]
+        if !fourth.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(fourth.exists, "the rows behind Show more show")
+
+        app.terminate()
+        let again: XCUIApplication = launch("n2-chats-fold")
+        let againMore: XCUIElement = again.buttons["chats.recent.more"]
+        XCTAssertTrue(againMore.waitForExistence(timeout: 15), "the section's row after a relaunch")
+        let kept: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show less"), object: againMore)
+        XCTAssertEqual(XCTWaiter.wait(for: [kept], timeout: 5), .completed, "the open section is remembered: \(againMore.label)")
+        let againFourth: XCUIElement = again.descendants(matching: .any)["chats.row.thr_fold_rest4"]
+        if !againFourth.waitForExistence(timeout: 3) { again.swipeUp() }
+        XCTAssertTrue(againFourth.exists, "the row behind Show more shows after a relaunch")
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []

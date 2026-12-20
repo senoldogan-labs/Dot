@@ -20899,12 +20899,24 @@
       }
     },
     "Show less": {
-      "comment": "Agents: folds an agent's long instructions again\nUnder a long owner's message: folds it again",
+      "comment": "Agents: folds an agent's long instructions again\nChats list and Home: folds a section's rows behind Show more again\nUnder a long owner's message: folds it again",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Daha az göster"
+          }
+        }
+      }
+    },
+    "Show more (%lld)": {
+      "comment": "Chats list and Home: shows the rest of a section's rows; the argument is how many are hidden",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha fazla göster (%lld)"
           }
         }
       }

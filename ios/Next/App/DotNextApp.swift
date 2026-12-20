@@ -176,7 +176,8 @@ struct RootView: View {
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
                             PushedFixtureChat(pushed: UserDefaults.standard.bool(forKey: "DotNextPushed")) {
-                                if fixture == .offlineList || fixture == .rows {
+                                // `n2-chats-fold` is the chats list with eight chats in one section, for the cap's test (item 3572).
+                                if fixture == .offlineList || fixture == .rows || fixture == .chatsFold {
                                     ChatListView(scope: .all, selection: .constant(nil))
                                 } else if fixture == .rowsBot {
                                     // A bot's own list of the same rows: no face on any row (item 3519).

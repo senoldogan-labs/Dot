@@ -273,6 +273,9 @@ check from the simulator with no Google key. The same by hand:
    `POST /api/teams`, `/api/agent-teams/{id}/use`; Home puts bots and group chats in one list after Dot, with no separate headings.
    Pinned rows come first, in pin order. Rows that need you, are working or have an unread chat come next, then the
    rest. Within each unpinned tier, the latest activity comes first. Hidden bots still have their **Hidden** section at the foot.
+   Each section, the pinned rows and the rest, shows its first three rows (item 3572): rows that run, wait on you or
+   hold something unread count first and never fold, and a quiet **Show more (N)** row under them shows the other N;
+   when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
    A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
@@ -302,7 +305,8 @@ check from the simulator with no Google key. The same by hand:
    chips under the header that item 2241 drew): it is there when the bot has another chat, shows the number of its other
    chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
    same page): the chat list of the app (`ChatListView`: the Pinned and Needs you heads, the other chats flowing with no head, Dot's own work and Hidden, a search, a
-   swipe and a menu per chat) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
+   swipe and a menu per chat; each section shows its first three rows with **Show more (N)** and **Show less**, remembered
+   per section, and its chats at work, waiting or unread count first and never fold, item 3572) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
    sheet's ✕ stands alone on the leading one (item 3518), turns the rows into checks, with **Select all** beside the ✓, **Pin** and **Delete…** (one confirmation for all the chats ticked, one `DELETE /api/threads`
    for them, which the Mac refuses whole while one of them has a run under way), and **Show more chats** at its end reads the
    next hundred older ones from the Mac (`GET /api/threads/view?limit=`, up to its 500). A tap shows that chat in place, as a chip did.

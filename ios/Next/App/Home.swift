@@ -347,6 +347,80 @@ func homeFilterLabel(title: String, count: Int?) -> String {
     return "\(title) \(count)"
 }
 
+/// How many rows a section of Home or the chats list shows at rest before its "Show more" (item 3572): the web
+/// sidebar's three (`sidecap.js`).
+let sectionFoldRows: Int = 3
+
+/// The rows a section shows while closed, and how many stand behind "Show more" (pure, item 3572). The rows `kept`
+/// names (running, waiting or unread) and the row open on the screen count first and never fold, then the rest fill up
+/// to `sectionFoldRows`; the shown rows keep their order. Open, or with no more than the cap, every row shows.
+func foldedSection<Item>(_ items: [Item], open: Bool, kept: (Item) -> Bool, current: (Item) -> Bool) -> (shown: [Item], hidden: Int) {
+    if open || items.count <= sectionFoldRows { return (items, 0) }
+    let first: Int = items.filter { kept($0) || current($0) }.count
+    var room: Int = max(0, sectionFoldRows - first)
+    var shown: [Item] = []
+    for item in items {
+        if kept(item) || current(item) {
+            shown.append(item)
+        } else if room > 0 {
+            shown.append(item)
+            room -= 1
+        }
+    }
+    return (shown, items.count - shown.count)
+}
+
+/// One section's rows, capped at `sectionFoldRows` while closed with a quiet "Show more (N)" row under them, and
+/// "Show less" when open (item 3572). The choice stays on this phone for each section, under its AppStorage key
+/// (`PrefKey.sectionOpened`). Rows running, waiting or unread, and the row open on screen, count first and never
+/// fold. `showsAll` (a search or choosing chats) draws every row with no button, as the web sidebar opens its sections
+/// then. The row view is the caller's, so each list keeps its own rows and only the cap and its button are shared.
+struct FoldedRows<Item, ID: Hashable, Row: View>: View {
+    let section: String
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    let kept: (Item) -> Bool
+    let current: (Item) -> Bool
+    var showsAll: Bool = false
+    @ViewBuilder let row: (Item) -> Row
+    @AppStorage private var open: Bool
+
+    init(
+        section: String, items: [Item], id: KeyPath<Item, ID>, kept: @escaping (Item) -> Bool, current: @escaping (Item) -> Bool,
+        showsAll: Bool = false, @ViewBuilder row: @escaping (Item) -> Row
+    ) {
+        self.section = section
+        self.items = items
+        self.id = id
+        self.kept = kept
+        self.current = current
+        self.showsAll = showsAll
+        self.row = row
+        _open = AppStorage(wrappedValue: false, PrefKey.sectionOpened(section))
+    }
+
+    var body: some View {
+        let folded = foldedSection(items, open: open || showsAll, kept: kept, current: current)
+        ForEach(folded.shown, id: id) { item in row(item) }
+        if !showsAll, folded.hidden > 0 || (open && items.count > sectionFoldRows) {
+            Button { open.toggle() } label: {
+                Text(
+                    open
+                        ? String(localized: "Show less", comment: "Chats list and Home: folds a section's rows behind Show more again")
+                        : String(localized: "Show more (\(folded.hidden))", comment: "Chats list and Home: shows the rest of a section's rows; the argument is how many are hidden")
+                )
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+                .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .center)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Tone.ground)
+            .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.gutter, bottom: Space.xs, trailing: Space.gutter))
+            .accessibilityIdentifier("\(section).more")
+        }
+    }
+}
+
 /// Home's one empty state for every filter (item 3562): the filter's glyph in the quiet ink, a short title and one calm
 /// sentence, centred in the room the list leaves. The app's own type roles, inks and spacing; it grows with the chosen
 /// text size, and VoiceOver reads it as a single element.
@@ -700,17 +774,16 @@ struct HomeList: View {
                 .frame(maxWidth: .infinity, minHeight: density.metrics.describedHeight, alignment: .leading)
                 .padding(.horizontal, Space.gutter)
         }
+        let sections: (pinned: [ChatListItem], rest: [ChatListItem]) = homeSections
         LazyVStack(spacing: 0) {
-            ForEach(model.chatList) { item in
-                switch item {
-                case .group(let group):
-                    // A hidden group chat stays in the foot section unless one of its chats waits on the owner (item 2882).
-                    if !standsHidden(group) { groupRow(group) }
-                case .bot(let bot):
-                    // A hidden bot stays in the foot section unless it waits on the owner.
-                    if !bot.isDot, !standsHidden(bot) { botRow(bot) }
-                }
-            }
+            FoldedRows(
+                section: "home.pinned", items: sections.pinned, id: \.id, kept: { homeRowKept($0) },
+                current: { selection?.bot == $0.id }
+            ) { item in homeRow(item) }
+            FoldedRows(
+                section: "home.rest", items: sections.rest, id: \.id, kept: { homeRowKept($0) },
+                current: { selection?.bot == $0.id }
+            ) { item in homeRow(item) }
         }
         let hidden: Int = bots.filter(standsHidden).count + model.groups.filter(standsHidden).count
         if hidden > 0 {
@@ -723,6 +796,39 @@ struct HomeList: View {
             Text(String(localized: "Tap + to create a bot.", comment: "Home: the hint when the owner has no agent yet"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
                 .padding(Space.xl)
+        }
+    }
+
+    /// Home's rows apart from Dot, split at the pinned tier (item 3572): the pinned ones and the rest, each in the
+    /// order `chatList` gives them (rows needing attention first in the rest). Hidden ones stand in the Hidden sheet.
+    private var homeSections: (pinned: [ChatListItem], rest: [ChatListItem]) {
+        let rows: [ChatListItem] = model.chatList.filter { item in
+            switch item {
+            case .group(let group): !standsHidden(group)
+            case .bot(let bot): !bot.isDot && !standsHidden(bot)
+            }
+        }
+        return (rows.filter { model.pinnedBots.contains($0.id) }, rows.filter { !model.pinnedBots.contains($0.id) })
+    }
+
+    /// One row of Home's list, a group chat's or a bot's (Dot's is the featured row above it).
+    @ViewBuilder private func homeRow(_ item: ChatListItem) -> some View {
+        switch item {
+        case .group(let group):
+            // A hidden group chat stays in the foot section unless one of its chats waits on the owner (item 2882).
+            if !standsHidden(group) { groupRow(group) }
+        case .bot(let bot):
+            // A hidden bot stays in the foot section unless it waits on the owner.
+            if !bot.isDot, !standsHidden(bot) { botRow(bot) }
+        }
+    }
+
+    /// Whether a Home row runs, waits or holds something unread (item 3572): it counts first and never folds behind
+    /// Show more, so nothing that needs the owner is hidden.
+    private func homeRowKept(_ item: ChatListItem) -> Bool {
+        switch item {
+        case .bot(let bot): botState(bot) != .rest || bot.unread > 0
+        case .group(let group): groupState(group) != .rest || group.unread > 0
         }
     }
 
