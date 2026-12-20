@@ -264,7 +264,7 @@ struct SettingsDestination: View {
         case .speed: SpeedPage()
         case .licences: LicencesPage()
         case .connectApps: EmptyView()
-        case .plugins: InstalledPluginsPage()
+        case .plugins: InstalledPluginsPage(startsOn: start.showsInstalledPlugins ? .installed : .all)
         case .browser: BrowserSettingsPage()
         }
     }
@@ -282,6 +282,8 @@ struct SettingsStart: Equatable, Sendable {
     let connectApps: ConnectAppsOpening
     /// Opens the first skill's fold on Settings › Skills elsewhere, for its scene (item 3564).
     var opensSkillFold: Bool = false
+    /// Opens the plugin gallery on the Installed filter, for its scene (item 3614).
+    var showsInstalledPlugins: Bool = false
 }
 
 /// Whether Settings opens with Connect apps shown, and on which service's detail.

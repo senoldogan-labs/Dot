@@ -44,6 +44,8 @@
         case channels = "settings-channels"
         case webSearch = "settings-web-search"
         case plugins = "settings-plugins"
+        /// The gallery on the Installed filter (item 3614): the installed plugins and the others Dot reads.
+        case pluginsInstalled = "settings-plugins-installed"
         case skillsElsewhere = "settings-skills-elsewhere"
         /// Skills elsewhere with the first skill's fold open and the next shut (item 3564): the chevron of each fold
         /// sits inside its row, turning as the fold opens.
@@ -78,7 +80,7 @@
             case .keyRefused, .keyRefusedLate: .keyRefused
             case .stopped: .stopped
             case .loading: .silent
-            case .plugins: .pluginGallery
+            case .plugins, .pluginsInstalled: .pluginGallery
             case .connectionDoctor: .doctorFailures
             case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
@@ -109,7 +111,7 @@
             case .key: .key("OPENROUTER_API_KEY")
             case .channels: .channels
             case .webSearch: .webSearch
-            case .plugins: .plugins
+            case .plugins, .pluginsInstalled: .plugins
             case .skillsElsewhere, .skillsElsewhereOpen: .skillsElsewhere
             case .snapshots: .snapshots
             case .speed: .speed
@@ -136,14 +138,14 @@
                           editsFirstSchedule: self == .scheduleEdit || self == .scheduleDefaultsReadFailure,
                           createsSchedule: self == .scheduleNew, opensChatAtReactions: self == .chatReactions,
                           connectApps: connectAppsOpening,
-                          opensSkillFold: self == .skillsElsewhereOpen)
+                          opensSkillFold: self == .skillsElsewhereOpen, showsInstalledPlugins: self == .pluginsInstalled)
         }
 
         func api() -> DaemonAPI {
             let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [FixtureDaemonProtocol.self]
             FixtureDaemonProtocol.behaviour = behaviour
-            if self == .plugins { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
+            if self == .plugins || self == .pluginsInstalled { FixtureDaemonProtocol.galleryNotesInstalled.withLock { $0 = false } }
             FixtureDaemonProtocol.firstDoctorRead.withLock { $0 = true }
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.scoutApprovals = "ask"
@@ -302,10 +304,14 @@
         private static func gallery(notesInstalled: Bool) -> String {
             #"""
             {"plugins":[
-             {"id":"reports","name":"Reports","does":"Writes reports","state":"updated","revertible":true},
-             {"id":"notes","name":"Notes","does":"Organizes notes","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              "state":"\#(notesInstalled ? "installed" : "available")","revertible":false}
-            ],"others":[]}
+             {"id":"reports","name":"Reports","does":"Writes reports","publisher":"Dot","official":true,"category":"product","featured":true,"stars":1280,"added":"2026-11-20","repository":"dot/reports","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","state":"updated","revertible":true},
+             {"id":"notes","name":"Notes","does":"Organizes notes","publisher":"Team Notes","category":"writing","featured":true,"stars":640,"added":"2026-12-01","repository":"team/notes","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "state":"\#(notesInstalled ? "installed" : "available")","revertible":false},
+             {"id":"calendar","name":"Calendar","does":"Reads your week","publisher":"Dot","category":"data","featured":false,"stars":210,"added":"2026-12-10","repository":"dot/calendar","commit":"cccccccccccccccccccccccccccccccccccccccc","state":"available","revertible":false}
+            ],"others":[
+             {"name":"Local tools","description":"Your own scripts","servers":1,"own":true},
+             {"name":"Design kit","description":"From your Mac's config","servers":0,"own":false}
+            ]}
             """#
         }
 

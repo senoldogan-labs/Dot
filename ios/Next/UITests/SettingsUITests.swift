@@ -134,7 +134,7 @@ final class SettingsUITests: XCTestCase {
         for _ in 0..<10 where !plugins.isHittable { app.swipeUp() }
         XCTAssertTrue(plugins.isHittable)
         plugins.tap()
-        XCTAssertTrue(app.navigationBars["Installed plugins"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
     }
 
     func testAddingAnAppByAddressAsksForANameAndAddressOnThePhone() {
@@ -392,7 +392,7 @@ final class SettingsUITests: XCTestCase {
         for _ in 0..<10 where !manage.isHittable { app.swipeUp() }
         XCTAssertTrue(manage.isHittable)
         manage.tap()
-        XCTAssertTrue(app.navigationBars["Installed plugins"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
         let revert: XCUIElement = app.buttons["Revert"].firstMatch
         XCTAssertTrue(revert.waitForExistence(timeout: 5))
         revert.tap()

@@ -11152,6 +11152,17 @@
         }
       }
     },
+    "Installed": {
+      "comment": "Plugins: the filter of the installed plugins and the others Dot reads",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulu"
+          }
+        }
+      }
+    },
     "Installed plugins": {
       "comment": "Settings: installed plugins and their versions",
       "localizations": {
@@ -14783,6 +14794,17 @@
         }
       }
     },
+    "Not from the gallery": {
+      "comment": "Plugins: the plugins Dot reads that are not the gallery's",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Galeriden değil"
+          }
+        }
+      }
+    },
     "Not installed": {
       "comment": "Maintenance: the program is not on the Mac",
       "localizations": {
@@ -15610,6 +15632,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ölçülenden eski"
+          }
+        }
+      }
+    },
+    "Older version": {
+      "comment": "Plugins: the installed plugin is older than the gallery's pin",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski sürüm"
           }
         }
       }
@@ -17305,17 +17338,6 @@
         }
       }
     },
-    "Plugin gallery": {
-      "comment": "Plugins: plugins not installed on the Mac",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eklenti galerisi"
-          }
-        }
-      }
-    },
     "Plugin proposal": {
       "comment": "Activity: the sheet of a plugin proposal",
       "localizations": {
@@ -17339,7 +17361,7 @@
       }
     },
     "Plugins": {
-      "comment": "Access row: the plugins Dot reads\nActivity: the plugin proposals\nConnect apps: the header of the installed plugins a search found",
+      "comment": "Access row: the plugins Dot reads\nActivity: the plugin proposals\nConnect apps: the header of the installed plugins a search found\nSettings: the plugin gallery page's title",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -19933,6 +19955,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notlarda ara"
+          }
+        }
+      }
+    },
+    "Search plugins": {
+      "comment": "Plugins: the search button and the search field of the gallery",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklentilerde ara"
           }
         }
       }
