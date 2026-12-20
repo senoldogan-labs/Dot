@@ -399,6 +399,28 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(((field.value as? String) ?? "").contains(words), "the Send sent the draft: \(String(describing: field.value))")
     }
 
+    /// Item 3591: with words in the box the composer's one button is Send, so Stop the task stands in the chat's ⋯
+    /// menu; stopping through it keeps the draft and stops the whole task.
+    func testStopTheTaskInTheMenuKeepsTheDraft() {
+        let app: XCUIApplication = launch("n2-chat")
+        let field: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let words: String = "Look at the logs first"
+        field.tap()
+        field.typeText(words)
+        XCTAssertEqual(app.buttons["composer.send"].label, "Send", "words in the box: the one button sends")
+        app.buttons["botChat.menu"].tap()
+        let stop: XCUIElement = app.buttons["chat.stopTask"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "Stop the task is in the menu while the task works")
+        XCTAssertEqual(stop.label, "Stop the task")
+        stop.tap()
+        app.buttons["botChat.menu"].tap()
+        XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 5), "the menu opens again")
+        XCTAssertFalse(app.buttons["chat.stopTask"].exists, "the stop was asked: no second Stop the task")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(((field.value as? String) ?? "").contains(words), "the draft survives the stop: \(String(describing: field.value))")
+    }
+
     /// Item 1880: the plan is a segment of the one working pill, never a card in the stream; a tap opens its checklist.
     /// The design bar: the pill's segments stand on one line, as tall as each other, centred on the same y, 44 pt tall.
     func testThePlanIsAChipBesideTheCapsuleThatOpensItsChecklist() {
