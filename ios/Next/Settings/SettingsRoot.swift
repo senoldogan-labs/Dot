@@ -334,8 +334,12 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "profile", String(localized: "Profile", comment: "Settings: the owner’s profile page"), "", "name owner assistant paired mac",
             String(localized: "name owner assistant paired mac", comment: "Settings search synonyms of Profile (space separated)"), .profile),
         entry(
-            "general", String(localized: "General", comment: "Settings row"), "", "language timestamps clock follow-up queue steer confirmations voice dictation",
-            String(localized: "language timestamps clock queue steer confirmations voice dictation", comment: "Settings search synonyms of General (space separated)"), .general),
+            "general", String(localized: "General", comment: "Settings row"), "",
+            "language timestamps clock follow-up queue steer confirmations voice dictation messages send return enter keyboard newline",
+            [
+                String(localized: "language timestamps clock queue steer confirmations voice dictation", comment: "Settings search synonyms of General (space separated)"),
+                String(localized: "messages send return enter keyboard newline", comment: "Settings search synonyms of General: the send key (space separated)"),
+            ].joined(separator: " "), .general),
         entry(
             "appearance", String(localized: "Appearance", comment: "Settings row"), "", "theme dark light mode text size font tool calls zen streaming reading width color palette bubble plain messages",
             String(localized: "theme dark light mode text size font steps zen streaming", comment: "Settings search synonyms of Appearance (space separated)"), .appearance),

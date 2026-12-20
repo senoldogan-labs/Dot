@@ -2,6 +2,7 @@
   "A line for each action the reviewer approved. Off, as it starts, the chat leaves them out; a refusal still shows, and a step let through without asking shows no line. Kept on this phone.": "İnceleyicinin onayladığı her eylem için bir satır. Kapalıyken, başlangıçta olduğu gibi, sohbet onları dışarıda bırakır; bir ret yine görünür ve sormadan geçirilen bir adım satır göstermez. Bu telefonda saklanır.",
   "Applies only to Dot Next.": "Yalnızca Dot Next için geçerlidir.",
   "Applies only to Dot Next. Dot Next opens in it the next time it starts.": "Yalnızca Dot Next için geçerlidir. Dot Next bir sonraki açılışta bu dille açılır.",
+  "Applies to a hardware keyboard. On a touch screen Return always breaks a line, and the round send button sends.": "Donanım klavyesinde geçerlidir. Dokunmatik ekranda Return her zaman satır atlar ve yuvarlak gönder düğmesi gönderir.",
   "Dot stops getting a second look at the clicks and steps no rule knows, and at what a task in goal mode claims. Steps the checker would have asked about may go ahead without asking you.": "Dot, hiçbir kuralın bilmediği tıklama ve adımlara ve hedef modundaki bir görevin iddiasına ikinci kez bakmayı bırakır. Denetçinin sana soracağı adımlar sormadan ilerleyebilir.",
   "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.": "Dot, bağlı ilk mikrofonu kullanır. Sırayı değiştirmek için basılı tutup sürükle. Kablolu ve Bluetooth mikrofonlar, onlarla ilk kez dikte edene kadar Diğer altında görünür. Adı olan bir mikrofonu unutmak için sola kaydır.",
   "Gemini checks the clicks and steps no rule knows.": "Gemini, hiçbir kuralın bilmediği tıklamaları ve adımları denetler.",
@@ -9,6 +10,9 @@
   "Needs the Google key first: Settings › AI services.": "Önce Google anahtarı gerekir: Ayarlar › Yapay zekâ hizmetleri.",
   "Off: hide steps during and after tasks. Messages and status stay visible.": "Kapalı: görevler sırasında ve sonrasında adımları gizler. Mesajlar ve durum görünür kalır.",
   "Override Show steps in This chat.": "Bu sohbette Adımları göster ayarını geçersiz kılar.",
+  "Return": "Return",
+  "Return sends; Shift+Return breaks a line.": "Return gönderir; Shift+Return satır atlar.",
+  "Send with": "Gönderme tuşu",
   "Show what ran without asking": "Sormadan çalışanları göster",
   "Show working time": "Çalışma süresini göster",
   "Shows Dot and its status at the top of chats with Dot.": "Dot'u ve durumunu, Dot ile sohbetlerin üstünde gösterir.",
@@ -16,5 +20,8 @@
   "Switch the extra checker off?": "Ek denetçi kapatılsın mı?",
   "Switch the safe box on here; switching it off is done on your Mac, so a lost phone cannot loosen it. The extra checker switches on and off here.": "Güvenli kutuyu buradan açabilirsin; kapatmak Mac'inde yapılır, böylece kaybolan bir telefon onu gevşetemez. Ek denetçi buradan açılıp kapatılır.",
   "Tell me even in the open chat": "Açık sohbetteyken bile haber ver",
-  "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.": "Kaydedilmiş bir sayfa sohbetinde yeniden göründüğünde Dot yeni bir sürüm kaydeder. Önceki sürümleri görmek ya da geri yüklemek için sayfayı aç."
+  "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.": "Kaydedilmiş bir sayfa sohbetinde yeniden göründüğünde Dot yeni bir sürüm kaydeder. Önceki sürümleri görmek ya da geri yüklemek için sayfayı aç.",
+  "messages send return enter keyboard newline": "mesajlar gönder tuş return enter klavye yeni satır",
+  "⌘Return": "⌘Return",
+  "⌘Return sends; Return breaks a line.": "⌘Return gönderir; Return satır atlar."
 }

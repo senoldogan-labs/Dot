@@ -406,6 +406,57 @@ public func putsKeyboardAway(_ action: ComposerAction, recording: Bool) -> Bool 
     }
 }
 
+// MARK: The hardware keyboard's send key
+
+/// The key that sends with a hardware keyboard (item 3542): the web's `dot.sendKey` choices, stored with its raw
+/// values. The phone keeps the choice in `PrefKey.sendKey`; it never goes to the Mac.
+public enum SendKey: String, Sendable, CaseIterable {
+    /// Return sends; Shift+Return breaks the line.
+    case enter
+    /// ⌘Return sends; Return breaks the line (the default: the phone's behavior before the choice).
+    case modEnter = "mod-enter"
+
+    /// The choice kept under `raw`, `modEnter` when none is.
+    public static func chosen(_ raw: String) -> SendKey { SendKey(rawValue: raw) ?? .modEnter }
+}
+
+/// The hardware keyboard's modifiers that change what Return does in the composer (item 3542).
+public struct ComposerKeyModifiers: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let shift = ComposerKeyModifiers(rawValue: 1 << 0)
+    public static let control = ComposerKeyModifiers(rawValue: 1 << 1)
+    public static let option = ComposerKeyModifiers(rawValue: 1 << 2)
+    public static let command = ComposerKeyModifiers(rawValue: 1 << 3)
+}
+
+/// A key a hardware keyboard can press in the composer (item 3542); only Return is changed by the send-key choice.
+public enum ComposerKey: Sendable, Equatable {
+    case returnKey
+    case other
+}
+
+/// What a hardware key press does in the composer (item 3542).
+public enum ComposerKeyAction: Sendable, Equatable {
+    case send
+    case newLine
+    case ignored
+}
+
+/// What a hardware key does in the composer for the chosen send key (item 3542): Shift+Return always adds a line,
+/// Command+Return always sends, and plain Return sends only with the `enter` choice. Option, Control and any other key
+/// keep the text field's own behavior. Pure.
+public func composerKeyAction(key: ComposerKey, modifiers: ComposerKeyModifiers, choice: SendKey) -> ComposerKeyAction {
+    guard key == .returnKey else { return .ignored }
+    if modifiers.contains(.shift) { return .newLine }
+    if modifiers.contains(.command) { return .send }
+    guard modifiers.isEmpty else { return .ignored }
+    switch choice {
+    case .enter: return .send
+    case .modEnter: return .newLine
+    }
+}
+
 /// The text with the word being typed after its mark replaced by `chosen` and a space.
 public func completing(_ text: String, with chosen: String) -> String {
     String(text[..<pickerWord(in: text).startIndex]) + chosen + " "

@@ -310,8 +310,8 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
 - **talkSettings (voice/pace/background); voiceLanguage, readAloud** — E for call settings
   Web: talksettings.js:79,95; appearance/settings.js:95–119 · Next: Data/TalkSettings.swift:90–107; Components/CallSettingsSheet.swift:21–23; Settings/SettingsPrefs.swift:203–211; Components/MessageSheet.swift:163–170 · Treatment: P for voice: app/English/Turkish dictation and manual speech, not all languages or auto-read.
 
-- **sendKey** — M
-  Web: appearance/settings.js:42–49 · Next: Components/Composer.swift:292–301 · Treatment: send button, no matching shortcut choice.
+- **sendKey** — E
+  Web: appearance/settings.js:42–49 · Next: Settings/PreferencePages.swift:97,117–131; Settings/SettingsPrefs.swift:47–49,76–92; Components/Composer.swift:125,286,567–590; E/Sync/ChatRules.swift:413–458 · Treatment: the same two choices, **Return** or **⌘Return**, kept per phone in UserDefaults (default ⌘Return, never sent to the Mac); hardware keyboard only, so on-screen Return still breaks the line and the round button sends (items 230 and 440).
 
 - **firstSteps, homeDay** — P
   Web: firststepslist.js:7,15–21; firststeps.js:45; appearance/settings.js:88 · Next: App/Home.swift:24–25,452–477; Activity/ActivityHome.swift:180,220–221 · Treatment: welcome and Activity, not a dismissible setup checklist or new-chat day toggle.
