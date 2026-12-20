@@ -140,8 +140,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   handed again, since that tool's answer already says it. An edit you make on the Memory page of a note that run saved
   still reaches it, and the note keeps the run as its author (item 1141). A change of tags alone, such as `rest`, is no change: the note keeps its date, so an old fact retagged does not pass
   for newer than its correction.
-- The tag `rest` marks a note that a newer note replaced: searches skip it (the list and the page still show it; take
-  the tag off to wake it). A run that saves or rewrites a note cannot give it `rest`, however spelled, and keeps the one
+- The tag `rest` marks a note that a newer note replaced: searches skip it, and so does every prompt, the notes a run
+  starts with and the ones handed to it while it works, whoever wrote the note (item 3621; the list and the page
+  still show it; take the tag off to wake it). A run that saves or rewrites a note cannot give it `rest`, however spelled, and keeps the one
   the note has (item 796). A run that saves the words of your own note or of a pinned one again, with a time to hold,
   leaves that note's time as it is: it never rests by a run's say (item 899).
 - A merge made earlier (several notes that said the same, put to rest and kept, with the merged note listing them in

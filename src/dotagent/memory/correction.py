@@ -7,7 +7,7 @@ from typing import Literal
 
 from dotagent.core.errors import RunConflict
 from dotagent.core.types import FrozenModel
-from dotagent.memory.service import JOURNAL_TAG, REST_TAG, expired, normalize_text, stands
+from dotagent.memory.service import JOURNAL_TAG, expired, normalize_text, retired, stands
 from dotagent.store.correction_receipts import CorrectionReceipt, correction_version
 from dotagent.store.models import OWNER_EDIT, MemoryRecord
 
@@ -93,13 +93,7 @@ def _confirmed(draft: CorrectionDraft, proof: OwnerConfirmation, now: float) -> 
 
 
 def _active(note: MemoryRecord, now: float) -> bool:
-    return (
-        REST_TAG not in note.tags
-        and note.rested_at is None
-        and note.merged_into is None
-        and note.replaced_by is None
-        and not expired(note, now)
-    )
+    return not retired(note) and not expired(note, now)
 
 
 def _protected(note: MemoryRecord, prior: CorrectionReceipt | None) -> bool:

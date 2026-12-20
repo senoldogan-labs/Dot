@@ -1358,6 +1358,9 @@ class MemoryBrief:
     kind: MemoryKind | None
     agent_id: str | None
     subject: str | None
+    replaced_by: str | None
+    merged_into: str | None
+    rested_at: float | None
     _row: aiosqlite.Row = field(repr=False, compare=False)
 
     @classmethod
@@ -1376,6 +1379,9 @@ class MemoryBrief:
             kind=_memory_kind(row["kind"], identifier),
             agent_id=row["agent_id"],
             subject=row["subject"],
+            replaced_by=row["replaced_by"],
+            merged_into=row["merged_into"],
+            rested_at=None if row["rested_at"] is None else float(row["rested_at"]),
             _row=row,
         )
 
@@ -1906,6 +1912,12 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     await connection.execute("CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created_at)")
     # The steps kept for the owner: the same one once in a chat, and the ones whose time is over (item 482).
     await connection.execute("CREATE INDEX IF NOT EXISTS approvals_kept ON approvals(digest, status)")
+    # The user's own notes that still stand, newest first (item 3621): ``user_memory_briefs`` walks this partial
+    # index in order and stops at its limit, where the read before it scanned and sorted every note.
+    await connection.execute(
+        "CREATE INDEX IF NOT EXISTS memories_user_notes ON memories(updated_at DESC)"
+        " WHERE source_run IS NULL AND replaced_by IS NULL AND merged_into IS NULL AND rested_at IS NULL"
+    )
     # The chats' revisions (item 1686): the counter, its index and the triggers that move it with every write of a
     # chat's state, whichever process writes; after the columns they name.
     for statement in revision_statements():
@@ -8804,11 +8816,18 @@ class Store:
         )
         return [_memory(row) for row in rows]
 
-    async def user_memory_briefs(self, limit: int) -> list[MemoryBrief]:
-        """The most recently changed notes the user wrote (no run saved them), as briefs: a run's start filters and
-        fits them without building each note, and builds only the ones it takes (item 3538)."""
+    async def user_memory_briefs(self, limit: int, rest_tag: str) -> list[MemoryBrief]:
+        """The most recently changed notes the user wrote (no run saved them) that still stand, as briefs: a run's
+        start filters and fits them without building each note, and builds only the ones it takes (item 3538). A
+        retired note is none of them (item 3621): the SQL form of ``dotagent.memory.service.retired`` (not tagged
+        ``rest_tag``, not replaced, merged or dated as resting), judged here so a retired note takes no place of the
+        ``limit``. The partial index ``memories_user_notes`` holds exactly these rows in ``updated_at`` order, so the
+        read walks it and stops at the limit, filtering the tag as it goes, instead of scanning and sorting every
+        note."""
         rows = await self._all(
-            "SELECT * FROM memories WHERE source_run IS NULL ORDER BY updated_at DESC LIMIT ?", (limit,)
+            "SELECT * FROM memories WHERE source_run IS NULL AND replaced_by IS NULL AND merged_into IS NULL"
+            " AND rested_at IS NULL AND instr(',' || tags || ',', ?) = 0 ORDER BY updated_at DESC LIMIT ?",
+            (f",{rest_tag},", limit),
         )
         return [MemoryBrief.of_row(row) for row in rows]
 
