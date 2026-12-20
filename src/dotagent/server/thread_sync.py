@@ -5,7 +5,8 @@ whole, a revision that says when to read it again, and one stream per chat.
   newest runs, the newest run's page and the tail of its events, its queue, the asks waiting for the owner, its helpers
   (runs of other chats its runs started) with what each does now, its schedules, its reactions, its drafts and its
   terminal sessions. The revision is read first, so a change made while the view is read moves it past the one given.
-- ``GET /api/threads/view``: the chats with their revisions and how many asks wait in each (:class:`ThreadsView`).
+- ``GET /api/threads/view``: the chats with their revisions, how many asks wait in each and the newest ask's kind
+  and short topic (:class:`ThreadsView`).
 - ``GET /api/threads/{id}/stream``: the events of the chat's runs and of their helpers, each run from the client's
   own cursor (``cursors``), runs that start later in the chat and helpers they start on the same stream, never ended
   by a run's end; ``thread_changed`` each time the chat's revision moves, and ``synchronized`` once every run it
@@ -236,10 +237,19 @@ class ThreadDockView(FrozenModel):
     branched_from: BranchOrigin | None
 
 
+class AskPreview(FrozenModel):
+    """What a chat's newest waiting ask wants, for the home's waiting band (item 3590): its kind (a question, or
+    anything else as an approval) and a question's short topic from its header, empty when it has none."""
+
+    kind: Literal["question", "approval"]
+    topic: str = ""
+
+
 class ThreadRow(FrozenModel):
     """A chat of the list, its revision and how many asks wait in it (a helper's among them); ``helpers``, how many of
     its helpers its run waits on, at work; ``background``, what works for it with no run of it waiting (its view's
-    :class:`BackgroundWork`), so that a row says it waits on helpers or on that work (item 1920). A helper's start and
+    :class:`BackgroundWork`), so that a row says it waits on helpers or on that work (item 1920); ``ask``, what the
+    newest waiting ask wants (item 3590), absent when none waits or from an older daemon. A helper's start and
     end, one let go, a background command and a loop each move the chat's revision, so the list's refresh tells them."""
 
     summary: ThreadSummary
@@ -247,6 +257,7 @@ class ThreadRow(FrozenModel):
     asks: int
     helpers: int
     background: list[BackgroundWork]
+    ask: AskPreview | None = None
 
 
 class ThreadsView(FrozenModel):
@@ -484,7 +495,9 @@ def _background(
     return background
 
 
-async def _row(ctx: ServerContext, summary: ThreadSummary, revision: int, asks: int, released: set[str]) -> ThreadRow:
+async def _row(
+    ctx: ServerContext, summary: ThreadSummary, revision: int, asks: int, released: set[str], ask: AskPreview | None
+) -> ThreadRow:
     """A chat of the list (:class:`ThreadRow`). Its helpers are read only for a chat whose latest run works or that let
     one go (``released``, the chats of the helpers let go), and its schedules only for a chat with a loop, so that the
     list of chats at rest costs what it did."""
@@ -499,6 +512,7 @@ async def _row(ctx: ServerContext, summary: ThreadSummary, revision: int, asks: 
         asks=asks,
         helpers=sum(1 for helper in helpers if helper.blocking),
         background=_background(ctx, summary.id, helpers, automations),
+        ask=ask,
     )
 
 
@@ -563,16 +577,15 @@ async def threads_view(ctx: ServerContext, limit: int) -> ThreadsView:
     revision: int = await store.newest_thread_revision()
     rows: list[ThreadSummary] = await store.list_thread_summaries(limit, ctx.runtime.config.scheduler.same_chat)
     revisions: dict[str, int] = await store.thread_revisions([row.id for row in rows])
-    asks: dict[str, int] = await store.ask_counts()
+    overview: dict[str, tuple[int, str, str]] = await store.thread_ask_overview()
     released: set[str] = {entry.thread_id for entry in await kept_detached(store)}
-    return ThreadsView(
-        revision=revision,
-        threads=[
-            await _row(ctx, row, revisions[row.id], asks.get(row.id, 0), released)
-            for row in rows
-            if row.id in revisions
-        ],
-    )
+    threads: list[ThreadRow] = []
+    for row in rows:
+        if row.id in revisions:
+            found: tuple[int, str, str] | None = overview.get(row.id)
+            ask: AskPreview | None = AskPreview(kind=found[1], topic=found[2]) if found else None
+            threads.append(await _row(ctx, row, revisions[row.id], found[0] if found else 0, released, ask))
+    return ThreadsView(revision=revision, threads=threads)
 
 
 async def watch_revisions(store: Store, bus: EventBus) -> None:

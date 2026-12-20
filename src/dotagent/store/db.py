@@ -2667,20 +2667,43 @@ class Store:
         )
         return [_approval(row) for row in rows]
 
+    async def thread_ask_overview(self) -> dict[str, tuple[int, str, str]]:
+        """Each chat with asks waiting for the owner, a helper's counted in its parent's chat too (item 3590): how
+        many asks :meth:`thread_asks` lists for it, the newest ask's kind (a question, or anything else as an approval)
+        and a question's short topic from its header, empty when it has none. One query, no request for each chat."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT id, chat, severity, args, created_at FROM (SELECT approvals.id AS id, ran.thread_id AS chat,"
+            " approvals.severity AS severity, approvals.args AS args, approvals.created_at AS created_at FROM approvals"
+            " JOIN runs AS ran ON ran.id = approvals.run_id WHERE approvals.status IN ('pending', 'left')"
+            " UNION ALL SELECT approvals.id, parent.thread_id, approvals.severity, approvals.args, approvals.created_at"
+            " FROM approvals JOIN runs AS ran ON ran.id = approvals.run_id JOIN runs AS parent ON parent.id ="
+            " ran.parent_run_id WHERE approvals.status IN ('pending', 'left')) ORDER BY created_at, id",
+            (),
+        )
+        counts: dict[str, int] = {}
+        newest: dict[str, tuple[str, str]] = {}
+        seen: set[tuple[str, str]] = set()
+        for row in rows:
+            approval_id, chat = str(row["id"]), str(row["chat"])
+            if (chat, approval_id) in seen:
+                continue
+            seen.add((chat, approval_id))
+            counts[chat] = counts.get(chat, 0) + 1
+            kind: str = "question" if row["severity"] == "question" else "approval"
+            args: JsonObject = parse_json_object(row["args"], "approval args")
+            header: object = args.get("header")
+            topic: str = (
+                header.strip().splitlines()[0][:80]
+                if kind == "question" and isinstance(header, str) and header.strip()
+                else ""
+            )
+            newest[chat] = (kind, topic)
+        return {chat: (count, *newest[chat]) for chat, count in counts.items()}
+
     async def ask_counts(self) -> dict[str, int]:
         """How many asks wait for the owner in each chat, a helper's counted in its parent's chat too: those
         :meth:`thread_asks` lists."""
-        rows: list[aiosqlite.Row] = await self._all(
-            "SELECT chat, COUNT(DISTINCT id) AS asks FROM (SELECT approvals.id AS id, ran.thread_id AS chat"
-            " FROM approvals JOIN runs AS ran ON ran.id = approvals.run_id"
-            " WHERE approvals.status IN ('pending', 'left')"
-            " UNION ALL SELECT approvals.id, parent.thread_id FROM approvals JOIN runs AS ran ON ran.id ="
-            " approvals.run_id JOIN runs AS parent ON parent.id = ran.parent_run_id"
-            " WHERE approvals.status IN ('pending', 'left'))"
-            " GROUP BY chat",
-            (),
-        )
-        return {str(row["chat"]): int(row["asks"]) for row in rows}
+        return {chat: count for chat, (count, _, _) in (await self.thread_ask_overview()).items()}
 
     async def thread_drafts(self, thread_id: str) -> list[DraftRecord]:
         """The drafts waiting for the owner that the chat's runs and their helpers wrote, oldest first: those that wait

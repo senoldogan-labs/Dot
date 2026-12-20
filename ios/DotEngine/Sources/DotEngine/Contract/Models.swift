@@ -161,6 +161,13 @@ public func endedPartial(status: String, endReason: String?) -> Bool {
     status == "failed" && endReason == "partial"
 }
 
+/// What a chat's newest waiting ask wants (item 3590): its kind (a question, or anything else as an approval) and a
+/// question's short topic from its header, empty when it has none.
+public struct AskPreview: Codable, Sendable, Hashable {
+    public let kind: String
+    public let topic: String?
+}
+
 public struct ThreadRow: Codable, Sendable, Hashable {
     public let summary: ThreadSummary
     public let revision: Int
@@ -170,6 +177,8 @@ public struct ThreadRow: Codable, Sendable, Hashable {
     /// What works for it with no run of it waiting: helpers let go, background commands, its loop (item 1920; absent
     /// from an older daemon).
     public let background: [BackgroundWork]?
+    /// What its newest waiting ask wants (item 3590; absent when none waits or from an older daemon).
+    public var ask: AskPreview? = nil
 }
 
 /// `GET /api/threads/view`.

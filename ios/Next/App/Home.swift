@@ -367,16 +367,46 @@ func homeChatsAtWork(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
 func homeFilteredChats(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], muted: Set<String>) -> [UnreadChat]? {
     switch filter {
     case .all: nil
-    case .needsYou: needsOwnerChats(bots: bots, groups: groups, except: nil)
+    case .needsYou: waitingChats(bots: bots, groups: groups)
     case .working: homeChatsAtWork(bots: bots, groups: groups)
     case .unread: unreadChats(bots: bots, groups: groups, muted: muted, except: nil)
     }
 }
 
-/// How many chats a home filter word counts (pure, item 3519): the chats its own list holds, so the Unread word
-/// and the "N unread" pill always agree. `nil` for All, which lists bots and group chats, not chats.
+/// How many chats a home filter word counts (pure, item 3519): the chats its own list holds, from the one waiting and
+/// unread counts (`waitingCount`, `unreadCount`), so the Needs you word, the waiting band, the Chats badge and the
+/// "N unread" pill always agree. `nil` for All, which lists bots and group chats, not chats.
 func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], muted: Set<String>) -> Int? {
-    homeFilteredChats(filter, bots: bots, groups: groups, muted: muted)?.count
+    switch filter {
+    case .all: nil
+    case .needsYou: waitingCount(bots: bots, groups: groups)
+    case .working: homeChatsAtWork(bots: bots, groups: groups).count
+    case .unread: unreadCount(bots: bots, groups: groups, muted: muted)
+    }
+}
+
+/// The first two chats that wait on the owner (pure, item 3590); the rest stay in the Needs you filter.
+func homeWaitingBand(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
+    Array(waitingChats(bots: bots, groups: groups).prefix(2))
+}
+
+/// What a waiting chat asks of the owner (pure, item 3590): a question's topic ("Pick a day"), else the kind's word;
+/// with no preview (an older Mac, or previews off) only the kind and how many asks wait in the chat.
+func waitingWords(_ row: ThreadRow) -> String {
+    let count: Int = max(row.asks, 1)
+    if let ask = row.ask {
+        if ask.kind != "question" { return waitingKind(approval: true) }
+        let topic: String = (ask.topic ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !topic.isEmpty { return topic }
+        return "\(waitingKind(approval: false)) · \(count)"
+    }
+    return "\(waitingKind(approval: row.summary.latestStatus == "blocked")) · \(count)"
+}
+
+private func waitingKind(approval: Bool) -> String {
+    approval
+        ? String(localized: "Approval needed", comment: "Ask dock title: an approval")
+        : String(localized: "Question", comment: "Status word: Dot asked the owner a question")
 }
 
 /// A home filter word with its count beside it (pure, item 3519): the count stands only when there is one.
@@ -521,6 +551,7 @@ struct HomeList: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var query: String = ""
     @State private var searching: Bool = false
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
@@ -605,7 +636,7 @@ struct HomeList: View {
         // and every narrower filter is left when the app comes back to the front, so the home the owner returns to
         // is every chat, never a narrowed list left behind. Within one stay, opening a chat and coming back keeps
         // the filter, so a triage pass through the list is not broken.
-        .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadList.count, cameToFront: false), initial: true) { _, leaves in
+        .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadCount(bots: bots, groups: model.groups, muted: model.mutedBots), cameToFront: false), initial: true) { _, leaves in
             if leaves { model.homeFilter = .all }
         }
         // A fixture scene keeps the filter it opened with (item 3562); the shipped app returns to every chat.
@@ -708,13 +739,11 @@ struct HomeList: View {
 
     // MARK: The list
 
-    /// The chats the home narrowed to the unread ones lists, a row each (item 2756), the one that moved last first.
-    private var unreadList: [UnreadChat] {
-        unreadChats(bots: bots, groups: model.groups, muted: model.mutedBots, except: nil)
-    }
-
     @ViewBuilder private var list: some View {
         filterChips
+        if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
+            waitingStrip
+        }
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
             everyRow
@@ -757,7 +786,9 @@ struct HomeList: View {
             HStack(spacing: Space.l) {
                 ForEach(HomeFilter.choices, id: \.self) { filter in
                     let chosen: Bool = model.homeFilter == filter
-                    let count: Int? = homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
+                    // The Unread word wears no number (item 3590): the "N unread" pill says the count once, from
+                    // `unreadCount`; the Needs you word counts `waitingCount`.
+                    let count: Int? = filter == .unread ? nil : homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
                     Button { model.homeFilter = filter } label: {
                         VStack(alignment: .leading, spacing: Space.xxs) {
                             HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
@@ -1001,13 +1032,54 @@ struct HomeList: View {
         } label: { AppMenuLabel(String(localized: "Remove…", comment: "Home: a group chat's menu, asks before removing it"), systemImage: "trash") }
     }
 
+    /// The band over the list while chats wait on the owner (item 3590): first two, chat name and what it wants; a tap
+    /// opens that chat on its ask. No waiting draws nothing; no preview shows only kind and count.
+    @ViewBuilder private var waitingStrip: some View {
+        let band: [UnreadChat] = homeWaitingBand(bots: bots, groups: model.groups)
+        let total: Int = waitingCount(bots: bots, groups: model.groups)
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            HStack(spacing: Space.xs) {
+                Symbol(name: "hand.raised", context: .tool).foregroundStyle(Tone.warn).accessibilityHidden(true)
+                Text(String(localized: "\(total) waiting for you", comment: "Home: the waiting band's heading; the argument is how many chats wait on the owner"))
+                    .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary).accessibilityAddTraits(.isHeader)
+            }
+            .padding(.horizontal, Space.m).padding(.top, Space.s)
+            ForEach(band) { chat in waitingRow(chat) }
+        }
+        .padding(.bottom, Space.xs).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.attentionFill, in: rounded(Radius.bubble))
+        .padding(.horizontal, Space.gutter).padding(.bottom, Space.s)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home.waitingBand")
+    }
+
+    /// One chat of the waiting band (item 3590): its name and what it wants, opening the chat on its ask.
+    private func waitingRow(_ chat: UnreadChat) -> some View {
+        let words: String = waitingWords(chat.row)
+        let limit: Int = dynamicTypeSize.isAccessibilitySize ? 2 : 1
+        return Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
+            HStack(spacing: Space.s) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(chat.row.summary.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(limit)
+                    Text(words).textRole(.footnote).foregroundStyle(Tone.warn).lineLimit(limit)
+                }
+                Spacer(minLength: Space.xs)
+                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.tertiary)
+            }
+            .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+            .frame(minHeight: Metric.hit).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .ignore)
+        .accessibilityLabel([chat.row.summary.title, words].joined(separator: ", "))
+        .accessibilityIdentifier("home.waiting.\(chat.id)")
+    }
+
     // MARK: The bottom
 
     /// "N unread": the home narrowed to the chats with something unread or waiting on the owner (item 2840; it scrolled to
-    /// the next row before, and the list it scrolled in was the whole home). N counts those chats, the rows of the list it
-    /// opens. The list goes back to every chat by itself (`staysNarrowed`).
+    /// the next row before, and the list it scrolled in was the whole home). N counts those chats from `unreadCount`,
+    /// the rows of the list it opens. The list goes back to every chat by itself (`staysNarrowed`).
     @ViewBuilder private var unreadPill: some View {
-        let count: Int = unreadList.count
+        let count: Int = unreadCount(bots: bots, groups: model.groups, muted: model.mutedBots)
         if count > 0 {
             Button {
                 model.homeFilter = .unread

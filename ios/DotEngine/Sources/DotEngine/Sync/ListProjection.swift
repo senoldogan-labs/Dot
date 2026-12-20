@@ -46,8 +46,9 @@ public struct ListProjection: Codable, Sendable, Equatable {
         }
     }
 
-    /// How many chats wait on the owner (the Chats badge and the Needs-you section, one source, review S1).
-    public var needsYou: Int { rows.filter { $0.asks > 0 }.count }
+    /// How many chats wait on the owner (the Chats badge and the Needs-you section, one source, review S1): the
+    /// same rule as `waitingCount` (item 3590).
+    public var needsYou: Int { waitingCount(rows: rows) }
 }
 
 /// What a step of the list's reducer asks of the edges.

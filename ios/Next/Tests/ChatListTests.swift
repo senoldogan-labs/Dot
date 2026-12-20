@@ -322,4 +322,39 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(footer(shown: 499, limit: 500).showsCapNote, false, "short of a full window at the most, no note")
         XCTAssertEqual(footer(selecting: true), ChatListFooter(hiddenCount: nil, showsMoreChats: false, showsCapNote: false))
     }
+
+    /// Item 3590: the waiting and unread counts are one pure rule each; Needs you word, band and badge share the
+    /// waiting count, Unread filter and pill the unread count; the band takes two, and no preview shows kind and count.
+    func testWaitingAndUnreadCountsComeFromOnePureRule() throws {
+        func chat(_ id: String, status: String, asks: Int, unread: Bool, ask: String = "") throws -> ThreadRow {
+            let preview: String = ask.isEmpty ? "" : ",\"ask\":\(ask)"
+            let json: String = """
+                {"summary":{"id":"\(id)","title":"\(id)","source":"phone","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_\(id)","latest_status":"\(status)","latest_created_at":1,"unread":\(unread),
+                "actor_id":null,"last_message":"","last_role":"assistant"},"revision":1,"asks":\(asks)\(preview)}
+                """
+            return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        }
+        let rows: [ThreadRow] = [
+            try chat("approval", status: "blocked", asks: 1, unread: false, ask: #"{"kind":"approval","topic":""}"#),
+            try chat("question", status: "running", asks: 2, unread: false, ask: #"{"kind":"question","topic":"Pick a day"}"#),
+            try chat("old", status: "blocked", asks: 3, unread: false),
+            try chat("working", status: "running", asks: 0, unread: false), try chat("unread", status: "done", asks: 0, unread: true),
+        ]
+        let dot: AgentRecord = AgentRecord(
+            id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let built: [Bot] = DotEngine.bots(agents: [], rows: rows, pinned: [], fallbackDot: dot, gone: [], teams: [])
+        XCTAssertEqual(waitingCount(bots: built, groups: []), 3)
+        XCTAssertEqual(homeFilterCount(.needsYou, bots: built, groups: [], muted: []), 3)
+        XCTAssertEqual(ListProjection.drawn(rows: rows).needsYou, 3, "the badge")
+        XCTAssertEqual(homeWaitingBand(bots: built, groups: []).count, 2, "the band's first two")
+        XCTAssertEqual(unreadCount(bots: built, groups: [], muted: []), 4)
+        XCTAssertEqual(homeFilterCount(.unread, bots: built, groups: [], muted: []), 4, "the pill's one list")
+        XCTAssertEqual(waitingWords(rows[0]), String(localized: "Approval needed", comment: "Ask dock title: an approval"))
+        XCTAssertEqual(waitingWords(rows[1]), "Pick a day")
+        XCTAssertTrue(waitingWords(rows[2]).hasSuffix("· 3"), "no preview: the kind and how many asks")
+        let quiet: [Bot] = DotEngine.bots(agents: [], rows: Array(rows.suffix(2)), pinned: [], fallbackDot: dot, gone: [], teams: [])
+        XCTAssertTrue(homeWaitingBand(bots: quiet, groups: []).isEmpty, "nothing waiting draws nothing")
+    }
 }

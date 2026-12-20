@@ -145,6 +145,9 @@
         /// A new chat with Dot opening on the choices last kept (item 3582): Research on Opus, Ultrathink and fast
         /// mode on the chip, the sheet holding the kept approvals, goal mode and plan first.
         case newChatKept = "n2-new-chat-kept"
+        /// Two chats wait on the owner (item 3590): one approval, one question with its topic; the band shows both,
+        /// Needs you counts two, Unread wears no number beside the "2 unread" pill.
+        case homeWaiting = "n2-home-waiting"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -233,7 +236,7 @@
                   "args":{"question":"Which plan shall I buy?","multiple":false,"mid_run":true,
                     "options":[{"label":"Basic","description":"9 € a month","recommended":true},{"label":"Pro","description":"29 € a month"}]}}]
                 """#
-            case .asks:
+            case .asks, .homeWaiting:
                 #"""
                 [{"id":"apr_1","run_id":"run_b","created_at":1,"status":"pending","tool":"shell","severity":"medium",
                   "summary":"Run a command that deletes the build folder and rebuilds the app",
@@ -411,7 +414,7 @@
             case .thinking:
                 // The wait came back: the model is asked again and writes its thinking.
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"tool_result","data":{"call_id":"b4","ok":true,"text":"ok"}}"#)
-            case .asks:
+            case .asks, .homeWaiting:
                 events.append(#"{"id":29,"run_id":"run_b","ts":\#(b + 50),"kind":"approval_requested","data":{"approval_id":"apr_1","severity":"medium","summary":"Run a command that deletes the build folder"}}"#)
             case .stoppedAsk:
                 events.append(contentsOf: [
@@ -520,8 +523,14 @@
              ],
              "older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
              "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
-             "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+             "asks":\(self == .homeWaiting ? Self.waitingQuestionAskJSON : "[]"),"helpers":[],"background":[],"reactions":[],"drafts":[]}
             """
+        }
+
+        /// The question ask waiting in `thr_h1` of `n2-home-waiting` (item 3590), shown in that chat's dock.
+        private static var waitingQuestionAskJSON: String {
+            let topic: String = String(localized: "Pick a day", comment: "Home waiting band: a sample question's short topic (debug builds)")
+            return "[{\"id\":\"apr_w1\",\"run_id\":\"run_h1\",\"created_at\":1,\"status\":\"pending\",\"tool\":\"ask_user\",\"severity\":\"question\",\"summary\":\"Which day suits you?\",\"args\":{\"header\":\"\(topic)\",\"question\":\"Which day suits you for the dentist?\",\"multiple\":false,\"options\":[{\"label\":\"Tuesday afternoon\",\"recommended\":true},{\"label\":\"Thursday morning\"}]}}]"
         }
 
         private func helperEventsJSON(now: Double) -> String {
@@ -540,6 +549,7 @@
             if self == .recoveredAll { return Self.recoveredAllRowsJSON(now: now) }
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
+            if self == .homeWaiting { return Self.waitingRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
@@ -565,6 +575,23 @@
                     + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
                     + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":\(row.3),\"actor_id\":null,"
                     + "\"last_message\":\"\(row.4)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
+            }.joined(separator: ",") + "]"
+        }
+
+        /// The rows of `n2-home-waiting` (item 3590): two waiting chats, newest first, each with the daemon's `ask`.
+        private static func waitingRowsJSON(now: Double) -> String {
+            let topic: String = String(localized: "Pick a day", comment: "Home waiting band: a sample question's short topic (debug builds)")
+            // id, title, asks, ask preview, last line, age
+            let rows: [(String, String, Int, String, String, Double)] = [
+                ("thr_fixture", "Dentist and the website", 2, #"{"kind":"approval","topic":""}"#, "Book me the dentist", 30),
+                ("thr_h1", "Check the dentist's free slots on their booking page", 1, #"{"kind":"question","topic":"\#(topic)"}"#, "Which day suits you?", 120),
+            ]
+            return "[" + rows.map { row -> String in
+                let at: Double = now - row.5
+                return "{\"summary\":{\"id\":\"\(row.0)\",\"title\":\"\(row.1)\",\"source\":\"phone\",\"created_at\":\(at - 3600),"
+                    + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
+                    + "\"latest_status\":\"running\",\"latest_created_at\":\(at),\"unread\":false,\"actor_id\":null,"
+                    + "\"last_message\":\"\(row.4)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":\(row.2),\"ask\":\(row.3)}"
             }.joined(separator: ",") + "]"
         }
 
