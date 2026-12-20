@@ -653,7 +653,12 @@ turned on and kept on the phone (item 3541): **Show working time** keeps the "Wo
 the hidden steps, on a finished task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide
 successful fold keeps its header either way), and **Show what ran without asking** draws a line for each action the
 reviewer approved, in every way of showing the steps, as a refusal already shows; a step let through without asking
-draws none. If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
+draws none. After **Show working time** stands **Show the day in a new chat** (item 3553, slice 1), the web's
+`dot.homeDay`, off until turned on and kept on the phone: in a new chat with Dot alone, where the mascot greeting
+stands, one line of now over the composer and the Today strip under it (what waits, works, is due and ended today,
+two rows a section until Show more), read from the activity Activity already reads. Off, nothing is built or read.
+While you were away under the composer is the item's second slice; until it lands the card stands in Activity alone.
+If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger

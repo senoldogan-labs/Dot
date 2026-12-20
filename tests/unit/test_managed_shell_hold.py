@@ -1,0 +1,138 @@
+"""Signed shell handover using inert child handles, a fake clock and local pipes."""
+
+import asyncio
+import os
+import signal
+import threading
+import time
+from unittest.mock import Mock
+
+import pytest
+from tests.unit.test_desktop_remote_hold import READY, SCOPE, _enabled, _hold
+
+from dotagent.core.errors import ToolExecutionError
+from dotagent.desktop.remote_hold import HoldRefused
+from dotagent.tools import owned_shell
+
+
+class World:
+    def __init__(self, path, mp):
+        self.hold, self.child = _hold(), Mock(pid=41)
+        _enabled(self.hold)
+        self.ch = self.hold.challenge("phone-a", SCOPE, time.time())
+        self.started, self.publish, self.signals = asyncio.Event(), threading.Event(), asyncio.Queue()
+        self.exited = self.gone = self.deny = False
+        self.path, self.record, self.out = path, path / "41.json", bytearray()
+        fd, self.writer = os.pipe()
+        self.child.stdout = os.fdopen(fd, "rb")
+        os.write(self.writer, b"fixture")
+        loop = asyncio.get_running_loop()
+
+        def launch(*_, **_kw):
+            loop.call_soon_threadsafe(self.started.set)
+            assert self.publish.wait(3)
+            return self.child
+
+        def peek(which, pid, flags):
+            assert (which, pid, flags) == (os.P_PID, 41, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            return Mock(si_pid=41, si_code=os.CLD_EXITED, si_status=0) if self.exited else None
+
+        def signal_group(pid, sig):
+            assert pid == 41 and not self.child.wait.called
+            if sig:
+                assert sig == signal.SIGKILL
+                self.signals.put_nowait(self.record.exists())
+                if self.deny:
+                    raise PermissionError
+            elif self.gone:
+                raise ProcessLookupError
+
+        def forget(_):
+            assert not self.child.wait.called
+            self.record.unlink(missing_ok=True)
+
+        mp.setattr(os, "waitid", peek)
+        mp.setattr(os, "killpg", signal_group)
+        mp.setattr(owned_shell, "Popen", launch)
+        mp.setattr(owned_shell, "leader_only", lambda _: self.gone)
+        mp.setattr(owned_shell, "record_group", lambda *args: self.record.touch())
+        mp.setattr(owned_shell, "forget_group", forget)
+
+    async def run(self):
+        return await owned_shell.managed_command(("fixture",), self.path, {}, "run", 30, self.out.extend, self.hold)
+
+    def take(self):
+        proof = f"sig:phone-a:{self.ch.message('phone-a').decode()}"
+        return self.hold.start("phone-a", self.ch.hold_id, SCOPE, proof, READY, time.time())
+
+    def drop(self):
+        self.hold.end("phone-a", self.ch.hold_id, time.time(), "drop")
+
+    async def finish(self):
+        self.exited = self.gone = True
+        await asyncio.wait_for(asyncio.gather(*owned_shell._tasks), 2)
+
+
+@pytest.mark.parametrize("background", [True, False])
+async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkeypatch, background):
+    w = World(tmp_path, monkeypatch)
+    work = asyncio.create_task(w.run())
+    await asyncio.wait_for(w.started.wait(), 2)
+    w.exited, w.deny = background, not background
+    os.close(w.writer)
+    if background:
+        w.publish.set()
+        assert await work == (0, False) and w.out == b"fixture" and w.hold.ticket() == 0
+    with pytest.raises(HoldRefused, match="finishing"):
+        w.take()
+    w.publish.set()
+    assert await asyncio.wait_for(w.signals.get(), 2) is not background
+    if not background:
+        with pytest.raises(ToolExecutionError):
+            await work
+    assert w.record.exists() is not background and not w.child.wait.called
+    with pytest.raises(HoldRefused, match="finishing"):
+        w.take()
+    monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: float("inf"))
+    assert not w.take().receipts
+    w.drop()
+    assert not w.hold.agent_may_send_input
+    await w.finish()
+    assert w.hold.agent_may_send_input and not w.record.exists()
+
+
+async def test_lost_pin_quarantines_without_signaling_or_guessing_absence(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    monkeypatch.setattr(owned_shell, "exit_status", Mock(side_effect=ChildProcessError))
+    w.publish.set()
+    os.close(w.writer)
+    with pytest.raises(ChildProcessError):
+        await w.run()
+    assert not w.take().receipts and w.signals.empty()
+    w.drop()
+    assert not w.hold.agent_may_send_input
+    await w.finish()
+    assert w.signals.empty() and w.hold.agent_may_send_input and w.record.exists()
+
+
+async def test_timeout_cannot_uncancel_a_queued_launch(tmp_path, monkeypatch):
+    w, release = World(tmp_path, monkeypatch), asyncio.Event()
+    w.publish.set()
+    w.exited = w.gone = True
+
+    async def delayed(function, *args, **kwargs):
+        if not release.is_set():
+            deadline.reschedule(asyncio.get_running_loop().time())
+            await release.wait()
+        return function(*args, **kwargs)
+
+    monkeypatch.setattr(owned_shell.asyncio, "to_thread", delayed)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(None) as deadline:
+            await w.run()
+    assert not asyncio.current_task().cancelling()
+    os.close(w.writer)
+    release.set()
+    await w.finish()
+    assert not w.started.is_set()
+    w.child.stdout.close()

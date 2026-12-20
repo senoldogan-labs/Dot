@@ -60,6 +60,9 @@ enum PrefKey {
     /// The key that sends with a hardware keyboard (item 3542), the raw value of `SendKey`: the web keeps its own
     /// under `dot.sendKey`, in the browser. This phone only: it never goes to the Mac.
     static let sendKey: String = "sendKey"
+    /// Whether a new chat with Dot shows the day (item 3553, off until turned on; the web keeps its own under
+    /// `dot.homeDay`, in the browser). This phone only: it never goes to the Mac.
+    static let showHomeDay: String = "showHomeDay"
 }
 
 /// The themes picked for a light screen and a dark one (item 3552, the web's `themePicks()`): the light pick always

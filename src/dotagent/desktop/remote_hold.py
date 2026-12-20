@@ -15,7 +15,7 @@ from functools import wraps
 from secrets import token_hex
 from typing import Concatenate, Literal
 
-from dotagent.core.errors import ToolSteer
+from dotagent.core.errors import ToolExecutionError, ToolSteer
 from dotagent.core.logs import get_logger
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.safety import app_role, is_secrets_app
@@ -162,6 +162,7 @@ class RemoteHold:
         self.mutex = threading.RLock()
         self._pending: PendingHold | None = None
         self._writers = 0  # script or other admissions without a worker handover deadline
+        self._shells: dict[threading.Event, threading.Event] = {}
         self._workers: dict[object, _WorkerAdmission] = {}
         self._script_quarantine: dict[int, Callable[[], bool]] = {}
         self._epoch = 0
@@ -204,6 +205,23 @@ class RemoteHold:
             with self.mutex:
                 self._writers -= 1
 
+    @_serialized
+    def admit_shell(self, epoch: int, stop: threading.Event, quarantine: threading.Event) -> None:
+        if self.ticket() != epoch:
+            raise DesktopInputPaused("because this command was prepared before control changed")
+        if len(self._shells) >= 64:
+            raise ToolExecutionError("too many managed shell groups; finish background jobs on the Mac", {})
+        self._shells[stop] = quarantine
+
+    @_serialized
+    def finish_shell(self, stop: threading.Event) -> None:
+        self._shells.pop(stop, None)
+
+    @_serialized
+    def quarantine_shell(self, stop: threading.Event) -> None:
+        self._shells[stop].set()
+        self._epoch += 1
+
     def send[T](self, epoch: int, work: Callable[[], T], *, stop: WorkerStop | None = None) -> T:
         signal = stop if stop is not None else WorkerStop()
         identity = object()
@@ -224,7 +242,9 @@ class RemoteHold:
     def _workers_still_draining(self) -> bool:
         active = [worker for worker in self._workers.values() if not worker.quarantined]
         if self._pending is None or _worker_now() < self._pending.worker_deadline:
-            return bool(active)
+            return bool(active) or not all(q.is_set() for q in self._shells.values())
+        for quarantine in self._shells.values():
+            quarantine.set()
         for worker in active:
             worker.quarantined = True
             self._epoch += 1
@@ -331,11 +351,14 @@ class RemoteHold:
                     phone_id, hold_id, now + _DRAIN_WINDOW_S, _worker_now() + _WORKER_HANDOVER_S
                 )
                 self._epoch += 1
+                for shell in self._shells:
+                    shell.set()
                 for worker in self._workers.values():
                     worker.stop.set()
             self._challenges[hold_id] = challenge
             raise HoldRefused(
-                409, "desktop work is finishing; retry this signed hold within two minutes of the first reply"
+                409,
+                "desktop work is finishing; check Mac jobs, then retry this signed hold within two minutes",
             )
         self._pending = None
         self._spent.add(challenge.nonce)
@@ -410,6 +433,8 @@ class RemoteHold:
         self._expire(time.time())
         if self.lease is not None or self._pending is not None:
             return "for owner control"
+        if any(stop.is_set() or q.is_set() for stop, q in self._shells.items()):
+            return "until a managed shell group is confirmed stopped; check its processes on the Mac"
         if any(worker.quarantined for worker in self._workers.values()):
             return "because an earlier desktop call has not returned"
         if self._script_may_be_live():

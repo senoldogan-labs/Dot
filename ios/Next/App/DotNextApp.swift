@@ -159,6 +159,12 @@ struct RootView: View {
                                 } else if fixture == .rowsBot {
                                     // A bot's own list of the same rows: no face on any row (item 3519).
                                     ChatListView(scope: .bot(agent: nil), selection: .constant(nil))
+                                } else if fixture == .homeDay {
+                                    // A new chat with Dot showing the day (item 3553), its sample handed to the view;
+                                    // `-showHomeDay YES` turns the switch on for the scene.
+                                    BotNewChat(
+                                        botId: dotAgentId, team: nil, opened: { _ in },
+                                        homeDaySample: ChatFixture.homeDaySample(now: Date().timeIntervalSince1970))
                                 } else {
                                     ChatScreen(
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,

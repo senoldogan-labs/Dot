@@ -116,6 +116,15 @@ def group_members(pgid: int) -> tuple[int, ...]:
     return tuple(pid for pid in buffer[: max(0, size) // ctypes.sizeof(ctypes.c_int)] if pid > 0)
 
 
+def leader_only(pgid: int) -> bool:
+    """Only trust a complete snapshot showing the pinned leader, never empty or truncated results."""
+    if sys.platform != "darwin":
+        return False
+    members = (ctypes.c_int * 2)()
+    size = _libproc().proc_listpids(_PROC_PGRP_ONLY, pgid, members, ctypes.sizeof(members))
+    return size == ctypes.sizeof(ctypes.c_int) and members[0] == pgid
+
+
 class GroupRecord(FrozenModel):
     """A process group Dot started for the run ``run_id``: its pgid and its leader's start time, what it runs (the start
     of its command, for the resumed run's note and the log) and the Dot process that started it, by pid and start
