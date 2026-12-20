@@ -70,6 +70,7 @@ func callPhrase(_ step: HelperStep) -> String {
             : String(localized: "Writing \(short(lastPart(about)))", comment: "Work line: a file written; the argument is its name")
     case .screen: return String(localized: "Working on the Mac", comment: "Work line: a step on the Mac's screen")
     case .web: return String(localized: "Reading a page", comment: "Work line: a web page read")
+    case .wait: return String(localized: "Waiting for a condition", comment: "Tool row: a wait_until step at work")
     // A tool with no phrase of its own is "Working": a tool's name is no plain word (owner 2026-11-27).
     default: return String(localized: "Working", comment: "Status word: a run is at work")
     }
@@ -254,37 +255,88 @@ struct TypingDots: View {
 }
 
 /// The waiting line's words, "Waiting · <on what>", while the run's step waits on something (a wait or a watch); `nil`
-/// for any other step (item 1909, after another coding agent's work log). A wait on helpers is the pill's "Waiting for 2
-/// helpers".
+/// for any other step (item 1909, after another coding agent's work log). The step's own line stands when it says what
+/// it waits on; a generic line ("Working", "Working…") is no line, so what the wait checks stands for it — the command,
+/// address or file — cut to 90 characters (item 3559: "Waiting · Working" named nothing). A wait with neither says
+/// "Waiting for a condition". A wait on helpers is the pill's "Waiting for 2 helpers". Pure.
 func waitingWords(_ step: HelperStep) -> String? {
     guard ToolKind.of(step.tool) == .wait else { return nil }
     let line: String = step.line.trimmingCharacters(in: .whitespacesAndNewlines)
-    let what: String = line.isEmpty ? callPhrase(step) : middleCut(line, 90)
-    return String(localized: "Waiting · \(what)", comment: "Waiting line: the run waits on something; the argument says on what")
+    let working: String = String(localized: "Working", comment: "Status word: a run is at work")
+    let generic: Bool = line.isEmpty || line == working || line == working + "…" || line == "Working" || line == "Working…"
+    let target: String = step.target.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !generic {
+        return String(localized: "Waiting · \(middleCut(line, 90))", comment: "Waiting line: the run waits on something; the argument says on what")
+    }
+    if !target.isEmpty {
+        return String(localized: "Waiting · \(middleCut(target, 90))", comment: "Waiting line: the run waits on something; the argument says on what")
+    }
+    // A wait that names nothing says so once, not "Waiting · Waiting for a condition".
+    return callPhrase(step)
 }
 
-/// One quiet line under the stream while the run waits on something: the terminal's prompt, "Waiting · Watching pull
-/// request #554" and Details, a plain text button that opens the run inspector. Stop is the composer's: one Stop on the
-/// screen (items 1909 and 2105).
+/// One quiet line under the stream while the run waits on something: the terminal's prompt and "Waiting · Watching pull
+/// request #554" as one button, a tap opening what the wait was asked under the line (`detail`, in the output box its
+/// row uses), then Details, which opens the run inspector, and the X that ends a `wait_until` at work — all centred on
+/// one row (items 1909, 2754 and 3559; the X floated above the line on the text's baseline, 2881). Stop is the
+/// composer's: one Stop on the screen (items 1909 and 2105).
 struct WaitingLine: View {
     let words: String
     /// The run whose `wait_until` is at work, which the X ends (item 2754); `nil` for a step that waits on anything else.
     let endsWaitOf: String?
+    /// What the wait at work was asked (`waitingDetail`); empty when the phone has nothing to show.
+    let detail: String
     let details: () -> Void
+    @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
+    @State private var open: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
-                .accessibilityHidden(true)
-            Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: Space.xs) {
+                Button {
+                    guard !detail.isEmpty else { return }
+                    open.toggle()
+                } label: {
+                    HStack(spacing: Space.xs) {
+                        Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).frame(width: Metric.iconSlot)
+                        Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        if !detail.isEmpty {
+                            Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
+                                .rotationEffect(.degrees(open ? 180 : 0))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .haptic(.selection, trigger: open)
+                .accessibilityLabel(words)
+                .accessibilityValue(
+                    open
+                        ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
+                        : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+                .accessibilityHint(
+                    open
+                        ? String(localized: "Hides what it waits for", comment: "VoiceOver hint of the waiting line: a tap folds what the wait was asked back")
+                        : String(localized: "Shows what it waits for", comment: "VoiceOver hint of the waiting line: a tap opens what the wait was asked under it"))
                 .accessibilityIdentifier("waiting.line")
-            Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
-                .buttonStyle(PlainRowButtonStyle())
-                .accessibilityIdentifier("waiting.details")
-            if let run = endsWaitOf { EndWaitButton(run: run) }
-            Spacer(minLength: 0)
+                Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
+                    .buttonStyle(PlainRowButtonStyle())
+                    .accessibilityIdentifier("waiting.details")
+                if let run = endsWaitOf { EndWaitButton(run: run) }
+            }
+            .frame(minHeight: Metric.hit)
+            if open, !detail.isEmpty {
+                OutputBox(text: detail, role: .code, points: terminalSize, ink: Tone.secondary, anchorsAtEnd: false)
+                    .padding(.leading, Metric.iconSlot + Space.xs)
+                    .padding(.bottom, Space.xs)
+                    .transition(.opacity)
+            }
         }
-        .frame(minHeight: Metric.hit)
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
     }
 }
 

@@ -120,13 +120,28 @@ struct GroupedSection<Content: View>: View {
 }
 
 /// A row that folds its details away until tapped (item 3271): each skill of Settings › Skills. Closed by default;
-/// the label is the row itself, its detail the one fact worth seeing closed.
+/// the label is the row itself, its detail the one fact worth seeing closed. Its chevron sits inside the row, drawn by
+/// `DetailFoldStyle` (item 3564).
 struct DetailFold<Content: View>: View {
     let systemImage: String?
     let title: String
     let detail: String?
+    /// The VoiceOver identifier of the fold's row, when its screen names it for a UI test.
+    let identifier: String?
     @ViewBuilder let content: () -> Content
-    @State private var open: Bool = false
+    @State private var open: Bool
+
+    init(
+        systemImage: String?, title: String, detail: String?, startsOpen: Bool = false, identifier: String? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.systemImage = systemImage
+        self.title = title
+        self.detail = detail
+        self.identifier = identifier
+        self.content = content
+        _open = State(initialValue: startsOpen)
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
@@ -135,6 +150,55 @@ struct DetailFold<Content: View>: View {
             ListRow(systemImage: systemImage, title: title, description: nil,
                     accessory: detail.map { RowAccessory.detail($0) } ?? .none)
         }
+        .disclosureGroupStyle(DetailFoldStyle(identifier: identifier))
+    }
+}
+
+/// The fold's chevron sits inside the row's trailing gutter (item 3564): the system's `DisclosureGroup` adds its chevron
+/// after the label, outside the row's gutter, so on Settings › Skills elsewhere every chevron sat on the card's right
+/// edge. The row is the button; its mark is `Tone.glyph`, turning 90° when the fold opens and without the turn under
+/// Reduce Motion, and VoiceOver reads its state (`Expanded` or `Collapsed`) as the app's other folds do.
+struct DetailFoldStyle: DisclosureGroupStyle {
+    /// The VoiceOver identifier of the fold's row, when its screen names it for a UI test.
+    let identifier: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    /// The chevron's slot inside the row, growing with the chevron at the accessibility text sizes.
+    @ScaledMetric(relativeTo: .footnote) private var chevronSlot: CGFloat = Metric.iconSlot
+
+    init(identifier: String? = nil) {
+        self.identifier = identifier
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                configuration.label
+                    // The chevron's own slot inside the row: the row's detail ends before it, in the trailing gutter.
+                    .padding(.trailing, chevronSlot)
+                    .overlay(alignment: .trailing) {
+                        Symbol(name: "chevron.right", context: .chevron)
+                            .foregroundStyle(Tone.glyph)
+                            .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                            .padding(.trailing, Space.groupedGutter)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .haptic(.selection, trigger: configuration.isExpanded)
+            .accessibilityIdentifier(identifier ?? "")
+            .accessibilityValue(
+                configuration.isExpanded
+                    ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
+                    : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+            if configuration.isExpanded {
+                configuration.content
+                    .transition(.opacity)
+            }
+        }
+        .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: configuration.isExpanded)
     }
 }
 

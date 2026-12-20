@@ -127,6 +127,8 @@ kept as you write them; then **Notes about you** (item 2297, as on the Mac): a n
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
 **Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
 of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
+The fold's chevron sits inside the row's trailing gutter, in the glyph ink; it turns down when the fold opens, and
+stays still under Reduce Motion (item 3564).
 Their connected apps are listed below, and one is added on the Mac alone (Dot runs its command outside the sandbox,
 item 678), though one added can be taken back here. **Maintenance › Snapshots** switches
 the Mac's window captures and their capture and feedback settings (`POST /api/snapshots/settings`). **Maintenance ›
@@ -671,6 +673,14 @@ two rows a section until Show more), read from the activity Activity already rea
 While you were away under the composer is the item's second slice; until it lands the card stands in Activity alone.
 If the task itself fails, its end line still says so. The chat and the failed run's Activity row show the reason the Mac
 sends. An older Mac sends no reason: the chat keeps its existing end detail and Activity its status.
+
+In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
+line's place (item 1909): the terminal's mark and **Waiting ·** what it waits on. The step's own words stand when they
+say what it waits on; a generic line such as "Working" is ignored and what the wait checks names it — the command,
+address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
+A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
+**Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
+the X stand centred on one row (item 3559; the X floated above the line before, issue #2881).
 
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character bigger
 than before and on a transparent ground, with no glass circle under it, and the bot's name under it (item 3504).

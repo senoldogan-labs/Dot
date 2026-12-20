@@ -6,6 +6,9 @@ struct SkillsElsewherePage: View {
     @State private var state: Loadable<FoundElsewhere> = .loading
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
+    /// Opens the first skill's fold as the page loads, for the scene that shows a shut fold and an open one together
+    /// (item 3564).
+    var opensFirstFold: Bool = false
 
     private let macPlace: String = "dotx skills list"
 
@@ -23,7 +26,9 @@ struct SkillsElsewherePage: View {
                         DetailFold(
                             systemImage: nil, title: skill.name,
                             detail: skill.added || skill.used
-                                ? String(localized: "In Dot", comment: "Skills elsewhere: Dot has it already") : skill.agent
+                                ? String(localized: "In Dot", comment: "Skills elsewhere: Dot has it already") : skill.agent,
+                            startsOpen: opensFirstFold && skill.id == found.skills.first?.id,
+                            identifier: "elsewhere.skill.fold"
                         ) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(skillWords(skill)).textRole(.footnote).foregroundStyle(Tone.secondary)
@@ -39,7 +44,6 @@ struct SkillsElsewherePage: View {
                                 .accessibilityIdentifier("elsewhere.skill")
                             }
                         }
-                        .accessibilityIdentifier("elsewhere.skill.fold")
                     }
                 }
                 if !found.servers.isEmpty {

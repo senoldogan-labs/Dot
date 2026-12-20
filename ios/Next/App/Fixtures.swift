@@ -29,6 +29,9 @@
         case left = "n2-left"
         /// The queue sheet over a working chat.
         case queue = "n2-queue"
+        /// A run waiting in `wait_until` for a background command (item 3559): the waiting line names the command, and a
+        /// tap on it opens what the wait was asked under the line, beside Details and the X that ends it.
+        case waiting = "n2-waiting"
         case queueIdle = "n2-queue-idle"
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
@@ -338,6 +341,14 @@
                 #"{"id":28,"run_id":"run_b","ts":\#(b + 43),"kind":"tool_call","data":{"call_id":"b4","tool":"wait_until","args":{"command":"test -f /tmp/slots"}}}"#,
             ]
             if self == .jank { events.insert(contentsOf: jankEvents(at: b), at: events.count - 1) }
+            if self == .waiting {
+                // The wait checks a background export: the command and its checks are what the line and its detail name.
+                events = events.map { line in
+                    line.contains(#""call_id":"b4""#)
+                        ? #"{"id":28,"run_id":"run_b","ts":\#(b + 43),"kind":"tool_call","data":{"call_id":"b4","tool":"wait_until","args":{"command":"test -f /tmp/export.done","every_s":15,"within_minutes":20}}}"#
+                        : line
+                }
+            }
             if self == .firstWords {
                 // The step thought and wrote nothing yet: the first words are all Dot said so far.
                 events = events.map { line in
