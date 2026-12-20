@@ -140,7 +140,8 @@ struct ChatScreen: View {
     /// Opens the waiting line's detail at once (the debug fixture `n2-waiting`, item 3569), so the scene shows it whole
     /// at every text size; `false` in the app, where a tap opens it.
     let waitingStartsOpen: Bool
-    /// The search's find of a message in this chat: the chat opens with Find in chat on its word, at that message.
+    /// The search's find in this chat: a message opens Find in chat on the search's words, at that message; a file
+    /// opens at the message carrying it; both ring it for a moment (item 3577).
     let find: ChatFind?
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage("toolCallMode") private var toolModeRaw: String = DotEngine.ToolCallMode.hideAll.rawValue
@@ -222,8 +223,10 @@ struct ChatScreen: View {
     /// Find in chat (the bot menu's): the words looked for and which find is shown; `nil` while the bar is closed.
     @State private var finding: String?
     @State private var findIndex: Int = 0
-    /// The snippet of the search's find this chat opened at, until its message is scrolled to.
-    @State private var findSnippet: String?
+    /// The find of the home search this chat opened at, until its message is scrolled to or said missing.
+    @State private var findAt: ChatFind?
+    /// The block the home search found, ringed for a moment (2.4 s as the web's find ring).
+    @State private var findGlow: String?
     /// How far a drag to the left slides the rows to show when each message was written (item 2450).
     @State private var timeReveal: TimeReveal = TimeReveal()
     /// Talk to Dot in this chat (items 2739 and 2744): started from the ⋯ menu, it shows the call screen over the chat.
@@ -616,6 +619,16 @@ struct ChatScreen: View {
                         case .steps(let rows): StepRun(rows: rows)
                         }
                     }
+                    // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
+                    .overlay {
+                        if findGlow == block.id {
+                            rounded(Radius.inner)
+                                .strokeBorder(Tone.action, lineWidth: 2)
+                                .padding(-Space.xxs)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     // A drag of the chat to the left shows when each message was written (item 2450).
                     .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
                     // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
@@ -760,31 +773,74 @@ struct ChatScreen: View {
                             pinned = false
                             position.scrollTo(id: found[findIndex], anchor: .center)
                         },
-                        close: { self.finding = nil }
+                        close: { self.finding = nil },
+                        // A home search find opens the bar without the keyboard, which would cover its message.
+                        focusesWords: findAt == nil
                     )
                     // `initial`: a chat the search opened may hold its finds already when the bar appears.
                     .onChange(of: found.first, initial: true) { _, first in
-                        guard let first else { return }
+                        guard let first, findAt == nil else { return }
                         pinned = false
-                        if let snippet = findSnippet {
-                            // The search's message, once: later finds of the words go as Find in chat's own.
-                            findSnippet = nil
-                            findIndex = findStart(items, found: found, snippet: snippet)
-                            position.scrollTo(id: found[findIndex], anchor: .center)
-                        } else {
-                            position.scrollTo(id: first, anchor: .center)
-                        }
+                        position.scrollTo(id: first, anchor: .center)
                     }
                 }
             }
         }
         .task(id: thread) {
-            // Opened from a find of the search: Find in chat on its word, at its message (once the chat has drawn).
+            // Opened from a find of the search: Find in chat on a message's words, or at a file's message.
             guard let find else { return }
             do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-            findSnippet = find.snippet
             findIndex = 0
-            finding = find.word
+            if find.file != nil {
+                pinned = false
+                window = .all
+            } else {
+                finding = find.query.isEmpty ? find.word : find.query
+            }
+            findAt = find
+        }
+        // Places the home search's find once its chat's blocks and the find are both there; a later load retries it.
+        .onChange(of: findAt) { _, _ in placeFind(items, drawn.blocks) }
+        .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
+    }
+
+    /// Places the home search's find in `all`, the chat's drawn blocks: scrolls to its message and rings it for a
+    /// moment, or says calmly that the message is no longer in the chat (item 3577).
+    private func placeFind(_ items: [TranscriptItem], _ all: [TranscriptBlock]) {
+        guard let find = findAt, !items.isEmpty else { return }
+        let ids: Set<String> = Set(all.map(\.id))
+        let anchor: String?
+        if let file = find.file {
+            anchor = fileFindAnchors(runId: file.runId, attachmentId: file.attachmentId, items: items).first { ids.contains($0) }
+        } else {
+            anchor = findBlock(items, word: find.word, snippet: find.snippet).flatMap { ids.contains($0) ? $0 : nil }
+        }
+        guard let anchor else {
+            findAt = nil
+            finding = nil
+            toast = ToastMessage(
+                id: UUID(),
+                text: String(localized: "That message is no longer in this chat.", comment: "Home search: the message of a result is not loaded in its chat"),
+                systemImage: "info.circle", actionTitle: nil)
+            return
+        }
+        findAt = nil
+        if find.file == nil {
+            let words: String = find.query.isEmpty ? find.word : find.query
+            findIndex = findMatches(items, words: words).firstIndex(of: anchor) ?? 0
+        }
+        pinned = false
+        position.scrollTo(id: anchor, anchor: .center)
+        glowFind(anchor)
+    }
+
+    /// Rings the block a find placed for a moment (2.4 s, as the web's `.find-hit`), then fades it (item 3577).
+    private func glowFind(_ id: String) {
+        findGlow = id
+        Task {
+            do { try await Task.sleep(for: .milliseconds(2400)) } catch { return }
+            guard findGlow == id else { return }
+            withAnimation(motionAnimation(.exit, reduceMotion: reduceMotion)) { findGlow = nil }
         }
     }
 

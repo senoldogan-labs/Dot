@@ -14,6 +14,8 @@ struct HomeShell: View {
     /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
     /// sheet over the home is the e2e test's (`BotsLiveUITests`).
     let settings: SettingsStart?
+    /// The search a debug scene opens with (item 3577), nil in the app.
+    var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
@@ -22,11 +24,13 @@ struct HomeShell: View {
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
     /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
-    @State private var newChatRequest: Int = 0
+    @State private var newChatRequest: NewChatRequest = NewChatRequest(bot: dotAgentId, count: 0)
     /// The colour scheme ⇧⌥⌘A cycles, kept where Appearance keeps it (item 3556).
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @State private var showsNewBot: Bool = false
     @State private var showsApps: Bool = false
+    /// The write picker a long press on Home's write button opens (item 3573).
+    @State private var showsWritePicker: Bool = false
     @State private var showsNewTeam: Bool = false
     /// The run a push or a link named that the Mac could not be asked for, and the toast that offers to try again.
     @State private var openFailed: RunRequest?
@@ -49,9 +53,11 @@ struct HomeShell: View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
                 selection: $selection, searchFocusRequest: searchFocusRequest,
-                slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam,
+                slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
                 openSettings: { settingsOpening = SettingsOpening(start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) },
-                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true })
+                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
+                openWritePicker: { showsWritePicker = true; Task { await model.loadAgents() } },
+                startsSearch: startsSearch)
                 .textArea(.list)
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
@@ -80,6 +86,11 @@ struct HomeShell: View {
                 }, close: { showsNewBot = false })
         }
         .sheet(isPresented: $showsApps) { ConnectAppsSheet(opensDetail: nil) }
+        .sheet(isPresented: $showsWritePicker) {
+            WritePickerSheet(
+                openMain: { bot in openWrite(bot, newChat: false) }, openNew: { bot in openWrite(bot, newChat: true) },
+                close: { showsWritePicker = false })
+        }
         .onChange(of: model.list.ordered.isEmpty, initial: true) { _, empty in
             if !empty && welcomeStreamed { welcomeStreamed = false }
         }
@@ -104,6 +115,7 @@ struct HomeShell: View {
                 settingsOpening = nil
                 showsNewBot = false
                 showsApps = false
+                showsWritePicker = false
                 // A run of a group chat opens under its team's header (the screen finds the team by the chat).
                 selection = BotRoute(bot: target.agent ?? dotAgentId, thread: target.thread, find: nil)
             case .failure(let box):
@@ -199,13 +211,14 @@ struct HomeShell: View {
     // MARK: The hardware keyboard (item 3556)
 
     /// Whether a sheet of the shell stands open, which a key first closes.
-    private var sheetOpen: Bool { settingsOpening != nil || showsNewBot || showsApps || showsNewTeam }
+    private var sheetOpen: Bool { settingsOpening != nil || showsNewBot || showsApps || showsNewTeam || showsWritePicker }
 
     private func closeSheets() {
         settingsOpening = nil
         showsNewBot = false
         showsApps = false
         showsNewTeam = false
+        showsWritePicker = false
     }
 
     /// After a sheet or a pushed chat has had its moment to go, so the ask lands on the screen it names.
@@ -228,19 +241,38 @@ struct HomeShell: View {
     /// selection moves to Dot, and its screen pushes the empty chat (`newChatRequest`). The key makes nothing on
     /// the Mac and moves no main chat — no Start fresh; sending in the empty chat is what starts the chat.
     @MainActor private func keyNewChat() {
-        let dot: BotRoute = BotRoute(bot: dotAgentId, thread: nil, find: nil)
-        let going: Bool = sheetOpen || selection != dot
+        askNewChat(bot: dotAgentId, route: BotRoute(bot: dotAgentId, thread: nil, find: nil))
+    }
+
+    /// The write picker's choice (item 3573): the bot's main chat (its empty chat when it has none, its latest on a
+    /// Mac that names none), or that screen with its empty new chat pushed above it, as ⇧⌘O does for Dot. The main
+    /// chat is named outright, so an ask or an unread chat never takes its place here.
+    @MainActor private func openWrite(_ bot: Bot, newChat: Bool) {
+        let route: BotRoute = BotRoute(bot: bot.id, thread: bot.opens?.summary.id, find: nil)
+        if newChat { askNewChat(bot: bot.id, route: route) } else { closeSheets(); selection = route }
+    }
+
+    /// An empty new chat with `bot` over `route` (items 3556 and 3573): sheets close, the selection moves there, and
+    /// its screen pushes the empty chat (`newChatRequest`). Nothing is made on the Mac and no main chat moves until
+    /// a send there.
+    @MainActor private func askNewChat(bot: String, route: BotRoute) {
+        let going: Bool = sheetOpen || selection != route
         closeSheets()
-        selection = dot
-        if going { afterGoing { if selection == dot { newChatRequest += 1 } } } else { newChatRequest += 1 }
+        selection = route
+        if going {
+            afterGoing { if selection == route { newChatRequest = NewChatRequest(bot: bot, count: newChatRequest.count + 1) } }
+        } else {
+            newChatRequest = NewChatRequest(bot: bot, count: newChatRequest.count + 1)
+        }
     }
 
     /// ⌥⌘A: the settings sheet at Appearance, made anew when it already stands open.
     @MainActor private func keyAppearance() {
-        let otherSheet: Bool = showsNewBot || showsApps || showsNewTeam
+        let otherSheet: Bool = showsNewBot || showsApps || showsNewTeam || showsWritePicker
         showsNewBot = false
         showsApps = false
         showsNewTeam = false
+        showsWritePicker = false
         let opening: SettingsOpening = SettingsOpening(
             start: SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed))
         if otherSheet { afterGoing { settingsOpening = opening } } else { settingsOpening = opening }
@@ -482,6 +514,10 @@ struct HomeList: View {
     let newBot: () -> Void
     let newTeam: () -> Void
     let openApps: () -> Void
+    /// A long press on the write button (item 3573): the picker of bots to write to.
+    let openWritePicker: () -> Void
+    /// The search a debug scene opens with (item 3577), nil in the app.
+    var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
@@ -504,6 +540,8 @@ struct HomeList: View {
     @State private var showsHidden: Bool = false
     /// When a bot's row last moved under a swipe (`swipedJustNow`).
     @State private var swipedAt: Date?
+    /// When the write button's long press last opened the picker, so the tap that ends it does not also open Dot.
+    @State private var writePressedAt: Date?
     @FocusState private var searchFocused: Bool
 
     private var bots: [Bot] { model.bots }
@@ -524,7 +562,8 @@ struct HomeList: View {
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     let found: HomeFinds = homeFinds(query, bots: bots, groups: model.groups, hits: hits.value ?? [], files: files.value ?? [])
                     HomeResults(
-                        finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope, hits: hits, files: files,
+                        finds: scopedFinds(found, scope: scope), seeAll: scope == .all ? cutShort(found) : [], scope: scope,
+                        query: query.trimmingCharacters(in: .whitespaces), hits: hits, files: files,
                         bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
                     list
@@ -593,6 +632,11 @@ struct HomeList: View {
                 }
                 .accessibilityIdentifier("home.newBot")
             }
+        }
+        .onAppear {
+            guard let startsSearch, !startsSearch.isEmpty, query.isEmpty else { return }
+            query = startsSearch
+            searching = true
         }
         .task(id: query) {
             let words: String = query.trimmingCharacters(in: .whitespaces)
@@ -983,7 +1027,7 @@ struct HomeList: View {
         }
     }
 
-    /// The apps button and the search capsule.
+    /// The apps button, the search capsule and the write button.
     private var bottomBar: some View {
         HStack(spacing: Space.s) {
             if !searching {
@@ -1020,10 +1064,46 @@ struct HomeList: View {
             .frame(height: 48)
             .interactiveGlass(in: Capsule())
             .onChange(of: searchFocused) { _, focused in if focused { searching = true } }
+            if !searching { writeButton }
         }
         .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
+    }
+
+    /// Write to Dot (item 3573), as the web sidebar's compose button: a tap opens Dot as its row does (an ask or an
+    /// unread chat before its main chat); a long press opens the picker of bots, each with its counts, to open its
+    /// main chat or a new empty one. VoiceOver gets the picker as an action, so the long press is not the only way.
+    private var writeButton: some View {
+        let dot: Bot? = bots.first { $0.isDot }
+        return Button {
+            if let writePressedAt, Date().timeIntervalSince(writePressedAt) < 1 { return }
+            if let dot {
+                open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil))
+            } else {
+                open(BotRoute(bot: dotAgentId, thread: nil, find: nil))
+            }
+        } label: {
+            Image(systemName: "square.and.pencil")
+                .font(.system(.body, weight: .medium))
+                .foregroundStyle(Tone.text)
+                .frame(width: 48, height: 48)
+                .interactiveGlass(in: Circle())
+        }
+        .buttonStyle(.plain)
+        // Beside the button's own tap, not instead of it: a Button keeps `onLongPressGesture` from ever firing, and the
+        // tap that ends a long press is dropped by `writePressedAt` above.
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                writePressedAt = .now
+                openWritePicker()
+            })
+        .accessibilityLabel(String(localized: "Write to \(dot?.record.name ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))
+        .accessibilityHint(String(localized: "Long press to choose a bot", comment: "Home: VoiceOver hint of the write button"))
+        .accessibilityAction(named: Text(String(localized: "Choose a bot", comment: "Home: VoiceOver action of the write button, opens the picker of bots"))) {
+            openWritePicker()
+        }
+        .accessibilityIdentifier("home.write")
     }
 
     private func open(_ route: BotRoute) {
@@ -1158,6 +1238,63 @@ struct HiddenBotsSheet: View {
     }
 }
 
+/// The bots to write to (item 3573), a long press on Home's write button: Dot first, then the other bots of Home's
+/// list in its order, each with its face, its name and how many of its chats are unread and at work, and its main
+/// chat or a new empty one to open. The counts are the list data Home already has: unread as a bot's row counts it
+/// (a muted bot's unread stands at none, as its row shows), working as Home's Working filter counts it
+/// (`homeChatsAtWork`). Hidden bots and bots that exist only inside a team stand where Home leaves them.
+struct WritePickerSheet: View {
+    let openMain: (Bot) -> Void
+    let openNew: (Bot) -> Void
+    let close: () -> Void
+    @Environment(AppModel.self) private var model: AppModel
+
+    private var bots: [Bot] { model.bots.filter { listsAsRow($0) && !standsHidden($0) } }
+
+    var body: some View {
+        List {
+            ForEach(bots) { bot in
+                row(bot)
+                    .listRowBackground(Tone.sheet)
+                    .listRowInsets(EdgeInsets(top: Space.s, leading: Space.gutter, bottom: Space.s, trailing: Space.gutter))
+            }
+        }
+        .listStyle(.plain)
+        .inspectorSheet(title: String(localized: "Write to a bot", comment: "Title of the picker a long press on Home's write button opens"), close: close)
+    }
+
+    private func row(_ bot: Bot) -> some View {
+        let unread: Int = model.mutedBots.contains(bot.id) ? 0 : bot.unread
+        let working: Int = homeChatsAtWork(bots: [bot], groups: []).count
+        let counts: String = String(
+            localized: "\(unread) unread · \(working) working",
+            comment: "Write picker: a bot's unread and working chat counts; the arguments are how many of each")
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.m) {
+                LivingBotFace(id: bot.id, look: bot.record.look, size: 40, alive: working > 0)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(bot.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                    Text(counts).textRole(.footnote).foregroundStyle(Tone.secondary).tabularNumbers()
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(bot.record.name + ", " + counts)
+            .accessibilityIdentifier("writePicker.bot.\(bot.id)")
+            HStack(spacing: Space.s) {
+                Button(String(localized: "Main chat", comment: "Write picker: opens the bot's main chat, or its empty chat when it has none")) { openMain(bot) }
+                    .accessibilityLabel(String(localized: "Main chat with \(bot.record.name)", comment: "Write picker: VoiceOver label of a bot's main chat button; the argument is its name"))
+                    .accessibilityIdentifier("writePicker.main.\(bot.id)")
+                Button(String(localized: "New chat", comment: "Write picker: opens a new empty chat with the bot")) { openNew(bot) }
+                    .accessibilityLabel(String(localized: "New chat with \(bot.record.name)", comment: "Share sheet: start a new chat with one of the owner's agents; the name is the agent's"))
+                    .accessibilityIdentifier("writePicker.new.\(bot.id)")
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, minHeight: Metric.hit)
+        }
+    }
+}
+
 /// One bot of the home: its face, its name, where it stands (item 1920: what waits on the owner, its work, what it
 /// waits on) or else the last line of its latest chat, the day, always shown, and the unread dot.
 struct BotRowView: View {
@@ -1271,12 +1408,15 @@ func searchScopeTitle(_ scope: SearchScope) -> String {
 
 /// The finds of the home's search under its chip: bots, chats, what the chats say and their files, each kind under its
 /// heading; under All a few of each, with "See all" for a kind it cut short. A find in a message opens its chat at that
-/// message (Find in chat on its marked word); a file opens the chat it is in.
+/// message with Find in chat on the search's words, ringed for a moment; a file opens the chat carrying it at its
+/// message, also ringed; a message no longer loaded opens its chat and says so calmly (item 3577).
 struct HomeResults: View {
     let finds: HomeFinds
     /// The kinds All cut short (`cutShort`), each with its "See all".
     let seeAll: Set<SearchScope>
     let scope: SearchScope
+    /// The search's words, which Find in chat opens with.
+    let query: String
     let hits: Loadable<[ChatHit]>
     let files: Loadable<[FileHit]>
     let bots: [Bot]
@@ -1326,7 +1466,10 @@ struct HomeResults: View {
             if !finds.messages.isEmpty {
                 section(String(localized: "Messages", comment: "Home search: finds in what the chats say"), more: finds.chats.isEmpty ? .messages : nil) {
                     ForEach(finds.messages, id: \.self) { hit in
-                        Button { open(BotRoute(bot: owner(of: hit.threadId), thread: hit.threadId, find: markedWord(hit.snippet).map { ChatFind(word: $0, snippet: hit.snippet) })) } label: {
+                        Button {
+                            let find = ChatFind(query: query, word: markedWord(hit.snippet) ?? query, snippet: hit.snippet)
+                            open(BotRoute(bot: owner(of: hit.threadId), thread: hit.threadId, find: find))
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 // A chat older than the ones the phone holds has no title here (the search names none).
                                 if !title(of: hit.threadId).isEmpty {
@@ -1339,6 +1482,9 @@ struct HomeResults: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RowPressStyle())
+                        .accessibilityLabel(
+                            String(localized: "Message", comment: "Home search: a result is a message in a chat")
+                                + (title(of: hit.threadId).isEmpty ? "" : ", " + title(of: hit.threadId)) + ": " + snippetPlain(hit.snippet))
                         .accessibilityIdentifier("search.message")
                     }
                 }
@@ -1346,13 +1492,20 @@ struct HomeResults: View {
             if !finds.files.isEmpty {
                 section(searchScopeTitle(.files), more: .files) {
                     ForEach(finds.files, id: \.self) { file in
-                        Button { open(BotRoute(bot: owner(of: file.threadId), thread: file.threadId, find: nil)) } label: {
+                        Button {
+                            let find = ChatFind(
+                                query: "", word: "", snippet: "",
+                                file: ChatFind.FileFind(runId: file.runId, attachmentId: file.attachmentId, name: file.name))
+                            open(BotRoute(bot: owner(of: file.threadId), thread: file.threadId, find: find))
+                        } label: {
                             ListRow(
                                 systemImage: file.kind == "attachment" ? "paperclip" : "doc.text", title: file.name, description: fileLine(file),
                                 accessory: .detail(rowTime(file.at, now: .now)))
                             .padding(.horizontal, Space.gutter)
                         }
                         .buttonStyle(RowPressStyle())
+                        .accessibilityLabel(
+                            String(localized: "File", comment: "Home search: a result is a file in a chat") + ", " + file.name + ", " + fileLine(file))
                         .accessibilityIdentifier("search.file")
                     }
                 }
@@ -1430,6 +1583,11 @@ struct HomeResults: View {
     private func title(of thread: String) -> String {
         (bots.flatMap(\.chats) + groups.flatMap(\.chats)).first { $0.summary.id == thread }?.summary.title ?? ""
     }
+}
+
+/// A search snippet's words without the daemon's marks (`[...]`), for VoiceOver.
+func snippetPlain(_ snippet: String) -> String {
+    snippet.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
 }
 
 /// A search snippet with its matched words (the daemon's `[...]`) in bold.

@@ -166,12 +166,18 @@ struct RootView: View {
                             OpenMeterRoot(rounds: OpenMeter.rounds) {
                                 ChatScreen(thread: ChatFixture.thread, initialPanel: nil, editsFirstQueued: false, find: nil)
                             }
-                        } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty {
+                        } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
+                            || fixture == .homeWrite
+                        {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
-                            // counts show as the owner sees them (item 3519). `n2-home-compact` draws the same rows
+                            // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
+                            // three bots with their counts, for the write picker (item 3573). `n2-home-compact` draws the same rows
                             // with the compact row density (item 3554); `n2-home-filters-empty` opens on Working with
-                            // no chats, the empty state of item 3562.
-                            HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil)
+                            // no chats, the empty state of item 3562; `n2-search-finds` opens the search on "afternoons"
+                            // with one message find and one file find (item 3577).
+                            HomeShell(
+                                opensFirstChat: false, restoresLastChat: false, settings: nil,
+                                startsSearch: fixture == .searchFinds ? "afternoons" : nil)
                                 .environment(\.listDensity, fixture == .homeCompact ? .compact : .comfortable)
                         } else {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.

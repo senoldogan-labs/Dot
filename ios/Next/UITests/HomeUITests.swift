@@ -95,6 +95,82 @@ final class HomeUITests: XCTestCase {
         add(shot)
     }
 
+    /// Item 3577: the debug search shows one message result and one file result, VoiceOver reads each one's kind, a
+    /// message opens its chat at its message with Find in chat open on the search's words, and a file opens its chat
+    /// at the message carrying the file.
+    func testASearchMessageOpensAtItsMessageAndAFileOpensItsChat() {
+        let messageApp: XCUIApplication = launch("n2-search-finds")
+        let message: XCUIElement = messageApp.buttons["search.message"]
+        let file: XCUIElement = messageApp.buttons["search.file"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "the message find")
+        XCTAssertTrue(file.waitForExistence(timeout: 15), "the file find")
+        XCTAssertTrue(message.label.hasPrefix("Message, "), "VoiceOver reads the kind first: \(message.label)")
+        XCTAssertTrue(file.label.hasPrefix("File, "), "VoiceOver reads the kind first: \(file.label)")
+        let shot: XCTAttachment = XCTAttachment(screenshot: messageApp.screenshot())
+        shot.name = "search-finds"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        message.tap()
+        let words: XCUIElement = messageApp.textFields["find.words"]
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "Find in chat opens with the find")
+        XCTAssertEqual(words.value as? String, "afternoons", "the search's words fill the find bar")
+        let owner: XCUIElement = messageApp.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You: Book me the dentist for next week, afternoons")).firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 10), "the chat opened at the message")
+        let window: CGRect = messageApp.windows.firstMatch.frame
+        XCTAssertTrue(owner.isHittable && owner.frame.minY > 0 && owner.frame.maxY < window.maxY, "the message is on screen: \(owner.frame) in \(window)")
+        let messageShot: XCTAttachment = XCTAttachment(screenshot: messageApp.screenshot())
+        messageShot.name = "search-message-find"
+        messageShot.lifetime = .keepAlways
+        add(messageShot)
+        messageApp.terminate()
+
+        let fileApp: XCUIApplication = launch("n2-search-finds")
+        let fileResult: XCUIElement = fileApp.buttons["search.file"]
+        XCTAssertTrue(fileResult.waitForExistence(timeout: 15), "the file find on the second launch")
+        fileResult.tap()
+        XCTAssertTrue(fileApp.scrollViews["chat.transcript"].waitForExistence(timeout: 10), "a file opens its chat")
+        let answer: XCUIElement = fileApp.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ci-notes.md")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the chat opened at the message carrying the file")
+        let fileWindow: CGRect = fileApp.windows.firstMatch.frame
+        XCTAssertTrue(answer.isHittable && answer.frame.minY > 0 && answer.frame.maxY < fileWindow.maxY, "its message is on screen: \(answer.frame) in \(fileWindow)")
+    }
+
+    /// A long press on Home's write button opens the picker of bots (item 3573): Dot first, then Scout and Writer,
+    /// each with its unread and working counts; the second bot's New chat opens its empty new chat.
+    func testALongPressOnWriteOpensTheBotsPickerAndANewChat() {
+        let app: XCUIApplication = launch("n2-home-write")
+        let write: XCUIElement = app.buttons["home.write"]
+        XCTAssertTrue(write.waitForExistence(timeout: 15), "Home's write button")
+        XCTAssertEqual(write.label, "Write to Dot")
+        write.press(forDuration: 1.0)
+        let scout: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_scout"].firstMatch
+        XCTAssertTrue(scout.waitForExistence(timeout: 5), "the picker lists the second bot once the agents are read")
+        let dot: XCUIElement = app.descendants(matching: .any)["writePicker.bot.dot"].firstMatch
+        XCTAssertTrue(dot.exists, "the picker lists Dot first")
+        XCTAssertTrue(dot.label.contains("1 unread · 1 working"), dot.label)
+        XCTAssertTrue(scout.label.contains("Scout"), scout.label)
+        XCTAssertTrue(scout.label.contains("2 unread · 1 working"), scout.label)
+        let writer: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_writer"].firstMatch
+        XCTAssertTrue(writer.exists, "the third bot stands in the picker")
+        XCTAssertTrue(writer.label.contains("1 unread · 0 working"), writer.label)
+        XCTAssertLessThan(dot.frame.minY, scout.frame.minY, "Dot first, then the other bots")
+        XCTAssertLessThan(scout.frame.minY, writer.frame.minY, "Scout before Writer")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "home-write-picker"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        let newChat: XCUIElement = app.buttons["writePicker.new.ag_scout"]
+        XCTAssertTrue(newChat.exists, "the second bot's New chat")
+        newChat.tap()
+        let empty: XCUIElement = app.descendants(matching: .any)["botNewChat"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), "Scout's empty new chat opens")
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "the new chat stands under Scout's header")
+        XCTAssertEqual(pill.label, "Scout")
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []

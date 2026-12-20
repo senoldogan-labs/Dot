@@ -278,6 +278,10 @@ check from the simulator with no Google key. The same by hand:
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
+   At the foot, beside Connect apps and the search, the write button writes to Dot (item 3573): a tap opens Dot as
+   its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
+   chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
+   **New chat**, the empty chat above it that makes nothing until a message is sent there.
    A row opens the chat it describes (item 2840): the chat of the bot, or of the group, that needs you (an ask waits in it; of
    several, the one that moved last), else its unread chat, else its main chat (the chat that moved last on a Mac that names
    none, and an empty chat after Start fresh). The row's last line, its time and its Done mark are that same chat's. A muted
@@ -370,7 +374,9 @@ check from the simulator with no Google key. The same by hand:
    faces on one clock, at most 30 frames a second, which stops when no face moves); the home's search opens with chips over it (All, Messages, Bots, Files: the bots, and under their own heading
    the group chats found by their names, item 2277, the chats by their
    titles and what they say, and the files attached to them or written by their runs, three of each under All with See
-   all), a message opening its chat at that message with Find in chat on its word; all from the list's rows, which carry
+   all), a message opening its chat at that message with Find in chat on its words, scrolled to it and briefly ringed; a file
+   opening the chat at the message carrying it, also ringed; a result whose message is no longer loaded opening the chat
+   with a calm sentence (item 3577); all from the list's rows, which carry
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,

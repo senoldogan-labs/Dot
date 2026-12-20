@@ -62,6 +62,7 @@ from dotagent.agent.gate import RunGate
 from dotagent.agent.goal_chain import goal_checker_for_run
 from dotagent.agent.goal_faults import goal_check_fault_note
 from dotagent.agent.goal_read import read_written
+from dotagent.agent.goal_stand_down import goal_check_stands_down
 from dotagent.agent.helpers import (
     MODEL_SWITCHED_EVENT,
     Roster,
@@ -2670,7 +2671,11 @@ async def check_goal(
     hold: bool,
 ) -> RunOutcome | SendBack:
     """What the checker makes of the end a run reached: it stands, or the run is sent back to work. ``hold`` says
-    whether an end that waits on the owner may hold for their answers first (:func:`asked_owner_end`)."""
+    whether an end that waits on the owner may hold for their answers first (:func:`asked_owner_end`). A goal
+    that holds no task (a greeting, thanks, a closing) ends as it stands with no check at all (item 3579), as it
+    does with goal mode off."""
+    if goal_check_stands_down(agent.run.goal, ended.result):
+        return await asked_owner_end(agent, ended, hold)
     asked: GoalVerdict | RunOutcome = await _ask_checker(agent, checker, history, goal, ended, sent_back, facts)
     if isinstance(asked, RunOutcome):
         return asked
@@ -2716,7 +2721,10 @@ async def _check_goal_at_limit(
     facts: RunFacts,
 ) -> RunOutcome:
     """What the checker makes of the finish of a run past its limit: its verdict is final, as the run cannot be sent
-    back to work."""
+    back to work. A finish the check stands down for (item 3579) ends as it stands here too, not failed by a
+    verdict on a goal that held no task."""
+    if goal_check_stands_down(agent.run.goal, ended.result):
+        return await asked_owner_end(agent, ended, False)
     asked: GoalVerdict | RunOutcome = await _ask_checker(agent, checker, history, goal, ended, sent_back, facts)
     if isinstance(asked, RunOutcome):
         return asked

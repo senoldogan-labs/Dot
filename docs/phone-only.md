@@ -217,7 +217,7 @@ Web and Next columns are relative to W and N unless otherwise indicated.
   Web: shell.js:237–267; sidebar.js:395,491,2147; sidebarresize.js:72,106–119 · Next: App/Tabs.swift:16–28; App/Home.swift:45 · Remaining: back stack on phone, split on wide screens; retire docking/width, not navigation.
 
 - **Search, clear, filter by title, message, bot or file, see all, open hit** — E
-  Web: sidebar.js:468–489,2059; searchfinds.js:52,77,86–129 · Next: App/Home.swift:247–251,669–679,915–920,946–994,1058 · Remaining: message opens with find, file takes its chat.
+  Web: sidebar.js:468–489,2059; searchfinds.js:52,77,86–129 · Next: App/Home.swift; App/BotChat.swift (ChatFind); App/ChatScreen.swift (placeFind) · Remaining: none on the phone (item 3577): a message opens with Find in chat on its words, scrolled to it and briefly ringed; a file opens the chat at the message carrying it; a message no longer loaded opens its chat with a calm sentence.
 
 - **Keyboard focus, arrows, Enter, Escape, compose, appearance, cycle scheme** — E
   Web: sidebar.js:2047–2108; shortcuts.js:24–57 · Next: App/KeyboardShortcuts.swift; App/Home.swift (the shell's key actions, Home's search focus and "/"); Settings/PreferencePages.swift:193–201 · Treatment: the same four keys adapted to phone navigation (item 3556): ⌘K closes the shell's sheets, goes Home (the iPad's sidebar stays) and focuses its search; ⇧⌘O opens Dot's empty new chat from anywhere (sheets closed first, selection to Dot, the empty chat pushed above Dot's chat with its composer focused; nothing created and no main chat moved until a send); ⌥⌘A opens Settings › Appearance, retargeting an open sheet; ⇧⌥⌘A cycles System → Light → Dark into `PrefKey.colorScheme` with a toast. "/" searches only on Home while its search field is unfocused, so it never steals the composer's slash; no Ctrl variants (text-editing keys on iOS); holding ⌘ on an iPad lists the four with their names. Touch is unchanged.
@@ -225,8 +225,8 @@ Web and Next columns are relative to W and N unless otherwise indicated.
 - **All / needs you / working / unread; sole unread jump vs list** — E
   Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: none on the phone — the one Unread list includes asks with ordinary unread (item 3127); the web chip is ordinary-only.
 
-- **Write to Dot; bots picker, per-bot counts, open main or empty** — P
-  Web: sidebar.js:690–704,778–788,809–824 · Next: App/Home.swift:452–477,500,521,537; E/Sync/HomeRow.swift:45–49 · Remaining: phone opens ask or unread before main; no equivalent direct focus or count picker.
+- **Write to Dot; bots picker, per-bot counts, open main or empty** — E
+  Web: sidebar.js:690–704 · Next: App/Home.swift (the write button, `WritePickerSheet`), App/BotChat.swift (`NewChatRequest`); E/Sync/HomeRow.swift · Treatment: Home's write button (item 3573) opens Dot on a tap, as its row does (an ask or an unread chat before its main chat); a long press (or its VoiceOver action) opens the picker: Dot first, then Home's other bots, each with its unread and working counts from the list Home already has, and **Main chat** (the main chat named outright, or the empty chat when there is none) and **New chat** (the empty chat pushed above it, as ⇧⌘O does for Dot; nothing made until a send).
 
 - **All bots, New bot (both entries), ready-made templates** — E
   Web: sidebar.js:680–688,823–826 · Next: App/Home.swift:297,453–477,1098,1151–1153; App/Teams.swift:382 · Remaining: Home, then create from a template.

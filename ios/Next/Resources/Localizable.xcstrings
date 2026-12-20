@@ -1636,6 +1636,17 @@
         }
       }
     },
+    "%lld unread · %lld working": {
+      "comment": "Write picker: a bot's unread and working chat counts; the arguments are how many of each",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld okunmamış · %lld çalışıyor"
+          }
+        }
+      }
+    },
     "%lld waiting for you": {
       "comment": "New chat's day: how many things wait for the owner",
       "localizations": {
@@ -5080,6 +5091,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seç"
+          }
+        }
+      }
+    },
+    "Choose a bot": {
+      "comment": "Home: VoiceOver action of the write button, opens the picker of bots",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir bot seç"
           }
         }
       }
@@ -9305,6 +9327,17 @@
         }
       }
     },
+    "File": {
+      "comment": "Home search: a result is a file in a chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya"
+          }
+        }
+      }
+    },
     "File actions": {
       "comment": "VoiceOver: the menu of a file preview's actions",
       "localizations": {
@@ -12197,6 +12230,17 @@
         }
       }
     },
+    "Long press to choose a bot": {
+      "comment": "Home: VoiceOver hint of the write button",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir bot seçmek için uzun bas"
+          }
+        }
+      }
+    },
     "Look at agent projects first": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -12504,12 +12548,23 @@
       }
     },
     "Main chat": {
-      "comment": "Chat switcher: the chip of the chat that started the helpers (item 2241)",
+      "comment": "Chat switcher: the chip of the chat that started the helpers (item 2241)\nWrite picker: opens the bot's main chat, or its empty chat when it has none",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Ana sohbet"
+          }
+        }
+      }
+    },
+    "Main chat with %@": {
+      "comment": "Write picker: VoiceOver label of a bot's main chat button; the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ile ana sohbet"
           }
         }
       }
@@ -12790,7 +12845,7 @@
       }
     },
     "Message": {
-      "comment": "Draft: an iMessage",
+      "comment": "Draft: an iMessage\nHome search: a result is a message in a chat",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13527,7 +13582,7 @@
       }
     },
     "New chat": {
-      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nChat list toolbar: starts a new chat\nComponent gallery (debug builds): a heading or sample text\nKeyboard: starts a new chat (item 3556)",
+      "comment": "Bot chat menu: starts a new chat with the bot or the group, on a Mac from before Start fresh\nChat list toolbar: starts a new chat\nComponent gallery (debug builds): a heading or sample text\nKeyboard: starts a new chat (item 3556)\nWrite picker: opens a new empty chat with the bot",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22850,6 +22905,17 @@
         }
       }
     },
+    "That message is no longer in this chat.": {
+      "comment": "Home search: the message of a result is not loaded in its chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu mesaj artık bu sohbette değil."
+          }
+        }
+      }
+    },
     "That name is already in use.": {
       "comment": "Plugins: a local plugin occupies this gallery name",
       "localizations": {
@@ -26951,6 +27017,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son kullanma tarihini ay ve yıl olarak yazın, örneğin 08/29."
+          }
+        }
+      }
+    },
+    "Write to %@": {
+      "comment": "Home: the write button, opens Dot as its row does; the argument is Dot's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesaj yaz: %@"
+          }
+        }
+      }
+    },
+    "Write to a bot": {
+      "comment": "Title of the picker a long press on Home's write button opens",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir bota yaz"
           }
         }
       }
