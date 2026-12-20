@@ -8,6 +8,21 @@ import UIKit
 import AppKit
 #endif
 
+/// The key of `EnvironmentValues.mascotStill`.
+private struct MascotStillKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    /// Whether the caller holds the mascot still whatever its state (item 3548: the phone's Moving faces switch
+    /// off, or Reduce Motion, which the view also reads itself); the still stands in for the clip, as it does in
+    /// Low Power. Unset, the mascot moves.
+    public var mascotStill: Bool {
+        get { self[MascotStillKey.self] }
+        set { self[MascotStillKey.self] = newValue }
+    }
+}
+
 /// The mascot playing the transparent clip for its state.
 ///
 /// `playID` names one play of `state`: a new play of the same state (a second reaction in a row) gets a new
@@ -16,7 +31,8 @@ import AppKit
 /// jump, a ring or a sparkle draws past the square instead of being cut; the resting character is 80 % of the
 /// square tall. Clips cross-fade over about 200 ms: the outgoing clip stays on screen until the incoming clip's
 /// first frame is ready, and the still stands in until any clip has a frame, and in place of the clip under Reduce
-/// Motion, in Low Power, in a hidden window and in the background; the still never stays under a playing clip, so
+/// Motion, held still by the caller (`mascotStill`), in Low Power, in a hidden window and in the background; the
+/// still never stays under a playing clip, so
 /// two characters never show at once. Loop states loop; a reaction (a clip that does not loop) calls `onClipEnd`
 /// once it has played, or, with the still standing in for it, after a short hold, so the caller can hand back to
 /// the underlying state either way; a clip that is only still loading holds nothing, so a slow first frame never
@@ -36,6 +52,7 @@ public struct MascotView: View {
     @Environment(\.scenePhase) private var scenePhase
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mascotStill) private var heldStill
 
     public init(state: MascotClip, playID: String, size: CGFloat, onClipEnd: @escaping (String) -> Void) {
         self.init(state: state, playID: playID, size: size, safeInset: 0, onClipEnd: onClipEnd)
@@ -64,7 +81,7 @@ public struct MascotView: View {
         #else
         let scenePlays = scenePhase == .active
         #endif
-        return scenePlays && !reduceMotion && !lowPower && windowVisible
+        return scenePlays && !reduceMotion && !heldStill && !lowPower && windowVisible
     }
 
     /// Whether the still stands in for this play's clip: nothing may move, or the clip could not be found or never

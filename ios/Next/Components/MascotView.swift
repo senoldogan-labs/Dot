@@ -8,8 +8,8 @@ import SwiftUI
 // Dot's profile and the call screen show instead, never two. The status word under Dot's name and the typing bubble
 // are item 3009's; the live line takes the place of the typing bubble and the visible Thinking word when it says
 // the work (item 3139), and the header's player stands on the chat itself, with no glass circle under it
-// (item 3504). Reduce Motion and Low Power show DotLook's still, and Settings › Chat › Show Dot in chats hides
-// the mascot; there is no other motion switch.
+// (item 3504). Reduce Motion and Low Power show DotLook's still, Settings › Chat › Show Dot in chats hides
+// the mascot, and Settings › Chat › Moving faces off holds it still (item 3548).
 
 /// What a surface feeds the mascot: everything the engine's signal needs but the reaction, which the session owns,
 /// and the run ends and memory calls reactions are observed from, as the chat already holds them (no new stream, no
@@ -151,12 +151,16 @@ struct DotMascot: View {
     let session: MascotSession
     let feed: MascotFeed
     let size: CGFloat
+    /// Settings › Chat › Moving faces (item 3548): off holds the mascot still, as Reduce Motion does.
+    @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
         DotLook.MascotView(state: mascotClip(for: session.state), playID: session.playId, size: size) { ended in
             // The player's end callback carries no isolation; the session is the main actor's.
             Task { @MainActor in session.clipEnded(ended, now: Date()) }
         }
+        .environment(\.mascotStill, !facesMove(movingFaces: movingFaces, reduceMotion: reduceMotion))
         .onChange(of: feed, initial: true) { _, next in session.apply(next, now: Date()) }
         .task(id: session.holdUntil) {
             guard let deadline = session.holdUntil else { return }
