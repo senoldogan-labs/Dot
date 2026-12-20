@@ -8,6 +8,47 @@ final class ChatUITests: XCTestCase {
         launch(scene, defaults: [])
     }
 
+    @MainActor
+    func testMemoryCorrectionRequiresAnExactPickAndOnlyAReceiptShowsUndo() {
+        for look in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "n2-chat", "-DotNextMemoryCard", "memory_correction",
+                                   "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR", "-colorScheme", look]
+            app.launch()
+            XCTAssertTrue(app.buttons["correction.pick.office"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["correction.confirm"].exists)
+            app.buttons["correction.pick.office"].tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Kadıköy")).firstMatch.exists)
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Beşiktaş")).firstMatch.exists)
+            XCTAssertFalse(app.buttons["correction.confirm"].isEnabled)
+            XCTAssertFalse(app.buttons["correction.undo"].exists)
+            XCTAssertTrue(app.buttons["Durdur"].exists)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "memory-correction-tr-" + look
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.buttons["Bir not seç"].tap()
+            app.buttons["correction.pick.team"].tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Üsküdar")).firstMatch.exists)
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Beşiktaş")).firstMatch.exists)
+            app.terminate()
+            app.launchArguments[3] = "committed"
+            app.launch()
+            XCTAssertTrue(app.buttons["correction.undo"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["correction.undo"].isEnabled)
+            XCTAssertFalse(app.buttons["correction.confirm"].exists)
+            app.terminate()
+        }
+        let stale = launch("n2-chat", defaults: ["-DotNextMemoryCard", "stale"])
+        XCTAssertTrue(stale.staticTexts["Saved note could not be verified"].waitForExistence(timeout: 10))
+        XCTAssertFalse(stale.buttons["correction.undo"].exists)
+        XCTAssertFalse(stale.staticTexts["Note updated"].exists)
+        stale.terminate()
+        let mixed = launch("n2-asks", defaults: ["-DotNextMemoryCard", "memory_correction"])
+        XCTAssertTrue(mixed.buttons["ask.primary"].waitForExistence(timeout: 10))
+        XCTAssertFalse(mixed.buttons["correction.pick.office"].exists)
+    }
+
     /// `defaults` are `UserDefaults` given as arguments (`-key value`), over what an earlier test left on the simulator.
     private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()

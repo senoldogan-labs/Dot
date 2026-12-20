@@ -218,6 +218,8 @@ struct RootView: View {
                             }
                         }
                     }
+                    .environment(\.memoryCorrectionFixture, UserDefaults.standard.string(forKey: "DotNextMemoryCard")
+                        .flatMap(MemoryCorrectionFixture.init(rawValue:)))
                     .onAppear {
                         // The group chat's Chats sheet lists the team's chats from the team the scene carries.
                         model.showFixture(
