@@ -472,7 +472,7 @@ func homeFilteredChats(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], m
 }
 
 /// How many chats a home filter word counts (pure, item 3519): the chats its own list holds, from the one waiting and
-/// unread counts (`waitingCount`, `unreadCount`), so the Needs you word, the waiting band, the Chats badge and the
+/// unread counts (`waitingCount`, `unreadCount`), so the Needs you word, the waiting rows, the Chats badge and the
 /// "N unread" pill always agree. `nil` for All, which lists bots and group chats, not chats.
 func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], muted: Set<String>) -> Int? {
     switch filter {
@@ -483,9 +483,15 @@ func homeFilterCount(_ filter: HomeFilter, bots: [Bot], groups: [GroupChat], mut
     }
 }
 
-/// The first two chats that wait on the owner (pure, item 3590); the rest stay in the Needs you filter.
-func homeWaitingBand(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
-    Array(waitingChats(bots: bots, groups: groups).prefix(2))
+/// Home's rows with the chats that wait on the owner first (pure, item 3624): the waiting chats, the one that moved
+/// last first, each once, then the other rows in the order they came in. Home's All list draws the waiting chats at
+/// the top, Needs you lists them alone and the Unread filter lists them before ordinary unread chats.
+func homeRowsWaitingFirst(_ rows: [UnreadChat]) -> [UnreadChat] {
+    var seen: Set<String> = []
+    let unique: [UnreadChat] = rows.filter { seen.insert($0.id).inserted }
+    let waiting: [UnreadChat] = unique.filter { needsOwner($0.row) }
+        .sorted { ($0.row.summary.updatedAt, $0.id) > ($1.row.summary.updatedAt, $1.id) }
+    return waiting + unique.filter { !needsOwner($0.row) }
 }
 
 /// What a waiting chat asks of the owner (pure, item 3590): a question's topic ("Pick a day"), else the kind's word;
@@ -689,7 +695,6 @@ struct HomeList: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var query: String = ""
     @State private var searching: Bool = false
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
@@ -866,14 +871,15 @@ struct HomeList: View {
         }
     }
 
-    /// The Chats root's full list (items 3604 and 3615): the filter words, the waiting band, the first steps
+    /// The Chats root's full list (items 3604 and 3615): the filter words, the waiting rows, the first steps
     /// and every row, as they stand.
     @ViewBuilder private var chats: some View {
         filterChips
-        if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
-            waitingStrip
+        let waiting: [UnreadChat] = waitingRows
+        if !waiting.isEmpty {
+            ForEach(waiting) { chat in waitingRow(chat, arrivesFromHome: false) }
         }
-        // Below the waiting band (and the offline line, item 3593): the first steps of a fresh Dot (item 3595).
+        // Below the waiting rows (and the offline line, item 3593): the first steps of a fresh Dot (item 3595).
         if model.homeFilter == .all, !searching {
             FirstStepsCard(
                 settingsReturns: settingsReturns, openSettings: openSettings,
@@ -992,6 +998,13 @@ struct HomeList: View {
         .scrollIndicators(.hidden)
     }
 
+    /// The waiting chats Home's All list draws at its top (item 3624): every chat that waits on the owner, newest
+    /// first, and none while a search stands or a narrower filter lists its own rows.
+    private var waitingRows: [UnreadChat] {
+        guard model.homeFilter == .all, !searching else { return [] }
+        return homeRowsWaitingFirst(waitingChats(bots: bots, groups: model.groups))
+    }
+
     /// The thread a filtered row opens (item 3126): on the unread lists, a chat whose only unseen thing is one task
     /// opens that lane directly, unless the chat also needs the owner (the ask may be in the chat itself, so the
     /// parent opens); every other filtered row opens its own chat.
@@ -1000,17 +1013,23 @@ struct HomeList: View {
         return singleUnseenLane(chat.row) ?? chat.id
     }
 
-    /// The filtered rows carry each chat's exact route, not a shortcut to its bot.
+    /// The filtered rows carry each chat's exact route, not a shortcut to its bot. A chat waiting on the owner is
+    /// the waiting row All lists at its top (item 3624), opening the chat on its ask; the rest keep their filter's
+    /// route. The waiting rows stand first.
     @ViewBuilder private func filteredChats(_ chats: [UnreadChat], filter: HomeFilter) -> some View {
         LazyVStack(spacing: 0) {
-            ForEach(chats) { chat in
-                Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil, arrivesFromHome: filter == .unread)) } label: {
-                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)), onHome: true)
+            ForEach(homeRowsWaitingFirst(chats)) { chat in
+                if needsOwner(chat.row) {
+                    waitingRow(chat, arrivesFromHome: filter == .unread).id(chat.id)
+                } else {
+                    Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil, arrivesFromHome: filter == .unread)) } label: {
+                        ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)), onHome: true)
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
+                    .id(chat.id)
+                    .accessibilityIdentifier(filter == .unread ? "home.unreadChat" : "home.filteredChat")
                 }
-                .buttonStyle(RowPressStyle())
-                .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
-                .id(chat.id)
-                .accessibilityIdentifier(filter == .unread ? "home.unreadChat" : "home.filteredChat")
             }
         }
     }
@@ -1203,44 +1222,18 @@ struct HomeList: View {
         } label: { AppMenuLabel(String(localized: "Remove…", comment: "Home: a group chat's menu, asks before removing it"), systemImage: "trash") }
     }
 
-    /// The band over the list while chats wait on the owner (item 3590): first two, chat name and what it wants; a tap
-    /// opens that chat on its ask. No waiting draws nothing; no preview shows only kind and count.
-    @ViewBuilder private var waitingStrip: some View {
-        let band: [UnreadChat] = homeWaitingBand(bots: bots, groups: model.groups)
-        let total: Int = waitingCount(bots: bots, groups: model.groups)
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            HStack(spacing: Space.xs) {
-                Symbol(name: "hand.raised", context: .tool).foregroundStyle(Tone.warn).accessibilityHidden(true)
-                Text(String(localized: "\(total) waiting for you", comment: "Home: the waiting band's heading; the argument is how many chats wait on the owner"))
-                    .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary).accessibilityAddTraits(.isHeader)
-            }
-            .padding(.horizontal, Space.m).padding(.top, Space.s)
-            ForEach(band) { chat in waitingRow(chat) }
+    /// One chat that waits on the owner (item 3624): an ordinary chat row — its owner's face, its title, what it
+    /// wants in `Tone.warn` on the second line and an accent dot where the time stands — a tap opening the chat on
+    /// its ask. `home.waiting.<thread>` names the row for VoiceOver and the UI tests; no band stands around it. From
+    /// the Unread list it arrives from Home, so a chat with several unseen lanes still opens its tasks sheet (item 3602).
+    private func waitingRow(_ chat: UnreadChat, arrivesFromHome: Bool) -> some View {
+        Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil, arrivesFromHome: arrivesFromHome)) } label: {
+            ChatRow(
+                chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)),
+                onHome: true, waitingWords: waitingWords(chat.row))
         }
-        .padding(.bottom, Space.xs).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tone.attentionFill, in: rounded(Radius.bubble))
-        .padding(.horizontal, Space.gutter).padding(.bottom, Space.s)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("home.waitingBand")
-    }
-
-    /// One chat of the waiting band (item 3590): its name and what it wants, opening the chat on its ask.
-    private func waitingRow(_ chat: UnreadChat) -> some View {
-        let words: String = waitingWords(chat.row)
-        let limit: Int = dynamicTypeSize.isAccessibilitySize ? 2 : 1
-        return Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
-            HStack(spacing: Space.s) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(chat.row.summary.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(limit)
-                    Text(words).textRole(.footnote).foregroundStyle(Tone.warn).lineLimit(limit)
-                }
-                Spacer(minLength: Space.xs)
-                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.tertiary)
-            }
-            .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
-            .frame(minHeight: Metric.hit).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityElement(children: .ignore)
-        .accessibilityLabel([chat.row.summary.title, words].joined(separator: ", "))
+        .buttonStyle(RowPressStyle())
+        .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
         .accessibilityIdentifier("home.waiting.\(chat.id)")
     }
 
