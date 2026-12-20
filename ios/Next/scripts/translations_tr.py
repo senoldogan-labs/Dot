@@ -1414,7 +1414,6 @@ TR: dict[str, str] = {
     # G1: the home of bots, a bot's chat and profile, the settings sheet (PLAN §27, items 1881-1885).
     "%lld unread": "%lld okunmamış",
     "A bot needs a name.": "Bir botun adı olmalı.",
-    "Ask %@": "%@ adlı bota sor",
     "Ask it in a chat to do something on a rhythm.": "Bir sohbette ondan bir işi belli aralıklarla yapmasını iste.",
     "Bot": "Bot",
     "Bots": "Botlar",

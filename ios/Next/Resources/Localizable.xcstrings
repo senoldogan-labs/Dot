@@ -3580,17 +3580,6 @@
         }
       }
     },
-    "Ask %@": {
-      "comment": "Placeholder of the composer in a bot's chat; the argument is the bot's name",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ adlı bota sor"
-          }
-        }
-      }
-    },
     "Ask Dot": {
       "comment": "Ask Dot intent: its title",
       "localizations": {
@@ -13005,6 +12994,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesaj"
+          }
+        }
+      }
+    },
+    "Message %@": {
+      "comment": "Placeholder of the composer in a bot's chat; the argument is the bot's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adlı bota yaz"
           }
         }
       }

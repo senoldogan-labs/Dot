@@ -222,7 +222,7 @@ struct ChatScreen: View {
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.locale) private var locale: Locale
-    /// The bot this chat belongs to (PLAN §27): its header and "Ask <name>"; `nil` for a plain chat.
+    /// The bot this chat belongs to (PLAN §27): its header and the box's "Message <name>"; `nil` for a plain chat.
     @Environment(\.botChat) private var botChat: BotChat?
     @Environment(\.chatSwitch) private var chatSwitch: ChatSwitch?
     /// Set in a helper's sheet: the main chat and its sisters, hopped between in place.
@@ -1130,7 +1130,7 @@ struct ChatScreen: View {
                         // A run at work keeps the box's own words (item 2946): a message to it steers it.
                         : botChat.map { chat in
                             chat.team == nil
-                                ? askPlaceholder(chat.record.name)
+                                ? messagePlaceholder(chat.record.name, locale: locale)
                                 : String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box")
                         } ?? String(localized: "Message Dot", comment: "Placeholder of the composer"),
                     // A chat the daemon has not named yet takes no message (item 2025): the words wait in the field for
