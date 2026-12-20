@@ -642,6 +642,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
     @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
+    @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
     private var reactions: ReactionPreferences { model.reactionPreferences }
 
     var body: some View {
@@ -660,6 +661,13 @@ struct ChatSettingsPage: View {
                     description: String(localized: "Off: hide steps during and after tasks. Messages and status stay visible.", comment: "Description of the Show steps switch (item 1915)"),
                     isOn: $showSteps)
                 .accessibilityIdentifier("settings.showSteps")
+                ToggleRow(
+                    systemImage: "chevron.up.chevron.down", title: String(localized: "Fold steps", comment: "Settings switch: a finished task's steps start folded (item 3575)"),
+                    description: String(
+                        localized: "A finished task's steps start folded under its \"Worked for …\" line; off, they start open. A stretch with a failed step starts open either way. Kept on this phone.",
+                        comment: "Description of the Fold steps switch (item 3575)"),
+                    isOn: $foldSteps)
+                .accessibilityIdentifier("settings.foldSteps")
                 ToggleRow(
                     systemImage: "face.smiling", title: String(localized: "Show Dot in chats", comment: "Settings switch: Dot's mascot in the header of a chat with Dot (item 3009)"),
                     description: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"),

@@ -87,15 +87,17 @@ enum StepGroup: Identifiable, Equatable {
     }
 }
 
-/// A stretch of steps, no gap between them.
+/// A stretch of steps, no gap between them. A group of steps that went through starts folded while Fold steps is
+/// on (item 3575, as on the web), open once it is off; the owner's own tap on it stays until the row is made again.
 struct StepRun: View {
     let rows: [TranscriptItem]
+    @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(StepGroup.of(rows)) { group in
                 switch group {
-                case .tools(let entries): ToolGroupRow(entries: entries).id(group.id)
+                case .tools(let entries): ToolGroupRow(entries: entries, startsOpen: !foldSteps).id(group.id)
                 case .row(.tool(let entry)): WorkToolRow(entry: entry).id(entry.id)
                 case .row(.thought(let id, let text, let live)): ThoughtRow(text: text, live: live).id(id)
                 case .row: EmptyView()
@@ -109,10 +111,15 @@ struct StepRun: View {
 /// terminal's symbol when all are commands and a hammer otherwise; a tap opens each of them as its own row (item 1909).
 struct ToolGroupRow: View {
     let entries: [ToolEntry]
-    @State private var open: Bool = false
+    @State private var open: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
+
+    init(entries: [ToolEntry], startsOpen: Bool) {
+        self.entries = entries
+        _open = State(initialValue: startsOpen)
+    }
 
     var body: some View {
         let words: String = toolGroupWords(entries, locale: locale)
