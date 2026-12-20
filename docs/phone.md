@@ -248,7 +248,13 @@ check from the simulator with no Google key. The same by hand:
    the phone is removed, as its APNs device does; one made with the Mac's token belongs to none and stays. Settings ›
    General › Notifications off drops the subscription.
 
-4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. It opens on the
+4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
+   stand under a floating glass bar at the foot (item 3615, slice 1): **Chats**, **Today** and **Settings**, the
+   chosen one on a darker pill, with the round write button beside the bar; there is no Bots root. The bar hides
+   over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
+   (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
+   opens its chat from any root, with Chats behind it. It opens on the start screen the owner picked
+   (item 3619; Chats by default, Today standing on the Today root, Dot's chat pushed over Chats), the
    owner's bots (items 1881-1885): Dot large on top and one row
    per agent with its face and its latest line (a swipe to the left on a bot's row, or Hide in its menu, hides it, item
    2465: it stands in the one **Hidden (N)** row at the end of the list, which opens them with Unhide and a tap that
@@ -278,7 +284,8 @@ check from the simulator with no Google key. The same by hand:
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
    A bot that exists only as a member of a team (made with the team, no chat of its own with the owner; the Mac's `team_only`, item
    2892) has no row of its own on Home: it is reached inside the team, and Settings › Agents still lists it.
-   At the foot, beside Connect apps and the search, the write button writes to Dot (item 3573): a tap opens Dot as
+   At the foot of Chats and Today stand Connect apps and the search, over the floating bar; beside the bar the
+   round write button writes to Dot (item 3573): a tap opens Dot as
    its row does, and a long press opens a picker of the bots — Dot first, then the others, each with how many of its
    chats are unread and how many are working — to open a bot's **Main chat** (or its empty chat when it has none) or a
    **New chat**, the empty chat above it that makes nothing until a message is sent there.
@@ -352,7 +359,7 @@ check from the simulator with no Google key. The same by hand:
    when no bot is left, and its Edit renames it, says again what it is for and names its bots in their order, dragged,
    taken out or put in (`PUT /api/teams/{id}`); Pause and the manager review (of all the bots, made
    from one of them) are a bot's alone; no profile has a model row or a Work section, items 2734 and 3505: a bot's runs take the
-   chat's model, else Dot's main one, and the work orders are read on the web's Orders part), and one settings sheet from an avatar button; a bot's unread mark counts the
+   chat's model, else Dot's main one, and the work orders are read on the web's Orders part), and Settings as its own root under the floating bar (item 3615); a bot's unread mark counts the
    chats held with it, not Dot's own work (its schedules', its initiative's, what it sends the agents; the pre-push
    hook's code reviews, the helpers' chats and the work sent to a bot are in no list, items 2464 and 2718, but a helper's or a bot's work while it waits on the owner; a code review asks nobody, item 2761), which marks it only while it waits on the owner, and a tap on a bot opens its main chat
    (item 2609: `home` of `GET /api/agents`, the chat the Mac keeps as the bot's one chat, item 2608; before the agents

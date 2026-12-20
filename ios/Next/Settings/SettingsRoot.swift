@@ -1,9 +1,11 @@
 import DotEngine
 import SwiftUI
 
-/// The one settings sheet (PLAN §27), opened from the owner's initials on the home: grouped cards in the order of the
-/// owner's reference, the native pages inside: every setting of the Mac's, shown read only where the daemon refuses a
-/// phone's key (owner's decision 2026-11-29, items 2205-2214, which replaced §26). A search with synonyms finds any page.
+/// The settings pages (PLAN §27): grouped cards in the order of the owner's reference, the native pages inside:
+/// every setting of the Mac's, shown read only where the daemon refuses a phone's key (owner's decision
+/// 2026-11-29, items 2205-2214, which replaced §26). A search with synonyms finds any page. On the phone it is
+/// the Settings root under the floating bar (item 3615), with no sheet and no close button; a card in a chat
+/// that names a setting still opens it as a sheet, with its close button.
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var path: [SettingsPage]
@@ -21,10 +23,13 @@ struct SettingsSheet: View {
 
     let start: SettingsStart
     let close: () -> Void
+    /// The close button of the sheet form; the Settings root (item 3615) has none.
+    let showsClose: Bool
 
-    init(start: SettingsStart, close: @escaping () -> Void) {
+    init(start: SettingsStart, close: @escaping () -> Void, showsClose: Bool) {
         self.start = start
         self.close = close
+        self.showsClose = showsClose
         _path = State(initialValue: start.path)
         _query = State(initialValue: start.query)
         _connectApps = State(initialValue: start.connectApps)
@@ -50,9 +55,11 @@ struct SettingsSheet: View {
             .navigationDestination(for: SettingsPage.self) { page in SettingsDestination(page: page, start: start) }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search settings", comment: "Settings: the search field's placeholder"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
-                        .accessibilityIdentifier("settings.close")
+                if showsClose {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                            .accessibilityIdentifier("settings.close")
+                    }
                 }
             }
         }

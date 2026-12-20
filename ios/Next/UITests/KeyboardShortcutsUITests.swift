@@ -1,8 +1,9 @@
 import XCTest
 
 /// Item 3556: the phone's hardware-keyboard shortcuts on the home fixture (the real home shell): ⌘K and "/" focus
-/// the search, ⇧⌥⌘A cycles the colour scheme with its toast, and ⌥⌘A opens Settings at Appearance, from where ⌘K
-/// closes the sheet and searches again, and ⇧⌘O opens Dot's empty new chat (nothing is sent, so no Mac is needed).
+/// the search, ⇧⌥⌘A cycles the colour scheme with its toast, and ⌥⌘A stands on the Settings root at Appearance
+/// (item 3615), from where ⌘K returns to Chats and searches again, and ⇧⌘O opens Dot's empty new chat (nothing
+/// is sent, so no Mac is needed).
 @MainActor
 final class KeyboardShortcutsUITests: XCTestCase {
     func testTheKeysOnHomeAndInSettings() {
@@ -32,12 +33,13 @@ final class KeyboardShortcutsUITests: XCTestCase {
         XCTAssertEqual(Set(said.dropLast()).count, 3, "three schemes in turn: \(said)")
         XCTAssertEqual(said.first, said.last, "the fourth press is back where it started: \(said)")
 
-        // ⌥⌘A opens Settings at Appearance; ⌘K there closes the sheet and focuses the search again.
+        // ⌥⌘A stands on the Settings root at Appearance; ⌘K there returns to Chats and focuses the search again.
         app.typeKey("a", modifierFlags: [.command, .option])
-        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 5), "⌥⌘A opened Settings")
+        XCTAssertTrue(app.buttons["home.tab.settings"].waitForExistence(timeout: 5), "⌥⌘A opened Settings")
+        XCTAssertTrue(app.buttons["home.tab.settings"].isSelected, "the Settings root stands")
         XCTAssertTrue(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 5), "at Appearance")
         app.typeKey("k", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["settings.close"].waitForNonExistence(timeout: 5), "⌘K closed Settings")
+        XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "⌘K returned to Chats")
         XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5), "⌘K focused the search again")
         // ⇧⌘O from Home opens Dot's empty new chat; nothing is sent, so the fixture needs no Mac.
         app.buttons["Close"].firstMatch.tap()

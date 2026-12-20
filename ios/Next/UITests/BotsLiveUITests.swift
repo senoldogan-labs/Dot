@@ -1,7 +1,7 @@
 import XCTest
 
 /// The bots of the home against a throwaway daemon (PLAN §27, items 1881-1885; `scripts/e2e_bots.sh`): a bot made from
-/// the home greets in its chat, its header's menu opens its profile, and the avatar button opens the one settings sheet. The
+/// the home greets in its chat, its header's menu opens its profile, and the floating bar opens the Settings root (item 3615). The
 /// script checks on the daemon's side that the agent was made and its first meeting ran. Skipped unless the script
 /// names the daemon (`DOTNEXT_E2E_HOST`, `DOTNEXT_E2E_KEY`). With `DOTNEXT_SHOTS` it keeps a shot of each screen.
 @MainActor
@@ -36,30 +36,23 @@ final class BotsLiveUITests: XCTestCase {
         return app.textViews[identifier]
     }
 
-    /// The settings button is the owner's avatar icon in a glass button like the "+" at the other end: as large as the
-    /// "+" button (the system's glass, 44 pt across on the screen; the accessibility frame of both is 36 pt), on the same
-    /// line, with its symbol centred in it within 0.5 pt (the shot's pixels, measured by hand: glass 44 x 44 pt, offset 0).
-    func testTheSettingsButtonIsAnAvatarIconCentredLikeThePlus() throws {
+    /// Settings is a root of the floating bar (item 3615): its button is a 44 pt target named Settings, and a
+    /// tap stands on the Settings root itself — selected, with no sheet and no close button.
+    func testSettingsIsARootOfTheFloatingBar() throws {
         let app: XCUIApplication = try launch()
         XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 60), "Dot, featured on the home")
-        let settings: XCUIElement = app.buttons["home.settings"]
-        let plus: XCUIElement = app.buttons["home.newBot"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10) && plus.waitForExistence(timeout: 10))
-        XCTAssertEqual(settings.label, "Settings", "the avatar button keeps its accessibility label")
-        XCTAssertEqual(settings.frame.width, plus.frame.width, accuracy: 0.5, "as wide as the + button")
-        XCTAssertEqual(settings.frame.height, plus.frame.height, accuracy: 0.5, "as tall as the + button")
-        XCTAssertEqual(settings.frame.midY, plus.frame.midY, accuracy: 0.5, "on the + button's line")
-        let symbol: XCUIElement = settings.images.firstMatch
-        if symbol.exists {
-            XCTAssertEqual(symbol.frame.midX, settings.frame.midX, accuracy: 0.5, "the symbol is centred across")
-            XCTAssertEqual(symbol.frame.midY, settings.frame.midY, accuracy: 0.5, "the symbol is centred down")
-            print("AVATAR button \(settings.frame) symbol \(symbol.frame) plus \(plus.frame)")
-        } else {
-            print("AVATAR button \(settings.frame) (no symbol element) plus \(plus.frame)")
-        }
-        shot(app, "home-avatar")
-        app.buttons["home.settings"].tap()
-        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 30), "the avatar button opens the settings sheet")
+        let settings: XCUIElement = app.buttons["home.tab.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Settings root of the floating bar")
+        XCTAssertEqual(settings.label, "Settings")
+        XCTAssertGreaterThanOrEqual(settings.frame.height, 44, "a 44 pt target")
+        XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "Chats stands first")
+        shot(app, "home-tab-bar")
+        settings.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Access")).firstMatch.waitForExistence(timeout: 30), "the Settings root")
+        XCTAssertTrue(settings.isSelected, "Settings stands chosen")
+        XCTAssertFalse(app.buttons["settings.close"].exists, "no sheet, no close button")
+        app.buttons["home.tab.chats"].tap()
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 10), "back on Chats")
     }
 
     /// Starts a chat with Dot on the throwaway daemon, as the Mac or a code review would (`POST /api/runs`).
@@ -261,15 +254,15 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertTrue(pill.waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // The home lists the bot; the avatar button opens the settings sheet.
+        // The home lists the bot; the Settings root opens from the floating bar (item 3615).
         let scout: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "home.bot.", "Scout")).firstMatch
         XCTAssertTrue(scout.waitForExistence(timeout: 10), "the new bot on the home")
         shot(app, "home-with-bot")
-        app.buttons["home.settings"].tap()
+        app.buttons["home.tab.settings"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Access")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["More settings are on your Mac."].exists || app.scrollViews.staticTexts["More settings are on your Mac."].exists)
-        shot(app, "settings-sheet")
-        app.buttons["settings.close"].tap()
+        shot(app, "settings-root")
+        app.buttons["home.tab.chats"].tap()
         XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 10))
     }
 
@@ -589,8 +582,8 @@ final class BotsLiveUITests: XCTestCase {
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Writes what goes out each week")).firstMatch.exists, "the group's own")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        XCTAssertTrue(app.buttons["home.settings"].waitForExistence(timeout: 10))
-        app.buttons["home.settings"].tap()
+        XCTAssertTrue(app.buttons["home.tab.settings"].waitForExistence(timeout: 10))
+        app.buttons["home.tab.settings"].tap()
         app.buttons["Agents"].tap()
         let ready: XCUIElement = app.buttons["agents.templates"]
         XCTAssertTrue(ready.waitForExistence(timeout: 20), "Ready-made bots on the Agents page")

@@ -1,8 +1,11 @@
 import DotEngine
 import SwiftUI
+import UIKit
 
-// The home (PLAN §27, item 1881): bots, not tabs. Dot large and centred, then one row per agent; the owner's avatar icon
-// opens the one settings sheet, "+" makes a bot or a group chat (a team); at the bottom the apps button and the search of bots, chats and words.
+// The home (PLAN §27, item 1881; item 3615 slice 1): three roots under a floating glass bar — Chats (Dot large and
+// centred, then one row per agent; "+" makes a bot or a group chat, a team), Today, and Settings as a root of its
+// own, no sheet and no close button. At the bottom of Chats and Today the apps button and the search of bots,
+// chats and words; beside the bar the round write button, a long press opening the picker of bots (item 3573).
 
 /// The app's shell: the home, a bot's chat pushed from it (the iPad: the home as the sidebar, the chat as the detail),
 /// and the sheets the home opens.
@@ -11,18 +14,27 @@ struct HomeShell: View {
     /// A cold launch with no scene named: the chat last open comes back once (item 3444). A named scene shows what
     /// it names and restores nothing; a chat it opens is still noted as the last one.
     let restoresLastChat: Bool
-    /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start; the
-    /// sheet over the home is the e2e test's (`BotsLiveUITests`).
+    /// Settings alone at launch (the screenshot harness and the Settings UI tests, debug scenes), at this start.
     let settings: SettingsStart?
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
+    /// The root a debug scene opens on (item 3615); the app opens on Chats.
+    let initialTab: HomeTab
+    /// Where the Settings root opens for a debug scene (item 3615), its root in the app.
+    let initialSettings: SettingsStart?
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
-    /// The settings sheet's opening (item 3556): a fresh one each time, so ⌥⌘A retargets an open sheet to Appearance.
-    @State private var settingsOpening: SettingsOpening?
-    /// The settings sheet's closings, counted (item 3595): Home's first steps card reads again on each return.
+    /// The root standing (item 3615): Chats, Today or Settings.
+    @State private var tab: HomeTab
+    /// Where the Settings root stands (item 3615): a first step or ⌥⌘A names its page, counted so naming the
+    /// same page again retargets the root as ⌥⌘A retargeted the sheet (item 3556).
+    @State private var settingsStart: SettingsStart
+    @State private var settingsEpoch: Int = 0
+    /// Returns from the Settings root, counted (item 3595): Home's first steps card reads again on each return.
     @State private var settingsReturns: Int = 0
+    /// The keyboard stands (item 3615): the floating bar hides while it does.
+    @State private var keyboardUp: Bool = false
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
     /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
@@ -42,52 +54,45 @@ struct HomeShell: View {
     /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
     /// tap or a push. Until then the empty selection is the launch's, not the owner leaving to Home.
     @State private var lastChatSettled: Bool = false
-    /// The start screen choice (item 3619) and this launch's Today side (`true` Today, `false` Chats, `nil` as before).
+    /// The start screen choice (item 3619): with nothing to restore it picks the root this launch stands on
+    /// (item 3615's tab), or pushes Dot's chat.
     @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
-    @State private var startsOnToday: Bool? = nil
+
+    init(
+        opensFirstChat: Bool, restoresLastChat: Bool, settings: SettingsStart?, startsSearch: String? = nil,
+        initialTab: HomeTab, initialSettings: SettingsStart?
+    ) {
+        self.opensFirstChat = opensFirstChat
+        self.restoresLastChat = restoresLastChat
+        self.settings = settings
+        self.startsSearch = startsSearch
+        self.initialTab = initialTab
+        self.initialSettings = initialSettings
+        _tab = State(initialValue: initialTab)
+        _settingsStart = State(
+            initialValue: initialSettings ?? SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed))
+    }
 
     var body: some View {
         if let settings {
-            SettingsSheet(start: settings, close: {})
+            SettingsSheet(start: settings, close: {}, showsClose: true)
         } else {
             home
         }
     }
 
     private var home: some View {
-        AdaptiveSplit(selection: $selection) {
-            HomeList(
-                selection: $selection, searchFocusRequest: searchFocusRequest,
-                slashFocusesSearch: selection == nil && settingsOpening == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
-                openSettings: { settingsOpening = SettingsOpening(start: $0) }, settingsReturns: settingsReturns,
-                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
-                openWritePicker: { showsWritePicker = true; Task { await model.loadAgents() } },
-                startsOnToday: startsOnToday, startsSearch: startsSearch)
-                .textArea(.list)
-        } detail: { route in
-            // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
-            // bot on the iPad's detail column (item 1923's review).
-            BotChatScreen(
-                route: route, back: { selection = nil }, newChatRequest: newChatRequest)
-                .id(route)
-        } placeholder: {
-            EmptyState(
-                title: String(localized: "No chat open", comment: "iPad detail column when no chat is selected"), systemImage: "bubble.left.and.bubble.right",
-                detail: String(localized: "Pick a bot on the left, or make a new one.", comment: "iPad detail column when no bot is selected"), actionTitle: nil,
-                action: {}
-            )
-            .background(Tone.ground)
-        }
-        .sheet(item: $settingsOpening) { opening in
-            SettingsSheet(start: opening.start, close: { settingsOpening = nil })
-        }
-        .onChange(of: settingsOpening == nil) { _, closed in if closed { settingsReturns += 1 } }
+        shell
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onChange(of: tab) { old, new in if old == .settings, new != .settings { settingsReturns += 1 } }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
             NewBotSheet(
                 made: { record in
                     showsNewBot = false
+                    tab = .chats
                     selection = BotRoute(bot: record.id, thread: nil, find: nil)
                 }, close: { showsNewBot = false })
         }
@@ -104,6 +109,7 @@ struct HomeShell: View {
             NewTeamSheet(
                 made: { team in
                     showsNewTeam = false
+                    tab = .chats
                     // The new group chat opens as a new bot's chat does (item 2277): its empty chat, under its own header.
                     selection = BotRoute(bot: team.id, thread: nil, find: nil)
                 }, close: { showsNewTeam = false })
@@ -118,7 +124,8 @@ struct HomeShell: View {
             switch await model.resolveRun(run, rootThread: nil) {
             case .success(let target):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
-                settingsOpening = nil
+                // A notification, a push or a link opens its chat from any root (item 3615), Chats behind it.
+                tab = homeTabAfterChatOpens(tab)
                 showsNewBot = false
                 showsApps = false
                 showsWritePicker = false
@@ -141,6 +148,7 @@ struct HomeShell: View {
         .onChange(of: model.anotherMacLink, initial: true) { _, link in
             guard let link, model.anotherMacLink == link else { return }
             model.finishAnotherMacLink(link)
+            tab = .chats
             selection = nil
             toast = ToastMessage(
                 id: UUID(),
@@ -190,7 +198,83 @@ struct HomeShell: View {
         }
     }
 
-    /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or link wins, and with nothing to restore the owner's choice decides.
+    /// The root standing (item 3615), switched above the outer stack so each root owns its stack: Settings is
+    /// the settings pages themselves, their own stack with its title and search, no sheet and no close button —
+    /// nested inside the home stack its bar never stood and both were lost. Chats and Today are the one home
+    /// list on its two sides, in the split whose detail is a bot's chat. The floating bar is each root's bottom
+    /// inset, over the home indicator: a chat pushed over the root covers it, and the keyboard hides it
+    /// (`homeTabBarShows`).
+    @ViewBuilder private var shell: some View {
+        if tab == .settings {
+            SettingsSheet(start: settingsStart, close: {}, showsClose: false)
+                .id(settingsEpoch)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if homeTabBarShows(chatPushed: false, keyboardUp: keyboardUp) {
+                        HomeTabBar(tab: $tab) { writeButton }
+                    }
+                }
+        } else {
+            chatsAndToday
+        }
+    }
+
+    private var chatsAndToday: some View {
+        AdaptiveSplit(selection: $selection) {
+            HomeList(
+                selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest,
+                slashFocusesSearch: selection == nil && !showsNewBot && !showsApps && !showsNewTeam && !showsWritePicker,
+                openSettings: openSettings, settingsReturns: settingsReturns,
+                newBot: { showsNewBot = true }, newTeam: { showsNewTeam = true }, openApps: { showsApps = true },
+                startsSearch: startsSearch)
+                .textArea(.list)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp) {
+                        HomeTabBar(tab: $tab) { writeButton }
+                    }
+                }
+        } detail: { route in
+            // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
+            // bot on the iPad's detail column (item 1923's review).
+            BotChatScreen(
+                route: route, back: { selection = nil }, newChatRequest: newChatRequest)
+                .id(route)
+        } placeholder: {
+            EmptyState(
+                title: String(localized: "No chat open", comment: "iPad detail column when no chat is selected"), systemImage: "bubble.left.and.bubble.right",
+                detail: String(localized: "Pick a bot on the left, or make a new one.", comment: "iPad detail column when no bot is selected"), actionTitle: nil,
+                action: {}
+            )
+            .background(Tone.ground)
+        }
+    }
+
+    /// The round write button beside the bar (items 3573 and 3615), on every root.
+    private var writeButton: some View {
+        let dot: Bot? = model.bots.first { $0.isDot }
+        return WriteButton(dotName: dot?.record.name, open: {
+            tab = .chats
+            if let dot {
+                selection = BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil)
+            } else {
+                selection = BotRoute(bot: dotAgentId, thread: nil, find: nil)
+            }
+        }, openPicker: {
+            showsWritePicker = true
+            Task { await model.loadAgents() }
+        })
+    }
+
+    /// Opens the Settings root at a start (items 3556, 3595 and 3615): a first step names its page, ⌥⌘A
+    /// Appearance; naming a page again retargets the root there.
+    private func openSettings(_ start: SettingsStart) {
+        settingsStart = start
+        settingsEpoch += 1
+        tab = .settings
+    }
+
+    /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or
+    /// link wins, and with nothing to restore the owner's choice decides — with the tab owning the Today/Chats
+    /// side (item 3615), a Today start stands on the Today root and a Chats start on Chats.
     private func restoreLastChat() {
         guard restoresLastChat, !lastChatSettled, selection == nil else { return }
         let pending: Bool = model.requestedRun != nil || model.pairingStartWaiting != nil
@@ -207,24 +291,24 @@ struct HomeShell: View {
             if saved != nil { LastChatStore.clear() }
             let dotChat: String? = model.agentsProblem != nil && model.agents.isEmpty ? nil : model.bots.first { $0.id == dotAgentId }?.opens?.summary.id
             switch startScreen(choice: choice, pendingLink: pending, restoringLastChat: false, dotChatExists: dotChat != nil) {
-            case .chats: if !pending { startsOnToday = false }
-            case .dotChat: if let dotChat { selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
-            case .today: startsOnToday = true
+            case .chats: if !pending { tab = .chats }
+            case .dotChat: if let dotChat { tab = .chats; selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
+            case .today: tab = .today
             }
             return
         }
         // Under the bot or group chat that holds it now: a deleted bot's chats are Dot's, and open as Dot's.
         let owner: String = model.bot(of: saved.thread)?.id ?? model.group(of: saved.thread)?.id ?? saved.bot
+        tab = .chats
         selection = BotRoute(bot: owner, thread: saved.thread, find: nil)
     }
 
     // MARK: The hardware keyboard (item 3556)
 
     /// Whether a sheet of the shell stands open, which a key first closes.
-    private var sheetOpen: Bool { settingsOpening != nil || showsNewBot || showsApps || showsNewTeam || showsWritePicker }
+    private var sheetOpen: Bool { showsNewBot || showsApps || showsNewTeam || showsWritePicker }
 
     private func closeSheets() {
-        settingsOpening = nil
         showsNewBot = false
         showsApps = false
         showsNewTeam = false
@@ -239,10 +323,11 @@ struct HomeShell: View {
         }
     }
 
-    /// ⌘K: Home (the iPad's sidebar stays beside its chat), its sheets closed, the search field focused.
+    /// ⌘K: Chats (the iPad's sidebar stays beside its chat), its sheets closed, the search field focused.
     @MainActor private func keySearch() {
-        let going: Bool = sheetOpen || (sizeClass != .regular && selection != nil)
+        let going: Bool = sheetOpen || tab == .settings || (sizeClass != .regular && selection != nil)
         closeSheets()
+        tab = .chats
         if sizeClass != .regular { selection = nil }
         if going { afterGoing { searchFocusRequest += 1 } } else { searchFocusRequest += 1 }
     }
@@ -259,7 +344,7 @@ struct HomeShell: View {
     /// chat is named outright, so an ask or an unread chat never takes its place here.
     @MainActor private func openWrite(_ bot: Bot, newChat: Bool) {
         let route: BotRoute = BotRoute(bot: bot.id, thread: bot.opens?.summary.id, find: nil)
-        if newChat { askNewChat(bot: bot.id, route: route) } else { closeSheets(); selection = route }
+        if newChat { askNewChat(bot: bot.id, route: route) } else { closeSheets(); tab = .chats; selection = route }
     }
 
     /// An empty new chat with `bot` over `route` (items 3556 and 3573): sheets close, the selection moves there, and
@@ -268,6 +353,7 @@ struct HomeShell: View {
     @MainActor private func askNewChat(bot: String, route: BotRoute) {
         let going: Bool = sheetOpen || selection != route
         closeSheets()
+        tab = .chats
         selection = route
         if going {
             afterGoing { if selection == route { newChatRequest = NewChatRequest(bot: bot, count: newChatRequest.count + 1) } }
@@ -276,16 +362,12 @@ struct HomeShell: View {
         }
     }
 
-    /// ⌥⌘A: the settings sheet at Appearance, made anew when it already stands open.
+    /// ⌥⌘A: the Settings root at Appearance, retargeted there when it already stands open (item 3615).
     @MainActor private func keyAppearance() {
-        let otherSheet: Bool = showsNewBot || showsApps || showsNewTeam || showsWritePicker
-        showsNewBot = false
-        showsApps = false
-        showsNewTeam = false
-        showsWritePicker = false
-        let opening: SettingsOpening = SettingsOpening(
-            start: SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed))
-        if otherSheet { afterGoing { settingsOpening = opening } } else { settingsOpening = opening }
+        let otherSheet: Bool = sheetOpen
+        closeSheets()
+        let start: SettingsStart = SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed)
+        if otherSheet { afterGoing { openSettings(start) } } else { openSettings(start) }
     }
 
     /// ⇧⌥⌘A: the next colour scheme, written where Appearance writes it, and said in a toast as the web says it.
@@ -543,24 +625,61 @@ struct UnreadMark: View {
     }
 }
 
+/// Write to Dot (item 3573), the round button beside the floating bar (item 3615): a tap opens Dot as its row
+/// does (an ask or an unread chat before its main chat); a long press opens the picker of bots, each with its
+/// counts, to open its main chat or a new empty one. VoiceOver gets the picker as an action, so the long press
+/// is not the only way.
+struct WriteButton: View {
+    let dotName: String?
+    let open: () -> Void
+    let openPicker: () -> Void
+    /// When the long press last opened the picker, so the tap that ends it does not also open Dot.
+    @State private var pressedAt: Date?
+
+    var body: some View {
+        Button {
+            if let pressedAt, Date().timeIntervalSince(pressedAt) < 1 { return }
+            open()
+        } label: {
+            Image(systemName: "square.and.pencil")
+                .font(.system(.body, weight: .medium))
+                .foregroundStyle(Tone.text)
+                .frame(width: 48, height: 48)
+                .interactiveGlass(in: Circle())
+        }
+        .buttonStyle(.plain)
+        // Beside the button's own tap, not instead of it: a Button keeps `onLongPressGesture` from ever firing, and the
+        // tap that ends a long press is dropped by `pressedAt` above.
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                pressedAt = .now
+                openPicker()
+            })
+        .accessibilityLabel(String(localized: "Write to \(dotName ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))
+        .accessibilityHint(String(localized: "Long press to choose a bot", comment: "Home: VoiceOver hint of the write button"))
+        .accessibilityAction(named: Text(String(localized: "Choose a bot", comment: "Home: VoiceOver action of the write button, opens the picker of bots"))) {
+            openPicker()
+        }
+        .accessibilityIdentifier("home.write")
+    }
+}
+
 /// Dot, the owner's group chats, then the bots.
 struct HomeList: View {
     @Binding var selection: BotRoute?
+    /// The root standing (item 3615): Chats or Today here; the 3604 switch below moves between the same two.
+    @Binding var tab: HomeTab
     /// ⌘K asked for the search field, counted (item 3556).
     let searchFocusRequest: Int
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
-    /// Opens the settings sheet at a start (item 3595: a first step names its page).
+    /// Opens the Settings root at a start (items 3595 and 3615: a first step names its page).
     let openSettings: (SettingsStart) -> Void
-    /// The settings sheet's closings, counted, for the first steps card's fresh read (item 3595).
+    /// Returns from the Settings root, counted, for the first steps card's fresh read (items 3595 and 3615).
     let settingsReturns: Int
     let newBot: () -> Void
     let newTeam: () -> Void
     let openApps: () -> Void
-    /// A long press on the write button (item 3573): the picker of bots to write to.
-    let openWritePicker: () -> Void
-    /// The side of the Today | Chats switch this launch starts on (item 3619), nil leaves it as it always was.
-    let startsOnToday: Bool?
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
@@ -586,13 +705,11 @@ struct HomeList: View {
     @State private var showsHidden: Bool = false
     /// When a bot's row last moved under a swipe (`swipedJustNow`).
     @State private var swipedAt: Date?
-    /// When the write button's long press last opened the picker, so the tap that ends it does not also open Dot.
-    @State private var writePressedAt: Date?
     @FocusState private var searchFocused: Bool
-    /// Today on Home (item 3604), off until turned on in Settings; off, Home is exactly today's Home.
+    /// Today on Home (item 3604), off until turned on in Settings. Slice 1 of item 3615 keeps the switch and
+    /// the Today | Chats segmented switch it shows; removing both is slice 2. The Today root itself stands
+    /// either way, as the bar's middle root.
     @AppStorage(PrefKey.showToday) private var showToday: Bool = false
-    /// Which side of the Today | Chats switch stands, while the switch is on: Today first.
-    @State private var todaySide: Bool = true
 
     private var bots: [Bot] { model.bots }
 
@@ -619,8 +736,6 @@ struct HomeList: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
-        // A start screen at Today or Chats (item 3619) picks the side for this launch; the switch itself is untouched.
-        .onChange(of: startsOnToday, initial: true) { _, side in if let side { todaySide = side } }
         // "/" on Home while its search field is unfocused (item 3556); elsewhere it types, or is the composer's.
         .background {
             if slashFocusesSearch, !searchFocused, profileOf == nil, !showsHidden {
@@ -645,7 +760,7 @@ struct HomeList: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s) {
-                if !searching, model.homeFilter == .all, !(showToday || startsOnToday == true) || !todaySide { unreadPill }
+                if !searching, model.homeFilter == .all, tab != .today { unreadPill }
                 bottomBar
             }
         }
@@ -660,16 +775,12 @@ struct HomeList: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.fixtureMac == nil { model.homeFilter = .all }
         }
-        .navigationTitle(String(localized: "Bots", comment: "Title of the home: the list of bots"))
+        .navigationTitle(tab == .today
+            ? String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")
+            : String(localized: "Bots", comment: "Title of the home: the list of bots"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { openSettings(SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) } label: {
-                    AppLabel(String(localized: "Settings", comment: "Title of the settings tab"), systemImage: "person.crop.circle", textStyle: .body)
-                }
-                    .accessibilityIdentifier("home.settings")
-            }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -760,8 +871,11 @@ struct HomeList: View {
 
     @ViewBuilder private var list: some View {
         offlineLine
-        if showToday || startsOnToday == true {
-            Picker(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch"), selection: $todaySide) {
+        if showToday {
+            // The 3604 switch, kept for slice 1 (item 3615): it moves between the bar's Chats and Today roots.
+            Picker(
+                String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch"),
+                selection: Binding(get: { tab == .today }, set: { tab = $0 ? .today : .chats })) {
                 Text(String(localized: "Today", comment: "Home: the Today side of the Today and Chats switch")).tag(true)
                 Text(String(localized: "Chats", comment: "Home: the Chats side of the Today and Chats switch")).tag(false)
             }
@@ -769,7 +883,7 @@ struct HomeList: View {
             .padding(.horizontal, Space.gutter).padding(.top, Space.s)
             .accessibilityIdentifier("home.todaySwitch")
         }
-        if showToday || startsOnToday == true, todaySide {
+        if tab == .today {
             TodayView(bots: bots, groups: model.groups, pinned: model.pinnedBots, open: open)
         } else {
             chats
@@ -1180,7 +1294,7 @@ struct HomeList: View {
         }
     }
 
-    /// The apps button, the search capsule and the write button.
+    /// The apps button and the search capsule; the write button stands beside the floating bar (item 3615).
     private var bottomBar: some View {
         HStack(spacing: Space.s) {
             if !searching {
@@ -1217,46 +1331,10 @@ struct HomeList: View {
             .frame(height: 48)
             .interactiveGlass(in: Capsule())
             .onChange(of: searchFocused) { _, focused in if focused { searching = true } }
-            if !searching { writeButton }
         }
         .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
-    }
-
-    /// Write to Dot (item 3573), as the web sidebar's compose button: a tap opens Dot as its row does (an ask or an
-    /// unread chat before its main chat); a long press opens the picker of bots, each with its counts, to open its
-    /// main chat or a new empty one. VoiceOver gets the picker as an action, so the long press is not the only way.
-    private var writeButton: some View {
-        let dot: Bot? = bots.first { $0.isDot }
-        return Button {
-            if let writePressedAt, Date().timeIntervalSince(writePressedAt) < 1 { return }
-            if let dot {
-                open(BotRoute(bot: dot.id, thread: dot.rowChat(muted: model.mutedBots.contains(dot.id)).thread, find: nil))
-            } else {
-                open(BotRoute(bot: dotAgentId, thread: nil, find: nil))
-            }
-        } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.system(.body, weight: .medium))
-                .foregroundStyle(Tone.text)
-                .frame(width: 48, height: 48)
-                .interactiveGlass(in: Circle())
-        }
-        .buttonStyle(.plain)
-        // Beside the button's own tap, not instead of it: a Button keeps `onLongPressGesture` from ever firing, and the
-        // tap that ends a long press is dropped by `writePressedAt` above.
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                writePressedAt = .now
-                openWritePicker()
-            })
-        .accessibilityLabel(String(localized: "Write to \(dot?.record.name ?? "Dot")", comment: "Home: the write button, opens Dot as its row does; the argument is Dot's name"))
-        .accessibilityHint(String(localized: "Long press to choose a bot", comment: "Home: VoiceOver hint of the write button"))
-        .accessibilityAction(named: Text(String(localized: "Choose a bot", comment: "Home: VoiceOver action of the write button, opens the picker of bots"))) {
-            openWritePicker()
-        }
-        .accessibilityIdentifier("home.write")
     }
 
     private func open(_ route: BotRoute) {
