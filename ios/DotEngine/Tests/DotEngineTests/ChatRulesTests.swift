@@ -192,6 +192,15 @@ final class ChatRulesTests: XCTestCase {
         }
     }
 
+    /// Item 3620: the empty composer's microphone place holds the voice-chat button in a chat Talk can start in;
+    /// content, an edit, or a chat with no Talk yet (a new chat) brings the microphone back.
+    func testTheEmptyComposerShowsTalkInTheMicrophonesPlace() {
+        XCTAssertTrue(composerShowsTalk(hasContent: false, editing: false, canTalk: true))
+        XCTAssertFalse(composerShowsTalk(hasContent: true, editing: false, canTalk: true), "words in the box: the microphone dictates")
+        XCTAssertFalse(composerShowsTalk(hasContent: false, editing: true, canTalk: true), "an edit is confirmed, not talked over")
+        XCTAssertFalse(composerShowsTalk(hasContent: false, editing: false, canTalk: false), "no Talk in this chat yet: the microphone stays")
+    }
+
     func testTheSendSteersTheRunAtWorkAndOnlyThen() {
         XCTAssertTrue(composerSteers(.send, runActive: true), "a message sent while a run works is a steer")
         XCTAssertFalse(composerSteers(.send, runActive: false), "with no run at work it is a message of its own")

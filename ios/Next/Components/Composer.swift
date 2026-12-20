@@ -98,7 +98,9 @@ struct ComposerSuggestions: Sendable {
 
 /// The composer (plan §4.1, R-a §3): a glass pill radius 27; compact at rest with +, the field, the microphone and the
 /// button on one row; expanded with the field above and +, the model · effort chip, the microphone and the button
-/// beneath. Photos, the camera, files and a document scan go on the + menu; `/` offers commands and skills, `@` agents.
+/// beneath. While the box is empty in a chat Talk can start in, the microphone's place holds the voice-chat button
+/// instead (item 3620); content brings the microphone back. The camera, photos, files and a document scan go on
+/// the + menu in that order; `/` offers commands and skills, `@` agents.
 /// The model chip (the model's provider mark and a chevron, never its name) is in both shapes and opens the chat's
 /// settings (PLAN §24), the one grouped model picker; the microphone turns the pill into the recorder (`VoiceRecorderBar`),
 /// whose ✓ puts the words in the field.
@@ -116,9 +118,14 @@ struct ComposerView: View {
     let suggestions: ComposerSuggestions
     /// The field takes the focus as the composer appears (⇧⌘O's empty chat, item 3556); touch is unchanged elsewhere.
     var focusesOnAppear: Bool = false
+    /// Starts Talk in this chat from the empty composer's voice-chat button (item 3620); `nil` where Talk cannot
+    /// start yet (a new chat the Mac has not named, the gallery), and the microphone keeps its place.
+    var call: (() -> Void)? = nil
+    /// The voice-chat button's VoiceOver words ("Call <name>"); read only where `call` is set.
+    var callLabel: String = ""
     @FocusState private var isFocused: Bool
     @State private var voice: VoiceInput = VoiceInput()
-    /// The chat's Talk session (item 2744: started from the ⋯ menu, on the call screen): why it could not start or why
+    /// The chat's Talk session (item 2744; the empty composer's button, item 3620): why it could not start or why
     /// it ended is said over the pill.
     @Environment(\.talkSession) private var talk: TalkSession?
     @Environment(AppModel.self) private var app: AppModel
@@ -298,7 +305,7 @@ struct ComposerView: View {
                         .padding(.top, compact ? 0 : Space.m)
                     if compact {
                         modelChip(.markOnly)
-                        micButton
+                        micOrTalkButton
                         ComposerButton(buttons: buttons, perform: went).disabled(blocksSending)
                     }
                 }
@@ -307,7 +314,7 @@ struct ComposerView: View {
                         if buttons.primary != .confirmEdit { plusMenu }
                         Spacer(minLength: 0)
                         modelChip(.named)
-                        micButton
+                        micOrTalkButton
                         ComposerButton(buttons: buttons, perform: went).disabled(blocksSending)
                     }
                 }
@@ -422,10 +429,10 @@ extension ComposerView {
 
     private var plusMenu: some View {
         Menu {
-            Button(action: choosePhotos) { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { picking = .camera } label: { AppMenuLabel(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") }
             }
+            Button(action: choosePhotos) { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
             Button { picking = .files } label: { AppMenuLabel(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") }
             if VNDocumentCameraViewController.isSupported {
                 Button { picking = .scan } label: { AppMenuLabel(String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"), systemImage: "doc.viewfinder") }
@@ -500,6 +507,19 @@ extension ComposerView {
     /// chat's settings then offer none of them.
     private func shownChipDetail(_ choice: ModelChoice) -> String? {
         app.developerMode ? chipDetail(mode: choice.mode, effort: choice.effort, once: choice.once, fast: choice.fast) : nil
+    }
+
+    /// The microphone's place: the voice-chat button while the box is empty in a chat Talk can start in (item 3620,
+    /// `composerShowsTalk`), the microphone as soon as there are words, files or a quote, or an edit to confirm.
+    @ViewBuilder fileprivate var micOrTalkButton: some View {
+        let hasContent: Bool = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !attachments.isEmpty || quote != nil || preparing != nil
+        if composerShowsTalk(hasContent: hasContent, editing: buttons.primary == .confirmEdit, canTalk: call != nil), let call {
+            ComposerIconButton(systemImage: "waveform", label: callLabel, action: call)
+                .accessibilityIdentifier("composer.talk")
+        } else {
+            micButton
+        }
     }
 
     /// The microphone: the pill becomes the recorder; ✓ adds the words after what was typed.
