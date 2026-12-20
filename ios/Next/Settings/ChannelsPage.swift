@@ -29,7 +29,7 @@ struct ChannelsPage: View {
                 ) {
                     ToggleRow(
                         systemImage: "text.bubble", title: String(localized: "Progress messages", comment: "Channels: the switch of a run's progress messages"),
-                        description: nil, isOn: Binding(get: { view.progress }, set: { on in Task { await switchProgress(on) } })
+                        description: nil, isOn: Binding(get: { view.progress }, set: { on in Task { await switchProgress(on) } }), footnote: nil
                     )
                     .disabled(busy)
                     .accessibilityIdentifier("channels.progress")

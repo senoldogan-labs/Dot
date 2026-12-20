@@ -194,7 +194,7 @@ struct MacPage: View {
                     ListRow(systemImage: "lock", title: String(localized: "Served over a secure connection", comment: "This Mac: Dot is served on the tailnet"), description: nil, accessory: .detail(phone.tailnet.served ? String(localized: "Yes", comment: "A yes value") : String(localized: "No", comment: "A no value")))
                     ToggleRow(
                         systemImage: "cup.and.saucer", title: String(localized: "Keep the Mac awake while it charges", comment: "This Mac: the switch that keeps the Mac awake while it charges (item 2209)"),
-                        description: nil, isOn: Binding(get: { phone.keepAwake }, set: { on in Task { await switchAwake(on) } }))
+                        description: nil, isOn: Binding(get: { phone.keepAwake }, set: { on in Task { await switchAwake(on) } }), footnote: nil)
                         .disabled(switchingAwake)
                         .accessibilityIdentifier("mac.keepAwake")
                 }
@@ -467,22 +467,22 @@ struct NotificationsPage: View {
                 ) {
                     ToggleRow(
                         systemImage: "exclamationmark.bubble", title: String(localized: "Dot needs you", comment: "Push kind: an approval or a question waits"),
-                        description: String(localized: "Approvals and questions that wait on you", comment: "Push kind description"), isOn: binding(settings, \.needsYou))
+                        description: String(localized: "Approvals and questions that wait on you", comment: "Push kind description"), isOn: binding(settings, \.needsYou), footnote: nil)
                     ToggleRow(
                         systemImage: "checkmark.circle", title: String(localized: "Done, failed or blocked", comment: "Push kind: a task ended"),
-                        description: String(localized: "A task you started ended", comment: "Push kind description"), isOn: binding(settings, \.done))
+                        description: String(localized: "A task you started ended", comment: "Push kind description"), isOn: binding(settings, \.done), footnote: nil)
                 }
                 GroupedSection(header: nil, footer: nil) {
                     ToggleRow(
                         systemImage: "bell.badge",
                         title: String(localized: "Tell me even in the open chat", comment: "Notifications: show a run's alert while its chat is on screen"),
                         description: nil,
-                        isOn: $tellEvenInOpenChat)
+                        isOn: $tellEvenInOpenChat, footnote: nil)
                     ToggleRow(
                         systemImage: "lock.shield",
                         title: String(localized: "Private task previews", comment: "Notifications: display a private preview"),
                         description: String(localized: "Show the bot and a short outcome when iPhone previews are set to When Unlocked. A notification that arrives while the phone is locked stays generic, and the Live Activity shows no names.", comment: "Notifications: requirement for private previews"),
-                        isOn: privatePreviewBinding)
+                        isOn: privatePreviewBinding, footnote: nil)
                     if previewRevocationPending {
                         Notice(
                             tone: .warn,

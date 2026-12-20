@@ -633,7 +633,7 @@ struct ScheduleEditSheet: View {
                     if schedule.record.options.command == nil {
                         ToggleRow(
                             systemImage: nil, title: String(localized: "Goal mode", comment: "Schedule edit: keep working until the goal is met"),
-                            description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
+                            description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode, footnote: nil)
                     }
                 }
                 if showsCheckFields {

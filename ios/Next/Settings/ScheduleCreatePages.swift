@@ -218,7 +218,7 @@ struct ScheduleCreateSheet: View {
                     }
                     ToggleRow(
                         systemImage: nil, title: String(localized: "Goal mode", comment: "Schedule edit: keep working until the goal is met"),
-                        description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode)
+                        description: String(localized: "Keeps working until the goal is met", comment: "Schedule edit: what goal mode does"), isOn: $goalMode, footnote: nil)
                 }
                 ScheduleRunChoicesSection(choices: $runChoices, status: scheduleStatus, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
             }

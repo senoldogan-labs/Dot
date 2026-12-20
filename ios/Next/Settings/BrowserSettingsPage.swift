@@ -78,16 +78,16 @@ struct BrowserSettingsPage: View {
             ToggleRow(systemImage: nil, title: String(localized: "Tasks may use the browser", comment: "Browser: makes the browser available to tasks"),
                       description: nil, isOn: Binding(get: { state.value?.enabled == true }, set: { value in
                 Task { _ = await change { api throws(DaemonRequestError) in try await api.setBrowserEnabled(value) } }
-            }))
+            }), footnote: nil)
             ToggleRow(systemImage: nil, title: String(localized: "Bring Chrome to the front while working", comment: "Browser: bring the window forward"),
                       description: nil, isOn: Binding(get: { state.value?.raiseWindow == true }, set: { value in
                 Task { _ = await change { api throws(DaemonRequestError) in try await api.setBrowserRaise(value) } }
-            }))
+            }), footnote: nil)
             ToggleRow(systemImage: nil, title: String(localized: "Use the page from the screen while I hold the task", comment: "Browser: enables input in a page while a task is held"),
                       description: String(localized: "On, a task you took over can be used from the screen that shows its page: your taps, scrolls and keys go to the page while the task waits. Nothing you type is kept.", comment: "Browser: explains input on a held page"),
                       isOn: Binding(get: { state.value?.remoteInput == true }, set: { value in
                 Task { _ = await change { api throws(DaemonRequestError) in try await api.setBrowserRemoteInput(value) } }
-            }))
+            }), footnote: nil)
         }
     }
 
@@ -241,7 +241,7 @@ private struct BrowserLookPage: View {
             if let problem { FailureBanner(failure: problem, macPlace: browserPlace, retry: nil) }
             GroupedSection(header: String(localized: "Size of a page", comment: "Browser: page dimensions"), footer: nil) {
                 ToggleRow(systemImage: nil, title: String(localized: "Fit the window", comment: "Browser: make the page fill the window"),
-                          description: nil, isOn: $fit)
+                          description: nil, isOn: $fit, footnote: nil)
                 if !fit {
                     number(String(localized: "Width", comment: "Browser: viewport width in pixels"), value: $width)
                     number(String(localized: "Height", comment: "Browser: viewport height in pixels"), value: $height)

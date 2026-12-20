@@ -53,7 +53,7 @@ struct SnapshotsPage: View {
     private func switchRow(_ key: SnapshotSwitch, _ title: String, on: Bool) -> some View {
         ToggleRow(
             systemImage: nil, title: title, description: nil,
-            isOn: Binding(get: { on }, set: { value in Task { await write { api throws(DaemonRequestError) in try await api.setSnapshotSwitch(key, on: value) } } })
+            isOn: Binding(get: { on }, set: { value in Task { await write { api throws(DaemonRequestError) in try await api.setSnapshotSwitch(key, on: value) } } }), footnote: nil
         )
         .accessibilityIdentifier("snapshots.\(key.rawValue)")
     }
