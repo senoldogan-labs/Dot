@@ -81,8 +81,9 @@ struct ListRow: View {
     }
 }
 
-/// A grouped section (R-a §2): a header in secondary ink, the rows on one card step at radius 24 with NO stroke and no
-/// separators (rows are told apart by their spacing), an optional footer in tertiary ink.
+/// A grouped section (R-a §2): a header in secondary ink, sentence case as written (item 3617: the label role, the
+/// section header's size without its uppercasing and tracking), the rows on one card step at radius 24 with NO stroke
+/// and no separators (rows are told apart by their spacing), an optional footer in tertiary ink.
 struct GroupedSection<Content: View>: View {
     let header: String?
     let footer: String?
@@ -99,7 +100,7 @@ struct GroupedSection<Content: View>: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             if let header {
                 HStack(spacing: Space.xs) {
-                    Text(header).dotRole(.sectionHeader).foregroundStyle(Tone.secondary)
+                    Text(header).textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
                         .accessibilityAddTraits(.isHeader)
                         #if DEBUG
                             .background { debugHeaderProbe }

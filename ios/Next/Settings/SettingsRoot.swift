@@ -94,53 +94,56 @@ struct SettingsSheet: View {
 
     // MARK: The root list
 
-    /// The one settings sheet of the owner's initials (PLAN §27): the owner and what the work uses, Connect apps, Devices, the
-    /// bot's own settings, the phone's preferences, the system, and a footnote that the rest is on the Mac.
+    /// The one settings sheet of the owner's initials (PLAN §27, item 3617): a headerless group (the owner, Access,
+    /// Usage, Saved), then General, Connections, Bots, Devices and System, and a footnote that the rest is on the Mac.
+    /// Every row is one line — an outline symbol, the title, a short value the root already has (the Mac's name, the
+    /// Access count) and a chevron; no subtitle lines, and no read of its own for a value.
     private var root: some View {
         SettingsScroll(title: String(localized: "Settings", comment: "Title of the settings tab")) {
             if let ownerProblem {
                 FailureBanner(failure: ownerProblem, macPlace: String(localized: "Settings › General", comment: "Where on the Mac: the General page"), retry: { Task { await readOwner() } })
             }
             GroupedSection(header: nil, footer: nil) {
-                PageRow(page: .profile, systemImage: "person.crop.circle", title: owner.isEmpty ? String(localized: "You", comment: "Settings: the owner's card before their name is read") : owner, description: model.macName, detail: nil)
+                PageRow(page: .profile, systemImage: "person.crop.circle", title: owner.isEmpty ? String(localized: "You", comment: "Settings: the owner's card before their name is read") : owner, description: nil, detail: model.macName)
                     .accessibilityIdentifier("settings.profile")
                 // Access holds Permissions, Memory, the vault, the plugins, this Mac and the browser (item 2649): the
                 // notes about the owner that wait for a look are counted here, as Memory's row did.
                 PageRow(
                     page: .access, systemImage: "checkmark.shield", title: String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)"),
-                    description: String(localized: "What Dot can reach on your Mac and iPhone", comment: "Access: the line under its title"),
+                    description: nil,
                     detail: toCheck == 0 ? nil : String(localized: "\(toCheck) to check", comment: "Settings: notes about the owner saved from a page that wait for them (item 2297)"))
                     .accessibilityIdentifier("settings.access")
                 PageRow(page: .usage, systemImage: "chart.bar", title: String(localized: "Usage", comment: "Settings row: the tokens of the last days"), description: nil, detail: nil)
                 PageRow(page: .saved, systemImage: "bookmark", title: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac"), description: nil, detail: nil)
             }
-            GroupedSection(header: nil, footer: nil) {
-                Button { connectApps = .list } label: {
-                    ListRow(
-                        systemImage: "square.grid.2x2", title: String(localized: "Connect apps", comment: "Home: opens the sheet that connects apps"),
-                        description: String(localized: "Accounts, apps and permissions", comment: "Settings: the line under Connect apps"), accessory: .chevron)
-                }
-                .buttonStyle(RowPressStyle())
-                PageRow(page: .mac, systemImage: "iphone", title: String(localized: "Devices", comment: "Access row: the phones paired with Dot"),
-                        description: String(localized: "Phones paired with Dot", comment: "Access: the line under Devices"), detail: nil)
-                    .accessibilityIdentifier("settings.devices")
-            }
-            GroupedSection(header: String(localized: "Bot", comment: "Settings section: how Dot and the bots work"), footer: nil) {
-                PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
-                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "Skills", comment: "Skills elsewhere: skills section"), description: nil, detail: nil)
-                    .accessibilityIdentifier("settings.skills")
-                PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
-                PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: String(localized: "iMessage and progress messages", comment: "Settings: the line under Channels"), detail: nil)
-                PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
-                PageRow(page: .webSearch, systemImage: "magnifyingglass", title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), description: nil, detail: nil)
-            }
-            GroupedSection(header: String(localized: "Preferences", comment: "Settings section for this device"), footer: nil) {
+            GroupedSection(header: String(localized: "General", comment: "Settings section: this phone's preference pages"), footer: nil) {
                 PageRow(page: .notifications, systemImage: "bell", title: String(localized: "Notifications", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .appearance, systemImage: "paintbrush", title: String(localized: "Appearance", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .chat, systemImage: "bubble.left.and.bubble.right", title: String(localized: "Chat", comment: "Settings row: chat preferences"), description: nil, detail: nil)
                     .accessibilityIdentifier("settings.chat")
                 PageRow(page: .voice, systemImage: "waveform", title: String(localized: "Voice", comment: "Settings row: voice typing"), description: nil, detail: nil)
                 PageRow(page: .general, systemImage: "gearshape", title: String(localized: "General", comment: "Settings row"), description: nil, detail: nil)
+            }
+            GroupedSection(header: String(localized: "Connections", comment: "Settings section: the apps, channels and services Dot connects to"), footer: nil) {
+                Button { connectApps = .list } label: {
+                    ListRow(
+                        systemImage: "square.grid.2x2", title: String(localized: "Connect apps", comment: "Home: opens the sheet that connects apps"),
+                        description: nil, accessory: .chevron)
+                }
+                .buttonStyle(RowPressStyle())
+                PageRow(page: .channels, systemImage: "message", title: String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), description: nil, detail: nil)
+                PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
+                PageRow(page: .webSearch, systemImage: "magnifyingglass", title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), description: nil, detail: nil)
+            }
+            GroupedSection(header: String(localized: "Bots", comment: "Settings section: schedules, skills and agents"), footer: nil) {
+                PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
+                PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "Skills", comment: "Skills elsewhere: skills section"), description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.skills")
+                PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
+            }
+            GroupedSection(header: String(localized: "Devices", comment: "Settings section: the paired Mac and phones"), footer: nil) {
+                PageRow(page: .mac, systemImage: "iphone", title: String(localized: "Devices", comment: "Access row: the phones paired with Dot"), description: nil, detail: nil)
+                    .accessibilityIdentifier("settings.devices")
             }
             GroupedSection(header: String(localized: "System", comment: "Settings section: health, version"), footer: nil) {
                 PageRow(page: .maintenance, systemImage: "arrow.triangle.2.circlepath", title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), description: nil, detail: nil)

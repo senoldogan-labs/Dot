@@ -73,7 +73,12 @@ every setting and where it stands is in [roadmap/2205.md](https://github.com/sen
 is shown read only, with the place on the Mac where it is set. Developer mode (item 3020, Settings › General, the
 same setting as the web's; [The Dot interface](dot-ui.md) says what it shows) leaves the technical pages and rows out
 until it is on. Until the last of them is there the Settings list ends
-with "More settings are on your Mac"; its pages are native (item 1791).
+with "More settings are on your Mac"; its pages are native (item 1791). The list itself (item 3617) opens with a
+headerless group — you, **Access**, **Usage**, **Saved** — then **General** (the preference pages), **Connections**
+(Connect apps, Channels, AI services, Web search), **Bots** (Scheduled tasks, Skills, Agents), **Devices** and
+**System** (Maintenance, Backups, and developer mode's rows), the headers small, secondary and sentence case as
+written, as every grouped section's header now is. Every row is one line: an outline symbol, the title, a short
+value where the list already has one (the Mac's name by yours, the notes to check on Access) and a chevron.
 
 On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
 Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines

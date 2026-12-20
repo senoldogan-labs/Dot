@@ -127,7 +127,7 @@ final class SettingsControlsUITests: XCTestCase {
 
     func testEveryRowOfSettingsOpensItsPage() {
         // Connect apps opens a sheet of its own over the settings (checked below), not a page of the stack.
-        let rows: [String] = controls(skipping: ["Connect apps, Accounts, apps and permissions"])
+        let rows: [String] = controls(skipping: ["Connect apps"])
         XCTAssertGreaterThan(rows.count, 14, "the rows of Settings: \(rows)")
         for row in rows {
             let target: XCUIElement = element(row)
@@ -137,7 +137,7 @@ final class SettingsControlsUITests: XCTestCase {
             restore(to: "Settings")
             XCTAssertEqual(title, "Settings", "back from \(row)")
         }
-        element("Connect apps, Accounts, apps and permissions").tap()
+        element("Connect apps").tap()
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 5), "Connect apps opens its sheet")
         app.navigationBars["Connect apps"].buttons["Close"].tap()
     }

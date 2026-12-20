@@ -403,7 +403,6 @@ TR: dict[str, str] = {
     "Waiting for you to step away from the Mac": "Mac'ten uzaklaşmanı bekliyor",
     "Waiting until you leave the Mac (up to %lld min)": "Mac'i kullanıyorsun; bırakınca devam edeceğim (en çok %lld dk)",
     # Items 2208-2210: Channels, keeping the Mac awake and Web search on the phone.
-    "iMessage and progress messages": "iMessage ve ilerleme mesajları",
     "channels imessage messages progress": "kanallar imessage mesajlar ilerleme",
     "A task you start from a message tells what it does in a few messages while it works.": "Bir mesajla başlattığın görev, çalışırken ne yaptığını birkaç mesajla anlatır.",
     "Progress messages": "İlerleme mesajları",
@@ -2852,7 +2851,6 @@ TR.update(
 
 # Connect apps is the entry point for accounts, installed plugins and iPhone permissions.
 TR.update({
-    "Accounts, apps and permissions": "Hesaplar, uygulamalar ve izinler",
     "Manage plugins": "Eklentileri yönet",
     "Use a connection address": "Bağlantı adresiyle ekle",
     "Other connected apps": "Diğer bağlı uygulamalar",
