@@ -481,17 +481,8 @@
                     200,
                     #"[{"id":"obj_1","title":"Ten clients in Oulu","why":"The pipeline needs them.","measure":"Ten signed.","status":"active","notes":[],"tainted":false,"created_at":\#(now - 864000),"updated_at":\#(now - 3600),"workflow":{"sources":"","rules":"","evidence":"","exceptions":"","next_step":"","record":"","next_step_tainted":false}}]"#
                 )
-            case ("GET", "/api/runs/run_h1"), ("GET", "/api/runs/run_lead"):
-                let isReply = path.hasSuffix("/run_h1")
-                let id = isReply ? "run_h1" : "run_lead"
-                let thread = isReply ? "thr_scout" : "thr_desk1"
-                let parent = isReply ? #""run_lead""# : "null"
-                return (200, #"{"run":{"id":"\#(id)","thread_id":"\#(thread)","parent_run_id":\#(parent),"goal":"Check leads","mode":"task","model":"fixture","status":"done","created_at":1,"result":"Three checked.","source":"ui"}}"#)
-            case ("GET", "/api/team"):
-                return (
-                    200,
-                    #"{"messages":[{"run_id":"run_h1","parent_run_id":"run_lead","from_id":"dot","from_name":"Dot","to_id":"ag_scout","to_name":"Scout","message":"Check the twelve leads.","reply":"Three checked.","status":"done","ts":\#(now - 1700),"finished_at":\#(now - 1600)}]}"#
-                )
+            case ("GET", "/api/runs/run_lead"):
+                return (200, #"{"run":{"id":"run_lead","thread_id":"thr_desk1","parent_run_id":null,"goal":"Check leads","mode":"task","model":"fixture","status":"done","created_at":1,"result":"Three checked.","source":"ui"}}"#)
             case ("GET", _) where path.hasPrefix("/api/agents/"):
                 return (200, #"{"record":\#(agent("ag_scout", "Scout", "Finds leads and checks them", now: now, effort: Self.scoutEffort, approvals: Self.scoutApprovals)),"runs":[],"messages":[],"learned":{"skills":[]},"usage":null,"work":null,"home":null}"#)
             case ("PUT", _) where path.hasPrefix("/api/agents/"):

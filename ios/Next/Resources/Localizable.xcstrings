@@ -576,17 +576,6 @@
         }
       }
     },
-    "%@ to %@": {
-      "comment": "Agents: who sent a handoff and who received it",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gönderen: %1$@, alan: %2$@"
-          }
-        }
-      }
-    },
     "%@ took the key": {
       "comment": "AI services: the check passed; the argument is the provider",
       "localizations": {
@@ -14326,17 +14315,6 @@
         }
       }
     },
-    "No handoffs today": {
-      "comment": "Agents: the Mac returned no handoffs for today",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugün görev devri yok"
-          }
-        }
-      }
-    },
     "No helpers": {
       "comment": "Helpers sheet empty state: the chat started no helper",
       "localizations": {
@@ -25107,17 +25085,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bugün"
-          }
-        }
-      }
-    },
-    "Today's handoffs": {
-      "comment": "Agents: today's handoffs between Dot and the bots",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugünkü görev devirleri"
           }
         }
       }

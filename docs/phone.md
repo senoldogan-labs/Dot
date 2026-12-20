@@ -172,7 +172,7 @@ pauses and the last 300 lines of a selected log with secrets masked on the Mac. 
 use the browser. Sign in opens the sign-in window cast to the phone, where taps, scrolls and typing finish it; Done closes it. Clear and Delete ask before removing a profile's sign-ins and site data. A phone's key is not held back from these settings, as it is not from yolo (item 678).
 In **Agents**, Dot stays first and your bots and group chats share one list, in the same order as Home. Bots keep their
 faces and roles; group chats keep their bots' faces, the group's name and purpose. A row opens its profile.
-**Ready-made bots** are below the list.
+**Ready-made bots** are below the list. The daily handoff list is on the web, not in the phone’s Agents list.
 Its **Vault** (item 2118, Access › Passwords) is the web's
 Settings › Vault on the phone: the logins, cards and contact details grouped by kind with their counts, a search that
 finds an item by any of its words, **New item** (a login, a card or a contact), and a row that opens its form to change
