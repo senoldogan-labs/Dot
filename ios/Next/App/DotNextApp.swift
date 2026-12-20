@@ -177,7 +177,7 @@ struct RootView: View {
                             // `-DotNextPushed YES`: the chat is pushed over a root, as in the app, so that going back can be seen.
                             PushedFixtureChat(pushed: UserDefaults.standard.bool(forKey: "DotNextPushed")) {
                                 // `n2-chats-fold` is the chats list with eight chats in one section, for the cap's test (item 3572).
-                                if fixture == .offlineList || fixture == .rows || fixture == .chatsFold {
+                                if fixture == .offlineList || fixture == .rows || fixture == .chatsFold || fixture == .recoveredAll {
                                     ChatListView(scope: .all, selection: .constant(nil))
                                 } else if fixture == .rowsBot {
                                     // A bot's own list of the same rows: no face on any row (item 3519).
@@ -209,6 +209,7 @@ struct RootView: View {
                         model.homeFilter = fixture.homeFilter ?? .all
                         // The group chat's Chats sheet lists the team's chats from the teams the model has read.
                         if fixture == .group { model.teams = [ChatFixture.groupTeam] }
+                        if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
                     }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.

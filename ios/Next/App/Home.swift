@@ -134,6 +134,12 @@ struct HomeShell: View {
         .toastHost($toast, seconds: 8) { _ in
             if let request = openFailed { model.requestRun(request.run, source: request.source) }
         }
+        // Files a whole-phone rewind recovery could not put back, named once (item 3578); their notes stay held.
+        .onChange(of: model.rewindLeftNotice, initial: true) { _, notice in
+            guard let notice else { return }
+            model.rewindLeftNotice = nil
+            toast = ToastMessage(id: UUID(), text: notice, systemImage: "arrow.uturn.backward", actionTitle: nil)
+        }
         // Back on the home: the agents' home chats (outside the list's window) are read again, so a chat read stops
         // counting as unread.
         // The teams too (item 2244): a team Dot made in a chat showed only after the app was opened again.
@@ -750,7 +756,7 @@ struct HomeList: View {
         LazyVStack(spacing: 0) {
             ForEach(chats) { chat in
                 Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil)) } label: {
-                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups), onHome: true)
+                    ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)), onHome: true)
                 }
                 .buttonStyle(RowPressStyle())
                 .background(selection?.thread == chat.id ? Tone.nested : Color.clear)
