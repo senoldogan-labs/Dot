@@ -225,8 +225,8 @@ Web and Next columns are relative to W and N unless otherwise indicated.
 - **All / needs you / working / unread; sole unread jump vs list** — E
   Web: sidebar.js:605–618,2174–2182 · Next: App/Home.swift:48–55,398–413,440,634–635 · Remaining: none on the phone — the one Unread list includes asks with ordinary unread (item 3127); the web chip is ordinary-only.
 
-- **Write to Dot; bots picker, per-bot counts, open main or empty** — P
-  Web: sidebar.js:690–704,778–788,809–824 · Next: App/Home.swift:452–477,500,521,537; E/Sync/HomeRow.swift:45–49 · Remaining: phone opens ask or unread before main; no equivalent direct focus or count picker.
+- **Write to Dot; bots picker, per-bot counts, open main or empty** — E
+  Web: sidebar.js:690–704 · Next: App/Home.swift (the write button, `WritePickerSheet`), App/BotChat.swift (`NewChatRequest`); E/Sync/HomeRow.swift · Treatment: Home's write button (item 3573) opens Dot on a tap, as its row does (an ask or an unread chat before its main chat); a long press (or its VoiceOver action) opens the picker: Dot first, then Home's other bots, each with its unread and working counts from the list Home already has, and **Main chat** (the main chat named outright, or the empty chat when there is none) and **New chat** (the empty chat pushed above it, as ⇧⌘O does for Dot; nothing made until a send).
 
 - **All bots, New bot (both entries), ready-made templates** — E
   Web: sidebar.js:680–688,823–826 · Next: App/Home.swift:297,453–477,1098,1151–1153; App/Teams.swift:382 · Remaining: Home, then create from a template.

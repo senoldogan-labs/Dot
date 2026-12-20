@@ -130,6 +130,9 @@
         /// A new chat with Dot showing the day (item 3553): with `-showHomeDay YES`, the now line over the composer
         /// and, under it, the away card over the capped Today strip, from the samples handed to the view.
         case homeDay = "n2-home-day"
+        /// Home with three bots and their counts (item 3573): Dot, Scout and Writer (the fixture agents), each with
+        /// unread and working chats for the write picker's rows; Scout's new chat opens from it.
+        case homeWrite = "n2-home-write"
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -499,6 +502,7 @@
             if self == .rows || self == .rowsBot || self == .homeFilters || self == .homeCompact { return Self.chatRowsJSON(now: now) }
             if self == .homeFilterEmpty { return "[]" }
             if self == .chatsFold { return Self.chatFoldRowsJSON(now: now) }
+            if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
             """
@@ -524,6 +528,29 @@
                     + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
                     + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":\(row.3),\"actor_id\":null,"
                     + "\"last_message\":\"\(row.4)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
+            }.joined(separator: ",") + "]"
+        }
+
+        /// The rows of `n2-home-write` (item 3573): Dot one unread and one working, Scout two unread and one
+        /// working (its chat moved last, so it stands second), Writer one unread and none working. The bots are the
+        /// fixture agents the home reads (`SettingsFixture`): Dot, Scout (`ag_scout`) and Writer (`ag_writer`).
+        private static func writeRowsJSON(now: Double) -> String {
+            // id, title, status, unread, actor, last line, age
+            let rows: [(String, String, String, Bool, String?, String, Double)] = [
+                ("thr_write_scout_work", "Checking the leads", "running", false, "ag_scout", "Checking the new leads", 60),
+                ("thr_write_scout_unread1", "Leads for Friday", "done", true, "ag_scout", "Three leads are ready", 120),
+                ("thr_write_scout_unread2", "Leads for Thursday", "done", true, "ag_scout", "Two more leads are ready", 180),
+                ("thr_write_writer_unread", "The announcement", "done", true, "ag_writer", "The draft is ready", 240),
+                ("thr_write_dot_work", "The website's week", "running", false, nil, "Rebuilding the site", 300),
+                ("thr_write_dot_unread", "The dentist", "done", true, nil, "Tuesday afternoon is free", 360),
+            ]
+            return "[" + rows.map { row -> String in
+                let at: Double = now - row.6
+                let actor: String = row.4.map { "\"\($0)\"" } ?? "null"
+                return "{\"summary\":{\"id\":\"\(row.0)\",\"title\":\"\(row.1)\",\"source\":\"phone\",\"created_at\":\(at - 3600),"
+                    + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
+                    + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":\(row.3),\"actor_id\":\(actor),"
+                    + "\"last_message\":\"\(row.5)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
             }.joined(separator: ",") + "]"
         }
 

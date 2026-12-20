@@ -119,6 +119,41 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(answer.isHittable && answer.frame.minY > 0 && answer.frame.maxY < fileWindow.maxY, "its message is on screen: \(answer.frame) in \(fileWindow)")
     }
 
+    /// A long press on Home's write button opens the picker of bots (item 3573): Dot first, then Scout and Writer,
+    /// each with its unread and working counts; the second bot's New chat opens its empty new chat.
+    func testALongPressOnWriteOpensTheBotsPickerAndANewChat() {
+        let app: XCUIApplication = launch("n2-home-write")
+        let write: XCUIElement = app.buttons["home.write"]
+        XCTAssertTrue(write.waitForExistence(timeout: 15), "Home's write button")
+        XCTAssertEqual(write.label, "Write to Dot")
+        write.press(forDuration: 1.0)
+        let scout: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_scout"].firstMatch
+        XCTAssertTrue(scout.waitForExistence(timeout: 5), "the picker lists the second bot once the agents are read")
+        let dot: XCUIElement = app.descendants(matching: .any)["writePicker.bot.dot"].firstMatch
+        XCTAssertTrue(dot.exists, "the picker lists Dot first")
+        XCTAssertTrue(dot.label.contains("1 unread · 1 working"), dot.label)
+        XCTAssertTrue(scout.label.contains("Scout"), scout.label)
+        XCTAssertTrue(scout.label.contains("2 unread · 1 working"), scout.label)
+        let writer: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_writer"].firstMatch
+        XCTAssertTrue(writer.exists, "the third bot stands in the picker")
+        XCTAssertTrue(writer.label.contains("1 unread · 0 working"), writer.label)
+        XCTAssertLessThan(dot.frame.minY, scout.frame.minY, "Dot first, then the other bots")
+        XCTAssertLessThan(scout.frame.minY, writer.frame.minY, "Scout before Writer")
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "home-write-picker"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        let newChat: XCUIElement = app.buttons["writePicker.new.ag_scout"]
+        XCTAssertTrue(newChat.exists, "the second bot's New chat")
+        newChat.tap()
+        let empty: XCUIElement = app.descendants(matching: .any)["botNewChat"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), "Scout's empty new chat opens")
+        let pill: XCUIElement = app.buttons["botChat.pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "the new chat stands under Scout's header")
+        XCTAssertEqual(pill.label, "Scout")
+    }
+
     /// The empty state follows the chosen text size.
     func testTheEmptyStateFollowsTheChosenTextSize() {
         var heights: [CGFloat] = []
