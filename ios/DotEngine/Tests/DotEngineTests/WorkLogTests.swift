@@ -704,4 +704,23 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "pending")]), 2)
         XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
     }
+
+    // MARK: What the wait at work was asked, for the waiting line (item 3559)
+
+    func testTheWaitDetailIsTheOpenWaitCallsArgumentsOnePerLine() {
+        let wait: EventRecord = event(21, "tool_call", [
+            "call_id": .string("w1"), "tool": .string("wait_until"),
+            "args": .object(["command": .string("test -f /tmp/export.done"), "every_s": .int(15), "within_minutes": .int(20)]),
+        ])
+        let step: EventRecord = event(19, "assistant", ["text": .string("Waiting for the export"), "step": .int(1)])
+        let running: ChatProjection = chat([run("run_a", status: "running")], [step, wait])
+        XCTAssertEqual(waitingDetail(of: running, run: "run_a"), "command: test -f /tmp/export.done\nevery_s: 15\nwithin_minutes: 20")
+        let ended: ChatProjection = chat(
+            [run("run_a", status: "done")],
+            [step, wait, event(22, "tool_result", ["call_id": .string("w1"), "ok": .bool(true), "text": .string("held")]),
+             event(23, "run_finished", ["status": .string("done")])])
+        XCTAssertEqual(waitingDetail(of: ended, run: "run_a"), "", "a wait that ended has no detail")
+        let other: ChatProjection = chat([run("run_a", status: "running")], [step, call(20, "s1", "shell")])
+        XCTAssertEqual(waitingDetail(of: other, run: "run_a"), "", "a call that is no wait has no wait detail")
+    }
 }

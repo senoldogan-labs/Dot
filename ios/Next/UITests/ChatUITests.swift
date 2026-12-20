@@ -1088,7 +1088,7 @@ final class ChatUITests: XCTestCase {
         let app: XCUIApplication = launch("n2-queue")
         if app.navigationBars["Queued"].waitForExistence(timeout: 5) { app.buttons["Close"].firstMatch.tap() }
         // The line stands at the end of the stream: scroll to it (the stream draws only what is near the screen).
-        let waiting: XCUIElement = app.staticTexts["waiting.line"]
+        let waiting: XCUIElement = app.buttons["waiting.line"]
         for _ in 0..<4 where !waiting.exists { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
         XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
@@ -1114,6 +1114,32 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(group.label, "Read 2 files and ran 2 commands")
         let shot: XCTAttachment = XCTAttachment(screenshot: shown.screenshot())
         shot.name = "work-log"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Item 3559 (issues #2879 and #2881): while the run waits in `wait_until` the line names the command it waits on,
+    /// never "Working"; the line is one centred row, a tap on it opens what the wait was asked under it, beside Details
+    /// and the X that ends the wait (which stood above the line).
+    @MainActor
+    func testTheWaitingLineNamesItsCommandAndOpensItInPlace() {
+        let app: XCUIApplication = launch("n2-waiting")
+        let waiting: XCUIElement = app.buttons["waiting.line"]
+        for _ in 0..<4 where !waiting.exists { app.swipeUp() }
+        XCTAssertTrue(waiting.waitForExistence(timeout: 5))
+        XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
+        XCTAssertTrue(waiting.label.contains("test -f /tmp/export.done"), waiting.label)
+        XCTAssertFalse(waiting.label.contains("Working"), "the line names its command, not only Working: \(waiting.label)")
+        let asked: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "command: test -f /tmp/export.done")).firstMatch
+        XCTAssertFalse(asked.exists, "what the wait was asked stays folded under the line until a tap")
+        XCTAssertTrue(app.buttons["waiting.details"].exists)
+        XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
+        XCTAssertGreaterThanOrEqual(waiting.frame.height, 44, "the line itself is the 44 pt tap target")
+        waiting.tap()
+        XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "every_s: 15")).firstMatch.exists)
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "waiting-line-open"
         shot.lifetime = .keepAlways
         add(shot)
     }

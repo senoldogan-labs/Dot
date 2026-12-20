@@ -616,7 +616,9 @@ struct ChatScreen: View {
                     switch work.line {
                     case .none: EmptyView()
                     case .waiting(let waiting, let canEnd):
-                        WaitingLine(words: waiting, endsWaitOf: canEnd ? run.id : nil, details: { panel = .inspector })
+                        WaitingLine(
+                            words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
+                            details: { panel = .inspector })
                     case .fold:
                         HideStepsLine { stepsShown = false }
                     case .live:

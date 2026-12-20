@@ -336,7 +336,8 @@ claude_code:haiku` runs the same daemon on a real model.
 ## The chat's fixtures
 
 Debug builds draw the real chat screen from a fixture with no daemon (`App/Fixtures.swift`, decoded from the contract's
-JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-secret`, `n2-handoff`, `n2-queue`, `n2-editing`, `n2-failed`,
+JSON): `-DotNextScene n2-chat`, `n2-asks`, `n2-secret`, `n2-handoff`, `n2-queue`, `n2-waiting` (a run waiting on a
+background command, item 3559), `n2-editing`, `n2-failed`,
 `n2-offline`, `n2-deleted`, `n2-recovered` (a recovered rewind's words in the composer, item 3531), `n2-agents`, `n2-inspector`, `n2-model` (the chat's settings), `n2-team` (the big chat of the
 open and typing checks). The UI tests (`UITests/ChatUITests.swift`, target
 `DotNextUITests`) run on them. The e2e daemon's script words for the chat: `approve:`, `question:`, `secret:`, `tools:`,
