@@ -586,14 +586,10 @@ struct HomeList: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if let problem = problem ?? model.agentsProblem {
-                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: {
-                        self.problem = nil
-                        Task {
-                            await model.loadAgents()
-                            await model.loadTeams()
-                        }
-                    })
+                if let problem = problem ?? model.agentsProblem,
+                    homeLink.bannerShows || (searching && !query.trimmingCharacters(in: .whitespaces).isEmpty)
+                {
+                    FailureBanner(failure: problem, macPlace: agentsOnTheMac, retry: retryHome)
                         .padding(.horizontal, Space.gutter)
                 }
                 if searching, !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -748,6 +744,7 @@ struct HomeList: View {
     // MARK: The list
 
     @ViewBuilder private var list: some View {
+        offlineLine
         filterChips
         if model.homeFilter == .all, !searching, !homeWaitingBand(bots: bots, groups: model.groups).isEmpty {
             waitingStrip
@@ -772,6 +769,45 @@ struct HomeList: View {
             filteredChats(chats, filter: model.homeFilter)
         } else {
             everyRow
+        }
+    }
+
+    /// The one quiet line while the Mac is out of reach (item 3593), above the filter words in every filter state,
+    /// and whether the failure banner shows instead: `homeLinkLine` decides both. While the line takes the
+    /// banner's place it keeps the banner's one small Try again; Diagnose stays in Settings › Mac.
+    private var homeLink: HomeLinkLine {
+        homeLinkLine(
+            transport: model.transport, visibleLink: model.visibleLink, lastContact: model.lastContact,
+            failure: problem ?? model.agentsProblem)
+    }
+
+    /// The banner's retry, kept by the line while it stands in the banner's place (item 3593).
+    private func retryHome() {
+        problem = nil
+        Task {
+            await model.loadAgents()
+            await model.loadTeams()
+        }
+    }
+
+    @ViewBuilder private var offlineLine: some View {
+        if let line = homeLink.words {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(line)
+                    .textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .accessibilityIdentifier("home.linkLine")
+                if !homeLink.bannerShows, problem ?? model.agentsProblem != nil {
+                    Button(
+                        String(localized: "Try again", comment: "Settings: repeats a read or write that failed"),
+                        action: retryHome)
+                        .textRole(.footnote).fontWeight(.medium)
+                        .buttonStyle(.plain)
+                        .frame(minHeight: Metric.hit, alignment: .leading)
+                        .accessibilityIdentifier("home.linkLine.retry")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.gutter).padding(.top, Space.s)
         }
     }
 
@@ -859,9 +895,6 @@ struct HomeList: View {
     @ViewBuilder private var everyRow: some View {
         if let dot = bots.first {
             featured(dot).id(dot.id)
-        }
-        if let line = listStatus(model) {
-            Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).padding(.bottom, Space.s)
         }
         // A new chat still in the outbox (not yet taken by the Mac) shows at once, with where it stands.
         ForEach(model.pendingChats) { pending in

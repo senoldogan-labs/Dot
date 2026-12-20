@@ -226,6 +226,55 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(linkLineDelay, .seconds(5), "a problem shows once it lasted a few seconds")
     }
 
+    /// Item 3593: Home's line shows while the Mac is out of reach. With no failure it follows the link line itself
+    /// (offline or reconnecting, past the delay); an unreachable failure while offline or reconnecting puts the
+    /// line in the failure banner's place at once, and any other failure keeps the banner and hides the line.
+    func testHomesLinkLineShowsOnlyWhileTheMacIsOutOfReach() {
+        let link: LinkLine = LinkLine(lastContact: nil)
+        let rest: String = String(
+            localized: "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.",
+            comment: "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words")
+        let words: String = link.words + ". " + rest
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: link, lastContact: nil, failure: nil),
+            HomeLinkLine(words: words, bannerShows: false))
+        XCTAssertEqual(
+            homeLinkLine(transport: .reconnecting(attempt: 2), visibleLink: link, lastContact: nil, failure: nil),
+            HomeLinkLine(words: words, bannerShows: false))
+        XCTAssertEqual(
+            homeLinkLine(transport: .reconnecting(attempt: 1), visibleLink: nil, lastContact: nil, failure: nil),
+            HomeLinkLine(words: nil, bannerShows: false), "within the delay, nothing shows")
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: nil, lastContact: nil, failure: nil),
+            HomeLinkLine(words: nil, bannerShows: false))
+        XCTAssertEqual(
+            homeLinkLine(transport: .up, visibleLink: link, lastContact: nil, failure: nil),
+            HomeLinkLine(words: nil, bannerShows: false), "the link back takes the line away")
+        XCTAssertEqual(
+            homeLinkLine(transport: .connecting, visibleLink: link, lastContact: nil, failure: nil),
+            HomeLinkLine(words: nil, bannerShows: false))
+        // The banner's place: an unreachable Mac is the line's own case, delay or no delay.
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: nil, lastContact: nil, failure: .unreachable),
+            HomeLinkLine(words: words, bannerShows: false), "the line takes the banner's place")
+        XCTAssertEqual(
+            homeLinkLine(transport: .reconnecting(attempt: 1), visibleLink: nil, lastContact: nil, failure: .notDotsAnswer),
+            HomeLinkLine(words: words, bannerShows: false))
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: link, lastContact: nil, failure: .unreachable),
+            HomeLinkLine(words: words, bannerShows: false))
+        // Any other failure keeps the banner, and the line stands back.
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: link, lastContact: nil, failure: .keyRefused),
+            HomeLinkLine(words: nil, bannerShows: true), "a refused key keeps the banner")
+        XCTAssertEqual(
+            homeLinkLine(transport: .offline, visibleLink: link, lastContact: nil, failure: .other("HTTP 500")),
+            HomeLinkLine(words: nil, bannerShows: true), "a server error keeps the banner")
+        XCTAssertEqual(
+            homeLinkLine(transport: .up, visibleLink: nil, lastContact: nil, failure: .unreachable),
+            HomeLinkLine(words: nil, bannerShows: true), "reachable transport, failed read: the banner says it")
+    }
+
     /// Item 1996: the live picture's caption says a call with the work log's mark and words.
     func testTheLiveCaptionSaysACallAsTheWorkLogDoes() {
         let call: HelperStep = HelperStep(tool: "browser_open", target: "https://dentist.example/booking", line: "", at: 0)

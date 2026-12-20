@@ -19530,6 +19530,17 @@
         }
       }
     },
+    "Saved chats open, and what you write waits here. Check that your Mac is awake and Dot is open.": {
+      "comment": "Home, while the Mac is unreachable: what still works and the one next step, after the unreachable words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac’inin uyanık ve Dot’un açık olduğunu kontrol et."
+          }
+        }
+      }
+    },
     "Saved from a page Dot read — is it right?": {
       "comment": "Memory: a note about the owner a task saved while reading a page",
       "localizations": {
