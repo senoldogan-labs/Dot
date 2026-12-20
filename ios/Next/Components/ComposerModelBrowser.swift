@@ -25,7 +25,6 @@ struct ComposerModelBrowser<Row: View>: View {
     let query: String
     @Binding var lane: ComposerModelLane?
     @ViewBuilder let row: (ModelRow, String, Bool) -> Row
-    @ScaledMetric(relativeTo: .body) private var paneHeight: CGFloat = 240
 
     private var active: ComposerModelLane {
         if let lane {
@@ -77,7 +76,9 @@ struct ComposerModelBrowser<Row: View>: View {
             .accessibilityIdentifier("modelCatalog.results")
             .id(active)
         }
-        .frame(height: min(paneHeight, 340))
+        // The panel fills the sheet height the Options card and the search leave it (item 3568 slice 2);
+        // the floor keeps a few rows in sight when the card is tall at a large text size.
+        .frame(minHeight: 140, idealHeight: 320, maxHeight: .infinity)
         .scrollBounceBehavior(.basedOnSize)
         .onChange(of: query) { old, new in
             if old.isEmpty, !new.isEmpty, lane != .favourites, lane != .free { lane = .all }

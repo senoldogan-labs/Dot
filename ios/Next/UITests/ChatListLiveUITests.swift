@@ -86,8 +86,7 @@ final class ChatListLiveUITests: XCTestCase {
         let approvals: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Approvals")).firstMatch
         for _ in 0..<6 where !approvals.isHittable { app.swipeDown() }
         approvals.tap()
-        any(app, "chatSettings.approval.yolo").firstMatch.tap()
-        app.navigationBars["Approvals"].buttons.element(boundBy: 0).tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask only to pay")).firstMatch.tap()
         app.buttons["chatSettings.done"].tap()
         XCTAssertTrue(chip.label.hasPrefix("Model: ") && chip.label.contains(label), "the chip names the picked model: \(chip.label)")
 
