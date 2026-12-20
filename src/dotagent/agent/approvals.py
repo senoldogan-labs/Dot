@@ -542,3 +542,11 @@ class ApprovalBroker:
             future: asyncio.Future[ApprovalOutcome] | None = self._waiting.get(approval_id)
             if owner == run_id and future is not None and not future.done():
                 future.set_result(_abandoned(approval_id, run_id))
+
+    async def expire_left(self, run_id: str) -> None:
+        """Expire the questions a stopped run left for the owner and tell their pages (item 3580): a stopped run waits
+        for nobody, so its open cards fold and leave the dock, and Continue or Retry starts without them."""
+        note: str = f"run {run_id} stopped waiting"
+        for event in await self._store.expire_left_approvals(run_id, note):
+            self._bus.publish(event)
+        log.info("run_left_asks_expired", run_id=run_id, note=note)
