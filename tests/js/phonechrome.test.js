@@ -33,7 +33,7 @@ test("content cards do not draw decorative separator outlines", () => {
   assert.match(source("Components/ShownChartCard"), /AxisGridLine\(\)/);
 });
 
-test("the chat header mascot stands on the chat, and the top bar draws no background (item 3504)", () => {
+test("the chat header mascot stands on the chat, and a hard scroll edge separates its title (items 3504 and 3570)", () => {
   const head = source("Components/MascotView").split("struct MascotHead")[1].split("struct TypingBubble")[0];
   assert.doesNotMatch(head, /interactiveGlass|glassEffect|\.background\(/);
   assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
@@ -43,7 +43,14 @@ test("the chat header mascot stands on the chat, and the top bar draws no backgr
   assert.ok(side > 40, "the header mascot is bigger than the 40 pt it was in its glass circle");
   const chat = source("App/ChatScreen");
   assert.match(chat, /\.toolbarBackground\(\.hidden, for: \.navigationBar\)/);
-  assert.match(chat, /\.scrollEdgeEffectHidden\(true, for: \.top\)/);
+  assert.match(chat, /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
+  assert.doesNotMatch(chat, /scrollEdgeEffectHidden/);
+  // The chip row stands in a top safe-area bar, not an inset, so the hard edge's band extends under the mascot
+  // head where it hangs below the navigation bar and under the chips, instead of its line crossing the status word.
+  assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{[\s\S]*?ChatSwitcherBar\(/);
+  assert.doesNotMatch(chat, /\.safeAreaInset\(edge: \.top\)/);
+  assert.match(chat, /headerClearance\(work\)/);
+  assert.match(source("Settings/SettingsKit"), /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
   const header = source("App/BotChat");
   assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);
   assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)/);

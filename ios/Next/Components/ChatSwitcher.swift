@@ -138,7 +138,7 @@ struct ChatSwitcher: View {
                 .padding(.horizontal, Space.gutter)
             }
             .scrollIndicators(.hidden)
-            // The transcript scrolls under the header's inset: the strip stands on the page's ground, as the home's chips do.
+            // The transcript scrolls under the header's top bar (item 3570): the strip stands on the page's ground, as the home's chips do.
             .background(Tone.ground)
             .onAppear { scrollToCurrent(proxy) }
             .onChange(of: chips.first { $0.current }?.id) { _, _ in scrollToCurrent(proxy) }

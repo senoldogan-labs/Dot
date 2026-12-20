@@ -353,6 +353,20 @@ struct ChatScreen: View {
             showsPlayer: !mascotHero && talk.phase == .idle)
     }
 
+    /// How far the header's mascot head stands below the navigation bar (item 3570): the principal item — the
+    /// character, the name under it and the status word under the name — is taller than the bar and centred on it,
+    /// so its lower half, the status word included, hangs below the bar's bottom. The transcript's top bar reserves
+    /// this much clear room under the bar, sized for the head at its tallest (status word shown) so the chip row
+    /// under it never moves as work starts and stops, and the hard scroll-edge band covers the whole head instead
+    /// of its dividing line running through the status word. No room where the head is the name alone (the hero
+    /// holds the player) or the pill stands instead: both fit inside the bar.
+    private func headerClearance(_ work: ActiveWork?) -> CGFloat {
+        guard mascotHead(work)?.showsPlayer == true else { return 0 }
+        let head: CGFloat = Metric.headerMascot + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
+            + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight
+        return max(0, (head - 52) / 2) + Space.xs
+    }
+
     /// The transcript and its blocks, built once per change of what they are made of (item 2633: `ChatShown`); `body`
     /// reads it once and hands it on.
     private var built: ChatDrawn {
@@ -423,7 +437,8 @@ struct ChatScreen: View {
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { chrome(work) }
             // No bar of its own colour over the chat, scrolled or not (items 3273 and 3504): only the header
-            // icons sit in their own glass, and the mascot stands on the chat itself.
+            // icons sit in their own glass, and the mascot stands on the chat itself. What separates the title
+            // from text scrolled under it is the transcript's scroll-edge effect (item 3570), not a bar.
             .toolbarBackground(.hidden, for: .navigationBar)
             // The call screen covers the chat while Talk is on (item 2744); the chat stays open under it, so a task the
             // voice starts streams in as for a typed message and is there when the call ends.
@@ -669,9 +684,10 @@ struct ChatScreen: View {
         // one on iOS 27, so a test's swipe on "the first scroll view" moved the strip, not the chat.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.transcript")
-        // Scrolled or not, the top bar draws no background or material over the chat (item 3504): the system's
-        // scroll-edge effect at the top stays off, in light and dark alike.
-        .scrollEdgeEffectHidden(true, for: .top)
+        // The hard scroll-edge effect at the top (item 3570), as the system bars draw it: text scrolled under
+        // the header stops at a clear band instead of mixing with the title and the header glass, in light and
+        // dark alike. The bar itself still draws no background of its own colour (items 3273 and 3504).
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .overlay {
             if items.isEmpty, chat?.freshness != .deleted {
                 LoadingState(message: String(localized: "Syncing…", comment: "Chat subtitle: the chat is being brought up to date"))
@@ -715,8 +731,17 @@ struct ChatScreen: View {
             end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
             reveal: waitingReveal, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         .safeAreaInset(edge: .bottom) { bottom(items) }
-        .safeAreaInset(edge: .top) {
+        // A bar, not an inset (item 3570): the scroll-edge effect extends under a `safeAreaBar`, so the hard
+        // edge's band covers the header's mascot head where it hangs below the navigation bar (`headerClearance`)
+        // and the chip row under it, and its dividing line sits under the chips. As an inset the band ended at the
+        // bar's bottom, its line ran through the head's status word, and scrolled text showed between the band
+        // and the chips.
+        .safeAreaBar(edge: .top) {
             VStack(spacing: 0) {
+                let clearance: CGFloat = headerClearance(work)
+                if clearance > 0 {
+                    Color.clear.frame(height: clearance).accessibilityHidden(true)
+                }
                 // Its own view (item 2241): only the strip reads the main chat of a helper's sheet, never this screen. A group
                 // chat draws none (item 2758): its team's bots are the capsule's Agents, its chats the Chats button's.
                 if botChat?.team == nil {
