@@ -10,6 +10,7 @@ from croniter import CroniterBadDateError, CroniterError, croniter
 
 from dotagent.core.errors import ConfigError, ToolInputError
 from dotagent.core.types import FrozenModel
+from dotagent.scheduler.cron_fields import reject_random_cron
 
 _CRON_FIELDS: int = 5
 # Firings that the shortest-gap check looks at: more than a whole day of a five-minute schedule, and every sparse
@@ -81,6 +82,7 @@ def format_local(moment: float, zone: ZoneInfo) -> str:
 
 def _stream(cron: str, after: float, zone: ZoneInfo) -> Iterator[float]:
     """The firings of ``cron`` strictly after ``after``, earliest first, as :func:`firings` counts them."""
+    reject_random_cron(cron)
     wildcard: bool = any(field.startswith("*") for field in cron.split()[:2])
     try:
         cursor: croniter = croniter(cron, datetime.fromtimestamp(after, tz=zone))

@@ -57,6 +57,7 @@ from dotagent.notify.tells import (
 from dotagent.policy.types import ApprovalMode, PaceClass
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
+from dotagent.scheduler.cron_fields import reject_random_cron
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
 from dotagent.store.completion import CompletionReport, read_completion
@@ -9075,6 +9076,7 @@ class Store:
         """A new schedule, switched on or off (``enabled``; a template's is added switched off, item 464, with no
         ``next_run_at``); ``thread_id`` is the chat its first firing goes on in when it fires in the same chat (a
         schedule a run made, item 291), ``None`` for none yet."""
+        reject_random_cron(cron)
         record: ScheduleRecord = ScheduleRecord(
             id=new_id("sch"),
             name=name,
@@ -9131,6 +9133,7 @@ class Store:
         """Replace what a schedule does and when; its history (last run, thread, status) stays, its row of failed runs
         and its row of skipped firings (item 1401) start afresh, and one switched on no longer says it was switched off
         for them (item 458), as the form's switch is this way and not ``enable``'s."""
+        reject_random_cron(cron)
         on: int = 1 if enabled else 0
         await self._db.execute(
             "UPDATE schedules SET name = ?, cron = ?, run_at = ?, goal = ?, mode = ?, model = ?, effort = ?,"
@@ -9145,6 +9148,29 @@ class Store:
         )
         await self._db.commit()
         return await self.get_schedule(schedule_id)
+
+    @_writing
+    async def stabilize_schedule_cron(
+        self, schedule_id: str, resolve: Callable[[ScheduleRecord], tuple[str, str | None] | None]
+    ) -> None:
+        """For an old random schedule only: take the current row under the write lock, draw once and keep the original
+        in the same commit. A competing edit, second process or interrupted conversion cannot publish a stale choice."""
+        key = f"schedule.original_cron.{schedule_id}"
+        await self._db.execute("BEGIN IMMEDIATE")
+        row = await self._one(
+            "SELECT * FROM schedules WHERE id = ? AND NOT EXISTS (SELECT 1 FROM kv WHERE key = ?)", (schedule_id, key)
+        )
+        result = await asyncio.to_thread(resolve, _schedule(row)) if row is not None else None
+        if result is not None and row is not None:
+            fixed, problem = result
+            await self._db.execute(
+                "UPDATE schedules SET cron = ?, last_status = COALESCE(?, last_status),"
+                " enabled = CASE WHEN ? IS NULL THEN enabled ELSE 0 END,"
+                " next_run_at = CASE WHEN ? IS NULL THEN next_run_at ELSE NULL END WHERE id = ?",
+                (fixed, problem, problem, problem, schedule_id),
+            )
+            await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, row["cron"]))
+        await self._db.commit()
 
     async def get_schedule(self, schedule_id: str) -> ScheduleRecord:
         row = await self._one("SELECT * FROM schedules WHERE id = ?", (schedule_id,))

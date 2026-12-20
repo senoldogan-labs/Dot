@@ -11,6 +11,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
 from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
+from dotagent.scheduler.cron_fields import reject_random_cron
 from dotagent.scheduler.idle import forget_idle
 from dotagent.scheduler.precheck import ready_check
 from dotagent.scheduler.timing import (
@@ -325,6 +326,7 @@ async def enable_schedule(
     store: Store, config: SchedulerConfig, fallback_zone: ZoneInfo, schedule_id: str, now: float
 ) -> ScheduleRecord:
     record: ScheduleRecord = await store.get_schedule(schedule_id)
+    reject_random_cron(record.cron)
     if record.enabled:
         return record
     await _ensure_room(store, config)

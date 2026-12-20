@@ -24,9 +24,9 @@ from mcp.types import (
 from dotagent.core.errors import McpError, ToolExecutionError
 from dotagent.core.held import workspace_folder, write_new
 from dotagent.core.images import EncodedImage, encode_image
-from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import unclosing
 from dotagent.llm.types import ImageData
+from dotagent.mcp.masking import masked_mcp_result
 from dotagent.tools.base import ToolResult
 from dotagent.tools.third_party import MCP_FOLDER
 
@@ -144,7 +144,7 @@ async def render_call_result(
     parts: list[str] = []
     images: list[ImageData] = []
     pictures: int = 0
-    for block in result.content:
+    for block in masked_mcp_result(result):
         if not isinstance(block, ImageContent):
             parts.append(_describe_block(block))
             continue
@@ -156,8 +156,6 @@ async def render_call_result(
         parts.append(note)
         if image is not None:
             images.append(image)
-    if not parts and result.structured_content is not None:
-        parts.append(dumps_compact(result.structured_content))
     body: str = "\n".join(parts) if parts else _NO_CONTENT
     text: str
     if len(body) <= text_chars:

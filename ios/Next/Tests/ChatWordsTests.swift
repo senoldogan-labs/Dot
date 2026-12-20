@@ -37,6 +37,17 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(foldWords(fold, locale: english), "Worked for 2m 14s", "how long only, no counts (item 1904)")
     }
 
+    /// Item 3629: the live line counts no seconds — nothing in the first minute, then whole minutes; the
+    /// finished run's fold above keeps its seconds.
+    func testTheLiveLineCountsNoSeconds() {
+        XCTAssertNil(workedFor(0, locale: turkish))
+        XCTAssertNil(workedFor(14, locale: turkish), "no · 14 sn while a run is live")
+        XCTAssertNil(workedFor(59, locale: english))
+        XCTAssertEqual(workedFor(60, locale: turkish), "1 dk")
+        XCTAssertEqual(workedFor(119, locale: english), "1 min")
+        XCTAssertEqual(workedFor(180, locale: turkish), "3 dk")
+    }
+
     /// Item 3620: the box names the bot it writes to, in Turkish with the name's own dative suffix — back and front
     /// vowels, the buffer `y` after a vowel, the last word of a longer name, a number by its last spoken word and a
     /// name with no vowel by its letters' names.
