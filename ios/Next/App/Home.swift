@@ -358,6 +358,7 @@ struct HomeList: View {
     let openApps: () -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    @Environment(\.listDensity) private var density: ListDensity
     @State private var query: String = ""
     @State private var searching: Bool = false
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
@@ -626,7 +627,7 @@ struct HomeList: View {
         // A new chat still in the outbox (not yet taken by the Mac) shows at once, with where it stands.
         ForEach(model.pendingChats) { pending in
             PendingChatRow(pending: pending, retry: model.retry, dismiss: model.release)
-                .frame(maxWidth: .infinity, minHeight: Metric.rowWithDescription, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: density.metrics.describedHeight, alignment: .leading)
                 .padding(.horizontal, Space.gutter)
         }
         LazyVStack(spacing: 0) {
@@ -983,8 +984,10 @@ struct BotRowView: View {
     let pinned: Bool
     let now: Date
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.listDensity) private var density: ListDensity
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(alignment: .center, spacing: Space.m) {
             LivingBotFace(id: bot.id, look: bot.record.look, size: 44, alive: state.isLive)
             VStack(alignment: .leading, spacing: 2) {
@@ -1012,7 +1015,7 @@ struct BotRowView: View {
             }
         }
         .padding(.horizontal, Space.gutter)
-        .frame(minHeight: 72)
+        .frame(minHeight: row.homeHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(botLabel(bot, muted: muted))
@@ -1502,11 +1505,13 @@ struct TeamRowView: View {
     let pinned: Bool
     let now: Date
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.listDensity) private var density: ListDensity
 
     private var members: [TeamMember] { group.team.members ?? [] }
     private var state: RowState { groupState(group) }
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(alignment: .center, spacing: Space.m) {
             // Two faces in the square a bot's face takes, so that every row's name starts in one column.
             TeamFaces(members: members, size: 27, most: 2)
@@ -1531,7 +1536,7 @@ struct TeamRowView: View {
             }
         }
         .padding(.horizontal, Space.gutter)
-        .frame(minHeight: 72)
+        .frame(minHeight: row.homeHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(groupLabel(group, muted: muted))

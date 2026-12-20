@@ -60,6 +60,9 @@ enum PrefKey {
     /// The key that sends with a hardware keyboard (item 3542), the raw value of `SendKey`: the web keeps its own
     /// under `dot.sendKey`, in the browser. This phone only: it never goes to the Mac.
     static let sendKey: String = "sendKey"
+    /// The rows' density on this phone (item 3554), the raw value of `ListDensity`: the web keeps its own under
+    /// `dot.density`, in the browser. This phone only: it never goes to the Mac.
+    static let rowDensity: String = "rowDensity"
     /// Whether a new chat with Dot shows the day (item 3553, off until turned on; the web keeps its own under
     /// `dot.homeDay`, in the browser). This phone only: it never goes to the Mac.
     static let showHomeDay: String = "showHomeDay"
@@ -101,6 +104,24 @@ extension AppTheme {
         case .forest: String(localized: "Forest", comment: "Appearance › Theme: moss and pine")
         case .graphite: String(localized: "Graphite", comment: "Appearance › Theme: neutral greys with a white action")
         case .highContrast: String(localized: "High contrast", comment: "Appearance › Theme: pure black and white, bold accents")
+        }
+    }
+}
+
+extension ListDensity {
+    /// The choice's label in Settings › Appearance › Lists (item 3554).
+    var title: String {
+        switch self {
+        case .comfortable: String(localized: "Comfortable", comment: "Appearance › Lists: room around every row (item 3554)")
+        case .compact: String(localized: "Compact", comment: "Appearance › Lists: rows sit closer (item 3554)")
+        }
+    }
+
+    /// What the choice does, under its label.
+    var detail: String {
+        switch self {
+        case .comfortable: String(localized: "Room around every row.", comment: "Appearance › Lists: what Comfortable does (item 3554)")
+        case .compact: String(localized: "Rows sit closer, for more on one screen.", comment: "Appearance › Lists: what Compact does (item 3554)")
         }
     }
 }
@@ -297,6 +318,7 @@ struct AppearancePreferences: ViewModifier {
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
     @AppStorage(PrefKey.theme) private var themeRaw: String = AppTheme.standard.rawValue
+    @AppStorage(PrefKey.rowDensity) private var densityRaw: String = ListDensity.comfortable.rawValue
     @AppStorage(PrefKey.themeDark) private var themeDarkRaw: String?
     @Environment(\.dynamicTypeSize) private var systemSize: DynamicTypeSize
     /// The iPhone's own scheme: this modifier stands above its own `preferredColorScheme`, so the environment still
@@ -316,6 +338,8 @@ struct AppearancePreferences: ViewModifier {
         }
         // The size the text areas (chat, list, details) count their steps from, whatever is presented above one another.
         .environment(\.appTextSize, size.dynamicTypeSize ?? systemSize)
+        // The row density of every list (item 3554), from this phone's own choice; comfortable is today's rows.
+        .environment(\.listDensity, ListDensity.chosen(densityRaw))
         // A system flip while the app is open (the choice System) moves the environment, so the drawn theme and the
         // trait move with it and every `Tone` colour resolves again.
         .onChange(of: drawn, initial: true) { _, theme in

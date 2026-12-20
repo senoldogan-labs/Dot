@@ -1,3 +1,4 @@
+import DotEngine
 import SwiftUI
 import UIKit
 
@@ -50,6 +51,34 @@ extension EnvironmentValues {
         get { self[AppThemeKey.self] }
         set { self[AppThemeKey.self] = newValue }
     }
+}
+
+/// The list row density in SwiftUI's environment (item 3554), set once at the root by `AppearancePreferences` from the
+/// phone's own choice. Every row list reads it; the choice never goes to the Mac.
+private struct ListDensityKey: EnvironmentKey {
+    static let defaultValue: ListDensity = .comfortable
+}
+
+extension EnvironmentValues {
+    var listDensity: ListDensity {
+        get { self[ListDensityKey.self] }
+        set { self[ListDensityKey.self] = newValue }
+    }
+}
+
+/// The pure pitches of a density (`DotEngine`'s `listRowMetrics`) in SwiftUI's points (item 3554). The comfortable
+/// values are the tokens the rows drew with before the choice: `Space.s`, `Metric.row`, `Metric.rowWithDescription`
+/// and the 72 pt home pitch.
+extension ListRowMetrics {
+    var padding: CGFloat { CGFloat(rowPadding) }
+    var rowHeight: CGFloat { CGFloat(rowMinHeight) }
+    var describedHeight: CGFloat { CGFloat(describedMinHeight) }
+    var homeHeight: CGFloat { CGFloat(homePitch) }
+}
+
+extension ListDensity {
+    /// The row pitches this choice draws (item 3554).
+    var metrics: ListRowMetrics { listRowMetrics(self) }
 }
 
 extension UIColor {
@@ -142,6 +171,7 @@ enum Radius {
 
 /// Sizes that are a contract: the 44 pt hit floor and the visual pitches of the reference's density (review S4).
 enum Metric {
+    /// The phone's 44 pt hit floor; `DotEngine`'s `ListRowMetrics.hit` holds the same number for list rows (item 3554).
     static let hit: CGFloat = 44
     static let row: CGFloat = 49
     static let rowWithDescription: CGFloat = 63

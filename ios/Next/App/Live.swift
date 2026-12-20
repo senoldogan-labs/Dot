@@ -795,10 +795,12 @@ struct ChatRow: View {
     /// page gutter inside it. In a chat list it keeps that list's smaller pitch.
     var onHome: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.listDensity) private var density: ListDensity
 
     private var faceSize: CGFloat { onHome ? 44 : 32 }
 
     var body: some View {
+        let row: ListRowMetrics = density.metrics
         HStack(alignment: onHome ? .center : .top, spacing: onHome ? Space.m : Space.s) {
             if showsFace && (onHome || !dynamicTypeSize.isAccessibilitySize) {
                 switch chat.face {
@@ -833,7 +835,7 @@ struct ChatRow: View {
             }
         }
         .padding(.horizontal, onHome ? Space.gutter : 0)
-        .frame(minHeight: onHome ? 72 : Metric.rowWithDescription)
+        .frame(minHeight: onHome ? row.homeHeight : row.describedHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
