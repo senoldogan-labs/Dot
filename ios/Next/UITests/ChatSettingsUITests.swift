@@ -385,9 +385,10 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertGreaterThan(approvals.frame.minY, panel.frame.maxY - 1, "the card stands below the panel")
         XCTAssertGreaterThan(hidden.frame.minY, approvals.frame.maxY - 1, "hidden models are the card's last row")
         let search: XCUIElement = app.textFields["modelCatalog.search"]
+        let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
         for _ in 0..<3 where !hidden.isHittable {
-            // A short sheet scrolls as a whole: drag the card itself, not the panel's list.
-            let from: XCUICoordinate = approvals.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            // A short sheet scrolls as a whole: drag a card row that stands above the search, not the panel's list.
+            let from: XCUICoordinate = mode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertTrue(hidden.isHittable, "the card's last row can be reached")

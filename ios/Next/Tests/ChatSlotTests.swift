@@ -34,7 +34,7 @@ final class ChatSlotTests: XCTestCase {
     func testAChatChangingBesideTheOneReadDoesNotInvalidateIt() {
         let model: AppModel = AppModel()
         let shown: ChatProjection = ChatProjection(threadId: "thr_a")
-        model.showFixture(snapshot(["thr_a": shown, "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac")
+        model.showFixture(snapshot(["thr_a": shown, "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac", teams: nil)
         let slot: ChatSlot? = model.chatSlots["thr_a"]
         let flag: Flag = Flag()
         withObservationTracking {
@@ -42,18 +42,18 @@ final class ChatSlotTests: XCTestCase {
         } onChange: {
             flag.raise()
         }
-        model.showFixture(snapshot(["thr_a": shown, "thr_b": ChatProjection(threadId: "thr_b").writing("words", run: "run_b")]), mac: "Mac")
+        model.showFixture(snapshot(["thr_a": shown, "thr_b": ChatProjection(threadId: "thr_b").writing("words", run: "run_b")]), mac: "Mac", teams: nil)
         XCTAssertFalse(flag.raised, "the other chat streamed; this one is not drawn again")
         XCTAssertTrue(model.chatSlots["thr_a"] === slot, "an unchanged chat keeps its slot")
         XCTAssertEqual(model.chat("thr_b")?.writing["run_b"], "words")
-        model.showFixture(snapshot(["thr_a": shown.writing("mine", run: "run_a"), "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac")
+        model.showFixture(snapshot(["thr_a": shown.writing("mine", run: "run_a"), "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac", teams: nil)
         XCTAssertTrue(flag.raised, "its own change draws it again")
     }
 
     func testClosingAChatDropsItsSlot() {
         let model: AppModel = AppModel()
-        model.showFixture(snapshot(["thr_a": ChatProjection(threadId: "thr_a"), "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac")
-        model.showFixture(snapshot(["thr_a": ChatProjection(threadId: "thr_a")]), mac: "Mac")
+        model.showFixture(snapshot(["thr_a": ChatProjection(threadId: "thr_a"), "thr_b": ChatProjection(threadId: "thr_b")]), mac: "Mac", teams: nil)
+        model.showFixture(snapshot(["thr_a": ChatProjection(threadId: "thr_a")]), mac: "Mac", teams: nil)
         XCTAssertNil(model.chat("thr_b"))
         XCTAssertNotNil(model.chat("thr_a"))
     }

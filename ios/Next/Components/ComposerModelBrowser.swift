@@ -80,9 +80,6 @@ struct ComposerModelBrowser<Row: View>: View {
         // the floor keeps a few rows in sight when the card is tall at a large text size.
         .frame(minHeight: 140, idealHeight: 320, maxHeight: .infinity)
         .scrollBounceBehavior(.basedOnSize)
-        .onChange(of: query) { old, new in
-            if old.isEmpty, !new.isEmpty, lane != .favourites, lane != .free { lane = .all }
-        }
     }
 
     /// The lane's name over its models, scrolling with them; while a search runs the rows name their own routes.

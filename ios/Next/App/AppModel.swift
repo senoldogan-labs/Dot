@@ -218,12 +218,16 @@ final class AppModel {
             }
         }
 
-        /// Draws a fixture's snapshot with no engine (the screenshot harness and the UI tests).
-        func showFixture(_ fixture: EngineSnapshot, mac: String) {
+        /// Draws a fixture's snapshot with no engine (the screenshot harness and the UI tests). `teams` is the fixture's
+        /// own team list when its scene carries one; `nil` reads the fixture daemon's teams.
+        func showFixture(_ fixture: EngineSnapshot, mac: String, teams kept: [TeamSummary]?) {
             show(fixture)
             fixtureMac = mac
             // The models and defaults the chip and the chat's settings read, from the Settings fixture's daemon.
             fixtureAPI = SettingsFixture.root.api()
+            // A scene with its own team keeps it (n2-group's Writers, item 3623): the fixture daemon's team read
+            // would replace it with its Desk team and the group chat would lose its Chats count.
+            if let kept { teams = kept }
             phase = .ready
             // Home's first reads can run before this (its `.task` fires as the scene is drawn, this from the
             // parent's `onAppear`), and with no fixture daemon yet they fail as unreachable and leave a false
@@ -232,7 +236,7 @@ final class AppModel {
             if fixture.transport == .up {
                 Task {
                     await loadAgents()
-                    await loadTeams()
+                    if kept == nil { await loadTeams() }
                 }
             }
         }

@@ -167,7 +167,6 @@ struct ModelCatalog<Options: View>: View {
                             Text(name).textRole(.body)
                                 .fontWeight(showStar ? (isChosen ? Font.Weight.semibold : .medium) : .regular)
                                 .foregroundStyle(row.isHidden ? Tone.tertiary : Tone.text).lineLimit(showStar ? 1 : 2)
-                                .layoutPriority(1)
                             if row.isDefault {
                                 Text(String(localized: "Default", comment: "Chat settings: the badge of the daemon's main model"))
                                     .textRole(.micro).fontWeight(.semibold).foregroundStyle(Tone.secondary).lineLimit(1)
@@ -211,18 +210,20 @@ struct ModelCatalog<Options: View>: View {
             if showStar, !managesHidden {
                 Button { marks = marks.togglingFavourite(row.option.ref) } label: {
                     Image(systemName: row.isFavourite ? "star.fill" : "star").foregroundStyle(row.isFavourite ? Tone.text : Tone.secondary)
-                        .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                        .frame(width: Metric.hit, height: Metric.row).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 .accessibilityLabel(favourite)
                 .accessibilityIdentifier("modelCatalog.star")
             }
             if managesHidden {
                 Button { marks = marks.togglingHidden(row.option.ref) } label: {
                     Image(systemName: row.isHidden ? "eye.slash" : "eye").font(.system(.body, weight: .regular)).foregroundStyle(Tone.secondary)
-                        .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
+                        .frame(width: Metric.hit, height: Metric.row).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 .accessibilityLabel(
                     row.isHidden
                         ? String(localized: "Show \(row.option.label)", comment: "VoiceOver: shows a hidden model again; the argument is its name")

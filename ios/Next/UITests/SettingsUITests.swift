@@ -366,15 +366,15 @@ final class SettingsUITests: XCTestCase {
         let app = launch("settings-plugins")
         let install = app.buttons["plugins.install.notes"]
         let remove = app.buttons["plugins.remove.notes"]
+        let confirm = app.buttons["plugins.install.confirm"]
         XCTAssertTrue(install.waitForExistence(timeout: 10))
         install.tap()
-        let cancel = app.buttons["plugins.install.cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        cancel.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        dismissConfirmation(app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(install.exists)
         XCTAssertFalse(remove.exists)
         install.tap()
-        let confirm = app.buttons["plugins.install.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
