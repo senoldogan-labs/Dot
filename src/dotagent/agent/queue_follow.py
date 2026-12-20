@@ -9,10 +9,14 @@ manager has not read yet is a step of its own, never a reason to read early.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import JsonValue
 
+from dotagent.config import ResumeMode
+from dotagent.core.errors import DotError, RestartingError
+from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.store.endings import classify_ending, queue_moves_on
 from dotagent.store.models import WORKING_STATUSES, RunStatus
 
@@ -25,6 +29,39 @@ type FollowAction = Literal["leave", "drain_sent_now", "retry_failed", "drain_do
 # What a failed end does once the retry of item 3251 has had its try: ``retried`` (the queue moves on as that
 # run ends), ``drain_failed`` (item 3129), or ``hold_if_queued``.
 type FailedFollowAction = Literal["retried", "drain_failed", "hold_if_queued"]
+
+
+type ClaimWrite = Literal["drop", "release", "hold"]
+
+
+@dataclass(frozen=True)
+class ClaimEnd:
+    """The one store write for a started claim and what its caller does afterward."""
+
+    write: ClaimWrite
+    handling: Literal["handled", "reraise"] = "handled"
+    notice: DotError | None = None
+
+
+def claim_end(error: Exception | None) -> ClaimEnd:
+    """A started run consumes its message. A restart releases it; other failures keep it held."""
+    if error is None:
+        return ClaimEnd("drop")
+    if isinstance(error, RestartingError):
+        return ClaimEnd("release")
+    if isinstance(error, DotError):
+        return ClaimEnd("hold", notice=error)
+    return ClaimEnd("hold", handling="reraise")
+
+
+def transient_retry_enabled(stopping: bool, mode: ResumeMode, source: str) -> bool:
+    """Whether to read retry evidence at all; the evidence rule is still in the resume policy."""
+    return not stopping and mode == "safe" and source in APP_MESSAGE_SOURCES
+
+
+def transient_retry_kind(error: JsonValue) -> Literal["passing"] | None:
+    """Only a passing provider error qualifies, as recorded on the original end event."""
+    return "passing" if isinstance(error, dict) and error.get("kind") == "passing" else None
 
 
 def follow_queue_action(status: RunStatus, sent_now: bool, delegated: bool, leaves_queues: bool) -> FollowAction:
