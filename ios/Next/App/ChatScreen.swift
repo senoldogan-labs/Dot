@@ -134,6 +134,9 @@ struct ChatScreen: View {
     let editsFirstQueued: Bool
     /// The composer as an edit left it, words and one file chip (the debug fixtures, item 3535); `false` in the app.
     let showsEditedFile: Bool
+    /// Stands the words a recovered rewind gave back in the composer, with its toast (the debug fixtures, item
+    /// 3531); `false` in the app, where recovery itself puts them there.
+    let showsRecoveredWords: Bool
     /// The search's find of a message in this chat: the chat opens with Find in chat on its word, at that message.
     let find: ChatFind?
     @Environment(AppModel.self) private var model: AppModel
@@ -216,12 +219,16 @@ struct ChatScreen: View {
     @State private var mascot: MascotSession = MascotSession()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
-    init(thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?, showsEditedFile: Bool = false) {
+    init(
+        thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
+        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false
+    ) {
         self.thread = thread
         self.initialPanel = initialPanel
         self.editsFirstQueued = editsFirstQueued
         self.find = find
         self.showsEditedFile = showsEditedFile
+        self.showsRecoveredWords = showsRecoveredWords
     }
 
     private var chat: ChatProjection? { model.chat(thread) }
@@ -449,6 +456,14 @@ struct ChatScreen: View {
                     {
                         attachments = [pick]
                     }
+                }
+                if showsRecoveredWords {
+                    // The owner's own words, as the fixture's messages are: no string of the app's to translate.
+                    composer.text = "Book me the dentist for next week, Thursday morning instead, and ask about parking."
+                    toast = ToastMessage(
+                        id: UUID(),
+                        text: String(localized: "Back to before your message.", comment: "Toast after Edit from here or Retry with no file to put back"),
+                        systemImage: "arrow.uturn.backward", actionTitle: nil)
                 }
             }
             .onDisappear {

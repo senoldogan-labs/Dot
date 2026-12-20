@@ -1515,6 +1515,20 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "And book the car service too", "Cancel puts the live draft back")
     }
 
+    /// Item 3531: an edit cut off before its answer is recovered when the chat opens again — its words stand in
+    /// the composer, ready to send or change, and the toast says the chat went back to before the message.
+    func testRecoveredRewindWordsStandInTheComposer() {
+        let app: XCUIApplication = launch("n2-recovered")
+        let field: XCUIElement = composerField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            holds(within: 5) {
+                field.value as? String
+                    == "Book me the dentist for next week, Thursday morning instead, and ask about parking."
+            }, "the recovered words in the composer")
+        XCTAssertTrue(app.staticTexts["Back to before your message."].waitForExistence(timeout: 5), "the recovery toast")
+    }
+
     func testTheQueueSheetOpensAQueuedMessageInTheComposer() {
         let app: XCUIApplication = launch("n2-queue")
         XCTAssertTrue(app.navigationBars["Queued"].waitForExistence(timeout: 10))
