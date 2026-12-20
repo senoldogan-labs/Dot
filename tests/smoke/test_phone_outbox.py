@@ -82,8 +82,7 @@ async def _received(working: Scene) -> list[str]:
 
 async def _until_received_once(working: Scene, expected: list[str]) -> None:
     """Wait until the daemon holds each of ``expected``, then, after a settle in which a second delivery would land,
-    check that it holds each exactly once (the run at work ends after its first steer on the scripted model, so the
-    second message may meet another route than the first)."""
+    check that it holds each exactly once regardless of where the router put it."""
     async with asyncio.timeout(20):
         while not set(expected) <= set(await _received(working)):  # noqa: ASYNC110
             await asyncio.sleep(0.2)
@@ -126,7 +125,7 @@ async def _phone_at_work(
 async def test_a_message_made_with_no_link_waits_survives_the_page_and_goes_once_when_the_link_is_back(
     login_env: dict[str, str],
 ) -> None:
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser, context, page = await _phone_at_work(playwright, working)
         try:
             await keep_shell(page)
@@ -169,7 +168,7 @@ async def test_a_database_that_never_answers_does_not_hold_up_what_is_sent(login
     """The page keeps what it reads and what waits in IndexedDB, and what it does is never held up by it: with a
     database that does not answer, the chat opens and a message made with the link well goes at once, with no row
     left waiting."""
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser: Browser = await playwright.chromium.launch(
             channel=working.runtime.config.browser.channel, headless=True
         )
@@ -194,7 +193,7 @@ async def test_a_mac_page_with_its_network_down_still_sends_to_the_dot_on_the_sa
     """``navigator.onLine`` is false on a Mac with no network while the Dot on it answers. What the outbox, the copies
     and the line do on a bad link is the phone's alone: a page with a pointer that hovers sends at once and says nothing
     of a link."""
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser: Browser = await playwright.chromium.launch(
             channel=working.runtime.config.browser.channel, headless=True
         )
@@ -219,7 +218,7 @@ async def test_a_mac_page_with_its_network_down_still_sends_to_the_dot_on_the_sa
 async def test_a_message_whose_answer_was_lost_after_the_daemon_took_it_is_one_message(
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser, context, page = await _phone_at_work(playwright, working, "block")
         try:
             before: list[str] = await _queued(working)
@@ -262,7 +261,7 @@ async def test_a_message_whose_answer_was_lost_after_the_daemon_took_it_is_one_m
 async def test_a_message_taken_back_to_be_edited_is_not_sent_and_one_that_waited_a_day_is_left_to_the_owner(
     login_env: dict[str, str],
 ) -> None:
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser, context, page = await _phone_at_work(playwright, working)
         try:
             await keep_shell(page)
@@ -332,7 +331,7 @@ async def test_two_pages_of_one_browser_keep_a_message_each_with_no_link_and_eac
 ) -> None:
     """The pages share the outbox's store: the second page's write does not wipe the first's message, and both pages
     closed, a page opened with no link still shows both, which go once, in the order they were made, when it is back."""
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser, context, first = await _phone_at_work(playwright, working)
         try:
             await keep_shell(first)
@@ -369,7 +368,7 @@ async def test_a_message_the_browser_could_not_keep_is_not_told_as_kept_and_stay
 ) -> None:
     """With no link and a store that takes no write, the message is neither shown as waiting nor taken out of the box:
     a toast says it was not sent, and the words are still there to send when the link is back."""
-    async with scene(login_env, "work") as working, async_playwright() as playwright:
+    async with scene(login_env, "outbox") as working, async_playwright() as playwright:
         browser: Browser = await playwright.chromium.launch(
             channel=working.runtime.config.browser.channel, headless=True
         )
