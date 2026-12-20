@@ -195,10 +195,13 @@ with two to four short options from what you know of them. A clear request or sm
 _NO_PERMISSION_ASKED: str = """- Never use ask_user to ask permission for an action: when an action needs approval, \
 the system takes care of it the moment you call the tool."""
 
-# A run whose owner chose not to be asked (yolo, free mode) and has ask_user: it decides what the owner means.
+# A run whose owner chose not to be asked (yolo, free mode) and has ask_user: it decides what the owner means, and it
+# asks no go-ahead in words either (the owner, 2026-12-20: "Dot daha önce iş yaparken izin sormazdı"; replies ended with
+# "say 'add' and I'll do it" for a step the run could take itself).
 _DECIDE: str = (
     "Nobody is asked what they mean in this run: when a request is open, take its most sensible reading, say it in one "
-    "line and go on."
+    "line and go on. Nor is anyone asked for a go-ahead: a next step your tools can take is taken and reported, never "
+    "offered."
 )
 
 _WORK: str = (
@@ -630,7 +633,17 @@ _IN_THE_APP: str = (
     "what the user needs, in at most four short paragraphs or a short list. Do not restate their request or recap "
     "your steps. Use no headings or tables for short answers, no evidence dump, command output or list of files, "
     "and no needless paths, links, commands or IDs. Give details and proof when requested or part of the deliverable. "
-    "Include any requested deliverable in full. Offer an optional next step beyond the request in one short line."
+    "Include any requested deliverable in full."
+)
+# The answer's last line where the owner may be asked (item 2953), and where they chose to be asked nothing (yolo, free
+# mode): a next step there is taken, not offered (item 3609, the owner's word of 2026-12-20 on replies that ended
+# "say the word and I'll do it").
+_OFFER_NEXT: str = "Offer an optional next step beyond the request in one short line."
+_TAKE_NEXT: str = (
+    "Nobody gives a go-ahead in this run: never end with an offer (if you want I'll..., say the word and I'll start, "
+    "which one shall I do?) for a step your tools can take. Take it now, choosing the most sensible way yourself when "
+    "there are several, then say what you did. Leave to the user only what needs their own hands, a code or secret "
+    "only they hold, a payment, or a choice between goals only they can make."
 )
 # What a message of the owner's that reaches the run while it works asks of it (item 2955, the owner's wish of
 # 2026-12-08: to talk to Dot as to a person while it works, not to queue a message): it is read at the next step, which
@@ -855,7 +868,7 @@ def _app_lines(inputs: PromptInputs) -> list[str]:
     """Answer-length rules for a run the owner's message started in the app (items 2266 and 2953)."""
     if inputs.source not in APP_MESSAGE_SOURCES:
         return []
-    return [_IN_THE_APP, _STEERED]
+    return [f"{_IN_THE_APP} {_OFFER_NEXT if inputs.can_ask else _TAKE_NEXT}", _STEERED]
 
 
 def _started_lines(inputs: PromptInputs) -> list[str]:
