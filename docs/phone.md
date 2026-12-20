@@ -330,7 +330,10 @@ check from the simulator with no Google key. The same by hand:
    capsule's tasks segment counts that task with the unread dot and its **This chat's tasks** sheet marks it, until the task is opened
    (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
    itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
-   open the parent; each row of the This chat's tasks sheet, and each helper of the Helpers sheet and the strip, wears the face of the bot
+   open the parent; when the owner opens that parent from its Home row or a row of the Unread list with several
+   unseen lanes, or with the chat's own unseen end and at least one unseen lane, its **This chat's tasks** sheet is already open on
+   arrival (item 3602); any other way into the chat (search, notification, the waiting band, a link, going back)
+   opens no sheet, and a lane waiting on the owner opens nothing by itself (its band and notice say so); each row of the This chat's tasks sheet, and each helper of the Helpers sheet and the strip, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then

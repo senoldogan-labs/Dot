@@ -143,6 +143,9 @@ struct ChatScreen: View {
     /// The search's find in this chat: a message opens Find in chat on the search's words, at that message; a file
     /// opens at the message carrying it; both ring it for a moment (item 3577).
     let find: ChatFind?
+    /// The owner arrived from a chat's own Home row or a row of the Unread list (item 3602): once the chat's tasks load,
+    /// `opensTasksOnArrival` decides whether the This chat's tasks sheet opens with the chat. `false` for every other way in.
+    let arrivesFromHome: Bool
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage("toolCallMode") private var toolModeRaw: String = DotEngine.ToolCallMode.hideAll.rawValue
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
@@ -195,6 +198,8 @@ struct ChatScreen: View {
     @State private var openedHelper: HelperChatRef?
     /// The task the tasks sheet or a toast opened (item 2013).
     @State private var openedTask: String?
+    /// The arrival's one look at the chat's tasks is done (item 3602): the This chat's tasks sheet never opens by itself again.
+    @State private var arrivalSettled: Bool = false
     /// Where the owner's last message went, when it went to another task than this screen's (item 2013).
     @State private var routeToast: RoutedSend?
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
@@ -239,12 +244,14 @@ struct ChatScreen: View {
 
     init(
         thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
+        arrivesFromHome: Bool = false,
         showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, waitingStartsOpen: Bool = false
     ) {
         self.thread = thread
         self.initialPanel = initialPanel
         self.editsFirstQueued = editsFirstQueued
         self.find = find
+        self.arrivesFromHome = arrivesFromHome
         self.showsEditedFile = showsEditedFile
         self.showsRecoveredWords = showsRecoveredWords
         self.waitingStartsOpen = waitingStartsOpen
@@ -510,6 +517,13 @@ struct ChatScreen: View {
                         text: String(localized: "Back to before your message.", comment: "Toast after Edit from here or Retry with no file to put back"),
                         systemImage: "arrow.uturn.backward", actionTitle: nil)
                 }
+            }
+            // The This chat's tasks sheet opens with the chat on arrival from Home or the Unread list (item 3602), once its tasks
+            // are read: several unseen lanes, or the chat's own unseen end with an unseen lane. One look per screen.
+            .onChange(of: view?.tasks, initial: true) { _, tasks in
+                guard arrivesFromHome, !arrivalSettled, let tasks else { return }
+                arrivalSettled = true
+                if opensTasksOnArrival(tasks: tasks, thread: thread, arrivedFromHome: arrivesFromHome) { panel = .tasks }
             }
             .onDisappear {
                 PhaseMeter.enter("list")

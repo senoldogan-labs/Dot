@@ -64,6 +64,16 @@ struct BotRoute: Hashable, Sendable {
     let bot: String
     let thread: String?
     let find: ChatFind?
+    /// The tap came from a chat's own row on Home or a row of the Unread list (item 3602): the chat screen may open its
+    /// This chat's tasks sheet on arrival when `opensTasksOnArrival` says so. Any other way into a chat leaves it false.
+    let arrivesFromHome: Bool
+
+    init(bot: String, thread: String?, find: ChatFind?, arrivesFromHome: Bool = false) {
+        self.bot = bot
+        self.thread = thread
+        self.find = find
+        self.arrivesFromHome = arrivesFromHome
+    }
 }
 
 /// An ask for a bot's empty new chat (⇧⌘O for Dot, item 3556; the write picker for any bot, item 3573), counted so
@@ -264,7 +274,9 @@ struct BotChatScreen: View {
         if let thread = shown {
             // A chat this phone started keeps the screen's identity from its first send to the daemon's name for it (item
             // 2025): the key, then the thread that key was named; nothing is pushed or drawn anew at the swap.
-            ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil)
+            ChatScreen(
+                thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil,
+                arrivesFromHome: route.arrivesFromHome && thread == route.thread)
                 .id(model.startedChats.first { $0.value == thread }?.key ?? thread)
                 // The bot's chats, behind the Chats button of the composer (item 2722); a row shows its chat in place.
                 .environment(

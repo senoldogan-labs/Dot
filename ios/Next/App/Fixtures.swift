@@ -159,6 +159,8 @@
         case homeWaiting = "n2-home-waiting"
         /// Home with the first steps card (item 3595): name and phone done, the rest left, under the filter words.
         case homeFirstSteps = "n2-home-first-steps"
+        /// A home row with two unseen lanes (item 3602): Dot's row opens the parent chat with its Tasks sheet on arrival.
+        case homeTasks = "n2-home-tasks"
 
         /// What `n2-new-chat-kept` was handed as kept (item 3582), over the fixture daemon's Opus.
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
@@ -356,6 +358,8 @@
             let tasks: String =
                 self == .tasks || self == .taskChats
                 ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"running","state":"working","own":true,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"running","state":"working","own":false,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"waits","own":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane3","title":"Book the garage","run_id":"run_l3","status":"cancelled","state":"ended","own":false,"agent_id":"agent_gone","agent_name":null}]}"#
+                : self == .homeTasks
+                ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"done","state":"ended","own":true,"unread":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"done","state":"ended","own":false,"unread":true,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"ended","own":false,"unread":true,"agent_id":"dot","agent_name":"Dot"}]}"#
                 : #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[]}"#
             let secondRun: String = """
                 {"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"\(runB)","created_at":\(now - 2475),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":3212154,"output_tokens":8132,"approvals":"auto"}
@@ -595,6 +599,7 @@
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             if self == .homeWaiting || self == .homeOffline { return Self.waitingRowsJSON(now: now) }
+            if self == .homeTasks { return Self.homeTasksRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : self == .taskChats ? "," + Self.otherDotChatJSON(now: now) : "")]
             """
@@ -638,6 +643,14 @@
                     + "\"latest_status\":\"running\",\"latest_created_at\":\(at),\"unread\":false,\"actor_id\":null,"
                     + "\"last_message\":\"\(row.4)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":\(row.2),\"ask\":\(row.3)}"
             }.joined(separator: ",") + "]"
+        }
+
+        /// The row of `n2-home-tasks` (item 3602): a read chat with two unseen lanes, so its home row opens the parent
+        /// chat and the Tasks sheet stands open on arrival.
+        private static func homeTasksRowsJSON(now: Double) -> String {
+            """
+            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"done","latest_created_at":\(now - 2475),"unread":false,"actor_id":null,"last_message":"Book me the dentist","last_role":"user","unread_tasks":["thr_lane1","thr_lane2"]},"revision":7,"asks":0}]
+            """
         }
 
         /// The rows of `n2-recovered-all` (item 3578): two chats at rest, neither open, each holding recovered words.
