@@ -84,7 +84,7 @@ def test_confirmation_is_only_for_one_durable_replacement(text, intent, expected
     proof = _approved(draft)
     changed_usage = note.model_copy(update={"used_count": 8, "last_used_at": 4.0})
     result = resolve_correction(
-        draft, proof, [ObservedFact(note=changed_usage, scope=_SCOPE)], now=_NOW, run_tainted=False
+        draft, proof, [ObservedFact(note=changed_usage, scope=_SCOPE)], now=_NOW, run_tainted=False, prior=None
     )
     if expected is None:
         assert result == CorrectionPlan(confirmation=proof, predecessor=changed_usage)
@@ -106,7 +106,8 @@ def test_proof_cannot_be_substituted_retargeted_or_inferred_from_chat_origin():
         proof.model_copy(update={"draft": _draft(_note(id="another"), draft.content, "replace")}),
     ):
         assert (
-            resolve_correction(draft, wrong, current, now=_NOW, run_tainted=False) is CorrectionRefusal.NO_CONFIRMATION
+            resolve_correction(draft, wrong, current, now=_NOW, run_tainted=False, prior=None)
+            is CorrectionRefusal.NO_CONFIRMATION
         )
 
 
@@ -139,7 +140,7 @@ def test_proof_cannot_be_substituted_retargeted_or_inferred_from_chat_origin():
 def test_candidate_needs_the_same_active_unprotected_revision(field, value, expected):
     draft = _draft(_note(subject="shared-subject"), "Neovim", "replace")
     current = [ObservedFact(note=_note(subject="shared-subject").model_copy(update={field: value}), scope=_SCOPE)]
-    assert resolve_correction(draft, _approved(draft), current, now=_NOW, run_tainted=False) is expected
+    assert resolve_correction(draft, _approved(draft), current, now=_NOW, run_tainted=False, prior=None) is expected
 
 
 def test_neither_a_shared_subject_nor_an_agent_can_supply_scope_or_untaint_the_run():
@@ -147,7 +148,10 @@ def test_neither_a_shared_subject_nor_an_agent_can_supply_scope_or_untaint_the_r
     draft = _draft(note, "Neovim", "replace")
     proof = _approved(draft)
     other = _note(id="two", subject=note.subject)
-    assert resolve_correction(draft, proof, [draft.previous], now=_NOW, run_tainted=True) is CorrectionRefusal.PROTECTED
+    assert (
+        resolve_correction(draft, proof, [draft.previous], now=_NOW, run_tainted=True, prior=None)
+        is CorrectionRefusal.PROTECTED
+    )
     for changes in (
         {"entity": "someone else"},
         {"context": "another project"},
@@ -156,15 +160,20 @@ def test_neither_a_shared_subject_nor_an_agent_can_supply_scope_or_untaint_the_r
         {"entity": ""},
     ):
         scoped = draft.model_copy(update={"scope": _SCOPE.model_copy(update=changes)})
-        assert resolve_correction(scoped, _approved(scoped), [draft.previous], now=_NOW, run_tainted=False) is (
-            CorrectionRefusal.DIFFERENT_SCOPE
-        )
+        assert resolve_correction(
+            scoped, _approved(scoped), [draft.previous], now=_NOW, run_tainted=False, prior=None
+        ) is (CorrectionRefusal.DIFFERENT_SCOPE)
     duplicate = ObservedFact(note=other, scope=_SCOPE)
     retired = ObservedFact(note=note.model_copy(update={"tags": (REST_TAG,)}), scope=_SCOPE)
     for candidates in ([draft.previous, duplicate], [retired, draft.previous], [draft.previous, retired]):
-        assert resolve_correction(draft, proof, candidates, now=_NOW, run_tainted=False) is CorrectionRefusal.AMBIGUOUS
+        assert (
+            resolve_correction(draft, proof, candidates, now=_NOW, run_tainted=False, prior=None)
+            is CorrectionRefusal.AMBIGUOUS
+        )
     distinct = duplicate.model_copy(update={"scope": _SCOPE.model_copy(update={"entity": "other person"})})
-    assert resolve_correction(draft, proof, [draft.previous, distinct], now=_NOW, run_tainted=False) == CorrectionPlan(
+    assert resolve_correction(
+        draft, proof, [draft.previous, distinct], now=_NOW, run_tainted=False, prior=None
+    ) == CorrectionPlan(
         confirmation=proof,
         predecessor=note,
     )
@@ -186,7 +195,7 @@ async def _project_confirmation(index: MemoryIndex, old: MemoryRecord, case: Mem
     draft = CorrectionDraft(previous=observed, scope=scope, content=case.facts[n].text, intent="replace")
     proof = OwnerConfirmation(event_id=f"confirm-{case.id}-{n}", at=time.time(), draft=draft)
     before = await index.store.list_memories(10, 0)
-    decision = resolve_correction(draft, proof, [observed], now=time.time(), run_tainted=False)
+    decision = resolve_correction(draft, proof, [observed], now=time.time(), run_tainted=False, prior=None)
     assert isinstance(decision, CorrectionPlan), (case.id, n, decision)
     assert await index.store.list_memories(10, 0) == before
     newer = await _seed(index, case, n)
@@ -225,7 +234,7 @@ async def test_distinct_facts_survive_and_each_is_retrievable_after_reopen(tmp_p
         before = await _seed(index, case, 0)
         draft = _draft(before, case.facts[1].text, "addition")
         proof = OwnerConfirmation(event_id=f"add-{case_id}", at=time.time(), draft=draft)
-        assert resolve_correction(draft, proof, [draft.previous], now=time.time(), run_tainted=False) is (
+        assert resolve_correction(draft, proof, [draft.previous], now=time.time(), run_tainted=False, prior=None) is (
             CorrectionRefusal.NOT_REPLACEMENT
         )
         after = await _seed(index, case, 1)

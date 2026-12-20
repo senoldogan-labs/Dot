@@ -7,6 +7,7 @@ from typing import Literal
 
 from dotagent.core.types import FrozenModel
 from dotagent.memory.service import JOURNAL_TAG, REST_TAG, expired, normalize_text, stands
+from dotagent.store.correction_receipts import CorrectionReceipt, correction_version
 from dotagent.store.models import OWNER_EDIT, MemoryRecord
 
 CorrectionIntent = Literal["replace", "temporary", "uncertain", "addition"]
@@ -47,6 +48,7 @@ class OwnerConfirmation(FrozenModel):
     event_id: str
     at: float
     draft: CorrectionDraft
+    prior_correction_id: str | None = None
 
 
 class CorrectionPlan(FrozenModel):
@@ -86,9 +88,9 @@ def _active(note: MemoryRecord, now: float) -> bool:
     )
 
 
-def _protected(note: MemoryRecord) -> bool:
+def _protected(note: MemoryRecord, prior: CorrectionReceipt | None) -> bool:
     return (
-        note.source_run is None
+        (note.source_run is None and prior is None)
         or note.pinned_at is not None
         or note.edited_by == OWNER_EDIT
         or note.tainted
@@ -108,7 +110,9 @@ def _version(note: MemoryRecord) -> MemoryRecord:
     return note.model_copy(update={"used_count": 0, "last_used_at": None})
 
 
-def _target(draft: CorrectionDraft, facts: Sequence[ObservedFact], now: float) -> MemoryRecord | CorrectionRefusal:
+def _target(
+    draft: CorrectionDraft, facts: Sequence[ObservedFact], now: float, prior: CorrectionReceipt | None
+) -> MemoryRecord | CorrectionRefusal:
     old = draft.previous.note
     matches = [fact for fact in facts if fact.note.id == old.id]
     if len(matches) > 1:
@@ -118,13 +122,26 @@ def _target(draft: CorrectionDraft, facts: Sequence[ObservedFact], now: float) -
     match = matches[0]
     if match.scope != draft.scope or match.note.agent_id != draft.scope.agent_id:
         return CorrectionRefusal.DIFFERENT_SCOPE
-    if _protected(match.note):
+    if _protected(match.note, prior):
         return CorrectionRefusal.PROTECTED
     if _version(match.note) != _version(old):
         return CorrectionRefusal.NOT_CURRENT
     if any(fact.note.id != old.id and fact.scope == draft.scope and _active(fact.note, now) for fact in facts):
         return CorrectionRefusal.AMBIGUOUS
     return match.note
+
+
+def _names_successor(proof: OwnerConfirmation, prior: CorrectionReceipt | None) -> bool:
+    note = proof.draft.previous.note
+    return (
+        prior is not None
+        and prior.event_id == proof.prior_correction_id
+        and prior.event_id != proof.event_id
+        and prior.successor_id == note.id
+        and note.source_run is None
+        and note.origin == "owner"
+        and prior.successor_version == correction_version(note)
+    )
 
 
 def resolve_correction(
@@ -134,8 +151,9 @@ def resolve_correction(
     *,
     now: float,
     run_tainted: bool,
+    prior: CorrectionReceipt | None,
 ) -> CorrectionPlan | CorrectionRefusal:
-    """Plan against all independently scoped candidates, or stop if the caller cannot establish them."""
+    """Plan only against trusted scoped candidates and a prior receipt read by the store in its write unit."""
     if confirmation is None or not _confirmed(draft, confirmation, now):
         return CorrectionRefusal.NO_CONFIRMATION
     if draft.intent != "replace":
@@ -148,7 +166,11 @@ def resolve_correction(
         return CorrectionRefusal.NO_CHANGE
     if run_tainted:
         return CorrectionRefusal.PROTECTED
-    predecessor = _target(draft, facts, now)
+    if (confirmation.prior_correction_id is not None or prior is not None) and not _names_successor(
+        confirmation, prior
+    ):
+        return CorrectionRefusal.PROTECTED
+    predecessor = _target(draft, facts, now, prior)
     if isinstance(predecessor, CorrectionRefusal):
         return predecessor
     return CorrectionPlan(confirmation=confirmation, predecessor=predecessor)
