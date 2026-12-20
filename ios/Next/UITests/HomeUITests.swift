@@ -11,6 +11,80 @@ final class HomeUITests: XCTestCase {
         return app
     }
 
+    /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled
+    /// profile has neither a contrasting full-width band nor a one-pixel divider around its back button.
+    func testTurkishRootEndAndPushedChromeInBothSchemes() {
+        for scheme in ["light", "dark"] {
+            let app: XCUIApplication = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "n2-home-write", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR",
+                                   "-colorScheme", scheme, "-theme", "ocean", "-themeDark", "nord"]
+            app.launch()
+            let settings: XCUIElement = app.buttons["home.tab.settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 15))
+            settings.tap()
+            let last: XCUIElement = app.buttons["settings.gallery"]
+            let bar: XCUIElement = app.descendants(matching: .any)["home.tabBar"].firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 10))
+            for _ in 0..<12 where !last.isHittable || last.frame.maxY + 10 > bar.frame.minY { app.swipeUp() }
+            XCTAssertTrue(last.isHittable)
+            XCTAssertLessThanOrEqual(last.frame.maxY + 10, bar.frame.minY, "the whole last row clears the bar: \(scheme)")
+            last.tap()
+            XCTAssertTrue(app.navigationBars["Galeri"].waitForExistence(timeout: 5), "the last row opens the gallery")
+            let back: XCUIElement = app.navigationBars.buttons.firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            back.tap()
+            XCTAssertTrue(last.waitForExistence(timeout: 5), "the native back button returns to Settings")
+            app.buttons["home.tab.chats"].tap()
+            app.buttons["home.bot.dot"].tap()
+            let pill: XCUIElement = app.buttons["botChat.pill"]
+            XCTAssertTrue(pill.waitForExistence(timeout: 10))
+            pill.tap()
+            let routines: XCUIElement = app.buttons["profile.routines"]
+            XCTAssertTrue(routines.waitForExistence(timeout: 10))
+            let before: CGFloat = routines.frame.midY
+            app.swipeUp()
+            XCTAssertLessThan(routines.frame.midY, before, "the page actually scrolled under its navigation bar")
+            checkPushedEdge(app, name: "profile", scheme: scheme)
+            for _ in 0..<8 where !routines.isHittable {
+                if routines.frame.midY < app.windows.firstMatch.frame.midY { app.swipeDown() } else { app.swipeUp() }
+            }
+            routines.tap()
+            let schedules: XCUIElement = app.navigationBars["Zamanlanmış görevler"]
+            XCTAssertTrue(schedules.waitForExistence(timeout: 5), "the profile's direct row actually pushed Routines")
+            app.scrollViews.firstMatch.swipeUp()
+            checkPushedEdge(app, name: "profile-routines", scheme: scheme)
+            schedules.buttons.firstMatch.tap()
+            XCTAssertTrue(routines.waitForExistence(timeout: 5), "Routines returns to its profile, not to the chat")
+            XCTAssertTrue(back.isHittable)
+            back.tap()
+            XCTAssertTrue(pill.waitForExistence(timeout: 5), "the profile returns to its chat")
+            app.terminate()
+        }
+    }
+
+    private func checkPushedEdge(_ app: XCUIApplication, name: String, scheme: String) {
+        let nav: CGRect = app.navigationBars.firstMatch.frame
+        let shot: XCUIScreenshot = app.screenshot()
+        let attachment: XCTAttachment = XCTAttachment(screenshot: shot)
+        attachment.name = "tr-pushed-\(name)-\(scheme)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let pixels: RowMeasure.Pixels = RowMeasure.Pixels(shot.image, pointsWide: app.windows.firstMatch.frame.width)
+        // The 4 pt outer gutter is ground, outside controls and cards. Sample every physical
+        // pixel through the bar's lower edge, so a one-pixel hairline cannot fall between points.
+        let x: Int = Int(4 * pixels.scale)
+        let first: Int = Int(nav.midY * pixels.scale)
+        let last: Int = Int((nav.maxY + 3) * pixels.scale)
+        let below: Int = Int((nav.maxY + 20) * pixels.scale)
+        guard first >= 0, last >= first, below < pixels.height else { return XCTFail("navigation bar outside the screenshot: \(nav)") }
+        let ground = pixels.pixel(x, below)
+        let contrast: Int = (first...last).map { y in
+            let ink = pixels.pixel(x, y)
+            return max(abs(ink.0 - ground.0), abs(ink.1 - ground.1), abs(ink.2 - ground.2))
+        }.max() ?? 0
+        XCTAssertLessThanOrEqual(contrast, 5, "a band or separator crosses the \(name) gutter in \(scheme)")
+    }
+
     /// The scene opens on Working with no chats: one empty state stands below the filter words. All, chosen next, shows
     /// the same state for every chat, with its own words.
     func testAFilterWithNoChatsShowsOneEmptyState() {

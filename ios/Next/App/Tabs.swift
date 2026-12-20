@@ -72,6 +72,56 @@ func settingsStartAfterSwitch(from old: HomeTab, to new: HomeTab, start: Setting
 /// The bar is a bottom safe-area inset of the root, so the home indicator is respected where it does stand.
 func homeTabBarShows(chatPushed: Bool, keyboardUp: Bool) -> Bool { !chatPushed && !keyboardUp }
 
+/// The gap still missing after the system's safe area and the root's existing insets. Both
+/// coordinates are in the same window; a pushed screen or a keyboard can leave no bar to clear.
+func homeBarGap(viewportBottom: CGFloat, barTop: CGFloat?, gap: CGFloat) -> CGFloat {
+    guard let barTop else { return 0 }
+    return max(0, viewportBottom - barTop + gap)
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var floatingHomeBarTop: CGFloat? = nil
+}
+
+private struct FloatingHomeBar<Bar: View>: ViewModifier {
+    let visible: Bool
+    @ViewBuilder let bar: () -> Bar
+    @State private var barTop: CGFloat? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.floatingHomeBarTop, visible ? barTop : nil)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if visible {
+                    bar().onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                }
+            }
+    }
+}
+
+private struct RootScrollEnd: ViewModifier {
+    @Environment(\.floatingHomeBarTop) private var barTop: CGFloat?
+    @State private var viewportBottom: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, homeBarGap(viewportBottom: viewportBottom, barTop: barTop, gap: Space.s))
+            // Measure outside our own padding, so the adjustment cannot feed back on itself.
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY - $0.safeAreaInsets.bottom } action: { viewportBottom = $0 }
+    }
+}
+
+extension View {
+    func floatingHomeBar<Bar: View>(visible: Bool, @ViewBuilder bar: @escaping () -> Bar) -> some View {
+        modifier(FloatingHomeBar(visible: visible, bar: bar))
+    }
+
+    /// Apply to a root's scroll surface, not the stack that hosts its pushed pages.
+    @ViewBuilder func clearHomeBarAtScrollEnd(_ enabled: Bool = true) -> some View {
+        if enabled { modifier(RootScrollEnd()) } else { self }
+    }
+}
+
 /// The floating glass bar of the three roots (item 3615): the chosen root on a darker rounded pill, each
 /// root a 44 pt target with its name as the VoiceOver label and the selected trait on the chosen one. The
 /// round write button stands beside it, handed in by the shell that owns writing.

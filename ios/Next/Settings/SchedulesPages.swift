@@ -224,6 +224,7 @@ struct ScheduleLink: Identifiable {
 /// switch on the row, so which run and which wait is seen at once; its menu edits it, runs it now, opens its history or
 /// deletes it; + makes a new one.
 struct SchedulesPage: View {
+    @Environment(\.clearNestedPushes) private var clearPushes: Bool
     let editsFirst: Bool
     /// The debug scene opens the new-schedule sheet at once, scrolled to its run choices (item 3563).
     var createsNew: Bool = false
@@ -319,7 +320,7 @@ struct SchedulesPage: View {
                 }
             }
         }
-        .navigationDestination(item: $history) { schedule in ScheduleHistoryPage(schedule: schedule) }
+        .navigationDestination(item: $history) { schedule in ScheduleHistoryPage(schedule: schedule).pushedPageChrome(clearPushes) }
         .toolbar {
             if scope.makesNew {
                 ToolbarItem(placement: .primaryAction) {

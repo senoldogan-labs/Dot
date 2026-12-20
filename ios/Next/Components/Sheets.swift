@@ -59,6 +59,7 @@ struct SheetChrome: ViewModifier {
                     }
                 }
         }
+        .environment(\.clearNestedPushes, false)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)
@@ -90,6 +91,7 @@ struct EditSheetChrome: ViewModifier {
                     }
                 }
         }
+        .environment(\.clearNestedPushes, false)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)

@@ -5,6 +5,14 @@ import XCTest
 /// The floating bar's roots (item 3615, slice 1): Chats, Today and Settings, and where a chat opened by a
 /// notification, a push or a link leaves the owner.
 final class TabBarTests: XCTestCase {
+    func testRootEndPaysOnlyThePartItsViewportDoesNotAlreadyReserve() {
+        XCTAssertEqual(homeBarGap(viewportBottom: 780, barTop: nil, gap: 10), 0)
+        XCTAssertEqual(homeBarGap(viewportBottom: 780, barTop: 720, gap: 10), 70)
+        XCTAssertEqual(homeBarGap(viewportBottom: 720, barTop: 720, gap: 10), 10)
+        XCTAssertEqual(homeBarGap(viewportBottom: 714, barTop: 720, gap: 10), 4)
+        XCTAssertEqual(homeBarGap(viewportBottom: 700, barTop: 720, gap: 10), 0)
+    }
+
     /// The bar holds exactly the three roots, in order; there is no Bots root.
     func testTheBarHoldsChatsTodayAndSettings() {
         XCTAssertEqual(HomeTab.allCases, [.chats, .today, .settings])

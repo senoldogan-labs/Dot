@@ -12,6 +12,7 @@ struct BotProfile: View {
     let open: (String) -> Void
     /// Start fresh left the bot's main chat (item 2609): its chat screen shows the empty chat.
     let startedFresh: () -> Void
+    var clearPushes: Bool = true
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     /// The bot's header, handed on to the pages pushed from here (a destination does not inherit it).
@@ -59,7 +60,11 @@ struct BotProfile: View {
                     more: { more(bot) })
             }
         }
-        .navigationDestination(for: SettingsPage.self) { page in SettingsDestination(page: page, start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) }
+        .pushedPageChrome(clearPushes)
+        .navigationDestination(for: SettingsPage.self) { page in
+            SettingsDestination(page: page, start: SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed))
+                .pushedPageChrome(clearPushes)
+        }
         .toolbar {
             if let bot, !bot.isDot {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -89,7 +94,7 @@ struct BotProfile: View {
             await loadSchedules()
             await loadReview()
         }
-        .navigationDestination(isPresented: $editing) { BotEditPage(botId: botId) }
+        .navigationDestination(isPresented: $editing) { BotEditPage(botId: botId).pushedPageChrome(clearPushes) }
     }
 
     /// Start fresh with the bot (item 2609): its main chat stays among its chats, and its screen shows an empty chat.
