@@ -68,3 +68,29 @@ public func joinedRewindWords(held: String, cut: String) -> String {
     if held.hasPrefix(cut + "\n\n") || held.hasSuffix("\n" + cut) { return held }
     return cut + "\n\n" + held
 }
+
+/// Where a held rewind note's words and files go when the phone settles every note it holds, not only the open
+/// chat's (item 3578; the web's recovery of item 3073, `rewind.js`).
+public enum RewindNotePlace: Equatable, Sendable {
+    /// The chat is open: its screen puts the words back in the composer it holds, so the whole-phone pass leaves
+    /// the note to it and never writes a draft under the loaded box.
+    case openChat
+    /// The chat stands and is not open: its own draft, kept for when it opens.
+    case chatDraft
+    /// The chat is gone, or the rewind emptied it: a new chat's draft, as on the web.
+    case newChatDraft
+    /// The words and files are already kept for good in the draft they belong in: the note can end as it stands.
+    case alreadyDelivered
+}
+
+/// The place of the held note of `thread`, open on screen as `openThread`. Already delivered wins over
+/// everything, and gone or emptied wins over open: a deleted chat on screen has no composer to give back to, and
+/// a new chat's draft is never the loaded box. Nothing is sent: every place is a draft the owner opens. Pure.
+public func rewindNotePlace(
+    thread: String, openThread: String?, chatGone: Bool, emptied: Bool, alreadyDelivered: Bool
+) -> RewindNotePlace {
+    if alreadyDelivered { return .alreadyDelivered }
+    if chatGone || emptied { return .newChatDraft }
+    if thread == openThread { return .openChat }
+    return .chatDraft
+}

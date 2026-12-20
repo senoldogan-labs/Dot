@@ -123,6 +123,9 @@
         /// landed on the Mac, so its words stand in the composer and the toast says the chat went back. A fixture
         /// keeps no draft or rewind note, so the screen is handed the words as recovery would leave them.
         case recovered = "n2-recovered"
+        /// Two held rewind notes for chats that are not open, recovered into their drafts at launch (item 3578):
+        /// each row marks its recovered words, handed in as recovery would leave them (`recoveredAllDrafts`).
+        case recoveredAll = "n2-recovered-all"
         /// A finished run the reviewer approved one step of, refused another and let a third through without asking
         /// (item 3541): with `-showAutoLines YES -showWorkTime YES` in Hide all, the approved line and the
         /// "Worked for" fold stand; the yolo step draws no line either way.
@@ -141,6 +144,12 @@
         static let keptChoices: ChatSettingsDraft = ChatSettingsDraft(
             choices: ChatChoices(mode: "research", model: "claude_code:opus", effort: "high", speed: "fast", approvals: "ask", goalMode: false),
             planFirst: true, once: "ultrathink")
+
+        /// The drafts `n2-recovered-all` shows, by chat (item 3578).
+        static let recoveredAllDrafts: [String: String] = [
+            "thr_rec_a": "Recovered words for the harbour chat",
+            "thr_rec_b": "Recovered words for the tickets chat",
+        ]
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
@@ -510,6 +519,7 @@
             if self == .rows || self == .rowsBot || self == .homeFilters || self == .homeCompact { return Self.chatRowsJSON(now: now) }
             if self == .homeFilterEmpty { return "[]" }
             if self == .chatsFold { return Self.chatFoldRowsJSON(now: now) }
+            if self == .recoveredAll { return Self.recoveredAllRowsJSON(now: now) }
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : "")]
@@ -536,6 +546,21 @@
                     + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
                     + "\"latest_status\":\"\(row.2)\",\"latest_created_at\":\(at),\"unread\":\(row.3),\"actor_id\":null,"
                     + "\"last_message\":\"\(row.4)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
+            }.joined(separator: ",") + "]"
+        }
+
+        /// The rows of `n2-recovered-all` (item 3578): two chats at rest, neither open, each holding recovered words.
+        private static func recoveredAllRowsJSON(now: Double) -> String {
+            let rows: [(String, String, String, Double)] = [
+                ("thr_rec_a", "Harbour photos", "The ferry leaves at nine", 300),
+                ("thr_rec_b", "Train tickets", "Two seats by the window", 600),
+            ]
+            return "[" + rows.map { row -> String in
+                let at: Double = now - row.3
+                return "{\"summary\":{\"id\":\"\(row.0)\",\"title\":\"\(row.1)\",\"source\":\"phone\",\"created_at\":\(at - 3600),"
+                    + "\"updated_at\":\(at),\"pinned_at\":null,\"run_count\":1,\"latest_run_id\":\"run_\(row.0)\","
+                    + "\"latest_status\":\"done\",\"latest_created_at\":\(at),\"unread\":false,\"actor_id\":null,"
+                    + "\"last_message\":\"\(row.2)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":0}"
             }.joined(separator: ",") + "]"
         }
 

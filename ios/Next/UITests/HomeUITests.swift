@@ -78,6 +78,23 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(againFourth.exists, "the row behind Show more shows after a relaunch")
     }
 
+    /// Two held rewind notes for chats that are not open, recovered into their drafts at launch (item 3578).
+    func testRecoveredRewindDraftsMarkTheirChatRows() {
+        let app: XCUIApplication = launch("n2-recovered-all")
+        for (id, words) in [
+            ("thr_rec_a", "Draft · Recovered words for the harbour chat"),
+            ("thr_rec_b", "Draft · Recovered words for the tickets chat"),
+        ] {
+            let row: XCUIElement = app.descendants(matching: .any)["chats.row." + id]
+            XCTAssertTrue(row.waitForExistence(timeout: 15), "the row of \(id)")
+            XCTAssertTrue(row.label.contains(words), "its recovered draft marked: \(row.label)")
+        }
+        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "recovered-rewind-drafts"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Item 3577: the debug search shows one message result and one file result, VoiceOver reads each one's kind, a
     /// message opens its chat at its message with Find in chat open on the search's words, and a file opens its chat
     /// at the message carrying the file.

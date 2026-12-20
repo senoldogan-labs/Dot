@@ -1135,7 +1135,7 @@ struct ChatScreen: View {
     private func recoverDraft(_ key: String) {
         let (draft, files) = model.draftShelf?.recover(key) ?? (PhoneDraft(), [])
         loadedDraft = key
-        composer.text = draft.words
+        composer.text = draft.words.isEmpty ? (model.fixtureDrafts[key] ?? "") : draft.words
         quoted = draft.quote
         attachments = files
     }

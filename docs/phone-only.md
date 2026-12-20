@@ -275,7 +275,15 @@ All key names below omit the common `dot.` prefix. Counts: 79 local key families
   Web: composer.js:49,548–567; views/runs.js:133; views/run.js:712,2024 · Next: App/PhoneDraft.swift; App/ChatScreen.swift; App/Live.swift · Treatment: For phone words, quoted words and ready picks by chat, including a new chat’s ready files. The phone recovers them locally without sending and omits unavailable files, including those evicted from its cache. This is not an import of a browser draft or a copy of an unfinished video export.
 
 - **rewinds: edit/retry recovery** — P
-  Web: rewind.js:14–29,56–60; views/run.js:1421,1489 · Next: App/RewindNotes.swift; App/AppModel+Actions.swift (editFromHere, recoverRewinds); E/Sync/RewindRecovery.swift · Treatment: item 3531 slices 1-3 keep a note before the ask and recover its words into the chat's draft on open, by the daemon's receipt, shown by the `n2-recovered` fixture scene; item 3539 brings the answer's files back too, fetched as a restore fetches them (item 3535) and named when one cannot come back, and the note ends only once words and files are kept for good. This stays partial: the web recovers every held note wherever the owner is, into the chat's box or a new chat's draft, with the files as kept references that cannot fail to fetch; the phone recovers only the opened chat's notes, and a file it cannot fetch or fit is left out and named.
+  Web: rewind.js:133–176; main.js:893 · Next: App/RewindNotes.swift; App/AppModel+Actions.swift (editFromHere,
+  recoverRewinds, recoverAllRewinds); E/Sync/RewindRecovery.swift · Treatment: item 3531 slices 1-3 keep a note
+  before the ask and recover its words into the chat's draft on open, by the daemon's receipt, shown by the
+  `n2-recovered` fixture scene; item 3539 brings the answer's files back too, fetched as a restore fetches them
+  (item 3535) and named when one cannot come back, and the note ends only once words and files are kept for good.
+  Item 3578 settles every held note on launch and on return to the front, not only the open chat's: into its
+  chat's draft, or a new chat's when the chat is gone or emptied, marked "Draft · …" on the chat's row, shown by
+  `n2-recovered-all`. Partial only in that the web's files are kept references that cannot fail to fetch, while
+  a file the phone cannot fetch or fit is left out, named once, and its note kept for a later pass.
 
 - **home.choices (mode, model, agent, once); approvals, goalMode, speed, effort.*** — E
   Web: views/runs.js:48–68,97–99; runmodes.js:84–87; efforts.js:63–82 · Next: App/ChatSettingsRules.swift (`StandingChoices`); App/PhoneDraft.swift; App/Live.swift (`BotNewChat`) · Treatment: item 3582 keeps them as the web does — a level per model, fast mode, approvals and goal mode standing on the phone until changed, the new chat's own mode, model, choice for one message and plan first with its draft and put away once a message goes. One deviation: the web's one new chat keeps its own choices once, the phone keeps them per bot or team on the draft keys it already has, so a half-written chat with one bot never opens another bot's. The agent is the bot whose new chat it is, not a pick. Kept on the phone alone, never sent to the Mac as settings, and cleared on unpair with the drafts, as they hold a permission choice.

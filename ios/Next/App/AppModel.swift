@@ -84,6 +84,18 @@ final class AppModel {
     @ObservationIgnored var rewindsInFlight: Set<String> = []
     /// Chats whose rewind notes are being settled now (item 3531), so two triggers cannot settle the same note twice.
     @ObservationIgnored var recoveringRewinds: Set<String> = []
+    /// The whole-phone rewind recovery (item 3578) is running, and whether a trigger that landed while it ran is
+    /// owed another pass once it ends.
+    @ObservationIgnored var recoveringAllRewinds: Bool = false
+    @ObservationIgnored var rewindRecoveryOwed: Bool = false
+    /// Files a whole-phone recovery could not put back, named once for Home's one toast (item 3578); the note of
+    /// each stays held, so a later pass tries again. `nil` when nothing is left to say.
+    var rewindLeftNotice: String?
+    /// Each chat's draft words as its row marks them ("Draft · …", item 3578), read from the drafts once and kept
+    /// as they change, so a row never reads preferences to draw. A draft of files alone marks by its first file.
+    private(set) var draftWords: [String: String] = [:]
+    /// A debug scene's drafts, handed in where a fixture keeps none (item 3578); empty in the shipped app.
+    var fixtureDrafts: [String: String] = [:]
     private(set) var outbox: [OutboxItem] = []
     private(set) var outboxReadNotice: OutboxReadNotice?
     /// Online-only queue sends still in flight, shared by every instance of the queue sheet.
@@ -230,10 +242,14 @@ final class AppModel {
         if next.list != list || chatsChanged { PerfCounters.shared.published() }
         // Every screen reads the list with the deletes on their way hidden (item 1964), and drops a chat that went (item 1965).
         let shown: ListProjection = next.shownList
+        let wentLive: Bool = list.freshness != .live && shown.freshness == .live
         if shown != list {
             list = shown
             push?.show(shown)
         }
+        // The list is the Mac's own word now, deletions and all: every held rewind note can be settled against it
+        // (item 3578), which a launch's foreground pass may have been asked for too early to do.
+        if wentLive, engine != nil { Task { await recoverAllRewinds() } }
         let gone: Set<String> = next.goneChats
         if gone != goneChats {
             for thread in gone.subtracting(goneChats) {
@@ -247,7 +263,7 @@ final class AppModel {
         // A chat the Mac says went may have been a bot's home chat: the agents are read again for the one that follows it.
         let told: Set<String> = Set(next.list.deleted.keys)
         if let before = deletedTold, !told.subtracting(before).isEmpty, engine != nil { rereadAgents() }
-        for thread in told.subtracting(deletedTold ?? []) { draftShelf?.write(PhoneDraft(), to: thread) }
+        for thread in told.subtracting(deletedTold ?? []) { draftShelf?.write(PhoneDraft(), to: thread); draftWords[thread] = nil }
         deletedTold = told
         if next.outbox != outbox { outbox = next.outbox }
         if next.accepted != accepted { accepted = next.accepted }
@@ -610,6 +626,8 @@ final class AppModel {
 
     private func beginForeground(_ engine: Engine) {
         foregroundStarted = true
+        refreshDraftWords()
+        Task { await recoverAllRewinds() }
         Task { await engine.supervisor.start() }
         Task { await Self.registerPaymentFace(engine.api) }
         adoptShares(engine)
@@ -760,6 +778,9 @@ final class AppModel {
             // The next pairing writes over it (`PhoneKeyStore.save` updates in place), so the pairing screen still opens.
             logger.error("the phone's key could not be deleted error=\(error.description, privacy: .public)")
         }
+        draftWords = [:]
+        fixtureDrafts = [:]
+        rewindLeftNotice = nil
         if fixtureMac == nil {
             phoneDrafts.erase()
             RewindNoteShelf(defaults: .standard).erase()
@@ -801,6 +822,7 @@ final class AppModel {
                 Task { await tellAccess() }
                 Task { await lookAtPhoneLease() }
                 await engine.supervisor.enterForeground()
+                await recoverAllRewinds()
                 // The record of the times away goes now, with the app open: nothing is sent from the background.
                 await perf.send(with: engine.api)
             }
@@ -1399,6 +1421,24 @@ extension AppModel {
 
     func draft(of thread: String) -> String { draftShelf?.read(thread).words ?? "" }
 
+    /// What a chat's row marks as its draft (item 3578), on one line; empty when it holds none.
+    func draftMark(of thread: String) -> String {
+        let words: String = draftWords[thread] ?? fixtureDrafts[thread] ?? ""
+        return words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Reads every kept draft's mark once (item 3578): at the front, and after a whole-phone recovery writes.
+    func refreshDraftWords() {
+        guard draftShelf != nil else { return }
+        var marks: [String: String] = [:]
+        for (key, stored) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("draft.") {
+            guard let draft = try? PhoneDraft.decode(stored) else { continue }
+            let mark: String = draft.words.isEmpty ? (draft.files.first?.name ?? "") : draft.words
+            if !mark.isEmpty { marks[String(key.dropFirst("draft.".count))] = mark }
+        }
+        if marks != draftWords { draftWords = marks }
+    }
+
     /// Whether the words were kept in the chat's draft: a deleted chat's are not, and a fixture keeps none.
     @discardableResult
     func keep(draft: String, of thread: String) -> Bool {
@@ -1406,6 +1446,8 @@ extension AppModel {
         var saved = shelf.read(thread)
         saved.words = draft
         shelf.write(saved, to: thread)
+        let mark: String = draft.isEmpty ? (saved.files.first?.name ?? "") : draft
+        if draftWords[thread] != (mark.isEmpty ? nil : mark) { draftWords[thread] = mark.isEmpty ? nil : mark }
         return true
     }
 
@@ -1443,6 +1485,8 @@ extension AppModel {
         guard let shelf = draftShelf else { return }
         let rest = shelf.read(thread).afterSending(words: words, quote: quote, files: Set(files.map(\.id)))
         shelf.write(rest, to: thread)
+        let mark: String = rest.words.isEmpty ? (rest.files.first?.name ?? "") : rest.words
+        draftWords[thread] = mark.isEmpty ? nil : mark
     }
 }
 
