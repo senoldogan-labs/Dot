@@ -12,6 +12,9 @@ struct OutputBox: View {
     let points: Double
     let ink: Color
     let anchorsAtEnd: Bool
+    /// The tallest the short text box grows before it scrolls in itself (item 3569: the waiting line's short arguments
+    /// pass twice a tool row's cap so they show whole at the largest text sizes).
+    var maxHeight: CGFloat = Metric.toolDetailMax
 
     var body: some View {
         Group {
@@ -23,7 +26,7 @@ struct OutputBox: View {
                     Text(text).textRole(role).modifier(MonoSize(points: points)).foregroundStyle(ink).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
                 }
-                .frame(maxHeight: Metric.toolDetailMax)
+                .frame(maxHeight: maxHeight)
                 .fixedSize(horizontal: false, vertical: true)
                 .defaultScrollAnchor(anchorsAtEnd ? .bottom : .top)
             }

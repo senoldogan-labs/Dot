@@ -137,6 +137,9 @@ struct ChatScreen: View {
     /// Stands the words a recovered rewind gave back in the composer, with its toast (the debug fixtures, item
     /// 3531); `false` in the app, where recovery itself puts them there.
     let showsRecoveredWords: Bool
+    /// Opens the waiting line's detail at once (the debug fixture `n2-waiting`, item 3569), so the scene shows it whole
+    /// at every text size; `false` in the app, where a tap opens it.
+    let waitingStartsOpen: Bool
     /// The search's find of a message in this chat: the chat opens with Find in chat on its word, at that message.
     let find: ChatFind?
     @Environment(AppModel.self) private var model: AppModel
@@ -190,6 +193,9 @@ struct ChatScreen: View {
     @State private var openedTask: String?
     /// Where the owner's last message went, when it went to another task than this screen's (item 2013).
     @State private var routeToast: RoutedSend?
+    /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
+    /// the floating capsule and the composer, once the row has grown.
+    @State private var waitingReveal: Int = 0
     /// The routed message whose "Move to" picker is open.
     @State private var moving: RoutedSend?
     /// The chat whose screen pushed this one: opening it again goes back to it.
@@ -225,7 +231,7 @@ struct ChatScreen: View {
 
     init(
         thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
-        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false
+        showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, waitingStartsOpen: Bool = false
     ) {
         self.thread = thread
         self.initialPanel = initialPanel
@@ -233,6 +239,7 @@ struct ChatScreen: View {
         self.find = find
         self.showsEditedFile = showsEditedFile
         self.showsRecoveredWords = showsRecoveredWords
+        self.waitingStartsOpen = waitingStartsOpen
     }
 
     private var chat: ChatProjection? { model.chat(thread) }
@@ -618,7 +625,11 @@ struct ChatScreen: View {
                     case .waiting(let waiting, let canEnd):
                         WaitingLine(
                             words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
-                            details: { panel = .inspector })
+                            details: { panel = .inspector }, startsOpen: waitingStartsOpen,
+                            reveal: {
+                                pinned = true
+                                waitingReveal += 1
+                            })
                     case .fold:
                         HideStepsLine { stepsShown = false }
                     case .live:
@@ -702,7 +713,7 @@ struct ChatScreen: View {
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
-            pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
+            reveal: waitingReveal, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         .safeAreaInset(edge: .bottom) { bottom(items) }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
@@ -1615,6 +1626,8 @@ private struct ScrollJumpFollow<Content: View>: View {
 /// comes (a binding read there is the value now, and draws nothing when it changes). A new chat starts with a new hold.
 private struct EndHoldFollow: ViewModifier {
     let end: ChatEnd
+    /// Counts the waiting line's detail openings (item 3569): each one scrolls the grown row into view.
+    let reveal: Int
     @Binding var pinned: Bool
     @Binding var ownerScrolls: Bool
     @Binding var atEnd: Bool
@@ -1637,6 +1650,22 @@ private struct EndHoldFollow: ViewModifier {
         for pause in [0, 60, 150, 300] {
             do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
             guard !Task.isCancelled, pinned, !ownerScrolls else { return }
+            reader.scrollTo(Self.endID, anchor: .bottom)
+        }
+    }
+
+    /// The waiting line's detail opened (item 3569): its row grows under the stream's end, over the 380 ms disclosure,
+    /// so the end is aligned again as it grows. It scrolls to the same 1 pt end mark the follow uses, with the
+    /// stream's own bottom inset, so the opened box ends above the floating capsule and the composer. It does not
+    /// require the follow to have been pinned before the tap: the chat screen pins it as the box opens. A finger on
+    /// the transcript skips a pass, as the follow waits for it.
+    private func showDetailEnd(_ reader: ScrollViewProxy) async {
+        for pause in [0, 80, 200, 380, 520] {
+            do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
+            guard !Task.isCancelled else { return }
+            // A pass with a finger on the transcript is skipped, not the whole reveal: the tap's own touch can still be
+            // ending its scroll phase when the first pass comes.
+            if ownerScrolls { continue }
             reader.scrollTo(Self.endID, anchor: .bottom)
         }
     }
@@ -1665,6 +1694,10 @@ private struct EndHoldFollow: ViewModifier {
                 }
             }
             .task(id: end) { await showEnd(reader) }
+            .task(id: reveal) {
+                guard reveal > 0 else { return }
+                await showDetailEnd(reader)
+            }
             .onChange(of: end.thread) { _, _ in hold = EndHold() }
     }
 }

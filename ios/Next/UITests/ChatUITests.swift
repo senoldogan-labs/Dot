@@ -1120,10 +1120,12 @@ final class ChatUITests: XCTestCase {
 
     /// Item 3559 (issues #2879 and #2881): while the run waits in `wait_until` the line names the command it waits on,
     /// never "Working"; the line is one centred row, a tap on it opens what the wait was asked under it, beside Details
-    /// and the X that ends the wait (which stood above the line).
+    /// and the X that ends the wait (which stood above the line). Item 3569: the opened box stays clear of the floating
+    /// plan pill and the composer; the `n2-waiting` scene opens with the detail shown, at the default and the largest
+    /// text sizes.
     @MainActor
     func testTheWaitingLineNamesItsCommandAndOpensItInPlace() {
-        let app: XCUIApplication = launch("n2-waiting")
+        let app: XCUIApplication = launch("n2-waiting", defaults: ["-DotNextWaitingOpen", "NO"])
         let waiting: XCUIElement = app.buttons["waiting.line"]
         for _ in 0..<4 where !waiting.exists { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
@@ -1138,10 +1140,46 @@ final class ChatUITests: XCTestCase {
         waiting.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "every_s: 15")).firstMatch.exists)
+        assertDetail(asked, restsAbovePillIn: app, note: "tapped at the default size")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "waiting-line-open"
         shot.lifetime = .keepAlways
         add(shot)
+        app.terminate()
+        // The scene itself, opened at launch, at the default and the largest text sizes: the detail is whole above the pill.
+        for (name, extra) in [
+            ("waiting-line-open-scene", [String]()),
+            ("waiting-line-open-ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"]),
+        ] {
+            let scene: XCUIApplication = launch("n2-waiting", defaults: extra)
+            let box: XCUIElement = scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "command: test -f /tmp/export.done")).firstMatch
+            XCTAssertTrue(box.waitForExistence(timeout: 15), "\(name): the scene opens with the wait's detail")
+            XCTAssertTrue(scene.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "within_minutes: 20")).firstMatch.exists, "\(name): every line of the detail")
+            assertDetail(box, restsAbovePillIn: scene, note: name)
+            let sceneShot: XCTAttachment = XCTAttachment(screenshot: scene.screenshot())
+            sceneShot.name = name
+            sceneShot.lifetime = .keepAlways
+            add(sceneShot)
+            scene.terminate()
+        }
+    }
+
+    /// Item 3569: the opened waiting detail ends above the floating plan pill and the composer once the stream's reveal
+    /// has settled (the 380 ms disclosure is followed by four scroll passes), and it starts on the screen.
+    @MainActor
+    private func assertDetail(_ detail: XCUIElement, restsAbovePillIn app: XCUIApplication, note: String) {
+        let pill: XCUIElement = app.buttons["capsule.plan"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "\(note): the floating plan pill")
+        let composer: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
+        XCTAssertTrue(composer.exists, "\(note): the composer")
+        let deadline: Date = Date().addingTimeInterval(6)
+        while Date() < deadline, detail.frame.maxY > pill.frame.minY || detail.frame.maxY > composer.frame.minY {
+            usleep(100_000)
+        }
+        XCTAssertGreaterThan(detail.frame.height, 0, "\(note): the detail has its lines")
+        XCTAssertLessThanOrEqual(detail.frame.maxY, pill.frame.minY, "\(note): the detail ends above the plan pill: detail \(detail.frame) pill \(pill.frame)")
+        XCTAssertLessThanOrEqual(detail.frame.maxY, composer.frame.minY, "\(note): the detail ends above the composer: detail \(detail.frame) composer \(composer.frame)")
+        XCTAssertGreaterThanOrEqual(detail.frame.minY, app.windows.firstMatch.frame.minY, "\(note): the detail starts on the screen: detail \(detail.frame)")
     }
 
     /// Item 2618: a long chat opened at large text on a slow phone shows its last rows. The fixture's rows come after the
