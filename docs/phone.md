@@ -556,6 +556,13 @@ folded to their first four lines behind **Show all** (item 3565).
    **Try again** only to send a new copy. Older saved shares use the time the sheet kept them. A refusal
    (the key no longer taken, a message too long) is said in the sheet, and nothing is kept.
 
+   **Ask Dot** (item 3607): "Ask Dot Next" or "Dot Next'e sor" from Siri, Spotlight, the Action button or a Shortcut asks for
+   your words and starts a new chat with Dot from them, without opening the app; the phone must be unlocked, since
+   the words start work on the Mac. It rides the share sheet's route: kept in the share inbox first, then sent
+   (`POST /api/runs`) under its key, so offline the words wait and Dot Next sends them once connected, once however
+   often they go. Unpaired, nothing is kept and it says so. A refusal for good is kept marked refused and shows as
+   **Not sent** with the words, with **Try again** and **Discard**. The words are never repeated back or logged.
+
 On a phone Dot works as an iPhone app does (item 1079): a menu (a chat's "…", a row's "…") is a sheet from the foot
 of the screen, its choices in groups and Cancel at the foot; a finger's hold of a chat's row in the sidebar opens the
 same sheet, as a right-click does with a mouse; a swipe from the screen's left edge does what the button at the top

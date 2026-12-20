@@ -26,15 +26,26 @@ public struct SharedSend: Codable, Sendable, Equatable, Identifiable {
     public let text: String
     public let createdAt: Double
     public let files: [SharedFile]
+    /// The daemon's refusal for good (item 3607), kept for the app to show as "Not sent"; `nil` while still to
+    /// send, and in records older builds kept.
+    public var refusal: SharedRefusal? = nil
     // The record's name is its durable handoff state. Old .json records were kept immediately before a send.
     fileprivate var suffix: String = "ready"
-    private enum CodingKeys: String, CodingKey { case id, target, text, createdAt, files }
+    private enum CodingKeys: String, CodingKey { case id, target, text, createdAt, files, refusal }
 
     var firstAttemptAt: Double? {
         if suffix == "json" { return createdAt }
-        guard suffix.hasSuffix(".attempt") else { return nil }
-        return Double(suffix.dropLast(".attempt".count)) ?? createdAt
+        for ending in [".attempt", ".refused"] where suffix.hasSuffix(ending) {
+            return Double(suffix.dropLast(ending.count)) ?? createdAt
+        }
+        return nil
     }
+}
+
+/// Why the daemon refused a shared message for good: its status and its own words, as the outbox keeps them.
+public struct SharedRefusal: Codable, Sendable, Equatable {
+    public let code: Int
+    public let detail: String
 }
 
 /// The share sheet's messages that the app has not yet taken into its outbox (item 2143): one JSON file each, with its
@@ -104,7 +115,7 @@ public struct ShareInbox: Sendable {
     public func pending() -> [SharedSend] {
         guard let names: [URL] = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         var found: [SharedSend] = []
-        for file in names where ["ready", "app", "attempt", "json"].contains(file.pathExtension) {
+        for file in names where ["ready", "app", "attempt", "refused", "json"].contains(file.pathExtension) {
             do {
                 var send: SharedSend = try JSONDecoder().decode(SharedSend.self, from: Data(contentsOf: file))
                 guard file.lastPathComponent.hasPrefix(send.id + ".") else { throw CocoaError(.fileReadInvalidFileName) }
@@ -122,6 +133,21 @@ public struct ShareInbox: Sendable {
             }
         }
         return found.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Marks a message refused for good and keeps it for the app (item 3607): the refusal is written into the
+    /// record first, then it is renamed `.refused` (keeping an attempt's time), so a stop between the two still
+    /// leaves a record adopted as refused, never resent. If the app took it meanwhile, its copy stands.
+    func markRefused(_ send: SharedSend, code: Int, detail: String) {
+        var next: SharedSend = send
+        next.refusal = SharedRefusal(code: code, detail: detail)
+        do {
+            try JSONEncoder().encode(next).write(to: record(send), options: [.atomic])
+            let refused: String = send.firstAttemptAt.map { "\(Int64($0.rounded(.down))).refused" } ?? "refused"
+            if refused != send.suffix { _ = try move(next, to: refused) }
+        } catch {
+            Self.logger.error("a refused message could not be marked: id=\(send.id, privacy: .public) error=\(String(describing: error), privacy: .public)")
+        }
     }
 
     /// Lets a message go: its record first (a file left behind is never sent), then its files.
@@ -169,7 +195,10 @@ public func keptForTheApp(_ error: DaemonRequestError) -> ShareKeptReason? {
 }
 
 /// Sends only while the sheet still owns the share. A failed proof or upload never marks the key attempted.
-public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock: any EngineClock) async throws(DaemonRequestError) -> Bool {
+/// `keepRefused` keeps a refusal for good, marked refused, as "Not sent" (item 3607); the sheet lets it go.
+public func deliver(
+    _ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock: any EngineClock, keepRefused: Bool
+) async throws(DaemonRequestError) -> Bool {
     var record = send
     do throws(DaemonRequestError) {
         try await api.proveDaemon()
@@ -187,7 +216,9 @@ public func deliver(_ send: SharedSend, inbox: ShareInbox, api: DaemonAPI, clock
             _ = try await api.queue(QueueMessage(text: send.text, key: send.id, attachments: ids, skills: [], accounts: [], planFirst: false, once: nil), thread: thread)
         }
     } catch {
-        if keptForTheApp(error) == nil { inbox.remove(record) }
+        if keptForTheApp(error) == nil {
+            if keepRefused { inbox.markRefused(record, code: error.statusCode ?? 0, detail: error.detail) } else { inbox.remove(record) }
+        }
         throw error
     }
     inbox.remove(record)
@@ -227,7 +258,11 @@ extension Outbox {
                 guard let send = try inbox.take(found) else { continue }
                 // Taken already (the app ended before the inbox let it go): the outbox's own item stands.
                 if try !alreadyAdopted(send.id) {
-                    try enqueue(outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment), firstAttemptAt: send.firstAttemptAt)
+                    // A refused message (item 3607) is taken as a failed item, never resent by itself.
+                    try enqueue(
+                        outboxAction(of: send), id: send.id, attachments: send.files.map(inbox.attachment),
+                        firstAttemptAt: send.firstAttemptAt,
+                        failure: send.refusal.map { OutboxItem.Failure.refused(code: $0.code, detail: $0.detail) })
                 }
                 inbox.remove(send)
                 taken += 1

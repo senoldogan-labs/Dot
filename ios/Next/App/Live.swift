@@ -185,7 +185,8 @@ struct PendingChatRow: View {
             Text(pending.text).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(2)
             Text(deliveryWords(pending.delivery)).textRole(.footnote).foregroundStyle(Tone.secondary)
                 .accessibilityIdentifier("owner.delivery")
-            if pending.delivery == .rejected(.tooOld) {
+            // Any refused new chat (item 3607) offers Try again and Discard here, as in its chat.
+            if case .rejected = pending.delivery {
                 Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { retry(pending.key) }
                     .textRole(.label)
                     .accessibilityIdentifier("owner.retry.\(pending.key)")

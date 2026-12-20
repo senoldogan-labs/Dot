@@ -52,5 +52,13 @@ struct DotNextShortcuts: AppShortcutsProvider {
             phrases: ["Take my phone back from \(.applicationName)"],
             shortTitle: LocalizedStringResource("Take Phone Back", comment: "Shortcut: its short title"),
             systemImageName: "hand.raised")
+        // Both phrases ride in the source list (item 3607): there is no AppShortcuts string catalog in this app
+        // (the take-back phrase is source-only too, and the string sync leaves the extracted shortcuts out), so
+        // the Turkish phrase is a phrase of its own rather than a localization of the English one.
+        AppShortcut(
+            intent: AskDotIntent(),
+            phrases: ["Ask \(.applicationName)", "\(.applicationName)'e sor"],
+            shortTitle: LocalizedStringResource("Ask Dot", comment: "Ask Dot intent: its title"),
+            systemImageName: "text.bubble")
     }
 }
