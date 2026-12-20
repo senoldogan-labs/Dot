@@ -1239,14 +1239,18 @@ struct ChatScreen: View {
         let room: Int = OutgoingAttachment.maximumCount - attachments.count
         let (picks, left) = await model.rewoundPicks(cut.files, room: room)
         var filesKept: Bool = true
-        if !picks.isEmpty {
-            attachments += picks
+        // The owner may have attached a file while the fetches ran: what no longer fits is left out and named too.
+        let fits: Int = max(0, OutgoingAttachment.maximumCount - attachments.count)
+        let kept: [ComposerAttachment] = Array(picks.prefix(fits))
+        let overflow: [String] = picks.dropFirst(fits).map(\.name)
+        if !kept.isEmpty {
+            attachments += kept
             // Kept now, not only when the change is drawn: `kept` must already mean the files are in for good.
             filesKept = model.keepExtras(quote: quoted, files: attachments, of: thread)
         }
         // The fetch took time: a chat deleted meanwhile kept nothing for good, whatever was kept before it.
-        let kept: Bool = wordsKept && filesKept && model.list.deleted[thread] == nil
-        return (kept: kept, leftOut: left.map(\.name))
+        let inForGood: Bool = wordsKept && filesKept && model.list.deleted[thread] == nil
+        return (kept: inForGood, leftOut: left.map(\.name) + overflow)
     }
 
     /// A refused message's words and files (Edit): the words as ``wordsToComposer(_:)`` puts them, the files joining
