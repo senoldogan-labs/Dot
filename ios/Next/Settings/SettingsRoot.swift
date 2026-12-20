@@ -249,7 +249,7 @@ struct SettingsDestination: View {
         case .key(let name): KeyPage(name: name)
         case .channels: ChannelsPage()
         case .webSearch: WebSearchPage()
-        case .skillsElsewhere: SkillsElsewherePage()
+        case .skillsElsewhere: SkillsElsewherePage(opensFirstFold: start.opensSkillFold)
         case .snapshots: SnapshotsPage()
         case .speed: SpeedPage()
         case .licences: LicencesPage()
@@ -268,6 +268,8 @@ struct SettingsStart: Equatable, Sendable {
     /// The debug scene opens the new-schedule sheet at once (item 3563).
     var createsSchedule: Bool = false
     let connectApps: ConnectAppsOpening
+    /// Opens the first skill's fold on Settings › Skills elsewhere, for its scene (item 3564).
+    var opensSkillFold: Bool = false
 }
 
 /// Whether Settings opens with Connect apps shown, and on which service's detail.
