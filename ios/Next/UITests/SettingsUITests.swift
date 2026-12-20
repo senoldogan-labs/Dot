@@ -381,6 +381,17 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(install.exists)
     }
 
+    func testAPluginRowOpensItsPageWithSkillsVersionAndActions() {
+        let app = launch("settings-plugins")
+        let row = app.buttons["plugins.row.reports"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Reports"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["write-reports"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Older version"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["plugins.page.revert"].exists); XCTAssertTrue(app.buttons["plugins.page.remove"].exists); XCTAssertTrue(app.buttons["plugins.page.homepage"].exists)
+    }
+
     func testInstalledPluginRevertAsksFirst() {
         let app: XCUIApplication = launch("settings-access")
         let plugins: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Plugins,")).firstMatch

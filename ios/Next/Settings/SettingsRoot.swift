@@ -265,6 +265,7 @@ struct SettingsDestination: View {
         case .licences: LicencesPage()
         case .connectApps: EmptyView()
         case .plugins: InstalledPluginsPage(startsOn: start.showsInstalledPlugins ? .installed : .all)
+        case .plugin(let id): PluginPage(id: id)
         case .browser: BrowserSettingsPage()
         }
     }
