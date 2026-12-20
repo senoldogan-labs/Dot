@@ -1739,7 +1739,7 @@ def with_restated(restating: Sequence[tuple[int, str]], outcome: RunOutcome) -> 
     here: the run ends at once after its inbox was found empty."""
     # The notes under the answer (the goal check's, the not-verified list) are no part of it: what the answer
     # restates is judged without them, and a line kept from a reply stands in the answer, over them.
-    cuts: list[int] = [cut for mark in (GOAL_CHECK_MARK, UNVERIFIED_MARK) if (cut := outcome.result.find(mark)) >= 0]
+    cuts: list[int] = [at for mark in (GOAL_CHECK_MARK, UNVERIFIED_MARK) if (at := outcome.result.find(mark)) >= 0]
     cut: int = min(cuts) if cuts else len(outcome.result)
     answer: str = outcome.result[:cut]
     merged: str = answer
