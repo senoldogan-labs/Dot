@@ -356,7 +356,9 @@ check from the simulator with no Google key. The same by hand:
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
    choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
    A group chat has the same button, listing the team's chats, and no strip (item 2758): its team's bots working for a run
-   are the capsule's Helpers. A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
+   are the capsule's Helpers: its people segment is the icon and the done/total count alone, even while the run waits
+   on them — no "Waiting for N helpers" words beside it (item 3780); VoiceOver hears the wait in that segment's label.
+   A switcher strip under the header (item 2241) stays for a chat whose newest run has two or more helpers (a team's bots, the parts Dot
    handed out, those that ended too): its **Parent chat** chip and each helper's chat with the bot's face and how it stands, the helper's sheet hopping
    between sister helpers in place; the chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one

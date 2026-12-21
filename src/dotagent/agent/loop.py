@@ -1653,13 +1653,14 @@ def plan_note(unclosed: Sequence[int]) -> str:
     return _PLAN_NOTE.format(steps=", ".join(str(number) for number in unclosed))
 
 
-def _failed_before_finish(outcomes: Sequence[ToolOutcome], finished: ToolOutcome) -> tuple[ToolOutcome, ...]:
-    """The calls of the reply that ends the run with ``finished``, ahead of it, that did not work (an error, a
-    refusal, a step kept for the owner): its answer was written before the model read their results (item 552). The
-    plan's bookkeeping is not among them."""
-    ahead: Sequence[ToolOutcome] = outcomes[: outcomes.index(finished)]
+def _failed_beside_finish(outcomes: Sequence[ToolOutcome], finished: ToolOutcome) -> tuple[ToolOutcome, ...]:
+    """The calls of the reply that ends the run with ``finished``, on either side of it, that did not work (an error, a
+    refusal, a step kept for the owner): its answer was written before the model read their results (items 552, 3785).
+    The plan's bookkeeping is not among them, and neither is ``finished`` itself."""
     return tuple(
-        outcome for outcome in ahead if outcome.result.is_error and outcome.call.name not in _BOOKKEEPING_TOOLS
+        outcome
+        for outcome in outcomes
+        if outcome is not finished and outcome.result.is_error and outcome.call.name not in _BOOKKEEPING_TOOLS
     )
 
 
@@ -2952,17 +2953,15 @@ def record_refusals(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> tuple[T
     between — a run that goes round a gate does so with calls that succeed. One thing buys one more try: the tool the
     refusal itself named as its way forward, a ``scope_add`` for a scan that says to register the scope and scan
     again. It buys that try once and only once, so a ``scope_add`` that registered nothing cannot keep a run going, and
-    the refusal after it ends the run."""
+    the refusal after it ends the run. The count moves as the batch is read (item 3785), so the same call refused
+    twice in one step is a second refusal, and a clear bought before the step covers only its first."""
     refused: tuple[ToolOutcome, ...] = tuple(one for one in outcomes if one.result.refused)
-    again: tuple[ToolOutcome, ...] = tuple(
-        one
-        for one in refused
-        if agent.refused.get(refused_signature(one.call), (0, False, ""))[0] >= 1
-        and not agent.refused.get(refused_signature(one.call), (0, False, ""))[1]
-    )
+    again: list[ToolOutcome] = []
     for one in refused:
         signature: str = refused_signature(one.call)
         count, cleared, clears_on = agent.refused.get(signature, (0, False, one.result.clears_on))
+        if count >= 1 and not cleared:
+            again.append(one)
         # The try the clear bought is spent by this refusal, whether it is the one it was bought for or not.
         agent.refused[signature] = (count + 1, False, clears_on or one.result.clears_on)
     done: set[str] = {one.call.name for one in outcomes if not one.result.is_error}
@@ -2971,7 +2970,7 @@ def record_refusals(agent: AgentRun, outcomes: Sequence[ToolOutcome]) -> tuple[T
         # scope_add, another one buys nothing, so alternating the two cannot keep a run going round the gate.
         if clears_on and clears_on in done and count == 1 and not cleared:
             agent.refused[signature] = (count, True, clears_on)
-    return again
+    return tuple(again)
 
 
 @dataclass(frozen=True)
@@ -4913,7 +4912,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 return refused_turn
             if finished is not None:
                 ended = _finish_result(finished)
-                unread = _failed_before_finish(outcomes, finished)
+                unread = _failed_beside_finish(outcomes, finished)
                 # The finish takes the replies told to finish before it; one sent back is a new start for them.
                 restating = restating_at_finish(noted_replies, last_said, ended.result)
                 noted_replies = []
