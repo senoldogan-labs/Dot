@@ -78,6 +78,34 @@ final class SettingsDesignUITests: XCTestCase {
         }
     }
 
+    /// Item 3628 slice 2: the bot page's Actions row opens the picks; a ticked name no longer offered stands
+    /// with the daemon's refusal beside it and Save stands enabled, unticking it and saving returns to the page
+    /// saying the new count. Shots light and dark.
+    func testTheBotsActionsPagePicksAndSaves() throws {
+        for (scheme, extra) in [("light", [String]()), ("dark", ["-colorScheme", "dark"])] {
+            let app: XCUIApplication = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "settings-agents", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+            app.launch()
+            let scout = app.buttons["Scout, Finds leads and checks them"]
+            XCTAssertTrue(scout.waitForExistence(timeout: 10))
+            scout.tap()
+            let actions: XCUIElement = app.buttons["agents.actions"]
+            XCTAssertTrue(actions.waitForExistence(timeout: 10), "the Actions row")
+            actions.tap()
+            let legacy: XCUIElement = app.switches["agents.actions.old_action"]
+            XCTAssertTrue(legacy.waitForExistence(timeout: 10), "the legacy row")
+            XCTAssertTrue(app.staticTexts["No longer offered. Your Mac refuses it: it does not exist there. Untick it to save."].waitForExistence(timeout: 5), "the daemon's refusal under the ticked legacy row")
+            let save: XCUIElement = app.buttons["agents.actions.save"]
+            XCTAssertTrue(save.isEnabled, "Save stands enabled with the legacy row ticked")
+            shot(app, "agents-bot-actions-\(scheme)")
+            legacy.tap()
+            save.tap()
+            XCTAssertTrue(actions.waitForExistence(timeout: 10), "back on the bot page")
+            waitForLabel(actions, containing: "1 action")
+            app.terminate()
+        }
+    }
+
     /// Item 2289: a group chat's profile has a bot's sections, in a bot's order, each from the Mac's data: its faces, name
     /// and purpose; Library and Computer; its bots, routines and activity; its notifications; its
     /// chats. Shots light and dark, from the top and scrolled.
