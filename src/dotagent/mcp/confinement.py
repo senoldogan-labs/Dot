@@ -1,5 +1,5 @@
 """The sandbox every MCP stdio child starts in (item 3769): it cannot read Dot's secrets, browser profiles, owner Chrome
-profiles or ``DOT_KEYCHAIN``. One sandbox for every caller, chosen from ``[shell] sandbox`` at the daemon's start
+profiles or ``DOT_KEYCHAIN``. One sandbox for every caller, chosen from ``[shell]`` at the daemon's start
 (:func:`mcp_sandbox`); it keeps the owner's login Keychains open (Chrome shows a "Keychain Not Found" dialog without a
 mock keychain)."""
 
@@ -59,11 +59,13 @@ def mcp_profile(config: AppConfig) -> str:
 
 
 def mcp_sandbox(config: AppConfig) -> Sandbox:
-    """The one sandbox every MCP stdio child starts in, whoever calls it and whatever a run's approval mode (yolo
-    too): :func:`mcp_profile` while ``[shell] sandbox`` is on, as the daemon read it at its start; none while it is
-    off, or where macOS's sandbox is not there. No MCP server needs Dot's secrets or the owner's browser cookies, so
-    a run's mode does not open it, and one child serves every run without being started again."""
-    if not config.shell.sandbox or sys.platform != "darwin":
+    """The one sandbox every MCP stdio child starts in, whoever calls it and whatever a run's approval mode, yolo and
+    free mode too (the lead's decision of 2026-12-21 under the owner's autonomy): :func:`mcp_profile` while ``[shell]
+    sandbox`` or ``[shell] sandbox_unattended`` is on, as the daemon read them at its start, since one child serves the
+    owner's runs and the runs nobody started alike; none while both are off, or where macOS's sandbox is not there. No
+    MCP server needs Dot's secrets or the owner's browser cookies, so a run's mode does not open it; the run's own
+    shell keeps its mode's freedom."""
+    if not (config.shell.sandbox or config.shell.sandbox_unattended) or sys.platform != "darwin":
         return UNSANDBOXED
     return Sandbox(commands=(SANDBOX_EXEC, "-p", mcp_profile(config)), search=())
 

@@ -195,6 +195,13 @@ or free run deny something it allowed is a regression too.
   process on: a shell already running keeps its profile, and a terminal session takes no line from a run whose own
   profile is more closed, so a free-mode session is not typed into with the seal off once free mode is off, nor by
   a run nobody started; a yolo run types into any session, and a free-mode run into a full-profile one.
+- **An MCP server's own process stays confined in yolo and free mode** (item 3769, the lead's decision of 2026-12-21
+  under the owner's autonomy): every MCP server Dot starts as a program (a stdio server) runs in one sandbox in every
+  mode, yolo and free mode included, while `[shell] sandbox` or `[shell] sandbox_unattended` is on, and cannot read
+  Dot's secrets, its vault and database, Dot's and the owner's browser profiles or the keychain `DOT_KEYCHAIN` names
+  (`mcp_sandbox` in `mcp/confinement.py`, [Safety](safety.md)). It keeps third-party server code from them and takes
+  nothing from the run: the gate decides every MCP call as before, and the run's own shell keeps its mode's freedom, so
+  a yolo command still reads those paths when the owner's run needs it.
 - **A hand-off past the hop limit refuses nothing in yolo and free mode** (item 1741). Every hand-off from one agent to
   another (a run another run delegated or messaged, a work order's attempt, the lead's run woken by its agent's answer,
   a thing on Dot's list a run put there) is one hop further than the run it came from (`runs.hops`, set by Dot and never

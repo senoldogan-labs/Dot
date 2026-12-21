@@ -61,20 +61,21 @@ def test_the_mcp_profile_seals_dot_secrets_owner_chrome_and_named_keychain(
         assert f'(subpath "{Path(os.path.realpath(open_path))}")' not in sealed
 
 
-def _with(config: AppConfig, sandbox: bool, approvals: str) -> AppConfig:
+def _with(config: AppConfig, sandbox: bool, approvals: str, unattended: bool) -> AppConfig:
     return config.model_copy(
         update={
-            "shell": config.shell.model_copy(update={"sandbox": sandbox}),
+            "shell": config.shell.model_copy(update={"sandbox": sandbox, "sandbox_unattended": unattended}),
             "policy": config.policy.model_copy(update={"approvals": approvals, "free": approvals == "yolo"}),
         }
     )
 
 
-def test_the_mcp_sandbox_follows_the_shell_switch_alone_and_not_the_approval_mode() -> None:
+def test_the_mcp_sandbox_follows_the_shell_switches_and_not_the_approval_mode() -> None:
     config: AppConfig = load_default_config()
-    assert mcp_sandbox(_with(config, False, "ask")) == UNSANDBOXED
-    confined: Sandbox = mcp_sandbox(_with(config, True, "ask"))
-    assert mcp_sandbox(_with(config, True, "yolo")) == confined
+    assert mcp_sandbox(_with(config, False, "ask", False)) == UNSANDBOXED
+    confined: Sandbox = mcp_sandbox(_with(config, True, "ask", False))
+    # Either switch confines the one child that serves the owner's runs and the runs nobody started.
+    assert mcp_sandbox(_with(config, False, "ask", True)) == mcp_sandbox(_with(config, True, "yolo", True)) == confined
     if sys.platform == "darwin":
         assert confined.commands[:2] == (SANDBOX_EXEC, "-p")
     else:

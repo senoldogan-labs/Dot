@@ -60,12 +60,13 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import EventBus
 from dotagent.llm.router import parse_model_ref
+from dotagent.mcp.confinement import mcp_sandbox
 from dotagent.mcp.naming import exposed_name
 from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy import engine
 from dotagent.policy.chat_permits import NOT_REMEMBERED_SOURCES
 from dotagent.policy.engine import PAYMENT_REASON, decide
-from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Seal, SwitchedSandbox
+from dotagent.policy.sandbox import NO_SEAL, SANDBOX_EXEC, UNSANDBOXED, Seal, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode, Decision, Preset
 from dotagent.runtime import Runtime, _tool_groups, close_runtime, open_runtime
 from dotagent.scheduler.plans import UNSET_OPTIONS
@@ -1911,3 +1912,19 @@ def test_a_yolo_or_free_run_is_never_told_to_ask_what_the_owner_means(
     assert "Nobody is asked what they mean in this run" in told
     asking: str = build_system_prompt(inputs)
     assert (WHEN_TO_ASK_LEAN if style == "lean" else WHEN_TO_ASK) in asking, "a run that can ask is told when"
+
+
+def test_an_mcp_servers_own_process_stays_confined_in_yolo_and_free_mode() -> None:
+    """Item 3769, the lead's decision of 2026-12-21 under the owner's autonomy: the one sandbox every MCP stdio child
+    starts in is the same in yolo and free mode as in ``ask``, so third-party server code never reads Dot's secrets, the
+    browser profiles or the keychain; the run loses nothing, as its own shell keeps its mode's freedom."""
+
+    def policy(approvals: ApprovalMode, free: bool) -> AppConfig:
+        return _DEFAULT.model_copy(
+            update={"policy": _DEFAULT.policy.model_copy(update={"approvals": approvals, "free": free})}
+        )
+
+    confined = mcp_sandbox(policy("ask", False))
+    assert confined.commands[:2] == (SANDBOX_EXEC, "-p")
+    assert mcp_sandbox(policy("yolo", False)) == mcp_sandbox(policy("ask", True)) == confined
+    assert mcp_sandbox(policy("yolo", True)) == confined
