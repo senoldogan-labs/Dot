@@ -55,6 +55,16 @@ def test_a_key_frame_carries_its_configuration_and_a_delta_only_itself() -> None
     assert delta[13:] == b"\x00\x00\x00\x01\x41"
 
 
+class _KeyAsked:
+    """A capture stand-in that counts the key frames asked of it."""
+
+    def __init__(self) -> None:
+        self.asked: int = 0
+
+    def want_key(self) -> None:
+        self.asked += 1
+
+
 def test_a_black_notice_rides_the_same_header_and_reaches_only_viewers_that_asked() -> None:
     notice: bytes = notice_message("display_asleep")
     kind, length, micros = struct.unpack(">BIQ", notice[:13])
@@ -62,18 +72,21 @@ def test_a_black_notice_rides_the_same_header_and_reaches_only_viewers_that_aske
     assert notice[13:] == b"display_asleep"
     screen: LiveScreen = LiveScreen(LiveSettings(max_edge=1920, fps=60, bitrate=8_000_000, key_every_s=4))
     asked, plain = Viewer(notices=True), Viewer(notices=False)
-    asked.needs_key = True  # a notice bypasses the key-frame wait and a full backlog alike
+    asked.needs_key = False  # mid-chain: the next frame it would read is a delta
     for _ in range(30):
         asked.frames.put_nowait(b"frame")
     screen._viewers = {asked, plain}
-    screen._capture = object()  # type: ignore[assignment]  # only identity is read by the delivery
-    screen._deliver_notice(screen._capture, "locked", notice_message("locked"))  # type: ignore[arg-type]
+    capture: _KeyAsked = _KeyAsked()
+    screen._capture = capture  # type: ignore[assignment]  # delivery reads its identity and asks it for a key frame
+    screen._deliver_notice(capture, "locked", notice_message("locked"))  # type: ignore[arg-type]
     assert plain.frames.empty()
-    assert asked.frames.qsize() == 30
-    waiting: list[bytes | None] = [asked.frames.get_nowait() for _ in range(30)]
-    assert waiting[-1] == notice_message("locked")
+    # A full backlog is dropped whole, not cut in its chain: only the notice waits, and the viewer goes on from a key
+    # frame it asked for.
+    assert [asked.frames.get_nowait() for _ in range(asked.frames.qsize())] == [notice_message("locked")]
+    assert asked.needs_key is True
+    assert capture.asked == 1
     assert screen._notice == notice_message("locked")
-    screen._deliver_notice(screen._capture, "clear", notice_message("clear"))  # type: ignore[arg-type]
+    screen._deliver_notice(capture, "clear", notice_message("clear"))  # type: ignore[arg-type]
     assert screen._notice is None
 
 

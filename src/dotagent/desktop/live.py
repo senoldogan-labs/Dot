@@ -531,10 +531,14 @@ class LiveScreen:
         for viewer in self._viewers:
             if not viewer.notices:
                 continue
-            # A notice bypasses the key-frame wait and the backlog drop: it is why there is no picture, so it goes
-            # even to a viewer behind (its oldest waiting frame makes room, the rest stay).
+            # A notice bypasses the key-frame wait: it is why there is no picture, so it goes even to a viewer behind.
+            # A full queue is dropped as `_deliver` drops it (a frame of a chain cut out would decode as garbage), and
+            # the viewer goes on from the next key frame.
             if viewer.frames.full():
-                viewer.frames.get_nowait()
+                while not viewer.frames.empty():
+                    viewer.frames.get_nowait()
+                viewer.needs_key = True
+                capture.want_key()
             viewer.frames.put_nowait(message)
 
     def _from_failure(self, capture: _Capture, reason: str) -> None:
