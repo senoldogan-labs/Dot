@@ -265,7 +265,7 @@ struct TypingDots: View {
 /// for any other step (item 1909, after another coding agent's work log). The step's own line stands when it says what
 /// it waits on; a generic line ("Working", "Working…") is no line, so what the wait checks stands for it — the command,
 /// address or file — cut to 90 characters (item 3559: "Waiting · Working" named nothing). A wait with neither says
-/// "Waiting for a condition". A wait on helpers is the pill's "Waiting for 2 helpers". Pure.
+/// "Waiting for a condition". A wait on helpers is the pill's people count, its words only in VoiceOver (item 3780). Pure.
 func waitingWords(_ step: HelperStep) -> String? {
     guard ToolKind.of(step.tool) == .wait else { return nil }
     let line: String = step.line.trimmingCharacters(in: .whitespacesAndNewlines)
