@@ -5,7 +5,7 @@ the same model is replayed as the output items the server produced, encrypted re
 is rebuilt from its neutral fields.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from pydantic import JsonValue
 
@@ -200,12 +200,26 @@ def build_responses_body(
 # ---------------------------------------------------------------------------------------------- stream
 
 
+class StreamedText(FrozenModel):
+    """The words one output item streamed, in stream order (item 3653). ``index`` and ``item_id`` name the item when
+    the stream gives its output index and id (``None`` and empty when it does not); ``refused`` says the words were a
+    refusal."""
+
+    index: int | None
+    item_id: str
+    text: str
+    refused: bool
+
+
 class ResponsesState(FrozenModel):
     """Everything accumulated from the event stream so far. ``status`` stays empty until a terminal event."""
 
     model: str
     items: dict[int, JsonObject]
     text: str
+    # The streamed words split by the item that streamed them, so a reply can put back exactly the items the terminal
+    # list leaves out (item 3653).
+    streamed: tuple[StreamedText, ...]
     thinking: str
     status: str
     stop_reason: str
@@ -220,6 +234,7 @@ def initial_responses_state(model: str) -> ResponsesState:
         model=model,
         items={},
         text="",
+        streamed=(),
         thinking="",
         status="",
         stop_reason="",
@@ -247,6 +262,56 @@ def _with_refusal(state: ResponsesState, piece: str) -> tuple[ResponsesState, tu
     # Its words reach the owner as an answer's do, and the reply says the model declined (item 552).
     declined, deltas = _with_text(state, piece)
     return declined.model_copy(update={"refused": state.refused or bool(deltas)}), deltas
+
+
+def _index_of(data: JsonObject) -> int | None:
+    value: JsonValue = data.get("output_index")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _same_item(segment: StreamedText, index: int | None, item_id: str) -> bool:
+    """Whether words named by ``index`` and ``item_id`` belong to ``segment``; a name either side lacks matches."""
+    return (index is None or segment.index is None or index == segment.index) and (
+        not item_id or not segment.item_id or item_id == segment.item_id
+    )
+
+
+def _streamed_into(
+    streamed: tuple[StreamedText, ...], index: int | None, item_id: str, piece: str, refused: bool
+) -> tuple[StreamedText, ...]:
+    """``streamed`` with ``piece`` added to the last item's words when it streamed them, else as a new item's."""
+    if streamed and _same_item(streamed[-1], index, item_id):
+        last: StreamedText = streamed[-1]
+        grown: StreamedText = StreamedText(
+            index=index if last.index is None else last.index,
+            item_id=last.item_id or item_id,
+            text=last.text + piece,
+            refused=last.refused or refused,
+        )
+        return (*streamed[:-1], grown)
+    return (*streamed, StreamedText(index=index, item_id=item_id, text=piece, refused=refused))
+
+
+def _with_streamed(
+    folded: tuple[ResponsesState, tuple[StreamDelta, ...]], data: JsonObject, refused: bool
+) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
+    """A text or refusal delta already folded into the words, also recorded under the item that streamed it."""
+    state, deltas = folded
+    if not deltas:
+        return folded
+    streamed: tuple[StreamedText, ...] = _streamed_into(
+        state.streamed, _index_of(data), get_str(data, "item_id"), get_str(data, "delta"), refused
+    )
+    return state.model_copy(update={"streamed": streamed}), deltas
+
+
+def _with_message_opened(state: ResponsesState, data: JsonObject) -> ResponsesState:
+    """``state`` with an empty word record for a message item the stream opens, so its words stay its own."""
+    item: JsonObject = get_obj(data, "item")
+    if get_str(item, "type") != "message":
+        return state
+    opened: StreamedText = StreamedText(index=_index_of(data), item_id=get_str(item, "id"), text="", refused=False)
+    return state.model_copy(update={"streamed": (*state.streamed, opened)})
 
 
 def _with_thinking(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
@@ -294,9 +359,9 @@ def _fold_delta_event(
     state: ResponsesState, kind: str, data: JsonObject
 ) -> tuple[ResponsesState, tuple[StreamDelta, ...]] | None:
     if kind == "response.output_text.delta":
-        return _with_text(state, get_str(data, "delta"))
+        return _with_streamed(_with_text(state, get_str(data, "delta")), data, False)
     if kind == "response.refusal.delta":
-        return _with_refusal(state, get_str(data, "delta"))
+        return _with_streamed(_with_refusal(state, get_str(data, "delta")), data, True)
     if kind == "response.reasoning_summary_text.delta":
         return _with_thinking(state, get_str(data, "delta"))
     if kind == "response.reasoning_summary_part.added":
@@ -308,7 +373,7 @@ def _fold_item_event(
     state: ResponsesState, kind: str, data: JsonObject
 ) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     if kind == "response.output_item.added":
-        return _added_item(state, get_obj(data, "item"))
+        return _added_item(_with_message_opened(state, data), get_obj(data, "item"))
     if kind == "response.output_item.done":
         return _done_item(state, data)
     return state, ()
@@ -422,47 +487,92 @@ def _merged_output(state: ResponsesState) -> list[JsonObject]:
     return merged
 
 
-def _missing_text(streamed: str, held: str) -> tuple[str, bool] | None:
-    """The streamed words the held message items do not hold, and whether they came before those items."""
-    if not streamed.strip() or streamed in held:
-        return None
-    if not held:
-        return streamed.strip("\n"), False
-    if streamed.startswith(held):
-        missing: str = streamed[len(held) :].strip("\n")
-        return (missing, False) if missing.strip() else None
-    if streamed.endswith(held):
-        missing = streamed[: -len(held)].strip("\n")
-        return (missing, True) if missing.strip() else None
-    return streamed.strip("\n"), True
+def _held_by_id(segment: StreamedText, item: JsonObject) -> bool:
+    return segment.item_id != "" and segment.item_id == get_str(item, "id")
+
+
+def _held_by_words(segment: StreamedText, item: JsonObject) -> bool:
+    return segment.text.strip() == _message_text(item).strip()
+
+
+def _first_holder(
+    segment: StreamedText,
+    kept: tuple[JsonObject, ...],
+    taken: set[int],
+    holds: Callable[[StreamedText, JsonObject], bool],
+) -> int | None:
+    """The place of the first message item of ``kept`` not in ``taken`` that ``holds`` the words of ``segment``."""
+    return next(
+        (
+            at
+            for at, item in enumerate(kept)
+            if at not in taken and get_str(item, "type") == "message" and holds(segment, item)
+        ),
+        None,
+    )
+
+
+def _matched(
+    segments: tuple[StreamedText, ...],
+    kept: tuple[JsonObject, ...],
+    found: tuple[int | None, ...],
+    holds: Callable[[StreamedText, JsonObject], bool],
+) -> tuple[int | None, ...]:
+    """``found`` (each segment's place in ``kept``, or ``None``) with every segment still unplaced given the first
+    message item of ``kept`` that ``holds`` its words and no other segment has."""
+    taken: set[int] = {place for place in found if place is not None}
+    result: list[int | None] = []
+    for segment, place in zip(segments, found, strict=True):
+        holder: int | None = place if place is not None else _first_holder(segment, kept, taken, holds)
+        if holder is not None:
+            taken.add(holder)
+        result.append(holder)
+    return tuple(result)
+
+
+def _slot_of(held: tuple[int | None, ...], at: int, kept: tuple[JsonObject, ...]) -> tuple[int, int, int]:
+    """Where the unheld segment ``at`` goes among ``kept``, as a sort key: just before the item holding the next held
+    segment, else just after the one holding the last held segment before it, else before the first call (words come
+    before the calls they lead to). Segments sharing a place keep their stream order."""
+    after: int | None = next((place for place in held[at + 1 :] if place is not None), None)
+    if after is not None:
+        return after, -1, at
+    before: int | None = next((place for place in reversed(held[:at]) if place is not None), None)
+    if before is not None:
+        return before, 1, at
+    first_call: int = next(
+        (place for place, item in enumerate(kept) if get_str(item, "type") == "function_call"), len(kept)
+    )
+    return first_call, -1, at
+
+
+def _message_of(segment: StreamedText, status: str) -> JsonObject:
+    """A message item for streamed words no item holds, with no made-up id (``store`` is off)."""
+    text: str = segment.text.strip("\n")
+    part: JsonObject = (
+        {"type": "refusal", "refusal": text}
+        if segment.refused
+        else {"type": "output_text", "text": text, "annotations": []}
+    )
+    return {"type": "message", "role": "assistant", "status": status or "completed", "content": [part]}
 
 
 def _with_missing_text(state: ResponsesState, kept: tuple[JsonObject, ...]) -> tuple[JsonObject, ...]:
-    """``kept`` with the streamed words no message item holds added once, as a message item of their own with no
-    made-up id (``store`` is off), so the raw items the next request replays do not lose shown words (item 3653)."""
-    held: str = "\n\n".join(
-        text for item in kept if get_str(item, "type") == "message" and (text := _message_text(item))
+    """``kept`` with the words of each streamed message item that no kept message item holds put back once, at its
+    place in the stream, so the raw items the next request replays do not lose shown words (item 3653). A segment is
+    held by the kept message item with its id, else by one with the same words; each item holds one segment."""
+    segments: tuple[StreamedText, ...] = tuple(segment for segment in state.streamed if segment.text.strip())
+    unplaced: tuple[int | None, ...] = tuple(None for _ in segments)
+    held: tuple[int | None, ...] = _matched(
+        segments, kept, _matched(segments, kept, unplaced, _held_by_id), _held_by_words
     )
-    found: tuple[str, bool] | None = _missing_text(state.text, held)
-    if found is None:
-        return kept
-    missing, before_held = found
-    part: JsonObject = (
-        {"type": "refusal", "refusal": missing}
-        if state.refused and not held
-        else {"type": "output_text", "text": missing, "annotations": []}
+    slotted: list[tuple[tuple[int, int, int], JsonObject]] = [((at, 0, 0), item) for at, item in enumerate(kept)]
+    slotted.extend(
+        (_slot_of(held, at, kept), _message_of(segment, state.status))
+        for at, (segment, place) in enumerate(zip(segments, held, strict=True))
+        if place is None
     )
-    item: JsonObject = {
-        "type": "message",
-        "role": "assistant",
-        "status": state.status or "completed",
-        "content": [part],
-    }
-    items: list[JsonObject] = list(kept)
-    first: str = "message" if before_held else "function_call"
-    at: int = next((index for index, held_item in enumerate(items) if get_str(held_item, "type") == first), len(items))
-    items.insert(at, item)
-    return tuple(items)
+    return tuple(item for _, item in sorted(slotted, key=lambda pair: pair[0]))
 
 
 def _with_own_call_ids(items: Sequence[JsonObject]) -> tuple[JsonObject, ...]:

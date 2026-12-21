@@ -120,6 +120,97 @@ def test_only_the_streamed_words_a_held_message_lacks_are_added() -> None:
     assert [call.arguments for call in reply.tool_calls] == [{"path": "demo"}]
 
 
+def _message(identifier: str, text: str) -> JsonObject:
+    return {
+        "type": "message",
+        "id": identifier,
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": text, "annotations": []}],
+    }
+
+
+def _streamed_message(index: int, item: JsonObject, finished: bool) -> list[SseEvent]:
+    """The events of one message item as the server streams it: opened, its words, and its done event if it finished."""
+    identifier: str = str(item.get("id"))
+    content: JsonValue = item.get("content")
+    assert isinstance(content, list) and isinstance(content[0], dict)
+    events: list[SseEvent] = [
+        _sse(
+            {"type": "response.output_item.added", "output_index": index, "item": {"type": "message", "id": identifier}}
+        ),
+        _sse(
+            {
+                "type": "response.output_text.delta",
+                "output_index": index,
+                "item_id": identifier,
+                "delta": str(content[0].get("text")),
+            }
+        ),
+    ]
+    if finished:
+        events.append(_sse({"type": "response.output_item.done", "output_index": index, "item": item}))
+    return events
+
+
+@pytest.mark.parametrize(
+    ("finished", "final"),
+    [
+        ((True, False, True), (0, 2)),  # the terminal list skips the middle message, which never finished
+        ((True, True, True), (0, 2)),  # ... which did finish
+        ((True, False, True), (0, 1, 2)),  # every message held
+        ((False, False, False), ()),  # no terminal list and nothing finished
+        ((True, False, False), (0,)),  # the list ends at the first message
+        ((False, False, True), (2,)),  # ... or holds only the last
+    ],
+)
+def test_each_streamed_message_is_replayed_once_in_stream_order(
+    finished: tuple[bool, bool, bool], final: tuple[int, ...]
+) -> None:
+    items: list[JsonObject] = [_message("msg_a", "First."), _message("msg_b", "Second."), _message("msg_c", "Third.")]
+    events: list[SseEvent] = [
+        event for index, item in enumerate(items) for event in _streamed_message(index, item, finished[index])
+    ]
+    output: list[JsonValue] = [items[index] for index in final]
+    events.append(_sse({"type": "response.completed", "response": {"status": "completed", "output": output}}))
+    reply: ModelReply = _reply(responses_codec(classify_openai), events)
+    assert reply.text == "First.\n\nSecond.\n\nThird."
+    assert _raw_texts(reply) == ["First.", "Second.", "Third."]
+    held: set[str] = {str(items[index].get("id")) for index in final}
+    assert [item.get("id") for item in reply.raw] == [
+        item.get("id") if item.get("id") in held or finished[index] else None for index, item in enumerate(items)
+    ]
+
+
+def test_a_call_whose_item_never_finished_is_not_started_even_with_whole_arguments() -> None:
+    """The codec starts a call from its item's done event or the terminal list, not from argument events: a call
+    whose arguments streamed whole but whose item never finished and is not in the terminal list is not started."""
+    opened: JsonObject = {**_CALL, "arguments": "", "status": "in_progress"}
+    events: list[SseEvent] = [
+        _sse({"type": "response.output_item.added", "output_index": 0, "item": opened}),
+        _sse(
+            {
+                "type": "response.function_call_arguments.delta",
+                "output_index": 0,
+                "item_id": "fc_1",
+                "delta": '{"path": "demo"}',
+            }
+        ),
+        _sse(
+            {
+                "type": "response.function_call_arguments.done",
+                "output_index": 0,
+                "item_id": "fc_1",
+                "arguments": '{"path": "demo"}',
+            }
+        ),
+        _sse({"type": "response.completed", "response": {"status": "completed", "output": []}}),
+    ]
+    reply: ModelReply = _reply(responses_codec(classify_openai), events)
+    assert reply.tool_calls == ()
+    assert reply.raw == ()
+
+
 def _messages_events(
     starting: JsonValue, pieces: list[str], *, block_stop: bool = True, message_stop: bool = True
 ) -> list[SseEvent]:
