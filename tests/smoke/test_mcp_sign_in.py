@@ -402,7 +402,7 @@ async def _ready(client: httpx.AsyncClient, name: str) -> dict[str, object]:
 
 async def _called(hub: McpHub, server: str, tool_name: str) -> str:
     tool: McpTool = next(tool for tool in hub.tools if tool.server == server and tool.remote_name == tool_name)
-    result: CallToolResult = (await hub.call(tool, {})).result
+    result: CallToolResult = (await hub.call(tool, {}, sandbox=hub.sandbox)).result
     assert not result.is_error, result
     texts: list[str] = [block.text for block in result.content if isinstance(block, TextContent)]
     return "".join(texts)
