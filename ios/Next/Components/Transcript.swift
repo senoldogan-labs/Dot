@@ -370,7 +370,7 @@ func shimmerPhase(at time: Double, sweep: Double, pause: Double) -> Double {
     return min(1, position / sweep)
 }
 
-/// A tool call as one quiet line (plan §4.1, R-a §3): a 28 pt visual pitch, a 13 pt glyph, the label in secondary ink,
+/// A tool call as one quiet line (plan §4.1, R-a §3) on a 44 pt target (item 3646): a 13 pt glyph, the label in secondary ink,
 /// a shimmer while it runs, a red ✕ when it failed (VoiceOver says "failed"); a tap opens its detail (monospaced,
 /// scrolling past 210 pt), a long press copies it.
 struct ToolCallRow: View {
@@ -396,7 +396,7 @@ struct ToolCallRow: View {
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
                     }
                 }
-                .frame(minHeight: Metric.toolRow)
+                .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
