@@ -408,11 +408,20 @@ struct PlanProgress: Equatable, Sendable {
     }
 }
 
-/// An ask left where it was asked: a quiet line with what was decided and by whom (amber while it waits).
+/// An ask left where it was asked: a quiet line with what was decided and by whom (amber while it waits). A refusal
+/// stands centred and plain instead, with no icon (item 3783); it was never tappable, and still is not.
 struct AskAnchorRow: View {
     let anchor: AskAnchor
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if anchorStandsAsCentredNotice(status: anchor.status, severity: anchor.severity) {
+            CentredNotice(title: anchorWords(anchor), words: nil, titleIdentifier: nil, titleTraits: [])
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
             Symbol(name: glyph, context: .tool).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
                 .frame(width: Metric.iconSlot).accessibilityHidden(true)
