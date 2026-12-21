@@ -4,7 +4,15 @@ method on its path, or any other route, is held to the limit of its kind."""
 import pytest
 from starlette.types import Message, Receive, Scope, Send
 
-from dotagent.server.bodylimit import MOST, PUBLIC_MOST, STREAM_MOST, STREAM_PATH, BodyLimit
+from dotagent.server.bodylimit import (
+    BODY_DEADLINE_S,
+    BODY_FLOOR_BYTES_PER_S,
+    MOST,
+    PUBLIC_MOST,
+    STREAM_MOST,
+    STREAM_PATH,
+    BodyLimit,
+)
 
 _SIZE: int = MOST + 1
 assert STREAM_MOST > _SIZE
@@ -23,7 +31,7 @@ async def _run(method: str, path: str) -> list[Message]:
     async def send(message: Message) -> None:
         sent.append(message)
 
-    layer: BodyLimit = BodyLimit(app, MOST, PUBLIC_MOST, lambda _path: True)
+    layer: BodyLimit = BodyLimit(app, MOST, PUBLIC_MOST, lambda _path: True, BODY_DEADLINE_S, BODY_FLOOR_BYTES_PER_S)
     scope: Scope = {
         "type": "http",
         "method": method,
