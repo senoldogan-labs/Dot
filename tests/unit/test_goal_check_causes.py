@@ -1,9 +1,10 @@
 """A goal check's end keeps its cause: evidence, a wait on the owner, a provider's refusal, a malformed verdict and a
 check that could not run are not one ending. The scripted model plays the reviewer. No model is called."""
 
+import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import get_args
 
@@ -140,6 +141,7 @@ class _Runtime:
 class _Agent:
     run: RunRecord
     runtime: _Runtime
+    cancel: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 async def test_a_claimed_success_with_a_pending_question_waits_and_one_with_no_card_does_not(tmp_path: Path) -> None:

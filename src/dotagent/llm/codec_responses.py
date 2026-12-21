@@ -362,6 +362,8 @@ def _keep(item: JsonObject) -> bool:
         return False
     if kind == "function_call":
         return get_str(item, "status") in ("", "completed")
+    if kind == "message":
+        return bool(_message_text(item).strip())
     return True
 
 
@@ -386,6 +388,81 @@ def _refusal_of(item: JsonObject) -> bool:
 
 def _reasoning_text(item: JsonObject) -> str:
     return "\n\n".join(text for summary in get_objects(item, "summary") if (text := get_str(summary, "text")))
+
+
+def _item_key(item: JsonObject) -> tuple[str, str, str] | None:
+    kind: str = get_str(item, "type")
+    if identifier := get_str(item, "id"):
+        return kind, "id", identifier
+    if kind == "function_call" and (call_id := get_str(item, "call_id")):
+        return kind, "call", f"{call_id}\0{get_str(item, 'name')}"
+    if kind == "message" and (text := _message_text(item)):
+        return kind, "text", text
+    if kind == "reasoning" and (encrypted := get_str(item, "encrypted_content")):
+        return kind, "encrypted", encrypted
+    return None
+
+
+def _merged_output(state: ResponsesState) -> list[JsonObject]:
+    """The terminal output list, with any item finished one by one that it leaves out put back at its place (item
+    3653): an item the list does hold wins over its finished copy, matched once each, so nothing is held twice."""
+    done: list[tuple[int, JsonObject]] = [(index, state.items[index]) for index in sorted(state.items)]
+    if not state.final_output:
+        return [item for _, item in done]
+    merged: list[JsonObject] = list(state.final_output)
+    unmatched: list[JsonObject] = list(state.final_output)
+    for index, item in done:
+        match: JsonObject | None = next((held for held in unmatched if held == item), None)
+        if match is None and (key := _item_key(item)) is not None:
+            match = next((held for held in unmatched if _item_key(held) == key), None)
+        if match is None:
+            merged.insert(min(index, len(merged)), item)
+        else:
+            unmatched.remove(match)
+    return merged
+
+
+def _missing_text(streamed: str, held: str) -> tuple[str, bool] | None:
+    """The streamed words the held message items do not hold, and whether they came before those items."""
+    if not streamed.strip() or streamed in held:
+        return None
+    if not held:
+        return streamed.strip("\n"), False
+    if streamed.startswith(held):
+        missing: str = streamed[len(held) :].strip("\n")
+        return (missing, False) if missing.strip() else None
+    if streamed.endswith(held):
+        missing = streamed[: -len(held)].strip("\n")
+        return (missing, True) if missing.strip() else None
+    return streamed.strip("\n"), True
+
+
+def _with_missing_text(state: ResponsesState, kept: tuple[JsonObject, ...]) -> tuple[JsonObject, ...]:
+    """``kept`` with the streamed words no message item holds added once, as a message item of their own with no
+    made-up id (``store`` is off), so the raw items the next request replays do not lose shown words (item 3653)."""
+    held: str = "\n\n".join(
+        text for item in kept if get_str(item, "type") == "message" and (text := _message_text(item))
+    )
+    found: tuple[str, bool] | None = _missing_text(state.text, held)
+    if found is None:
+        return kept
+    missing, before_held = found
+    part: JsonObject = (
+        {"type": "refusal", "refusal": missing}
+        if state.refused and not held
+        else {"type": "output_text", "text": missing, "annotations": []}
+    )
+    item: JsonObject = {
+        "type": "message",
+        "role": "assistant",
+        "status": state.status or "completed",
+        "content": [part],
+    }
+    items: list[JsonObject] = list(kept)
+    first: str = "message" if before_held else "function_call"
+    at: int = next((index for index, held_item in enumerate(items) if get_str(held_item, "type") == first), len(items))
+    items.insert(at, item)
+    return tuple(items)
 
 
 def _with_own_call_ids(items: Sequence[JsonObject]) -> tuple[JsonObject, ...]:
@@ -424,9 +501,11 @@ def _finish_of(state: ResponsesState, has_calls: bool) -> FinishReason:
 
 
 def responses_reply(state: ResponsesState) -> ModelReply:
-    """The finished reply. The terminal event's output list wins; otherwise the items finished one by one."""
-    output: tuple[JsonObject, ...] = state.final_output or tuple(state.items[index] for index in sorted(state.items))
-    kept: tuple[JsonObject, ...] = _with_own_call_ids([item for item in output if _keep(item)])
+    """The finished reply: the terminal list wins for items it holds, and finished items or streamed words it
+    leaves out are put back once, so the raw replay holds every visible word and call (item 3653)."""
+    kept: tuple[JsonObject, ...] = _with_missing_text(
+        state, _with_own_call_ids([item for item in _merged_output(state) if _keep(item)])
+    )
     calls: tuple[ToolCall, ...] = tuple(
         _tool_call_of(item) for item in kept if get_str(item, "type") == "function_call"
     )

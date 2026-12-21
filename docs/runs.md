@@ -256,9 +256,12 @@ is the answer (a small model that is offered both writes the call out as text).
   condensed". The sizes ("Older part of the chat summed up: 401k → 17k", item 312) stay in the page and show when **Show
   internal events** is pressed (item 1271), which stands in a chat that holds a compaction, of this turn or an earlier one;
   the facts under the side panel's More count them and say how many checks flagged something (item 260), and the Cost panel
-  keeps the summaries' share. Next to the summary a continuity note keeps the
-  goal, the plan with the state of each step and its targets, and your messages, and of the work already done and the
-  paths touched the newest that fit in another tenth of the context (it says how many earlier ones it leaves out), the
+  keeps the summaries' share. Next to the summary a continuity note keeps the goal, the plan with the state of each
+  step and its targets, and your newest 20 steering messages, oldest first. It marks goals over 4,000 characters and
+  messages over 600 as excerpts. If older messages fell out, it says how many; after restoring a full window, the
+  number is unknown. Later corrections and cancellations take precedence; the summary cannot replace missing words.
+  The note also keeps the newest completed work and paths that fit in another tenth of the context (it says how many
+  earlier ones it leaves out), and the
   ids of Dot's own records the run's calls and their results named (a run, a chat, a thing on Dot's list, a work order,
   a schedule, an approval; the newest 60, item 924), each of which `recall` reads back with the ids next
   to it (the chat of a run, the runs of a chat, the run of a thing to do), so that a run that comes back to old work
@@ -484,7 +487,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). It ends when the model calls `finish` with the plan closed, when the progress watchdog stops it (see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)), when a model call still fails after its retries and
   the wait for a model out of reach, at the default ceiling of 120 minutes or 10,000,000 tokens (or the limit you set),
-  or when you stop it. In goal mode the goal
+  or when you stop it. A stop is honoured in the middle of a step (item 3784): during the model call, its tools, a
+  proof check or the wait for your answer, and after a reply before its tools run, the run ends stopped and nothing
+  more of the step runs. In goal mode the goal
   check can also end it (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)).
   The check judges this run's request and your words to it, not an earlier unfinished request in the same chat. A
   continuation keeps the owner words it explicitly carries. The separate review of actions still keeps the chat's

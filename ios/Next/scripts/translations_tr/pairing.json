@@ -7,9 +7,10 @@
   "config.toml ([server] keep_awake)": "config.toml ([server] keep_awake)",
   "Scan the QR code in Dot Pair to fill in the .ts.net address.": ".ts.net adresini doldurmak için Dot Pair’daki QR kodunu tara.",
   "Wrong QR code. Scan the one in Dot Pair on your Mac.": "Yanlış QR kodu. Mac’indeki Dot Pair’da gösterilen kodu tara.",
+  "Wrong code, or the code is used or out of date. Check Dot Pair on your Mac.": "Kod yanlış ya da kullanılmış veya süresi geçmiş. Mac’indeki Dot Pair’dan kontrol et.",
   "Wrong code. Check Dot Pair on your Mac. Tries left: %lld.": "Kod yanlış. Mac’indeki Dot Pair’dan kontrol et. Kalan deneme sayısı: %lld.",
   "That code no longer works. Use the new code in Dot Pair on your Mac.": "Bu kod artık geçersiz. Mac’indeki Dot Pair’da görünen yeni kodu kullan.",
   "View or remove paired phones in Dot Pair on your Mac.": "Eşleşen telefonları Mac’indeki Dot Pair’da görebilir veya kaldırabilirsin.",
-  "Too many tries. Wait a bit, then choose New code in Dot Pair on your Mac.": "Çok fazla deneme yaptın. Biraz bekle, sonra Mac’indeki Dot Pair’da Yeni kod’u seç.",
+  "Too many tries. Wait a minute, then try again.": "Çok fazla deneme yaptın. Bir dakika bekle, sonra tekrar dene.",
   "Phone limit reached. Remove a phone in Dot Pair on your Mac, then try again.": "Telefon sınırına ulaştın. Mac’indeki Dot Pair’dan bir telefon kaldırıp tekrar dene."
 }
