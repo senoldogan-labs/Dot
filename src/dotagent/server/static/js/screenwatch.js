@@ -5,7 +5,7 @@
 
 import { binaryStream } from "./api.js";
 import { t } from "./i18n.js";
-import { joined, KEY, splitFrames, splitKey, codecOf } from "./livestream.js";
+import { joined, KEY, NOTICE, splitFrames, splitKey, codecOf } from "./livestream.js";
 
 /**
  * Draw the Mac's screen on `canvas`. `say(text, canRetry)` is told what stands in place of a picture ("" once one is
@@ -32,6 +32,9 @@ export function createScreenWatch({ canvas, say }) {
   }
 
   function decode(frame) {
+    if (frame.kind === NOTICE) {
+      return;
+    }
     if (frame.kind === KEY) {
       const { avcc, data } = splitKey(frame.payload);
       const config = Array.from(avcc).join(",");

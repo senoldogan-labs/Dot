@@ -30,6 +30,19 @@ func feedLine(_ state: FeedState, connecting: String, fps: Double, quality: Watc
     }
 }
 
+/// Why the Mac's picture is black, in words (item 3779); shown instead of "Live" over a black picture.
+func blackWords(_ reason: BlackReason) -> String {
+    switch reason {
+    case .locked: String(localized: "The Mac is locked, so its screen cannot be shown.", comment: "Live picture: the Mac is locked")
+    case .displayAsleep: String(localized: "The Mac's display is asleep.", comment: "Live picture: the display is asleep")
+    case .screensaver: String(localized: "The Mac's screen saver is on.", comment: "Live picture: the screen saver is on")
+    case .permission: String(localized: "Screen Recording is not granted to Dot on the Mac.", comment: "Live picture: no Screen Recording grant")
+    case .hidden: String(localized: "The Mac's screen is hidden from Dot right now.", comment: "Live picture: no GUI session to see")
+    case .blackUnknown, .clear:
+        String(localized: "The Mac is sending a black picture; the reason is not known.", comment: "Live picture: black for an unknown reason")
+    }
+}
+
 /// A call the live picture's caption tells, as the chat's work log tells it (item 1996): the same mark and the same
 /// plain words, so a step reads alike in the chat and over the picture.
 func captionEntry(_ call: HelperStep) -> ToolEntry {
@@ -126,6 +139,8 @@ struct LiveViewer<Foot: View>: View {
     let menu: [LiveMenuItem]
     /// What the menu is for, announced by VoiceOver: the picture's quality on the Mac, the run to follow in a chat.
     let menuLabel: String
+    /// Why the picture is black, while it is (item 3779): a banner over the picture, in place of a "Live" status.
+    var notice: String?
     let close: () -> Void
     @ViewBuilder let foot: () -> Foot
     @State private var chromeShown: Bool = true
@@ -144,6 +159,11 @@ struct LiveViewer<Foot: View>: View {
                 .ignoresSafeArea()
                 .opacity(state == .live || state == .idle ? 1 : 0.35)
             FeedPlaceholder(state: state, connecting: connecting, retry: retry)
+            if let notice {
+                Text(notice).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+                    .padding(.horizontal, Space.m).padding(.vertical, Space.xs).background(Tone.glassFallback, in: Capsule())
+                    .padding(.horizontal, Space.gutter).accessibilityIdentifier("live.blackNotice")
+            }
             VStack(spacing: 0) {
                 // The top bar hides after a few seconds of a live picture; the foot (what the run does, Take over) stays.
                 ZStack(alignment: .top) {
@@ -327,9 +347,11 @@ struct WatchMacScreen: View {
     var body: some View {
         LiveViewer(
             title: model.macName ?? String(localized: "Your Mac", comment: "Watch: title when the Mac's name is not known"),
-            state: feed.state, status: feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality),
+            state: feed.state,
+            status: feed.blackReason.map(blackWords) ?? feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality),
             connecting: connecting, retry: start, picture: feed.picture, pictureSize: feed.pictureSize, control: nil, fitToken: 0,
-            menu: qualityMenu, menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), close: close
+            menu: qualityMenu, menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"),
+            notice: feed.blackReason.map(blackWords), close: close
         ) {
             EmptyView()
         }
