@@ -91,19 +91,26 @@ def _fail(reply: Reply, exc: Exception) -> None:
         reply.set_exception(exc)
 
 
-def _signal_pinned(pid: int, reply: Reply) -> None:
+def _signal_pinned(pid: int, reply: Reply, denials: int) -> int:
     """Send SIGKILL to the pinned group. Whether it is gone is read by the watcher's liveness check (the pinned
-    leader's status and the group's members), never assumed from the signal being accepted or refused."""
+    leader's status and the group's members), never assumed from the signal being accepted or refused. Returns how
+    many of the call's stops were refused, ``denials`` before this one: the first refusal is a warning, the later
+    ones, sent every few seconds while the group lives, are debug records (item 3796)."""
     try:
         os.killpg(pid, signal.SIGKILL)  # The setsid child is still anchored by waitid(WNOWAIT).
     except ProcessLookupError:
-        pass
+        return denials
     except PermissionError:
         # macOS refuses the whole group when one member may not be signalled, though the others may be gone: the
         # liveness check decides, and the stop is sent again while the group lives.
-        log.warning("managed_shell_stop_denied", pid=pid)
+        if denials == 0:
+            log.warning("managed_shell_stop_denied", pid=pid)
+        else:
+            log.debug("managed_shell_stop_denied_retry", pid=pid, denials=denials + 1)
+        return denials + 1
     except OSError as exc:
         _fail(reply, ToolExecutionError("managed shell stop could not be sent", {"pid": pid, "errno": exc.errno}))
+    return denials
 
 
 def _stopping(since: float, expired: bool) -> _Stopping:
@@ -175,6 +182,7 @@ async def _watch(
     now = asyncio.get_running_loop().time
     deadline, drain, lane, tries, retry, linger = now() + limit, None, 0, 0, 0.0, False
     pending: _Stopping | None = None
+    denials: int = 0
 
     @cache
     def forget() -> None:
@@ -209,7 +217,7 @@ async def _watch(
             tries, lane = (tries + 1 if owner == lane else 1), int(owner)
             retry = t + (_STOP_BACKOFF_S if quarantine.is_set() or tries >= 2 else _STOP_RETRY_S)
             pending = pending or _stopping(t, expired and not owner)
-            _signal_pinned(child.pid, reply)
+            denials = _signal_pinned(child.pid, reply, denials)
         await asyncio.sleep(0.25 if reply.done() else 0.05)
 
 

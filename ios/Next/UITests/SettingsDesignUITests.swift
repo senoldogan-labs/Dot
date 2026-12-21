@@ -138,6 +138,35 @@ final class SettingsDesignUITests: XCTestCase {
         shot(app, "group-profile-fresh")
     }
 
+    /// Item 3669: a chat pushed from Settings › Agents hides the floating bar (and the write button beside it),
+    /// as a chat pushed from Chats does; going back brings the bar again. Turkish, light and dark.
+    func testAChatPushedFromAgentsHidesTheFloatingBar() throws {
+        for (scheme, extra) in [("light", [String]()), ("dark", ["-colorScheme", "dark"])] {
+            let app: XCUIApplication = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "settings-agents", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"] + extra
+            app.launch()
+            let bar: XCUIElement = app.descendants(matching: .any)["home.tabBar"].firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the bar stands over Agents: \(scheme)")
+            let scout = app.buttons["Scout, Finds leads and checks them"]
+            XCTAssertTrue(scout.waitForExistence(timeout: 10))
+            scout.tap()
+            let chat: XCUIElement = app.buttons["Scout ile sohbet et"]
+            XCTAssertTrue(chat.waitForExistence(timeout: 10), "Scout's page: \(scheme)")
+            XCTAssertTrue(bar.exists, "the bar stands over Scout's page: \(scheme)")
+            chat.tap()
+            let gone: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: bar)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "the bar hides over the pushed chat: \(scheme)")
+            XCTAssertFalse(app.buttons["home.write"].exists, "the write button goes with the bar: \(scheme)")
+            shot(app, "agents-chat-no-bar-\(scheme)")
+            let back: XCUIElement = app.navigationBars.buttons.firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            back.tap()
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the bar returns with Scout's page: \(scheme)")
+            shot(app, "agents-page-bar-\(scheme)")
+            app.terminate()
+        }
+    }
+
     func testWorkOrderReadFailureShowsWithoutWaitingRows() {
         let app = launchAgents("settings-agents-orders-read-failure")
         XCTAssertTrue(app.descendants(matching: .any)["agents.workOrders.failure"].firstMatch.waitForExistence(timeout: 10))

@@ -244,3 +244,9 @@ def run_sandbox(ctx: ToolContext) -> Sandbox:
     file rules left out while free mode is on, as the file tools reach those paths then (item 3479) — or as they
     are in a yolo run, whose lines the guard lets change Dot's own files as well."""
     return ctx.runtime.sandbox.for_run(ctx.approvals, ctx.unattended, free=ctx.runtime.approvals.free)
+
+
+def mcp_run_sandbox(ctx: ToolContext) -> Sandbox:
+    """Where the run's MCP calls reach a server Dot starts (item 3769): by :func:`run_sandbox`'s rule, in the MCP
+    profile (:meth:`dotagent.policy.sandbox.SwitchedSandbox.for_mcp`), on a session of that sandbox's own."""
+    return ctx.runtime.sandbox.for_mcp(ctx.approvals, ctx.unattended, free=ctx.runtime.approvals.free)

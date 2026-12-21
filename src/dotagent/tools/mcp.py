@@ -36,7 +36,7 @@ from dotagent.tools.base import (
     fail,
     mark_untrusted,
 )
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, mcp_run_sandbox
 from dotagent.tools.mcp_held import DECLINED_SEND, REFUSED_SEND, kept_send
 from dotagent.tools.mcp_result import FENCE_OVERHEAD_CHARS, SERVER_WORD_FIELDS, fence_mcp, render_call_result
 from dotagent.tools.registry import ToolRegistry
@@ -576,7 +576,7 @@ async def _run_call(hub: McpHub, tool: McpTool, arguments: JsonObject, context: 
     """Run one prepared MCP call, fencing server errors and keeping unconfirmed sends as drafts."""
     nonce: str = secrets.token_hex(_NONCE_BYTES)
     try:
-        answered: McpAnswer = await hub.call(tool, arguments)
+        answered: McpAnswer = await hub.call(tool, arguments, sandbox=mcp_run_sandbox(context))
     except McpError as error:
         fenced: tuple[ToolResult, bool] | None = _fenced_error(tool, error, nonce)
         if fenced is None:
