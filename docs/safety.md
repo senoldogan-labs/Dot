@@ -916,19 +916,21 @@ checks hold for such a run, and neither asks you:
   1289). A code the user typed as the card's message counts as their own words, so the page's one-time-code field
   takes it outside `yolo` too. The card holds four things: the run's title for what it is, why it needs it and how to
   make it, a box that shows no letter of it, and **Save securely** or **Decline**.
-  - A value under 8 characters is not held: no mask could reach it where a command prints it (it would mask those
-    characters in every text). The card says so as it is typed, Save securely waits, and **Send as a message** sends
-    a short code (an SMS code, a PIN) as the card's answer in words instead, which the run then sees and uses (item
-    1073; before it, Save did nothing and said nothing). Such a code is in the chat, as any message is. A card left
-    for you, which no run waits on, says to write the code in the chat instead, whose next run reads it; a note a
-    command that cannot ask declines a card with is never taken for your words.
+  - A value under 4 characters is not held: a mask of it would cut ordinary short words, so the card says why as it
+    is typed, Save securely waits, and **Send as a message** sends a short code (an SMS code, a PIN) as the card's
+    answer in words instead, which the run then sees and uses (item 1073; before it, Save did nothing and said
+    nothing). A value of 4 or more characters (a 6-character password too) is held and masked by its exact value in
+    command output, tool results and chat text (item 3782); a refused value says why on the card, stays editable,
+    and tells the run why. Such a code is in the chat, as any message is. A card left for you, which no run waits
+    on, says to write the code in the chat instead, whose next run reads it; a note a command that cannot ask
+    declines a card with is never taken for your words.
   - **Several on one card (item 2040).** A run that needs things that go together (an App Store Connect key's issuer
     id, key id and `.p8` file) asks for them on one card with `fields` (1 to 4; one field is one secret, as `name` is), each with the name its commands read
     it as, shown on the card. A field is typed in a box that shows no letter (`secret`), in one that shows no letter
     until you press Show (`text`, an id you copy: the run chooses the kind, so an id's box starts hidden too), or as a
     key file you pick (`file`: a key in PEM alone, `.p8`, `.pem`, `.key`, at most 16 KB, its text in `$NAME`, no file
     written; a JSON or an `.env` is refused, as it holds its secret in a form a command decodes and no mask reaches).
-    The kind changes the box alone: every value is held for 24 hours, at least 8 characters, and masked as any other
+    The kind changes the box alone: every value is held for 24 hours, at least 4 characters, and masked as any other
     (a key's text whole and each of its base64 lines of 8 characters or more; a decoded form of a key, its hex or `openssl -text`, is not
     found). Masking is a guard against a value printed by chance, not against a run that means to send it: a command of
     the chat reads the value, as it must to use it. **Save securely** sends every field at once and the daemon holds all or none in
@@ -946,17 +948,19 @@ checks hold for such a run, and neither asks you:
     (`%20` and `+`), form-encoded, HTML-escaped and as base64 (standard and URL-safe, padded or not, at each of the
     three byte alignments inside a longer base64 text), by the one function every mask of a held value uses
     (`core/secret_forms.py`): a tool's text, an event, the tail of a log, a note, the stream of what the model says,
-    and the pages a login filled. A value under 8 characters stays unmasked (2 for the vault's pages, where a
-    value a vault or password manager filled is a secret however short, a PIN of three digits too; base64 forms under 8 characters are left, as a short run of a
-    picture's base64 would stand by chance). A form not listed (a secret split by a script, hex, rot13) is not found.
+    and the pages a login filled. Held secrets from 4 characters on are masked by their exact value and forms in
+    command output, tool results and chat text (item 3782); elsewhere short values, including those a password manager
+    or Dot's vault filled (item 3776), stay unmasked under 8 characters (2 for the vault's pages, where a value a vault
+    or password manager filled is a secret however short, a PIN of three digits too; base64 forms under 8 characters are
+    left, as a short run of a picture's base64 would stand by chance). A form not listed is not found.
   - The run reads only its name. The folder of the chats' files is guarded as `.env` is: outside `yolo` no command
     or file tool reads or changes it, so a chat's command reads its own secrets from its environment alone. A `yolo`
     run may read any file, this one too, and what it reads of a value is masked; a name it writes there that the
     shell or the loader reads is not given to a command.
   - A mask lasts while the secret holds and while the daemon runs: after 24 hours, a daemon started again masks it
     no more, and a copy a command made of it (in a project's `.env`, a tool's login) prints bare then.
-  - The card's plain decision refuses a yes with no value. A value shorter than 8 characters is refused, as a mask
-    would not reach it, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
+  - The card's plain decision refuses a yes with no value. A value shorter than 4 characters is refused, with that reason
+    on the card and in the run's tool result, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
     refused.
   - The terminal of `dotx run` takes no secret: it says to give it on the card of Dot's page, and Enter declines.

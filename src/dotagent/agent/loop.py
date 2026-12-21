@@ -64,6 +64,7 @@ from dotagent.agent.goal_chain import goal_checker_for_run
 from dotagent.agent.goal_faults import goal_check_fault_note
 from dotagent.agent.goal_read import read_written
 from dotagent.agent.goal_stand_down import goal_check_stands_down
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.agent.helpers import (
     MODEL_SWITCHED_EVENT,
     Roster,
@@ -287,7 +288,7 @@ from dotagent.core.first_word import PROMPT_BUILT, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import agent_folder, playbooks_dir
-from dotagent.core.text import CHARS_PER_TOKEN, redact_json, redact_known, truncate_middle
+from dotagent.core.text import CHARS_PER_TOKEN, redact_held, redact_json, redact_known, truncate_middle
 from dotagent.core.together import await_together
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
@@ -4469,6 +4470,12 @@ def _run_context(
     return context, checker
 
 
+async def _secrets_to_mask() -> tuple[str, ...]:
+    """The secrets Dot holds (:func:`known_secrets`) and the values the chats' cards hold (item 3782, short ones too),
+    masked in what a step streams and in the events it leaves."""
+    return (*await asyncio.to_thread(known_secrets, filled=True), *await asyncio.to_thread(all_held_values))
+
+
 async def run_agent(agent: AgentRun) -> RunOutcome:
     started: float = time.monotonic()
     runtime: Runtime = agent.runtime
@@ -4907,7 +4914,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         steps += 1
         asked_at: float = time.monotonic()
         # The secrets Dot holds, masked in what the step streams and in the message it stores (item 551).
-        held_secrets: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+        held_secrets: tuple[str, ...] = await _secrets_to_mask()
         sink.begin(held_secrets)
         try:
             call: Awaitable[ModelReply] = _complete_in_time(
@@ -5069,8 +5076,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             "assistant",
             {
                 "step": steps,
-                "text": redact_known(reply.text, held_secrets),
-                "thinking": truncate_middle(redact_known(reply.thinking, held_secrets), _THINKING_CHARS),
+                "text": redact_held(reply.text, held_secrets),
+                "thinking": truncate_middle(redact_held(reply.thinking, held_secrets), _THINKING_CHARS),
                 "thinking_chars": len(reply.thinking),
                 "tool_calls": [call.name for call in reply.tool_calls],
                 "input_tokens": reply.usage.input_tokens,
@@ -5244,7 +5251,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                         {
                             "step": steps,
                             "tool": single_now.tool,
-                            "target": redact_known(single_now.target, held_secrets),
+                            "target": redact_held(single_now.target, held_secrets),
                         },
                         True,
                     )

@@ -469,7 +469,7 @@ final class ChatRulesTests: XCTestCase {
     /// its one box. Save waits until every field holds a value long enough and not too long.
     func testACardOfSeveralSecretsIsReadWithItsFieldsAndSaveWaitsForEach() {
         func field(_ name: String, _ label: String, _ kind: String, _ most: Int) -> JSONValue {
-            .object(["name": .string(name), "label": .string(label), "kind": .string(kind), "min_chars": .int(8), "max_chars": .int(most)])
+            .object(["name": .string(name), "label": .string(label), "kind": .string(kind), "min_chars": .int(4), "max_chars": .int(most)])
         }
         let card: Ask = ask(
             of: record("s", at: 1, severity: "secret", args: [
@@ -486,9 +486,10 @@ final class ChatRulesTests: XCTestCase {
             ], tool: "ask_secret"), chatRuns: ["run_a"])
         XCTAssertEqual(single.secretFields, [], "a card of one value keeps its one box")
         let fields: [SecretField] = card.secretFields
+        XCTAssertEqual(secretLeastCharacters, 4, "a six-character secret fits the card (item 3782)")
         XCTAssertFalse(secretFieldsReady(fields, values: [:]))
         XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up"]), "a field left empty")
-        XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "short", "ASC_KEY": String(repeating: "x", count: 40)]))
+        XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "abc", "ASC_KEY": String(repeating: "x", count: 40)]))
         XCTAssertFalse(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up", "ASC_KEY": String(repeating: "x", count: 16385)]))
         XCTAssertTrue(secretFieldsReady(fields, values: ["ASC_ISSUER_ID": "69a6de70-made-up", "ASC_KEY": String(repeating: "x", count: 40)]))
     }

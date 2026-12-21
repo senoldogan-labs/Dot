@@ -47,7 +47,7 @@ from dotagent.agent.question_cards import MID_RUN_KEY as MID_RUN_KEY
 from dotagent.agent.questions import CHOICES_JOIN, Option, QuestionOption, answered, splits_answers
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
-from dotagent.core.text import KNOWN_SECRET_MIN_CHARS
+from dotagent.core.text import HELD_SECRET_MIN_CHARS
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.notify.owner import tell_owner
 from dotagent.policy.types import ActionInfo
@@ -851,7 +851,7 @@ def _field_details(field: SecretField) -> JsonObject:
         "name": field.name,
         "label": field.label,
         "kind": field.kind,
-        "min_chars": KNOWN_SECRET_MIN_CHARS,
+        "min_chars": HELD_SECRET_MIN_CHARS,
         "max_chars": most,
     }
 
@@ -912,13 +912,13 @@ def _ask_secret_tool() -> RegisteredTool:
         outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
             ctx.run_id, ASK_SECRET_TOOL, args.label, SECRET_SEVERITY, details
         )
+        refusal: str = ctx.runtime.approvals.card_refusal(outcome.approval_id)
         held_now: set[str] = {one.name for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
         if outcome.status == "approved" and all(name in held_now for name in names):
             return ok(_held_line(fields))
-        # A value too short for a card to hold (a code sent by SMS, a PIN: under 8 characters, which no mask reaches)
-        # the user may send as a message instead (item 1073), on a card of one field: it comes as the card's note, in
-        # their words, from the page alone (a command that cannot ask declines with a note of its own, which is no word
-        # of the user's).
+        # A value too short for a card to hold (a code sent by SMS, a PIN: under 4 characters) the user may send as a
+        # message instead (item 1073), on a card of one field: it comes as the card's note, in their words, from the
+        # page alone (a command that cannot ask declines with a note of its own, which is no word of the user's).
         if len(asked) == 1 and outcome.status == "denied" and outcome.decided_by == UI_SOURCE and outcome.note.strip():
             # The user's own words, as an answer to a question of the run is (item 1289): a code they typed here may go
             # into the page's one-time-code field, which outside yolo takes only text the user gave in this run.
@@ -928,9 +928,10 @@ def _ask_secret_tool() -> RegisteredTool:
                 "If that is what you asked for (a short code), use it as it is: type it into the field that asks for "
                 "it. It is in this chat now: do not save, print or send it anywhere it does not need to go."
             )
+        why: str = f": the card refused the value: {refusal}" if refusal else ""
         return ok(
-            f"The user did not give {args.label} ({outcome.status}). Do not ask for it in a message; go on without "
-            "it, or call finish and say what it would have allowed."
+            f"The user did not give {args.label} ({outcome.status}){why}. Do not ask for it in a message; go on "
+            "without it, or call finish and say what it would have allowed."
         )
 
     return make_tool(

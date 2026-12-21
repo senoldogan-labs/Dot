@@ -882,7 +882,7 @@ class SecretValue(FrozenModel):
     """One field of a card as the owner answered it: its name and its value (a file's field, the file's text)."""
 
     name: str = Field(min_length=1, max_length=64)
-    value: str = Field(min_length=1, max_length=16384)
+    value: str = Field(max_length=32768)
 
 
 class SecretRequest(FrozenModel):
@@ -890,7 +890,7 @@ class SecretRequest(FrozenModel):
     ``answers`` for a card of several, every field once. The daemon holds them for the chat's commands and writes them
     nowhere else."""
 
-    value: str | None = Field(default=None, min_length=1, max_length=8192)
+    value: str | None = Field(default=None, max_length=32768)
     answers: list[SecretValue] | None = Field(default=None, min_length=1, max_length=4)
 
     def answers_by_name(self) -> dict[str, str] | None:
