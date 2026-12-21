@@ -505,7 +505,9 @@ folded to their first four lines behind **Show all** (item 3565).
    bots' faces, as a chat's row wears its owner's (item 3508). Bots and groups show what they do when a role or
    purpose is available.
    Type more letters to filter the list. Tap a row, or use the arrow keys and Return on a hardware keyboard. Escape closes
-   the list. Picking a command or mention puts its words in the message box without sending it. Where a new chat has no
+   the list. Picking a command or mention puts its words in the message box without sending it. A mentioned bot or
+   team wears its small face and its colour as a tag over the box while typing and at the head of the sent
+   message's bubble; a name nobody has stays plain words (item 3778). Where a new chat has no
    task to stop or ask aside, `/` offers `/plan` and the skills and starters already available there. The lists are read
    when a composer opens, not on each letter (item 2999).
 

@@ -406,10 +406,6 @@ func groupPickerItems(_ teams: [TeamSummary]) -> [PickerItem] {
     }
 }
 
-private func mentionToken(_ name: String) -> String {
-    "@" + name.replacingOccurrences(of: " ", with: "-")
-}
-
 /// A stretch of tool calls that ended well, said as one line in plain words (item 1909, after another coding agent's work
 /// log): "Ran 3 commands and read 2 files", "Used 1 tool and searched the web 1 time". The kinds in the order they
 /// first came, each with its count. Pure.

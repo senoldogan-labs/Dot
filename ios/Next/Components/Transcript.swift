@@ -1,3 +1,4 @@
+import DotEngine
 import DotLook
 import SwiftUI
 import UIKit
@@ -125,22 +126,31 @@ struct UserBubble: View {
     var lineLimit: Int? = nil
     /// The file the owner's words name that was tapped (item 2781): it shows in its preview sheet.
     @State private var openedFile: OpenedFile?
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
+        // A mentioned bot or team wears its face and tag colour at the bubble's head (item 3778); an unknown
+        // `@word` stays plain in the words below. Words with no `@` read no bot list, so a list read again draws
+        // only the bubbles that mention someone.
+        let mentioned: [MentionTag] =
+            text.contains("@") ? mentionTags(in: text, agents: model?.agents ?? [], teams: model?.teams ?? []) : []
         TrailingFractionLayout(fraction: Metric.bubbleFraction) {
-            Text(ownerWords(text))
-                .lineLimit(lineLimit)
-                .tint(Tone.onOwnerBubble)
-                .textRole(.body)
-                .foregroundStyle(Tone.onOwnerBubble)
-                // No selection on a hold: the hold opens the message's actions, Select text among them (web
-                // `messagesheet.js`: a touch screen's hold is the sheet's alone).
-                .padding(.horizontal, Space.m - 1.75)
-                .padding(.vertical, Space.s - 1.75)
-                .background(Tone.ownerBubble, in: rounded(Radius.bubble))
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if !mentioned.isEmpty { MentionChips(tags: mentioned) }
+                Text(ownerWords(text))
+                    .lineLimit(lineLimit)
+                    .tint(Tone.onOwnerBubble)
+                    .textRole(.body)
+                    .foregroundStyle(Tone.onOwnerBubble)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
+            }
+            // No selection on a hold: the hold opens the message's actions, Select text among them (web
+            // `messagesheet.js`: a touch screen's hold is the sheet's alone).
+            .padding(.horizontal, Space.m - 1.75)
+            .padding(.vertical, Space.s - 1.75)
+            .background(Tone.ownerBubble, in: rounded(Radius.bubble))
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
         .environment(
             \.openURL,
             OpenURLAction { url in
