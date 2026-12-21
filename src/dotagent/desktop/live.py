@@ -13,13 +13,18 @@ A frame on the wire is a header of 13 bytes, its kind (``KEY`` or ``DELTA``), th
 microseconds, all big-endian, then the frame in AVCC form (NAL units, each after its 4-byte length). A key frame's
 payload starts with the decoder's configuration (the ``avcC`` record, after its 2-byte length), which is all a WebCodecs
 ``VideoDecoder`` needs.
+
+A black picture is never sent as if it were the screen (item 3779): sampled luma and blank/suspended frames tell
+viewers that asked (``?notices=1``) a ``NOTICE`` on the same header, its payload the reason or ``clear``.
 """
 
 import asyncio
 import struct
 import threading
+import time
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from dataclasses import dataclass
+from typing import Literal
 
 import CoreMedia as CM
 import objc
@@ -30,11 +35,20 @@ from Foundation import NSObject
 
 from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.core.logs import get_logger
+from dotagent.desktop import screen
+from dotagent.desktop.blackframe import BlackReason, BlackWatch, is_black, reason_of
 
 log = get_logger(__name__)
 
 KEY: int = 1
 DELTA: int = 2
+NOTICE: int = 3
+# Look at the luma at most this often, whatever the frame rate: about 1 ms a look, twice a second.
+_LOOK_EVERY_S: float = 0.5
+_LOCK_READ_ONLY: int = 1  # kCVPixelBufferLock_ReadOnly
+_COMPLETE: int = int(SCK.SCFrameStatusComplete)
+_IDLE: int = int(SCK.SCFrameStatusIdle)  # nothing changed since the last complete frame
+_NO_PICTURE: tuple[int, int] = (int(SCK.SCFrameStatusBlank), int(SCK.SCFrameStatusSuspended))
 _HEADER: struct.Struct = struct.Struct(">BIQ")
 _CONFIG_LENGTH: struct.Struct = struct.Struct(">H")
 _USER_DECLINED: int = -3801  # SCStreamErrorUserDeclined: Screen Recording is not granted
@@ -76,27 +90,47 @@ def avc_message(kind: int, micros: int, config: bytes, frame: bytes) -> bytes:
     return _HEADER.pack(kind, len(payload), micros) + payload
 
 
+def notice_message(reason: BlackReason | Literal["clear"]) -> bytes:
+    """A ``NOTICE`` on the frame header: the reason the picture is black, or ``clear`` when a real frame returned."""
+    payload: bytes = reason.encode("ascii")
+    return _HEADER.pack(NOTICE, len(payload), 0) + payload
+
+
 # Where an encoded frame goes (the capture it is of, is it a key frame, its message), and what hears that a capture
 # failed and why (macOS stopped it, its encoder failed); both are called on the threads of ScreenCaptureKit and
 # VideoToolbox.
 type FrameSink = Callable[["_Capture", bool, bytes], None]
 type FailureSink = Callable[["_Capture", str], None]
+# What hears that the picture went black (and why), or came back (``clear``), with its wire message.
+type NoticeSink = Callable[["_Capture", str, bytes], None]
 
 
 class Viewer:
     """One reader of the stream: its frames waiting, and whether it waits for a key frame."""
 
-    def __init__(self) -> None:
+    def __init__(self, notices: bool) -> None:
         self.frames: asyncio.Queue[bytes | None] = asyncio.Queue(_BACKLOG)
         self.needs_key: bool = True
+        # Whether this viewer asked for NOTICE messages (``?notices=1``); older readers refuse an unknown kind.
+        self.notices: bool = notices
 
 
 class _Capture:
     """A capture of the main display and its encoder: made, then started once, then closed once (:func:`_open`)."""
 
-    def __init__(self, settings: LiveSettings, on_frame: FrameSink, on_failure: FailureSink) -> None:
+    def __init__(
+        self, settings: LiveSettings, on_frame: FrameSink, on_failure: FailureSink, on_notice: NoticeSink
+    ) -> None:
         self._on_frame: FrameSink = on_frame
         self._on_failure: FailureSink = on_failure
+        self._on_notice: NoticeSink = on_notice
+        self._black: BlackWatch = BlackWatch()
+        # The last complete frame not looked at yet (one held at most), when the last look was, and what it saw. An
+        # unchanged screen sends idle frames only, so a black frame that came between looks is looked at on one.
+        self._unlooked: object | None = None
+        self._looked_at: float = 0.0
+        self._last_black: bool = False
+        self._black_check_failed: bool = False
         self._key_wanted: threading.Event = threading.Event()
         # Set once the capture failed (told once) and once macOS stopped its stream (which is then not stopped again).
         self.failed: threading.Event = threading.Event()
@@ -152,12 +186,13 @@ class _Capture:
         self._key_wanted.set()
 
     def encode(self, sample: object) -> None:
-        """Hand a captured frame to the encoder; frames ScreenCaptureKit marks as not complete (an unchanged screen
-        repeats none) are left out."""
+        """Hand a captured frame to the encoder, then maybe look whether it is black; frames ScreenCaptureKit marks as
+        not complete (an unchanged screen repeats none) are left out of the encoder."""
         attachments = CM.CMSampleBufferGetSampleAttachmentsArray(sample, False)
         if attachments:
             status = attachments[0].get(SCK.SCStreamFrameInfoStatus)
-            if status is not None and status != SCK.SCFrameStatusComplete:
+            if status is not None and int(status) != _COMPLETE:
+                self._no_new_picture(int(status))
                 return
         pixels = CM.CMSampleBufferGetImageBuffer(sample)
         if pixels is None:
@@ -179,6 +214,52 @@ class _Capture:
         )
         if encoded != 0:
             self._fail("VideoToolbox did not take a frame", encoded)
+            return
+        # Looked at after the encoder has it, so a look never holds a frame back.
+        self._unlooked = pixels
+        self._look()
+
+    def _no_new_picture(self, status: int) -> None:
+        """A frame without new pixels: blank/suspended is the capture saying there is no picture, told at once; idle
+        is the screen unchanged, so the last look (or the frame not looked at yet) still says whether it is black."""
+        if status in _NO_PICTURE:
+            self._unlooked = None
+            self._last_black = True
+            if self._black.blank():
+                self._tell_black()
+        elif status == _IDLE:
+            self._look()
+
+    def _look(self) -> None:
+        """At most every ``_LOOK_EVERY_S``: the luma of the frame not looked at yet, or the last verdict when the
+        screen has not changed since; sustained black is told once, a real frame clears it."""
+        now: float = time.monotonic()
+        if now - self._looked_at < _LOOK_EVERY_S:
+            return
+        self._looked_at = now
+        pixels: object | None = self._unlooked
+        self._unlooked = None
+        if pixels is not None:
+            try:
+                self._last_black = _luma_is_black(pixels)
+            except DesktopError as error:
+                if not self._black_check_failed:
+                    self._black_check_failed = True
+                    log.warning("screen_watch_black_check_failed", error=str(error))
+                return
+        self._judge(self._last_black)
+
+    def _judge(self, black: bool) -> None:
+        told: bool = self._black.told
+        if self._black.see(black):
+            self._tell_black()
+        elif told and not black:
+            self._on_notice(self, "clear", notice_message("clear"))
+
+    def _tell_black(self) -> None:
+        reason: BlackReason = _black_reason()
+        log.info("screen_watch_black", reason=reason)
+        self._on_notice(self, reason, notice_message(reason))
 
     def _encoded(self, status: int, _flags: int, sample: object | None) -> None:
         if status != 0:
@@ -216,9 +297,39 @@ class _Capture:
         self._on_failure(self, f"{reason} (status {status})" if status != 0 else reason)
 
 
-def _open(settings: LiveSettings, on_frame: FrameSink, on_failure: FailureSink) -> _Capture:
+def _luma_is_black(pixels: object) -> bool:
+    """Whether plane 0 (the luma) of a ``420v`` pixel buffer is a black picture, read under a read-only lock."""
+    locked: int = int(Quartz.CVPixelBufferLockBaseAddress(pixels, _LOCK_READ_ONLY))
+    if locked != 0:
+        raise DesktopError("the frame's pixels could not be locked to look at them", {"status": locked})
+    try:
+        width: int = int(Quartz.CVPixelBufferGetWidthOfPlane(pixels, 0))
+        height: int = int(Quartz.CVPixelBufferGetHeightOfPlane(pixels, 0))
+        stride: int = int(Quartz.CVPixelBufferGetBytesPerRowOfPlane(pixels, 0))
+        base = Quartz.CVPixelBufferGetBaseAddressOfPlane(pixels, 0)  # an objc.varlist, or None
+        if base is None:
+            raise DesktopError("the frame's luma plane has no address", {"width": width, "height": height})
+        # A view of the plane, no copy: only valid while locked, so it is read before the unlock.
+        luma: memoryview = base.as_buffer(stride * height)
+        return is_black(luma, width, height, stride)
+    finally:
+        Quartz.CVPixelBufferUnlockBaseAddress(pixels, _LOCK_READ_ONLY)
+
+
+def _black_reason() -> BlackReason:
+    """Why the picture is black, asked afresh: a Screen Recording grant can go while a stream runs."""
+    permitted: bool = bool(Quartz.CGPreflightScreenCaptureAccess())
+    try:
+        state: str = screen.screen_state(screen.windows_on_screen())
+    except DesktopError:
+        # No GUI login session to ask: the screen is hidden from this process, which is its own reason.
+        return "permission" if not permitted else "hidden"
+    return reason_of(state, permitted)
+
+
+def _open(settings: LiveSettings, on_frame: FrameSink, on_failure: FailureSink, on_notice: NoticeSink) -> _Capture:
     """A capture made and started; one that does not start is closed before the error goes on."""
-    capture: _Capture = _Capture(settings, on_frame, on_failure)
+    capture: _Capture = _Capture(settings, on_frame, on_failure, on_notice)
     try:
         capture.start()
     except BaseException:
@@ -334,6 +445,8 @@ class LiveScreen:
         self._capture: _Capture | None = None
         self._changing: asyncio.Lock = asyncio.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
+        # The black notice in force, so a viewer that joins mid-black hears it at once; None when the picture is real.
+        self._notice: bytes | None = None
         # The tasks that close captures, held so that none is collected while it runs.
         self._closing: set[asyncio.Task[None]] = set()
 
@@ -342,14 +455,17 @@ class LiveScreen:
         if not Quartz.CGPreflightScreenCaptureAccess():
             raise DesktopPermissionError("macOS has not granted Screen Recording to the app that runs Dot", {})
 
-    async def frames(self) -> AsyncGenerator[bytes]:
+    async def frames(self, notices: bool) -> AsyncGenerator[bytes]:
         """The frames of the screen from the next key frame on, until the capture fails, :meth:`end_all` or the reader
         goes. The capture starts with its first viewer. Leaving takes no ``await``: a stream whose client went is
-        cancelled again at every one, and its viewer would stay."""
-        viewer: Viewer = Viewer()
+        cancelled again at every one, and its viewer would stay. ``notices`` viewers also get ``NOTICE`` messages
+        (module docstring); the rest never see kind 3."""
+        viewer: Viewer = Viewer(notices=notices)
         self._viewers.add(viewer)
         try:
             await self._ensure_capture()
+            if notices and self._notice is not None:
+                viewer.frames.put_nowait(self._notice)
             while True:
                 message: bytes | None = await viewer.frames.get()
                 if message is None:
@@ -373,7 +489,7 @@ class LiveScreen:
             if self._capture is None:
                 self._loop = asyncio.get_running_loop()
                 opening: asyncio.Future[_Capture] = asyncio.ensure_future(
-                    asyncio.to_thread(_open, self._settings, self._from_encoder, self._from_failure)
+                    asyncio.to_thread(_open, self._settings, self._from_encoder, self._from_failure, self._from_notice)
                 )
                 try:
                     capture: _Capture = await asyncio.shield(opening)
@@ -394,6 +510,7 @@ class LiveScreen:
                 return
             capture: _Capture = self._capture
             self._capture = None
+            self._notice = None
             await asyncio.to_thread(capture.close)
             log.info("screen_watch_stopped")
 
@@ -401,6 +518,28 @@ class LiveScreen:
         loop: asyncio.AbstractEventLoop | None = self._loop
         if loop is not None:
             loop.call_soon_threadsafe(self._deliver, capture, key, message)
+
+    def _from_notice(self, capture: _Capture, reason: str, message: bytes) -> None:
+        loop: asyncio.AbstractEventLoop | None = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(self._deliver_notice, capture, reason, message)
+
+    def _deliver_notice(self, capture: _Capture, reason: str, message: bytes) -> None:
+        if capture is not self._capture:
+            return
+        self._notice = None if reason == "clear" else message
+        for viewer in self._viewers:
+            if not viewer.notices:
+                continue
+            # A notice bypasses the key-frame wait: it is why there is no picture, so it goes even to a viewer behind.
+            # A full queue is dropped as `_deliver` drops it (a frame of a chain cut out would decode as garbage), and
+            # the viewer goes on from the next key frame.
+            if viewer.frames.full():
+                while not viewer.frames.empty():
+                    viewer.frames.get_nowait()
+                viewer.needs_key = True
+                capture.want_key()
+            viewer.frames.put_nowait(message)
 
     def _from_failure(self, capture: _Capture, reason: str) -> None:
         log.warning("screen_watch_cut", reason=reason)
@@ -413,6 +552,7 @@ class LiveScreen:
         if capture is not self._capture:
             return
         self._capture = None
+        self._notice = None
         self._close_later(capture)
         self.end_all()
 

@@ -39,6 +39,7 @@ from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import ToolSpec
 from dotagent.mcp.builtin import SEARCH_TOOL, WEB_RESEARCH
 from dotagent.policy.elements import looks_like_key
+from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.secrets import optional_secret
 from dotagent.tools.base import (
@@ -55,7 +56,7 @@ from dotagent.tools.base import (
     ok,
 )
 from dotagent.tools.browser import checked_url, masked_tool
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, mcp_run_sandbox
 from dotagent.tools.files import read_flags, resolve_path
 from dotagent.tools.schema import tool_parameters_schema
 from dotagent.tools.third_party import CRAWL_FOLDER
@@ -676,16 +677,17 @@ def web_research_runs(runtime: "Runtime") -> bool:
     return WEB_RESEARCH in runtime.builtin_names and WEB_RESEARCH in runtime.mcp.connected()
 
 
-def web_research_search(runtime: "Runtime") -> WebResearchSearch | None:
+def web_research_search(runtime: "Runtime", sandbox: Sandbox) -> WebResearchSearch | None:
     """The rung of the web-research server's search: the query web_search was given, and how many results, sent to the
-    server's own search, whose compact answer comes back (item 655)."""
+    server's own search, whose compact answer comes back (item 655), on the server's session of ``sandbox``: the run's
+    (:func:`mcp_run_sandbox`), or outside a run the hub's (item 3769)."""
     if not web_research_runs(runtime):
         return None
 
     async def ask(query: str, max_results: int) -> JsonObject:
         try:
             result: CallToolResult = await runtime.mcp.call_unoffered(
-                WEB_RESEARCH, SEARCH_TOOL, {"query": query, "limit": max_results}
+                WEB_RESEARCH, SEARCH_TOOL, {"query": query, "limit": max_results}, sandbox=sandbox
             )
         except McpError as error:
             raise WebError(f"the web-research search failed: {error.message}", dict(error.context)) from error
@@ -770,7 +772,7 @@ def _search_tool() -> RegisteredTool:
                 _page_reader(ctx),
                 config.web.searxng_url or None,
                 await _search_keys(ladder),
-                web_research_search(ctx.runtime),
+                web_research_search(ctx.runtime, mcp_run_sandbox(ctx)),
             ),
             args.query,
             wanted,

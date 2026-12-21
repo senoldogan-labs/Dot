@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { codecOf, splitFrames, splitKey } from "../../src/dotagent/server/static/js/livestream.js";
+import { codecOf, NOTICE, splitFrames, splitKey } from "../../src/dotagent/server/static/js/livestream.js";
 
 /** One frame on the wire: kind, the length of the payload, its time in microseconds (big-endian), then the payload. */
 function frame(kind, timestamp, payload) {
@@ -28,6 +28,13 @@ test("the frames are split out of the bytes, and the start of one still coming i
   const next = splitFrames(new Uint8Array([...rest, ...second.subarray(7)]));
   assert.deepEqual(next.frames.map((one) => [one.kind, one.timestamp, [...one.payload]]), [[2, 1_016_666, [4, 5]]]);
   assert.equal(next.rest.length, 0);
+});
+
+test("a black notice splits out as its own kind, so the page can skip it instead of decoding it", () => {
+  const reason = new TextEncoder().encode("locked");
+  const { frames, rest } = splitFrames(frame(NOTICE, 0, reason));
+  assert.equal(rest.length, 0);
+  assert.deepEqual(frames.map((one) => [one.kind, new TextDecoder().decode(one.payload)]), [[3, "locked"]]);
 });
 
 test("a key frame's configuration comes off its front, and names its codec", () => {

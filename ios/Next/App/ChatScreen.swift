@@ -513,6 +513,9 @@ struct ChatScreen: View {
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
             .toastHost($toast, seconds: 4) { _ in }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
+            // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
+            // everywhere else nothing is handed down and this says nothing.
+            .reportsSettingsChatPush()
             .onAppear {
                 PhaseMeter.enter("chat")
                 #if DEBUG
