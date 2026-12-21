@@ -57,6 +57,18 @@ from dotagent.tools.delegate import DELEGATE_SOURCE
 from dotagent.tools.meta import ASK_USER_TOOL
 
 PATIENCE: int = 4
+_TOOLS: list[str] = [
+    "shell",
+    "read_file",
+    "browser_act",
+    "desktop_act",
+    "web_search",
+    "memory",
+    "schedule_create",
+    "finish",
+    "ask_user",
+    "update_plan",
+]
 ENDED: RunOutcome = RunOutcome(status="done", result="the first file is written", needs="")
 
 
@@ -260,7 +272,7 @@ def _prompt(approvals: ApprovalMode, goal_mode: bool) -> str:
             Path("/tmp/work"),
             [],
             0,
-            [],
+            _TOOLS,  # a normal run's tools (item 3655): the rules below are written for a run that has them
             [],
             0,
             [],
@@ -448,7 +460,7 @@ def test_a_delegated_run_is_told_to_end_at_its_open_pull_request_and_not_to_wait
     """Item 1953: coding helpers polled `gh pr checks` and slept inside their runs (382 calls, 9.3 of the 29 hours of
     helpers' shell time in a week, in 37 of 76 helper runs), each poll reading their whole context again."""
     told: str = "Never poll or wait for PR checks in the helper."
-    assert told in _asking(DELEGATE_SOURCE, "leave", [])
+    assert told in _asking(DELEGATE_SOURCE, "leave", ["finish"])
     assert told not in _asking(UI_SOURCE, "choose", [ASK_USER_TOOL])
     assert told not in _asking(SCHEDULE_SOURCE, "leave", [ASK_USER_TOOL])
 
@@ -481,7 +493,7 @@ def _in_mode(mode: RunMode) -> str:
             Path("/tmp/work"),
             [],
             0,
-            [],
+            _TOOLS,  # a normal run's tools (item 3655): the rules below are written for a run that has them
             [],
             0,
             [],

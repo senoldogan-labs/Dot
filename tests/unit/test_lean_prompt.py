@@ -54,8 +54,19 @@ def _prompt(style: PromptStyle, approvals: ApprovalMode) -> str:
             Path("/tmp/work"),
             [],
             0,
-            # A run with the shell, as Dot's own are: one without is told so in a section of its own (item 936).
-            ["shell"],
+            # A run with every general ability, as Dot's own are: one without some is told only of the abilities
+            # its tools give (item 3655), so the rules below are checked on the full surface they are written for.
+            [
+                "shell",
+                "read_file",
+                "browser_act",
+                "desktop_act",
+                "web_search",
+                "memory",
+                "schedule_create",
+                "finish",
+                "ask_user",
+            ],
             [],
             0,
             [],
