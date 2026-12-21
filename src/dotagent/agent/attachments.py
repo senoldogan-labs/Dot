@@ -172,6 +172,12 @@ class UserInput(FrozenModel):
         """Quiet reactions and peer notices wait for the next step rather than superseding this one."""
         return self.reaction != "quiet"
 
+    def supersedes_dispatch(self) -> bool:
+        """Whether this arrival stops calls of a recorded step that have not started. A note of Dot's from another
+        run (a helper's report, a work order's end, a task's result) is information, not an instruction: it is read at
+        the next step and does not turn back what the model already chose (item 1685 pins that a wait goes on)."""
+        return self.interrupts_step() and not self.of_dot
+
     def owners_own(self) -> bool:
         """Whether these are the owner's own words: a message, the answer to a question, or a queued message they sent
         on; not a note about a reaction nor a note of Dot's from another run (a helper's report, a work order). Only
@@ -207,7 +213,7 @@ class RunInbox(asyncio.Queue[UserInput]):
             raise asyncio.QueueShutDown
         super()._put(item)
         self._order.append(item)
-        if item.interrupts_step():
+        if item.supersedes_dispatch():
             self._interrupts += 1
         if item.owners_own():
             self._owners_put += 1
