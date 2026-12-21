@@ -36,6 +36,9 @@ struct HomeShell: View {
     @State private var settingsReturns: Int = 0
     /// The keyboard stands (item 3615): the floating bar hides while it does.
     @State private var keyboardUp: Bool = false
+    /// The chats pushed inside the Settings root (item 3669): the floating bar hides over them, as it does over
+    /// a chat pushed from Chats.
+    @State private var settingsChatPush: SettingsChatPush = SettingsChatPush()
     /// ⌘K asked HomeList for its search field, counted so a repeat asks again (item 3556).
     @State private var searchFocusRequest: Int = 0
     /// ⇧⌘O asked Dot's screen for its empty new chat, counted the same way (item 3556).
@@ -88,8 +91,10 @@ struct HomeShell: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: tab) { old, new in
             if old == .settings, new != .settings { settingsReturns += 1 }
+            if old == .settings || new == .settings { settingsChatPush.reset() }
             settingsStart = settingsStartAfterSwitch(from: old, to: new, start: settingsStart)
         }
+        .onChange(of: settingsEpoch) { settingsChatPush.reset() }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
         .sheet(isPresented: $showsNewBot) {
@@ -214,7 +219,8 @@ struct HomeShell: View {
         if tab == .settings {
             SettingsSheet(start: settingsStart, close: {}, showsClose: false)
                 .id(settingsEpoch)
-                .floatingHomeBar(visible: homeTabBarShows(chatPushed: false, keyboardUp: keyboardUp)) {
+                .environment(\.settingsChatPush, settingsChatPush)
+                .floatingHomeBar(visible: homeTabBarShows(chatPushed: settingsChatPush.chatPushed, keyboardUp: keyboardUp)) {
                     HomeTabBar(tab: $tab) { writeButton }
                 }
         } else {

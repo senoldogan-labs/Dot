@@ -72,6 +72,63 @@ func settingsStartAfterSwitch(from old: HomeTab, to new: HomeTab, start: Setting
 /// The bar is a bottom safe-area inset of the root, so the home indicator is respected where it does stand.
 func homeTabBarShows(chatPushed: Bool, keyboardUp: Bool) -> Bool { !chatPushed && !keyboardUp }
 
+/// The chats pushed inside the Settings root (item 3669): Settings' own stack pushes a chat from Agents, a
+/// group profile and a schedule's history, and the shell that owns the floating bar stands outside that stack,
+/// so each pushed chat notes itself in here while it stands and out as it goes. A set of the standing chats, not a
+/// flag or a count: a chat pushed over a chat (a helper's) appears before the one under it disappears, and an
+/// appearance or a disappearance SwiftUI repeats (a cancelled swipe back) notes nothing twice, so the bar can
+/// neither come back over a chat that still stands nor stay hidden once none does. `chatPushed` changes only when
+/// the answer does, so a chat pushed over a chat redraws no shell.
+@MainActor @Observable final class SettingsChatPush {
+    @ObservationIgnored private var standing: Set<UUID> = []
+    private(set) var chatPushed: Bool = false
+
+    func chatAppeared(_ chat: UUID) {
+        standing.insert(chat)
+        settle()
+    }
+
+    func chatDisappeared(_ chat: UUID) {
+        standing.remove(chat)
+        settle()
+    }
+
+    /// The Settings root was torn down or retargeted with a chat still pushed (a tab switch, ⌥⌘A): the stack
+    /// that held the chat is gone, so the set starts again rather than trusting every disappearance to land.
+    func reset() {
+        standing.removeAll()
+        settle()
+    }
+
+    private func settle() {
+        let pushed: Bool = !standing.isEmpty
+        if chatPushed != pushed { chatPushed = pushed }
+    }
+}
+
+extension EnvironmentValues {
+    /// The Settings root's pushed chats (item 3669), handed down by the shell that draws the floating bar;
+    /// nil in the sheet form of Settings and everywhere else, where no bar stands over the chat.
+    @Entry var settingsChatPush: SettingsChatPush? = nil
+}
+
+private struct ReportsSettingsChatPush: ViewModifier {
+    @Environment(\.settingsChatPush) private var push: SettingsChatPush?
+    /// This chat's own mark in the set, for the life of the screen.
+    @State private var mark: UUID = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { push?.chatAppeared(mark) }
+            .onDisappear { push?.chatDisappeared(mark) }
+    }
+}
+
+extension View {
+    /// A chat pushed inside Settings says so while it stands (item 3669), so the floating bar hides over it.
+    func reportsSettingsChatPush() -> some View { modifier(ReportsSettingsChatPush()) }
+}
+
 /// The gap still missing after the system's safe area and the root's existing insets. Both
 /// coordinates are in the same window; a pushed screen or a keyboard can leave no bar to clear.
 func homeBarGap(viewportBottom: CGFloat, barTop: CGFloat?, gap: CGFloat) -> CGFloat {

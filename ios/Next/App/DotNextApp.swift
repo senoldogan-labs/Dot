@@ -244,9 +244,10 @@ struct RootView: View {
                     .modifier(FixtureGroupChat(shows: fixture == .group))
                     .modifier(FixtureTaskChats(shows: fixture == .taskChats))
                 case .settingsFixture(let fixture):
-                    // The settings root scene stands as the owner sees it, under the floating bar (item 3615);
-                    // a page scene stands alone, as before.
-                    paired(fixture == .root
+                    // The settings root scene stands as the owner sees it, under the floating bar (item 3615), and
+                    // the agents scene with it, so a chat pushed from Agents is seen over the bar it hides
+                    // (item 3669); a page scene stands alone, as before.
+                    paired(fixture == .root || fixture == .agents
                         ? HomeShell(opensFirstChat: false, restoresLastChat: false, settings: nil, initialTab: .settings, initialSettings: fixture.start)
                         : HomeShell(opensFirstChat: false, restoresLastChat: false, settings: fixture.start, initialTab: .chats, initialSettings: nil))
                         .onAppear { model.showSettingsFixture(fixture) }
