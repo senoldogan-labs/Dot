@@ -78,6 +78,10 @@ log = get_logger(__name__)
 # Open connections get this long to finish when the daemon stops. Event streams end as soon as it starts to stop (see
 # ``DotServer.shutdown``); this is the limit for a client that does anything else.
 _GRACE_S: int = 3
+# The most connections served at once (item 3680). A phone holds a few long event streams and the Mac's pages open
+# more, so 256 leaves room for them; one past the cap is answered 503 and its connection closed, so a crowd of slow
+# clients cannot take every worker.
+MAX_CONCURRENCY: int = 256
 # How often the daemon looks whether Dot works, to hold the Mac awake for it (item 1671).
 _AWAKE_LOOK_S: float = 2.0
 _AWAKE_LOOKAHEAD_S: float = 3 * 60
@@ -126,7 +130,8 @@ def serving_config(app: FastAPI) -> uvicorn.Config:
     uvloop, which are installed now, for the daemon that holds the owner's API token. It serves with h11 and asyncio, as
     it did before they came. One WebSocket is served, Talk's (item 2652), with the ``websockets`` library's sans-I/O
     protocol: a frame of at most 1 MB (what a page sends of the microphone is a few KB) and no compression, so that no
-    frame inflates past that; the guard refuses every other socket (:func:`dotagent.server.guard.check_socket`)."""
+    frame inflates past that; the guard refuses every other socket (:func:`dotagent.server.guard.check_socket`). At most
+    :data:`MAX_CONCURRENCY` connections are served at once (item 3680); a request past it is answered 503."""
     return uvicorn.Config(
         app,
         http="h11",
@@ -139,6 +144,7 @@ def serving_config(app: FastAPI) -> uvicorn.Config:
         ws_per_message_deflate=False,
         proxy_headers=False,
         server_header=False,
+        limit_concurrency=MAX_CONCURRENCY,
         timeout_graceful_shutdown=_GRACE_S,
     )
 

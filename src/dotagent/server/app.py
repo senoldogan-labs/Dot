@@ -62,9 +62,9 @@ from dotagent.phone.access import AccessReports
 from dotagent.phone.desk import PhoneDesk
 from dotagent.previews.quicklook import QuickLook, open_quick_look
 from dotagent.secrets import diagnostic_mask
+from dotagent.server.bodylimit import BODY_DEADLINE_S, BODY_FLOOR_BYTES_PER_S, BodyLimit
 from dotagent.server.bodylimit import MOST as BODY_MOST
 from dotagent.server.bodylimit import PUBLIC_MOST as PUBLIC_BODY_MOST
-from dotagent.server.bodylimit import BodyLimit
 from dotagent.server.compress import GzipExceptEventStreams
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
@@ -425,6 +425,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
         most=BODY_MOST,
         public_most=PUBLIC_BODY_MOST,
         guarded=needs_token,
+        deadline_s=BODY_DEADLINE_S,
+        floor_bytes_per_s=BODY_FLOOR_BYTES_PER_S,
     )
     app.add_middleware(_FirstWordRequest)
     app.add_middleware(
