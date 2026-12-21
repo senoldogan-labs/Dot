@@ -1185,7 +1185,7 @@
       }
     },
     "%lld of %lld done": {
-      "comment": "Plan sheet head; the arguments are the steps done and all steps",
+      "comment": "Home first steps: how many steps are done, of how many\nPlan sheet head; the arguments are the steps done and all steps",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -1626,7 +1626,7 @@
       }
     },
     "%lld waiting for you": {
-      "comment": "New chat's day: how many things wait for the owner\nToday: the waits-on-you heading; the argument is how many chats wait on the owner",
+      "comment": "New chat's day: how many things wait for the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -1648,7 +1648,7 @@
       }
     },
     "%lld working": {
-      "comment": "Away card: tasks still at work\nHelper group header, second part; the argument is how many still work",
+      "comment": "Away card: tasks still at work\nHelper group header, second part; the argument is how many still work\nNew chat's day: how many tasks work now",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -2925,7 +2925,7 @@
       }
     },
     "All": {
-      "comment": "Chat list filter: shows the whole chat list\nComponent gallery (debug builds): a heading or sample text\nConnect apps: the chip of every section\nSearch chip: every kind of find",
+      "comment": "Chat list filter: shows the whole chat list\nComponent gallery (debug builds): a heading or sample text\nConnect apps: the chip of every section\nPlugins: the filter of every gallery plugin\nSearch chip: every kind of find",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4263,7 +4263,7 @@
       }
     },
     "Business": {
-      "comment": "Connect apps: a section of services",
+      "comment": "Connect apps: a section of services\nPlugins: the gallery category business",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4808,7 +4808,7 @@
       }
     },
     "Chats": {
-      "comment": "Home: the Chats side of the Today and Chats switch\nTitle of the chat list",
+      "comment": "General › Start screen: the chats list (item 3619)\nHome: the Chats root of the floating bar (item 3615)\nTitle of the chat list",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5206,7 +5206,7 @@
       }
     },
     "Clear search": {
-      "comment": "Connect apps: clears the search and the filters",
+      "comment": "Connect apps: clears the search and the filters\nPlugins: clears the search",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5669,7 +5669,7 @@
       }
     },
     "Connected apps": {
-      "comment": "Bot profile: apps it can reach\nSkills elsewhere: the MCP servers of other agents",
+      "comment": "Skills elsewhere: the MCP servers of other agents",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6252,7 +6252,7 @@
       }
     },
     "Data": {
-      "comment": "Connect apps: a section of services",
+      "comment": "Connect apps: a section of services\nPlugins: the gallery category data",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6340,7 +6340,7 @@
       }
     },
     "Default": {
-      "comment": "Browser: the default profile\nChat settings: the badge of the daemon's main model\nNew schedule: the model or level left to the Mac",
+      "comment": "Bot page: the configured reasoning level\nBrowser: the default profile\nChat settings: the badge of the daemon's main model\nNew schedule: the model or level left to the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -6699,7 +6699,7 @@
       }
     },
     "Design": {
-      "comment": "Connect apps: a section of services\nSettings section of debug builds",
+      "comment": "Connect apps: a section of services\nPlugins: the gallery category design\nSettings section of debug builds",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7128,7 +7128,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7454,6 +7454,17 @@
         }
       }
     },
+    "Dot could not connect to the AI service. Check the connection, then send a message here to go on.": {
+      "comment": "Why a run failed: no connection to the model's service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot yapay zekâ hizmetine bağlanamadı. Bağlantıyı kontrol et, sonra devam etmek için buraya bir mesaj gönder."
+          }
+        }
+      }
+    },
     "Dot could not read the Mac service.": {
       "comment": "System: the Mac could not read launchd",
       "localizations": {
@@ -7707,7 +7718,7 @@
       }
     },
     "Dot is working now": {
-      "comment": "Today: the heading over the chats at work now",
+      "comment": "Tasks: the heading over the chats at work now",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -9383,7 +9394,7 @@
       }
     },
     "Featured": {
-      "comment": "Connect apps: the section of the most used services",
+      "comment": "Connect apps: the section of the most used services\nPlugins: the filter of the featured plugins\nPlugins: the gallery features this plugin",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10116,7 +10127,7 @@
       }
     },
     "Gallery": {
-      "comment": "Chat menu and sheet: photos and files from this chat\nComponent gallery (debug builds): a heading or sample text\nSettings row of debug builds: the component gallery",
+      "comment": "Chat menu and sheet: photos and files from this chat\nComponent gallery (debug builds): a heading or sample text\nPlugins: the gallery's pinned commit\nSettings row of debug builds: the component gallery",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10673,7 +10684,7 @@
       }
     },
     "Hide": {
-      "comment": "Ask dock: hides an id typed on a card of secrets\nSwipe and context action: hides a chat or a bot from the list",
+      "comment": "Ask dock: hides an id typed on a card of secrets\nHome first steps: puts the card away for good\nSwipe and context action: hides a chat or a bot from the list",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -11164,7 +11175,7 @@
       }
     },
     "Installed": {
-      "comment": "Plugins: the filter of the installed plugins and the others Dot reads",
+      "comment": "Plugins: the filter of the installed plugins and the others Dot reads\nPlugins: the installed plugin's commit\nPlugins: the plugin is installed on the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -13230,7 +13241,7 @@
       }
     },
     "Model": {
-      "comment": "Bot profile: the bot's model\nInspector cost row: the seconds the model took\nInspector row: the model and reasoning level of this chat\nNew schedule: the model its runs use",
+      "comment": "Inspector cost row: the seconds the model took\nInspector row: the model and reasoning level of this chat\nNew schedule: the model its runs use",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14217,7 +14228,7 @@
       }
     },
     "No chats are working.": {
-      "comment": "Chat list: no chats have work going on\nHome: the empty state title of the Working filter",
+      "comment": "Home: the empty state title of the Working filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14228,7 +14239,7 @@
       }
     },
     "No chats need you.": {
-      "comment": "Chat list: no chats need the owner\nHome: the empty state title of the Needs you filter",
+      "comment": "Home: the empty state title of the Needs you filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14674,7 +14685,7 @@
       }
     },
     "No unread chats": {
-      "comment": "Home: the empty state title of the Unread filter\nHome: the list narrowed to the unread chats has none",
+      "comment": "Home: the empty state title of the Unread filter",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14773,7 +14784,7 @@
       }
     },
     "None yet": {
-      "comment": "Access state: nothing of it yet\nActivity: no watchers\nBot profile: no apps or skills yet",
+      "comment": "Access state: nothing of it yet\nActivity: no watchers",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15157,6 +15168,17 @@
         }
       }
     },
+    "Not verified: Dot could not confirm all of it.": {
+      "comment": "Why a run failed: Dot could not confirm its result",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulanmadı: Dot hepsini teyit edemedi."
+          }
+        }
+      }
+    },
     "Not verified: the evidence is not enough": {
       "comment": "Notice at the end of a run whose goal check did not see the goal reached (item 2502)",
       "localizations": {
@@ -15164,6 +15186,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Doğrulanmadı: kanıt yetmiyor"
+          }
+        }
+      }
+    },
+    "Not verified: the evidence is not enough.": {
+      "comment": "Why a run failed: the goal check did not see enough evidence",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulanmadı: kanıt yetmiyor."
           }
         }
       }
@@ -16930,6 +16963,17 @@
         }
       }
     },
+    "Partly done: an outcome the request asked for was not delivered.": {
+      "comment": "Why a run failed: part of the request is missing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kısmen bitti: istenen sonuçlardan biri teslim edilmedi."
+          }
+        }
+      }
+    },
     "Partly done: the plan you asked for was not shown as a page": {
       "comment": "Notice at the end of a run whose answer stands and whose plan the owner asked for was not shown as a page (item 2581)",
       "localizations": {
@@ -17719,7 +17763,7 @@
       }
     },
     "Product": {
-      "comment": "Template category: product management",
+      "comment": "Plugins: the gallery category product\nTemplate category: product management",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18457,7 +18501,7 @@
       }
     },
     "Recent chats": {
-      "comment": "Bot profile: the owner's newest chats with this bot\nShare sheet: the chats the message can go into\nToday: the heading over the newest chats",
+      "comment": "Share sheet: the chats the message can go into\nTasks: the heading over the newest chats",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21182,7 +21226,7 @@
       }
     },
     "Show %lld more": {
-      "comment": "Away card: shows the rest of its lists\nToday: shows the rest of a section",
+      "comment": "Away card: shows the rest of its lists\nTasks: shows the rest of a section",
       "localizations": {
         "en": {
           "variations": {
@@ -21244,7 +21288,7 @@
       }
     },
     "Show all": {
-      "comment": "Agents: unfolds an agent's long instructions\nHome: leaves the list of unread chats for every chat\nTool calls setting: every tool call shows",
+      "comment": "Agents: unfolds an agent's long instructions\nTool calls setting: every tool call shows",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21693,7 +21737,7 @@
       }
     },
     "Skills": {
-      "comment": "Bot profile: skills it can use\nComposer picker header: the skills a run can use\nPlugin proposal: the skills it brings\nSkills elsewhere: skills section",
+      "comment": "Composer picker header: the skills a run can use\nPlugin proposal: the skills it brings\nPlugins: the skills a plugin brings\nSkills elsewhere: skills section",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21847,7 +21891,7 @@
       }
     },
     "Source": {
-      "comment": "Change sheet: a Markdown file shown as it is written",
+      "comment": "Change sheet: a Markdown file shown as it is written\nPlugins: where the plugin comes from",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23400,6 +23444,17 @@
         }
       }
     },
+    "The AI service didn't accept its key. Check it in Settings › AI services, then send another message here to continue.": {
+      "comment": "Why a run failed: the model service refused the key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zekâ hizmeti anahtarını kabul etmedi. Ayarlar › Yapay zekâ hizmetleri bölümünden kontrol et, sonra devam etmek için buraya yeni bir mesaj gönder."
+          }
+        }
+      }
+    },
     "The Claude models.": {
       "comment": "AI services: what Anthropic's key is for",
       "localizations": {
@@ -23675,6 +23730,28 @@
         }
       }
     },
+    "The account reached its limit for now. Send a message here later to go on, or choose another model.": {
+      "comment": "Why a run failed: the account's rate or usage limit",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap şimdilik sınırına ulaştı. Devam etmek için daha sonra buraya bir mesaj gönder ya da başka bir model seç."
+          }
+        }
+      }
+    },
+    "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose another model, then send a message here to go on.": {
+      "comment": "Why a run failed: the account cannot pay for the model",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesabın bakiyesi ya da planı bu modele yetmiyor. Hizmetin sitesinden bakiye yükle ya da başka bir model seç, sonra devam etmek için buraya bir mesaj gönder."
+          }
+        }
+      }
+    },
     "The address must start with https://, or have no prefix at all.": {
       "comment": "Pairing error: not https",
       "localizations": {
@@ -23792,6 +23869,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kod 8 harf ve rakamdan oluşur."
+          }
+        }
+      }
+    },
+    "The command ended with exit code %lld.": {
+      "comment": "End of a scheduled command that failed; the argument is its exit code",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komut %lld çıkış koduyla bitti."
+          }
+        }
+      }
+    },
+    "The command ran longer than %lld seconds and was stopped.": {
+      "comment": "End of a scheduled command that was stopped at its time limit; the argument is the limit",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komut %lld saniyeden uzun sürdü ve durduruldu."
+          }
+        }
+      }
+    },
+    "The command ran longer than %lld seconds, and Dot is still stopping it.": {
+      "comment": "End of a scheduled command stopped at its time limit whose processes are not gone yet; the argument is the limit",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komut %lld saniyeden uzun sürdü, Dot onu hâlâ durduruyor."
+          }
+        }
+      }
+    },
+    "The command that drove this run died while it was active.": {
+      "comment": "Why a run failed: the Terminal command that drove it died",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu görevi yürüten komut, görev sürerken kapandı."
           }
         }
       }
@@ -24071,6 +24192,17 @@
         }
       }
     },
+    "The model declined this task.": {
+      "comment": "Why a run failed: its model refused the task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model bu görevi reddetti."
+          }
+        }
+      }
+    },
     "The models could not be read: %@": {
       "comment": "Model picker: the daemon's models could not be read; the argument is why",
       "localizations": {
@@ -24302,6 +24434,17 @@
         }
       }
     },
+    "The run failed without a recorded reason.": {
+      "comment": "Why a run failed: nothing was recorded",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev başarısız oldu, nedeni kaydedilmedi."
+          }
+        }
+      }
+    },
     "The same chat": {
       "comment": "Schedule edit: continues in the same chat",
       "localizations": {
@@ -24331,6 +24474,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güvenli bağlantı kurulamadı. Mac'teki Tailscale'in güvenli bağlantı sertifikasını denetle."
+          }
+        }
+      }
+    },
+    "The service had a fault of its own. Send a message here in a while to go on.": {
+      "comment": "Why a run failed: the model service had an error",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hizmetin kendisinde bir arıza oldu. Devam etmek için biraz sonra buraya bir mesaj gönder."
+          }
+        }
+      }
+    },
+    "The service refused the request. Choose another model, or send a message here later to go on.": {
+      "comment": "Why a run failed: the model service refused the request",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hizmet isteği reddetti. Başka bir model seç ya da daha sonra buraya bir mesaj gönder."
           }
         }
       }
@@ -25233,7 +25398,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: the section of today's runs\nChat settings section: the day in a new chat and on Home\nHome: the Today side of the Today and Chats switch",
+      "comment": "Activity: the section of today's runs\nChat settings section: the day in a new chat and on Home",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -26146,7 +26311,7 @@
       }
     },
     "Verified": {
-      "comment": "VoiceOver: the verified mark beside an account's name on a post card",
+      "comment": "Plugins: an official plugin, from its publisher\nPlugins: the plugin comes from its maker\nVoiceOver: the verified mark beside an account's name on a post card",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -26168,7 +26333,7 @@
       }
     },
     "Version": {
-      "comment": "Component gallery (debug builds): a heading or sample text",
+      "comment": "Component gallery (debug builds): a heading or sample text\nPlugins: the plugin's version section",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -26923,7 +27088,7 @@
       }
     },
     "What it can do": {
-      "comment": "Bot profile: available apps and skills\nConnect apps detail: the ways Dot reaches the service",
+      "comment": "Connect apps detail: the ways Dot reaches the service",
       "localizations": {
         "tr": {
           "stringUnit": {

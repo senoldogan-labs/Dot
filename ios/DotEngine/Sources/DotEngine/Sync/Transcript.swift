@@ -1054,13 +1054,14 @@ private func finishedRunItems(
     let waits: Bool =
         run.parentRunId == nil && (event.data["waiting"]?.bool == true || (stored == "failed" && !needs.isEmpty))
     let resultIsTheError: Bool = !waits && status != "done" && (!message.isEmpty || harnessWords(result))
-    if !result.isEmpty, !resultIsTheError {
-        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil)
+    let said: String = saidByRun(run, result: result, done: status == "done")
+    if !said.isEmpty, !resultIsTheError {
+        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: said, writing: false, endedAt: nil)
         kept.append(Built(item: answer, category: .answer(final: true), start: event.ts, end: event.ts))
     }
     if waits {
         kept.append(end(.ended(id: "e:\(run.id)", status: waitingEnd, detail: askWords(needs))))
-    } else if status != "done" {
+    } else if status != "done" || endedSilently(run, result: result) {
         let cause: String = endCause(status: status, ending: ending, error: message, result: raw)
         kept.append(end(.ended(id: "e:\(run.id)", status: status, detail: cause)))
     }
@@ -1073,14 +1074,15 @@ private func storedEndRows(of run: RunRecord) -> [Built] {
     var items: [Built] = []
     let result: String = answerWords(run.result.trimmingCharacters(in: .whitespacesAndNewlines))
     let shown: String = shownStatus(run.status, endReason: run.endReason)
-    if !result.isEmpty, shown == "done" || !harnessWords(result) {
-        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: result, writing: false, endedAt: nil)
+    let said: String = saidByRun(run, result: result, done: shown == "done")
+    if !said.isEmpty, shown == "done" || !harnessWords(result) {
+        let answer: TranscriptItem = .answer(id: "r:\(run.id)", text: said, writing: false, endedAt: nil)
         items.append(Built(item: answer, category: .answer(final: true), start: run.createdAt, end: run.createdAt))
     }
     if run.endReason == ownerWait {
         let waiting: TranscriptItem = .ended(id: "e:\(run.id)", status: waitingEnd, detail: "")
         items.append(Built(item: waiting, category: .runEnd, start: run.createdAt, end: run.createdAt))
-    } else if shown != "done" {
+    } else if shown != "done" || endedSilently(run, result: result) {
         let cause: String = endCause(status: shown, ending: run.endReason ?? "", error: "", result: run.result)
         let failed: TranscriptItem = .ended(id: "e:\(run.id)", status: shown, detail: cause)
         items.append(Built(item: failed, category: .runEnd, start: run.createdAt, end: run.createdAt))

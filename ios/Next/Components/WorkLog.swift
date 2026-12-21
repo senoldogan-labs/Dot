@@ -405,35 +405,16 @@ struct PlanProgress: Equatable, Sendable {
     }
 }
 
-/// An ask left where it was asked: a quiet line with what was decided and by whom (amber while it waits). A refusal
-/// stands centred and plain instead, with no icon (item 3783); it was never tappable, and still is not.
+/// An ask left where it was asked: what was decided and by whom. A refusal is a notice, anything else an event (items
+/// 3783 and 3806); neither is tappable.
 struct AskAnchorRow: View {
     let anchor: AskAnchor
 
     @ViewBuilder var body: some View {
-        if anchorStandsAsCentredNotice(status: anchor.status, severity: anchor.severity) {
-            CentredNotice(title: anchorWords(anchor), words: nil, titleIdentifier: nil, titleTraits: [])
+        if anchorStandsAsNotice(status: anchor.status, severity: anchor.severity) {
+            ChatNotice(title: anchorWords(anchor), lines: [], titleIdentifier: nil, titleTraits: []) { EmptyView() }
         } else {
-            row
-        }
-    }
-
-    private var row: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Symbol(name: glyph, context: .tool).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.tertiary)
-                .frame(width: Metric.iconSlot).accessibilityHidden(true)
-            Text(anchorWords(anchor)).textRole(.footnote).foregroundStyle(anchor.status == "pending" ? Tone.warn : Tone.secondary).lineLimit(3)
-        }
-        .frame(minHeight: Metric.toolRow)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var glyph: String {
-        switch anchor.severity {
-        case "question": "questionmark.bubble"
-        case "secret": "key"
-        case "handoff": "hand.raised"
-        default: "checkmark.shield"
+            ChatEvent(text: anchorWords(anchor))
         }
     }
 }
@@ -635,12 +616,15 @@ func jobReplayReason(_ reason: String) -> String {
 
 /// The line of a run whose model could not answer (item 2317, the web's `timeline.modelSwitched`): the model chosen, why,
 /// and the one Dot went on with, so that the chat never names the model chosen while another does the work.
-func modelSwitchWords(from: String, to: String, reason: String) -> String {
+func modelSwitchWords(from: String, to: String, reason: String, label: (String) -> String) -> String {
+    // The names the pickers show (item 3806), never the raw references, unless two services offer the same name: then
+    // only the references tell them apart.
+    let names: (from: String, to: String) = label(from) == label(to) ? (from, to) : (label(from), label(to))
     let why: String = modelSwitchReason(reason)
     return why.isEmpty
-        ? String(localized: "\(from) cannot answer; Dot goes on with \(to)", comment: "Chat: the run's model could not answer and Dot switched; the arguments are the two models")
+        ? String(localized: "\(names.from) cannot answer; Dot goes on with \(names.to)", comment: "Chat: the run's model could not answer and Dot switched; the arguments are the two models")
         : String(
-            localized: "\(from) cannot answer (\(why)); Dot goes on with \(to)",
+            localized: "\(names.from) cannot answer (\(why)); Dot goes on with \(names.to)",
             comment: "Chat: the run's model could not answer and Dot switched; the arguments are the model chosen, why, and the model now used")
 }
 
