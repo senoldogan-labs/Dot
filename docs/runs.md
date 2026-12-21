@@ -1179,7 +1179,9 @@ text in bounded chunks and refuses an image, PDF or Office file over 64 MB befor
 2512). An image goes to the model as an image, an iPhone's HEIC photo too, which macOS draws first (item 556).
 A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
-`max_timeout_s`). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
+`max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there
+five seconds after the stop is answered as not confirmed gone, and Dot goes on stopping it until it is, a refused
+signal included (item 3686). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
 times out is killed with the commands it started (it runs as the leader of a process group of its own, which is what
 is killed, and a process that does not exit when killed is logged, never raised in place of the timeout's own error,
 item 1299), after `[desktop] osascript_timeout_s` or the `timeout_s` the run gives a script that starts an
