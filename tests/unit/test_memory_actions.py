@@ -40,7 +40,7 @@ def _agent_context(tools: tuple[str, ...]) -> ToolContext:
         return SimpleNamespace(id=agent_id, tools=tools)
 
     async def get_memory(memory_id: str) -> SimpleNamespace:
-        return SimpleNamespace(id=memory_id, content="The owner liked coffee.")
+        return SimpleNamespace(id=memory_id, content="The owner liked coffee.", tags=())
 
     store = SimpleNamespace(get_agent=get_agent)
     memory = SimpleNamespace(store=SimpleNamespace(get_memory=get_memory))

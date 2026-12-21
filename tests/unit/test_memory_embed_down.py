@@ -133,7 +133,7 @@ async def test_a_rewrite_keeps_the_new_text_without_a_vector_when_the_embedder_i
         assert await index.store.all_memory_vectors() != []
         embedder.down = True
         rewritten: MemoryRecord = (
-            await rewrite_memory_note(index, saved.record.id, REWRITTEN, ["pets"], "run_1", False, None)
+            await rewrite_memory_note(index, saved.record.id, REWRITTEN, ["pets"], "run_1", False, None, None)
         ).record
         vectors: list[tuple[str, tuple[float, ...]]] = await index.store.all_memory_vectors()
     assert rewritten.content == REWRITTEN

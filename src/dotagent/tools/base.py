@@ -328,6 +328,7 @@ def make_reviewed_tool[A: ToolArgs](
     classify: Callable[[A, ToolContext], Awaitable[ActionInfo]],
     run: Callable[[A, ToolContext, ActionInfo], Awaitable[ToolResult]],
 ) -> RegisteredTool:
-    """A tool that looks at the screen again before each of its steps. ``run`` receives the action that was authorised
-    up front and asks ``ctx.gate`` again for any step that turns out to be riskier than that."""
+    """A tool that looks again, as it runs, at what it was authorised for: the screen before each of its steps, or the
+    page, the login or the note its action names. ``run`` receives the action that was authorised up front; it asks
+    ``ctx.gate`` again for any step that turns out to be riskier than that, and refuses one whose target changed."""
     return _build(name, description, args_model, modes, parallel_safe, timeout_s, classify, run)
