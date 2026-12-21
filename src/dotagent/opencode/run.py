@@ -51,11 +51,11 @@ from dotagent.agent.handover import (
     agent_tools,
     bridged_call,
     door_tool,
-    handed_notes,
     let_go,
     prompt_facts,
     read_chat,
     resumes_tainted,
+    store_start,
     tool_context,
     withheld_out,
     write_chat,
@@ -103,7 +103,7 @@ from dotagent.core.text import redact_json, redact_known, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.llm.opencode import OpenCodeProvider
 from dotagent.llm.router import ModelRef, parse_model_ref
-from dotagent.llm.types import ChatProvider, Message, ModelInfo, StreamDelta, ToolCall, assistant_message, user_message
+from dotagent.llm.types import ChatProvider, Message, ModelInfo, StreamDelta, ToolCall, assistant_message
 from dotagent.llm.wire import get_obj, get_str
 from dotagent.opencode.bridge import CallRunner, Door, ToolBridge, door_name, new_door, server_config, session_rules
 from dotagent.opencode.events import (
@@ -1255,11 +1255,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         inputs: PromptInputs = await run_prompt_inputs(agent, facts, door.specs)
         heard: list[Message] = earlier[: chat.seen]
         carried: str = "\n".join(message.content for message in heard if message.role == "user")
-        note_text, count_notes = await handed_notes(agent, carried, inputs, turn_skills(facts))
-        noted: Message = user_message(note_text, ())
-        await runtime.store.append_messages(run.thread_id, [goal, noted])
-        # Counted as used only now the note that hands them is stored (item 3788).
-        await count_notes()
+        noted: Message = await store_start(agent, goal, carried, inputs, turn_skills(facts))
         system: str = harness_prompt(
             build_system_prompt(inputs) + free_mode_line(runtime),
             door.name,

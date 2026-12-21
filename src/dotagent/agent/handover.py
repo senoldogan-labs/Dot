@@ -38,7 +38,7 @@ from dotagent.agent.verify import RunFacts, new_facts
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import ToolCall
+from dotagent.llm.types import Message, ToolCall, user_message
 from dotagent.memory.service import Remembered
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
@@ -288,3 +288,15 @@ async def handed_notes(
         await count_start_notes(runtime, run, recalled, handed, seen_at)
 
     return "\n\n".join(part for part in (started_note(inputs), listed, noted) if part != ""), count
+
+
+async def store_start(
+    agent: AgentRun, goal: Message, carried: str, inputs: PromptInputs, skills: list[Skill]
+) -> Message:
+    """The run's goal and the notes handed under it (:func:`handed_notes`), stored with the chat in one append; the
+    notes count as used only once that append is done (item 3788). Returns the message that holds the notes."""
+    note_text, count_notes = await handed_notes(agent, carried, inputs, skills)
+    noted: Message = user_message(note_text, ())
+    await agent.runtime.store.append_messages(agent.run.thread_id, [goal, noted])
+    await count_notes()
+    return noted
