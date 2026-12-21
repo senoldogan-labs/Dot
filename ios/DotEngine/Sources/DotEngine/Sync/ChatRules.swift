@@ -397,6 +397,13 @@ public func composerShowsTalk(hasContent: Bool, editing: Bool, canTalk: Bool) ->
     canTalk && !hasContent && !editing
 }
 
+/// Whether the chat screen overlays "Syncing…" on an empty transcript (item 3645): only while the chat's
+/// view has not loaded yet. A loaded, truly empty chat shows its hero and composer alone — no spinner over
+/// them — and a deleted chat keeps its own notice. Pure.
+public func chatShowsSyncing(loaded: Bool, hasItems: Bool, deleted: Bool) -> Bool {
+    !loaded && !hasItems && !deleted
+}
+
 /// Whether a press of the composer's button sends its words into the run at work (item 2946): the Send does while a run
 /// works (the steer, as the web's does), and the steer action, where it is still offered, always. Pure.
 public func composerSteers(_ action: ComposerAction, runActive: Bool) -> Bool {

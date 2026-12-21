@@ -195,7 +195,8 @@ recognizer closes what was said before it and starts the next words from empty, 
 order (item 2048). Settings › Voice also orders the microphones voice input
 takes (a wired or Bluetooth one is named the first time it is used). **Talk to Dot** (item 2739) is in Dot Next
 too, as **Call <name>** in the chat's ⋯ menu (item 2744) and as the voice-chat button in the empty composer's
-microphone place (item 3620: the microphone returns as soon as there are words, files or a quote, and a new chat
+microphone place (item 3620; the button wears the phone glyph, as the menu's call does, so it cannot be taken
+for dictation, item 3645: the microphone returns as soon as there are words, files or a quote, and a new chat
 the Mac has not named yet keeps the microphone, since Talk needs the chat's ticket), as on the web ([Talk to Dot](dot-ui.md#talk-to-dot-item-2652)):
 the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why not in the web's words, asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
@@ -808,7 +809,8 @@ and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge ba
 header keeps the row of chat chips clear of the head. Other chats, and the pages of Settings, keep the system's
 hard scroll-edge effect at the top (item 3570): the scrolled text stops at a clear band under the title instead
 of mixing with it, the band covering the whole header and the chips under it. In a truly empty chat with Dot —
-nothing sent, nothing pending, no run starting — the mascot appears above the composer instead; in every other
+nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
+"Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
 state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
 profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
 live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
