@@ -34,9 +34,9 @@ from dotagent.core.paths import added_servers_path, playbooks_dir
 from dotagent.help.added import AddedServers, dot_has, read_added_servers
 from dotagent.help.apps import APP_ROOTS, scriptable_apps
 from dotagent.help.elsewhere import SKILL_COPY_LIMIT, FoundElsewhere, FoundServer, FoundSkill, found_elsewhere
-from dotagent.help.listed import skill_text
+from dotagent.help.listed import skill_index, skill_words
 from dotagent.help.meaning import HelpVectors, HelpVectorsCold
-from dotagent.help.rank import rank, ranked_text
+from dotagent.help.rank import meant_text, rank, ranked_text
 from dotagent.help.types import HelpItem, HelpKind
 from dotagent.mcp.naming import PREFIX
 from dotagent.plugins.types import Plugin
@@ -84,7 +84,8 @@ def _skill_help(skill: Skill) -> HelpItem:
         name=skill.name,
         summary=_clip(skill.description, _SUMMARY_CHARS),
         use=f'call {SKILL_TOOL} with name "{skill.name}" and follow it',
-        text=skill_text(skill),
+        text=skill_words(skill),
+        index=skill_index(skill),
     )
 
 
@@ -205,7 +206,7 @@ def build_find_help_tool() -> RegisteredTool:
         vectors: HelpVectors | None = ctx.runtime.help_vectors
         if vectors is not None:
             try:
-                close = await vectors.closest(args.need, [item.text for item in items])
+                close = await vectors.closest(args.need, [meant_text(item.text, item.index) for item in items])
             except HelpVectorsCold as cold:
                 # The texts are being embedded in the background (the first search with many new texts; item 404): by
                 # words this once, with no word of failure.

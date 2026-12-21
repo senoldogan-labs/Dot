@@ -522,6 +522,7 @@ class AgentConfig(FrozenModel):
     context_summarise_share: float = Field(gt=0, le=1, allow_inf_nan=False)
     plan_each_turn: bool
     keep_recent_tool_results: int = Field(ge=0)
+    # How many screenshots, counted as images across the whole history, stay sent (item 3651); 0: none.
     keep_recent_screenshots: int = Field(ge=0)
     # The progress watchdog's limits (dotagent.agent.progress): one repeat or one revisit is every step, so 2 at least.
     stall_limit: int = Field(ge=2)
@@ -1170,12 +1171,16 @@ class SkillsConfig(FrozenModel):
     add (item 165); the evals turn it off, as they run without the user's skills. ``listed``: how many skills a run's
     instructions list at most; a run offered more is listed those that fit its goal best, and find_help searches the
     rest (item 166). ``builtin``: whether runs are offered the skills that come with Dot (Excel, Word and OneDrive on
-    the Mac, item 196); a skill of the user's with the same name is used instead of one of them."""
+    the Mac, item 196); a skill of the user's with the same name is used instead of one of them. ``min_similarity``:
+    the weakest cosine similarity at which a skill (and the other help ``find_help`` ranks) counts as close to a goal
+    in meaning (item 3650); it is the skills' own threshold, apart from the notes' ``[memory] min_similarity``, so
+    tuning one does not move the other. It starts where the notes' does, the value calibrated for bge-m3."""
 
     dirs: list[str] = Field(default_factory=list)
     elsewhere: bool = True
     listed: int = Field(default=20, ge=1)
     builtin: bool = True
+    min_similarity: float = Field(default=0.50, ge=-1.0, le=1.0)
 
 
 class ApnsConfig(FrozenModel):

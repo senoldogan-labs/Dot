@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from dotagent.agent.compact import drop_old_images
+from dotagent.agent.compact import drop_old_images, kept_as
 from dotagent.agent.loop import (
     FREE_MODE_LINE,
     AgentRun,
@@ -250,6 +250,21 @@ def test_a_goal_whose_images_were_dropped_still_starts_its_run() -> None:
     reply: Message = assistant_message("a reply", None, ())
     kept: list[Message] = drop_old_images([earlier, reply, goal, reply], 0)
     assert _since_goal(kept, goal) == kept[2:]
+
+
+def test_a_goal_that_kept_only_some_of_its_images_still_starts_its_run() -> None:
+    """Item 3651: a goal trimmed to a suffix of its pictures, its note counting the ones that went, is still the
+    goal; one whose pictures or note do not match a trim is not."""
+    pictures: tuple[ImageData, ...] = tuple(
+        ImageData(media_type="image/png", data_b64=f"shot-{number}") for number in range(3)
+    )
+    goal: Message = user_message("what is on these screenshots?", pictures)
+    [partial] = drop_old_images([goal], 1)
+    assert partial.images == pictures[2:]
+    assert kept_as(partial, goal)
+    assert _since_goal([user_message("an earlier goal", ()), partial], goal) == [partial]
+    assert not kept_as(partial.model_copy(update={"images": pictures[:1]}), goal)
+    assert not kept_as(partial.model_copy(update={"content": goal.content}), goal)
 
 
 def test_a_conversation_whose_start_was_summarised_is_taken_whole() -> None:

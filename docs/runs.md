@@ -1188,10 +1188,12 @@ connection on the way is tried once more, after a random pause of a quarter to t
 left of the call's one time limit (none when less than half a second is left, so a call cut at its limit is not tried
 again), as a second read changes nothing; any other failure (a bad argument, a refusal, a rate limit, a page that is not
 there, an error the tool answered with) is not, nor is an acting tool's call (item 3683). A browser or desktop step
-whose call fails, with an error it answered or one it raised (cut at its limit, a fault), is followed by a read of the
+whose call fails, with an error it answered or one it raised (cut at its limit, a fault), or before it runs while it
+is judged (a locked Mac, no window: item 3794), is followed by a read of the
 page or the window (`browser_snapshot`, `desktop_snapshot` of the app it named): the result shows its first line, then
 what the step answered, then what the read answered, and the step stays a failed step in its record (item 3683). After
-an error the step answered, the result starts `[fallback] … The original action was not performed.`; after one it
+an error the step answered or one from judging it, the result starts `[fallback] … The original action was not
+performed.`; after one it
 raised, which may have come once the step was done, `[fallback] … failed partway; … The original action may have been
 performed: check the page or the window before trying again.` The read is a step of its own, checked against the other
 runs, decided by the gate and waiting while you hold the run (item 809); a refused or steered step, or one you did
