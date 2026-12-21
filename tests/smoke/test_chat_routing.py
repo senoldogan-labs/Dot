@@ -423,9 +423,14 @@ async def test_a_verdict_never_vouches_and_a_quoted_stop_of_a_task_at_rest_stops
         )
         x_thread: str = str(_routed(await _send(client, chat.thread_id, f"/new {X_GOAL}"))["thread_id"])
         x_run: RunRecord = await _newest(runtime, x_thread)
+
         # The x.com task's thread keeps the mark of words a third party wrote (item 952), as a chat does.
-        await runtime.store._db.execute("INSERT INTO thread_taints(thread_id, ended) VALUES(?, 1)", (x_thread,))
-        await runtime.store._db.commit()
+        # Written as the store writes, under its lock: runs are at work, and a write of theirs that met this one's open
+        # transaction ended the run (item 3803).
+        async def marked() -> None:
+            await runtime.store._db.execute("INSERT INTO thread_taints(thread_id, ended) VALUES(?, 1)", (x_thread,))
+
+        await runtime.store._unit(marked)
         model.route = 2
         queued: JsonObject = _routed(await _send(client, chat.thread_id, "Also fix the avatar."))
         assert queued["kind"] == "queued" and queued["thread_id"] == x_thread

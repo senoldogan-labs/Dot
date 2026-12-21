@@ -245,7 +245,7 @@ struct AgentProfilePage: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(opening)
-                AgentAdvancedSection(record: record, saving: saving) { approvals, effort in
+                AgentAdvancedSection(record: record, saving: saving, saved: { Task { await load() } }) { approvals, effort in
                     Task { await change(record, approvals: approvals, effort: effort) }
                 }
             }
@@ -297,7 +297,7 @@ struct AgentProfilePage: View {
 
 /// A bot page's Advanced section (items 3565 and 3613): its approvals and reasoning effort as menus the owner
 /// picks from (the schedule approvals and the reasoning levels a bot without a model of its own is offered), its
-/// actions to read (changed on the Mac) and its instructions. A pick hands both values to `change`, the one picked
+/// actions to pick (item 3628) and its instructions. A pick hands both values to `change`, the one picked
 /// new and the other as saved; while a save is under way the menus wait. A saved value outside the offered set
 /// (a level the Mac set, say) stands among the choices, so the row never reads blank; picking away from it
 /// cannot pick it back. The debug scene draws this section with a sample record.
@@ -305,12 +305,14 @@ struct AgentAdvancedSection: View {
     let record: AgentRecordView
     let saving: Bool
     var instructionsOpen: Bool = false
+    /// The page reads itself again after the actions page saves (item 3628); the debug scene leaves it out.
+    var saved: () -> Void = {}
     let change: (String?, String?) -> Void
 
     var body: some View {
         GroupedSection(
             header: String(localized: "Advanced", comment: "Bot profile: technical settings"),
-            footer: String(localized: "Actions are changed on your Mac.", comment: "Agents: actions are edited on the Mac")
+            footer: nil
         ) {
             MenuPickerRow(
                 title: String(localized: "Approvals", comment: "Schedule edit: the approval mode"),
@@ -324,9 +326,13 @@ struct AgentAdvancedSection: View {
                 selection: Binding(get: { record.effort }, set: { if $0 != record.effort { change(record.approvals, $0) } }))
                 .disabled(saving)
                 .accessibilityIdentifier("agents.reasoning")
-            ListRow(
+            NavigationRow(
                 systemImage: nil, title: String(localized: "Actions", comment: "Agents: the tools an agent may use"), description: nil,
-                accessory: .detail(record.tools.isEmpty ? String(localized: "All actions", comment: "Agents: every tool") : String(localized: "\(record.tools.count) actions", comment: "Agents: a number of tools")))
+                detail: record.tools.isEmpty ? String(localized: "All actions", comment: "Agents: every tool") : String(localized: "\(record.tools.count) actions", comment: "Agents: a number of tools")
+            ) {
+                BotActionsPage(record: record, saved: saved)
+            }
+            .accessibilityIdentifier("agents.actions")
             if !record.instructions.isEmpty {
                 ListRow(systemImage: nil, title: String(localized: "Instructions", comment: "Agents: an agent's instructions"), description: nil, accessory: .none)
                 AgentInstructions(text: record.instructions, startsOpen: instructionsOpen)
