@@ -120,7 +120,7 @@ struct SettingsSheet: View {
                 PageRow(page: .usage, systemImage: "chart.bar", title: String(localized: "Usage", comment: "Settings row: the tokens of the last days"), description: nil, detail: nil)
                 PageRow(page: .saved, systemImage: "bookmark", title: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat; also where on the Mac"), description: nil, detail: nil)
             }
-            GroupedSection(header: String(localized: "General", comment: "Settings section: this phone's preference pages"), footer: nil) {
+            GroupedSection(header: SettingsSection.general.title, footer: nil) {
                 PageRow(page: .notifications, systemImage: "bell", title: String(localized: "Notifications", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .appearance, systemImage: "paintbrush", title: String(localized: "Appearance", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .chat, systemImage: "bubble.left.and.bubble.right", title: String(localized: "Chat", comment: "Settings row: chat preferences"), description: nil, detail: nil)
@@ -128,7 +128,7 @@ struct SettingsSheet: View {
                 PageRow(page: .voice, systemImage: "waveform", title: String(localized: "Voice", comment: "Settings row: voice typing"), description: nil, detail: nil)
                 PageRow(page: .general, systemImage: "gearshape", title: String(localized: "General", comment: "Settings row"), description: nil, detail: nil)
             }
-            GroupedSection(header: String(localized: "Connections", comment: "Settings section: the apps, channels and services Dot connects to"), footer: nil) {
+            GroupedSection(header: SettingsSection.connections.title, footer: nil) {
                 Button { connectApps = .list } label: {
                     ListRow(
                         systemImage: "square.grid.2x2", title: String(localized: "Connect apps", comment: "Home: opens the sheet that connects apps"),
@@ -139,17 +139,17 @@ struct SettingsSheet: View {
                 PageRow(page: .keys, systemImage: "key", title: String(localized: "AI services", comment: "Settings row: the model providers and their API keys"), description: nil, detail: nil)
                 PageRow(page: .webSearch, systemImage: "magnifyingglass", title: String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), description: nil, detail: nil)
             }
-            GroupedSection(header: String(localized: "Bots", comment: "Settings section: schedules, skills and agents"), footer: nil) {
+            GroupedSection(header: SettingsSection.bots.title, footer: nil) {
                 PageRow(page: .schedules, systemImage: "clock", title: String(localized: "Scheduled tasks", comment: "Settings row"), description: nil, detail: nil)
                 PageRow(page: .skillsElsewhere, systemImage: "book", title: String(localized: "Skills", comment: "Skills elsewhere: skills section"), description: nil, detail: nil)
                     .accessibilityIdentifier("settings.skills")
                 PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
             }
-            GroupedSection(header: String(localized: "Devices", comment: "Settings section: the paired Mac and phones"), footer: nil) {
+            GroupedSection(header: SettingsSection.devices.title, footer: nil) {
                 PageRow(page: .mac, systemImage: "iphone", title: String(localized: "Devices", comment: "Access row: the phones paired with Dot"), description: nil, detail: nil)
                     .accessibilityIdentifier("settings.devices")
             }
-            GroupedSection(header: String(localized: "System", comment: "Settings section: health, version"), footer: nil) {
+            GroupedSection(header: SettingsSection.system.title, footer: nil) {
                 PageRow(page: .maintenance, systemImage: "arrow.triangle.2.circlepath", title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), description: nil, detail: nil)
                 PageRow(page: .backups, systemImage: "externaldrive", title: BackupsPage.title, description: nil, detail: nil)
                     .accessibilityIdentifier("settings.backups")
@@ -328,16 +328,29 @@ func listsPage(_ page: SettingsPage, developerMode: Bool) -> Bool {
     developerMode || !developerPages.contains(page)
 }
 
+/// The same localized headings are shown on the Settings root and under its search results.
+enum SettingsSection {
+    case general, connections, bots, devices, system
+
+    var title: String {
+        switch self {
+        case .general: String(localized: "General", comment: "Settings section: this phone's preference pages")
+        case .connections: String(localized: "Connections", comment: "Settings section: the apps, channels and services Dot connects to")
+        case .bots: String(localized: "Bots", comment: "Settings section: schedules, skills and agents")
+        case .devices: String(localized: "Devices", comment: "Settings section: the paired Mac and phones")
+        case .system: String(localized: "System", comment: "Settings section: health, version")
+        }
+    }
+}
+
 /// The entries of the settings search. Off, developer mode (item 3020) leaves out of Maintenance's synonyms the words of
 /// the pages it does not list there (versions, performance, battery, hangs, crashes).
 func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
-    // Each entry's path is the group it stands in on the sheet; the unheaded groups have none.
-    let agents: String = String(localized: "Bot", comment: "Settings section: how Dot and the bots work")
-    // The pages Access holds are found there (item 2649).
-    let access: String = String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)")
-    let system: String = String(localized: "System", comment: "Settings section: health, version")
-    func entry(_ id: String, _ title: String, _ path: String, _ english: String, _ local: String, _ page: SettingsPage) -> (SettingsEntry, SettingsPage) {
-        (SettingsEntry(id: id, title: title, path: path, synonyms: [english, local]), page)
+    // The headerless group's pages have no section label; their parent page names remain searchable.
+    let access = String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)")
+    func entry(_ id: String, _ title: String, _ section: SettingsSection?, _ english: String, _ local: String, _ page: SettingsPage) -> (SettingsEntry, SettingsPage) {
+        let synonyms = accessPages.contains(page) ? [english, local, "access", access] : [english, local]
+        return (SettingsEntry(id: id, title: title, path: section?.title ?? "", synonyms: synonyms), page)
     }
     // Plugin searches belong to the catalogue too; Access still shows plugin status.
     let connectWords: String = [
@@ -349,61 +362,61 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
     let scheduleTitle = String(localized: "Scheduled tasks", comment: "Settings row")
     var all: [(SettingsEntry, SettingsPage)] = [
         entry(
-            "mac", String(localized: "Devices", comment: "Access row: the phones paired with Dot"), "", "devices phone this mac connection tailscale address key pair diagnose network status proof",
+            "mac", String(localized: "Devices", comment: "Access row: the phones paired with Dot"), .devices, "devices phone this mac connection tailscale address key pair diagnose network status proof",
             String(localized: "connection tailscale address key pair diagnose network", comment: "Settings search synonyms of This Mac (space separated)"), .mac),
         entry(
-            "notifications", String(localized: "Notifications", comment: "Settings row"), "", "push alerts banner needs you done ready",
+            "notifications", String(localized: "Notifications", comment: "Settings row"), .general, "push alerts banner needs you done ready",
             String(localized: "push alerts banner", comment: "Settings search synonyms of Notifications (space separated)"), .notifications),
         entry(
-            "profile", String(localized: "Profile", comment: "Settings: the owner’s profile page"), "", "name owner assistant paired mac",
+            "profile", String(localized: "Profile", comment: "Settings: the owner’s profile page"), nil, "name owner assistant paired mac",
             String(localized: "name owner assistant paired mac", comment: "Settings search synonyms of Profile (space separated)"), .profile),
         entry(
-            "general", String(localized: "General", comment: "Settings row"), "",
+            "general", String(localized: "General", comment: "Settings row"), .general,
             "language timestamps clock follow-up queue steer confirmations voice dictation messages send return enter keyboard newline",
             [
                 String(localized: "language timestamps clock queue steer confirmations voice dictation", comment: "Settings search synonyms of General (space separated)"),
                 String(localized: "messages send return enter keyboard newline", comment: "Settings search synonyms of General: the send key (space separated)"),
             ].joined(separator: " "), .general),
         entry(
-            "appearance", String(localized: "Appearance", comment: "Settings row"), "",
+            "appearance", String(localized: "Appearance", comment: "Settings row"), .general,
             "theme dark light mode text size font tool calls zen streaming reading width color palette bubble plain messages lists density compact comfortable rows spacing tight",
             [
                 String(localized: "theme dark light mode text size font steps zen streaming", comment: "Settings search synonyms of Appearance (space separated)"),
                 String(localized: "lists density compact comfortable rows spacing tight", comment: "Settings search synonyms of Appearance: the list density (space separated)"),
             ].joined(separator: " "), .appearance),
         entry(
-            "chat", String(localized: "Chat", comment: "Settings row: chat preferences"), "", "haptics vibration reactions follow ups",
+            "chat", String(localized: "Chat", comment: "Settings row: chat preferences"), .general, "haptics vibration reactions follow ups",
             String(localized: "haptics vibration reactions", comment: "Settings search synonyms of Chat (space separated)"), .chat),
         entry(
-            "voice", String(localized: "Voice", comment: "Settings row: voice typing"), "", "voice dictation microphone transcribe speech bluetooth airpods carplay",
+            "voice", String(localized: "Voice", comment: "Settings row: voice typing"), .general, "voice dictation microphone transcribe speech bluetooth airpods carplay",
             String(localized: "voice dictation microphone transcribe speech", comment: "Settings search synonyms of Voice (space separated)"), .voice),
         entry(
-            "schedules", scheduleTitle, agents, "schedules cron repeat morning brief loops automations",
+            "schedules", scheduleTitle, .bots, "schedules cron repeat morning brief loops automations",
             String(localized: "schedules repeat morning brief", comment: "Settings search synonyms of Scheduled tasks (space separated)"), .schedules),
         entry(
-            "rules", String(localized: "Permissions", comment: "Settings row: the approval mode and the rules"), access, "rules permissions approvals policy ask safety allow deny sandbox checker judge typesafe free mode",
+            "rules", String(localized: "Permissions", comment: "Settings row: the approval mode and the rules"), nil, "rules permissions approvals policy ask safety allow deny sandbox checker judge typesafe free mode",
             String(localized: "permissions approvals policy ask safety safe box checker free mode", comment: "Settings search synonyms of Rules (space separated)"), .rules),
         entry(
-            "memory", String(localized: "Memory", comment: "Settings row"), access, "notes remember search proposals pin trash restore forget about me owner facts",
+            "memory", String(localized: "Memory", comment: "Settings row"), nil, "notes remember search proposals pin trash restore forget about me owner facts",
             String(localized: "notes remember proposals pin trash restore forget about me", comment: "Settings search synonyms of Memory (space separated)"), .memory),
         entry(
-            "vault", String(localized: "Vault", comment: "Settings row: Dot's logins, cards and contact details"), access,
+            "vault", String(localized: "Vault", comment: "Settings row: Dot's logins, cards and contact details"), nil,
             "vault passwords logins cards credit card contacts address keychain sign in",
             String(localized: "passwords logins cards contacts address keychain", comment: "Settings search synonyms of Vault (space separated)"), .vault),
         entry(
-            "agents", String(localized: "Agents", comment: "Title of the agents list"), agents, "agent agents helpers chat",
+            "agents", String(localized: "Agents", comment: "Title of the agents list"), .bots, "agent agents helpers chat",
             String(localized: "agent agents bots bots helpers chat", comment: "Settings search synonyms of Agents (space separated)"), .agents),
         entry(
-            "system", String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), system,
+            "system", String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), .system,
             "daemon health emergency stop version uptime failsafe", String(localized: "health emergency stop version", comment: "Settings search synonyms of System (space separated)"), .system),
         entry(
-            "usage", String(localized: "Usage", comment: "Settings row: the tokens of the last days"), "", "usage tokens days stats",
+            "usage", String(localized: "Usage", comment: "Settings row: the tokens of the last days"), nil, "usage tokens days stats",
             String(localized: "usage word pieces tokens days", comment: "Settings search synonyms of Usage (space separated)"), .usage),
         entry(
-            "backups", BackupsPage.title, system, "backup copies restore recovery",
+            "backups", BackupsPage.title, .system, "backup copies restore recovery",
             String(localized: "backup copies restore recovery", comment: "Settings search synonyms of Backups (space separated)"), .backups),
         entry(
-            "maintenance", String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), system,
+            "maintenance", String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), .system,
             developerMode
                 ? "updates versions resume restart continue claude opencode cli performance battery hangs crashes data desktop app login menu language"
                 : "updates resume restart continue claude opencode cli data desktop app login menu language",
@@ -412,44 +425,44 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
                 : String(localized: "updates resume restart continue desktop app login language", comment: "Settings search synonyms of Maintenance (space separated), developer mode off"),
             .maintenance),
         entry(
-            "channels", String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), agents,
+            "channels", String(localized: "Channels", comment: "Settings row: the owner's messaging apps as ways to reach Dot"), .connections,
             "channels imessage messages sms progress check now paired number",
             String(localized: "channels imessage messages progress", comment: "Settings search synonyms of Channels (space separated)"), .channels),
         entry(
-            "web-search", String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), "",
+            "web-search", String(localized: "Web search", comment: "Settings row: the engines Dot searches the web with"), .connections,
             "web search engine google duckduckgo brave tavily exa serper searxng order key",
             String(localized: "web search engine order key", comment: "Settings search synonyms of Web search (space separated)"), .webSearch),
         entry(
-            "skills-elsewhere", String(localized: "Skills", comment: "Skills elsewhere: skills section"), agents,
+            "skills-elsewhere", String(localized: "Skills", comment: "Skills elsewhere: skills section"), .bots,
             "skills other agents claude code codex import found elsewhere",
             String(localized: "skills other ai apps import", comment: "Settings search synonyms of From other agents (space separated)"), .skillsElsewhere),
-        entry("problems", ProblemsPage.title, system, "repair failures errors", "", .problems),
+        entry("problems", ProblemsPage.title, .system, "repair failures errors", "", .problems),
         entry(
-            "snapshots", String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), system,
+            "snapshots", String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), .system,
             "snapshots capture screenshot window command double tap shortcut",
             String(localized: "snapshots capture screenshot window shortcut", comment: "Settings search synonyms of Snapshots (space separated)"), .snapshots),
         entry(
-            "speed", String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), system, "speed slow latency seconds performance stages",
+            "speed", String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), .system, "speed slow latency seconds performance stages",
             String(localized: "speed slow seconds", comment: "Settings search synonyms of Speed (space separated)"), .speed),
         entry(
-            "licences", String(localized: "Open source licences", comment: "Settings: the licences of what Dot uses (item 2214)"), system,
+            "licences", String(localized: "Open source licences", comment: "Settings: the licences of what Dot uses (item 2214)"), .system,
             "licences licenses open source packages about", String(localized: "licences open source packages", comment: "Settings search synonyms of Open source licences (space separated)"), .licences),
         entry(
-            "browser", String(localized: "Browser", comment: "Access row: the Chrome Dot works in"), access, "browser chrome profile sign in headless window pages site data",
+            "browser", String(localized: "Browser", comment: "Access row: the Chrome Dot works in"), nil, "browser chrome profile sign in headless window pages site data",
             String(localized: "browser chrome profile sign in", comment: "Settings search synonyms of Browser (space separated)"), .browser),
         entry(
-            "connect-apps", String(localized: "Connect apps", comment: "Title of the Connect apps sheet"), "", "connectors connect apps services mcp accounts google github slack notion plugins extensions gallery install versions revert remove trash",
+            "connect-apps", String(localized: "Connect apps", comment: "Title of the Connect apps sheet"), .connections, "connectors connect apps services mcp accounts google github slack notion plugins extensions gallery install versions revert remove trash",
             connectWords, .connectApps),
         // Access is an overview of the other pages (item 2623): listed last, so a word such as "passwords" finds
         // the page that holds them first, and Access after it.
         entry(
-            "access", String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)"), "",
+            "access", String(localized: "Access", comment: "Settings: the page of what Dot can reach (item 2623)"), nil,
             "access permissions connect contacts calendar location mail passwords devices browser",
             String(localized: "permissions connect contacts calendar location", comment: "Settings search synonyms of Access (space separated)"), .access),
     ]
     for link in ScheduleLink.links {
-        all.append(entry(link.id, link.title, scheduleTitle, link.keywords, ScheduleLink.heading, link.page))
+        all.append(entry(link.id, link.title, .bots, "scheduled tasks " + link.keywords, [scheduleTitle, ScheduleLink.heading].joined(separator: " "), link.page))
     }
-    all.append(keysIndexEntry())
+    all.append(keysIndexEntry(section: .connections))
     return all
 }

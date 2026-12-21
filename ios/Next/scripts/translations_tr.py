@@ -1415,7 +1415,6 @@ TR: dict[str, str] = {
     "%lld unread": "%lld okunmamış",
     "A bot needs a name.": "Bir botun adı olmalı.",
     "Ask it in a chat to do something on a rhythm.": "Bir sohbette ondan bir işi belli aralıklarla yapmasını iste.",
-    "Bot": "Bot",
     "Bots": "Botlar",
     "Connect apps": "Uygulamaları bağla",
     "Connecting apps from the phone comes in the next version. Until then, connect them on your Mac.": "Telefondan uygulama bağlama bir sonraki sürümde geliyor. O zamana kadar Mac'inde bağla.",
