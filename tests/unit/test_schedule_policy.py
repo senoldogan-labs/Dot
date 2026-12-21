@@ -56,7 +56,9 @@ def _prompt(source: str) -> str:
         Path("/tmp/work"),
         [],
         0,
-        [],
+        # A scheduled run's tools (item 3655): the Schedules section teaches schedule_create, so it stands only
+        # for a run that has it.
+        ["schedule_create", "finish"],
         [],
         0,
         [],

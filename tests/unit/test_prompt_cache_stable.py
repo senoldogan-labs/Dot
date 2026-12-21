@@ -85,7 +85,9 @@ def test_the_answer_is_short_by_default_and_its_proof_stays_in_the_steps() -> No
     goal_note: str = "the checker reads the run's steps"
     assert goal_note not in build_system_prompt(_from(UI_SOURCE, "wait"))
     for source in (UI_SOURCE, DELEGATE_SOURCE, REVIEW_SOURCE, SCHEDULE_SOURCE):
-        goal: PromptInputs = _from(source, "wait").model_copy(update={"goal_mode": True})
+        goal: PromptInputs = _from(source, "wait").model_copy(
+            update={"goal_mode": True, "tool_names": (*_from(source, "wait").tool_names, FINISH_TOOL)}
+        )
         assert goal_note in build_system_prompt(goal)
         assert goal_note not in started_note(goal)
         assert ("at most four short paragraphs" in started_note(goal)) == (source == UI_SOURCE)
