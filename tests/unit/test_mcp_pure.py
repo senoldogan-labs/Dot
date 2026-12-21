@@ -36,6 +36,7 @@ from dotagent.mcp.hub import McpHub, _failure, select_tools
 from dotagent.mcp.naming import MAX_NAME_CHARS, exposed_name, require_distinct_names
 from dotagent.mcp.types import McpAnswer, McpTool, ToolHints
 from dotagent.policy.engine import decide
+from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Sandbox, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, Decision, Flag, Preset, Verdict
 from dotagent.store.models import RunMode
 from dotagent.tools.base import ToolResult
@@ -406,7 +407,7 @@ class _FailingHub:
         self.tools: tuple[McpTool, ...] = (tool,)
         self._error: McpError = error
 
-    async def call(self, tool: McpTool, arguments: JsonObject) -> CallToolResult:
+    async def call(self, tool: McpTool, arguments: JsonObject, *, sandbox: Sandbox) -> CallToolResult:
         raise self._error
 
 
@@ -415,24 +416,33 @@ class _ReturningHub:
         self.tools: tuple[McpTool, ...] = (tool,)
         self._answer: McpAnswer = answer
 
-    async def call(self, tool: McpTool, arguments: JsonObject) -> McpAnswer:
+    async def call(self, tool: McpTool, arguments: JsonObject, *, sandbox: Sandbox) -> McpAnswer:
         return self._answer
 
 
 def _context_of_a_run() -> ToolContext:
     """The run's context as far as the tools of MCP look at it: the runtime's names of the servers that come with Dot
     (none here: the server of these tests is no built-in one, so its calls are handed on as they are, item 583)."""
-    return cast(ToolContext, SimpleNamespace(runtime=SimpleNamespace(builtin_names=frozenset())))
+    return cast(ToolContext, SimpleNamespace(runtime=_runtime(), approvals="ask", unattended=False))
+
+
+def _runtime() -> SimpleNamespace:
+    """The runtime's parts an MCP call reads: no built-in servers, and no sandbox for a stdio server (item 3769)."""
+    return SimpleNamespace(
+        builtin_names=frozenset(),
+        sandbox=SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED),
+        approvals=SimpleNamespace(free=False),
+        config=SimpleNamespace(desktop=SimpleNamespace(screenshot_max_edge=1200, jpeg_quality=80)),
+    )
 
 
 def _context_for_a_successful_call(workspace: Path) -> ToolContext:
     return cast(
         ToolContext,
         SimpleNamespace(
-            runtime=SimpleNamespace(
-                builtin_names=frozenset(),
-                config=SimpleNamespace(desktop=SimpleNamespace(screenshot_max_edge=1200, jpeg_quality=80)),
-            ),
+            runtime=_runtime(),
+            approvals="ask",
+            unattended=False,
             output_chars=2000,
             workspace=workspace,
         ),
