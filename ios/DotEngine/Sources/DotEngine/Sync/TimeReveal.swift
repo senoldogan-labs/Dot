@@ -68,8 +68,8 @@ public func messageTime(of itemId: String, in chat: ChatProjection) -> Double? {
 
 /// The time of the event `eventId`, from the runs' timelines or the events the view showed.
 private func eventTime(_ eventId: Int, in chat: ChatProjection) -> Double? {
-    for timeline in chat.runs.values where timeline.ids.contains(eventId) {
-        return timeline.events.first { $0.id == eventId }?.ts
+    for timeline in chat.runs.values {
+        if let event: EventRecord = timeline.event(id: eventId) { return event.ts }
     }
     return chat.view?.shownEvents?.first { $0.id == eventId }?.ts
 }
