@@ -2351,8 +2351,11 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # reads them as the owner's (a group chat's members read the lead's chat); the program gets both in one message.
     facts: PromptFacts = await prompt_facts(agent, ref, frozenset(tools.tools))
     inputs: PromptInputs = await run_prompt_inputs(agent, facts, door.specs)
-    noted: Message = user_message(await handed_notes(agent, carried, inputs, turn_skills(facts)), ())
+    note_text, count_notes = await handed_notes(agent, carried, inputs, turn_skills(facts))
+    noted: Message = user_message(note_text, ())
     await runtime.store.append_messages(run.thread_id, [goal, noted])
+    # Counted as used only now the note that hands them is stored (item 3788).
+    await count_notes()
     prompt: str = await _prompt_of(agent, door, inputs)
     # Before the program starts (item 1400): what Dot itself left out of the run's tools is known already. Outside the
     # try below, whose end lets the chat's session go: the program never touched it.

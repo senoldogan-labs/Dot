@@ -327,6 +327,7 @@ from dotagent.memory.service import (
     MemoryIndex,
     Remembered,
     live_memories,
+    note_tokens,
     owner_prompt_lines,
     owner_section,
     planned_memories,
@@ -1286,62 +1287,93 @@ async def _embedding_failed(runtime: Runtime, run: RunRecord, purpose: str, erro
     await runtime.bus.emit(run.id, EMBEDDING_FAILED, {"purpose": purpose, "error": error.message}, True)
 
 
-async def count_start_notes(runtime: Runtime, run: RunRecord, recalled: Remembered, seen_at: float) -> None:
+class HandedNotes(FrozenModel):
+    """What a message is handed under it of the notes (item 404): the notes as rendered that its context does not
+    carry with that text, the ids of the notes forgotten since the context was handed them and not named yet, the
+    notes that stand in for ones a merge put aside (item 584), the recalled notes that still stand as recalled
+    (``kept``), and the ids to count as used once the note that hands them is stored (``to_count``, item 3788)."""
+
+    fresh: tuple[str, ...]
+    forgotten: tuple[str, ...]
+    stood_in: tuple[MemoryRecord, ...]
+    kept: tuple[MemoryRecord, ...] = ()
+    to_count: tuple[str, ...] = ()
+
+
+async def count_start_notes(
+    runtime: Runtime, run: RunRecord, recalled: Remembered, handed: HandedNotes, seen_at: float
+) -> None:
     """Count the notes ``run`` starts with as used, and tell the chat's page, which says how many of them no earlier
-    run of the chat was handed (item 335): Dot's own loop and a run on the Claude plan (item 1055) alike."""
-    if not recalled.records:
+    run of the chat was handed (item 335): Dot's own loop and a run on the Claude plan (item 1055) alike. Called only
+    once the note that hands them is stored with the chat (item 3788), so a start that fails before then counts
+    nothing, and only for the notes ``handed`` kept: one forgotten or changed since recall is neither handed nor
+    counted."""
+    if not handed.to_count:
         return
-    handed: list[str] = [record.id for record in recalled.records]
+    kept: list[str] = [record.id for record in handed.kept]
     before: set[str] = await runtime.store.handed_in_thread(run.thread_id, run.id)
-    await runtime.store.mark_memories_used(run.id, handed, seen_at, "start")
+    await runtime.store.mark_memories_used(run.id, list(handed.to_count), seen_at, "start")
+    if not kept:
+        # Only a merge's stand-in was handed, which no start event ever named.
+        return
     await runtime.bus.emit(
         run.id,
         "memories",
         {
-            "ids": [*handed],
-            "tokens": recalled.tokens,
-            "fresh": sum(1 for one in handed if one not in before),
+            "ids": [*kept],
+            "tokens": recalled.tokens
+            if len(kept) == len(recalled.records)
+            else sum(note_tokens(record) for record in handed.kept),
+            "fresh": sum(1 for one in kept if one not in before),
             # Why recall chose what it chose (item 1715): each note's closeness to the goal, and how many notes that
             # matched were left out as saved while reading outside content.
-            "similarities": {note: score for note, score in recalled.similarities.items()},
+            "similarities": {note: score for note, score in recalled.similarities.items() if note in kept},
             "tainted_left_out": recalled.tainted_left_out,
             # The kind plan they were ranked by, and how many had no kind told yet (item 1975).
             "plan": recalled.plan,
-            "untold": recalled.untold,
+            "untold": sum(1 for record in handed.kept if record.kind is None),
         },
         True,
     )
 
 
-class HandedNotes(FrozenModel):
-    """What a message is handed under it of the notes (item 404): the notes as rendered that its context does not
-    carry with that text, the ids of the notes forgotten since the context was handed them and not named yet, and the
-    notes that stand in for ones a merge put aside (item 584)."""
-
-    fresh: tuple[str, ...]
-    forgotten: tuple[str, ...]
-    stood_in: tuple[MemoryRecord, ...]
+def _as_recalled(now: MemoryRecord, recalled: MemoryRecord) -> bool:
+    """Whether the note ``now`` still stands as it was ``recalled`` (item 3788): a use by another run since, or its
+    kind being told since, changes nothing of what would be handed, so neither drops it; every other change does."""
+    stood: dict[str, object] = {"used_count": 0, "last_used_at": None, "kind": None, "kind_by": None}
+    return now.model_copy(update=stood) == recalled.model_copy(update=stood)
 
 
 async def notes_to_hand(
-    runtime: Runtime, run: RunRecord, remembered: Sequence[MemoryRecord], carried: str, seen_at: float
+    runtime: Runtime, run: RunRecord, remembered: Sequence[MemoryRecord], carried: str
 ) -> HandedNotes:
     """Of the notes ``remembered`` for a message, those the context ``carried`` (its user messages, as the model has
     them) does not hold with the same text (a note changed since, on the Memory page or by a run, comes again, and one
     folded into a summary is handed again), the notes it quotes that were forgotten since, and the notes a merge made of
-    ones it quotes, counted as used: Dot's own loop and a run on the Claude plan (item 1055) alike."""
-    handed_before: set[str] = handed_note_ids(carried) - {record.id for record in remembered}
+    ones it quotes: Dot's own loop and a run on the Claude plan (item 1055) alike. The recalled notes are read again
+    first (item 3788): one forgotten or changed since recall is dropped, never handed as it stood, and where the
+    context already quotes it, it is named among the forgotten so its old text is disregarded (a merge's stand-in is
+    handed in its place, as for any quoted note). Nothing is counted as used here: ``to_count`` is counted by
+    :func:`count_start_notes` once the note that hands them is stored."""
+    now: dict[str, MemoryRecord] = {
+        record.id: record for record in await runtime.store.get_memories([record.id for record in remembered])
+    }
+    kept: list[MemoryRecord] = [
+        now[record.id] for record in remembered if record.id in now and _as_recalled(now[record.id], record)
+    ]
+    dropped: set[str] = {record.id for record in remembered} - {record.id for record in kept}
+    handed_before: set[str] = handed_note_ids(carried) - {record.id for record in kept}
     # A note the chat quotes that was forgotten, or that a merge put aside (item 584), is named as forgotten; the note
     # a merge made of it, which the chat does not carry, is handed in its place.
     away: Gone = await notes_gone(runtime.memory, handed_before, run.agent_id, time.time())
-    forgotten: list[str] = forgotten_unnamed(list(away.gone), carried)
-    stood_in: list[MemoryRecord] = [
-        record for record in away.stand_in if record.id not in {note.id for note in remembered}
-    ]
-    fresh: list[str] = notes_missing([render_note(record) for record in (*remembered, *stood_in)], carried)
-    if stood_in_fresh := [record.id for record in stood_in if render_note(record) in fresh]:
-        await runtime.store.mark_memories_used(run.id, stood_in_fresh, seen_at, "start")
-    return HandedNotes(fresh=tuple(fresh), forgotten=tuple(forgotten), stood_in=tuple(stood_in))
+    forgotten: list[str] = forgotten_unnamed(sorted({*away.gone, *(dropped & handed_before)}), carried)
+    stood_in: list[MemoryRecord] = [record for record in away.stand_in if record.id not in {note.id for note in kept}]
+    fresh: list[str] = notes_missing([render_note(record) for record in (*kept, *stood_in)], carried)
+    stood_in_fresh: list[str] = [record.id for record in stood_in if render_note(record) in fresh]
+    to_count: tuple[str, ...] = tuple(dict.fromkeys([*(record.id for record in kept), *stood_in_fresh]))
+    return HandedNotes(
+        fresh=tuple(fresh), forgotten=tuple(forgotten), stood_in=tuple(stood_in), kept=tuple(kept), to_count=to_count
+    )
 
 
 def _too_slow(what: str, deadline: float) -> ProviderTransportError:
@@ -4296,7 +4328,6 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # 621); a text that holds one reaches the prompt with it masked (``given_text``, ``owner_prompt_lines``).
     held_at_start: tuple[str, ...] = reads.held
     remembered: tuple[MemoryRecord, ...] = recalled.records
-    await count_start_notes(runtime, run, recalled, memory_seen_at)
     # An agent at work in a group chat writes to the others there with message_agent (item 2895) and hands them no
     # part: its prompt names no team to delegate to, which the tool would refuse.
     in_group: bool = run.parent_run_id is not None and await member_chat(runtime.store, run) is not None
@@ -4345,12 +4376,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # handed again), the notes forgotten since a message was handed them (their old text stays in the chat), and the
     # fitting skills the instructions leave out.
     carried: str = "\n".join(message.content for message in history if message.role == "user")
-    handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried, memory_seen_at)
+    handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried)
     fresh_notes: list[str] = list(handed_notes.fresh)
     forgotten: list[str] = list(handed_notes.forgotten)
     stood_in: list[MemoryRecord] = list(handed_notes.stood_in)
     extra_skills: list[Skill] = turn_skills(prompt_facts)
-    recalled_ids: list[str] = [record.id for record in (*remembered, *stood_in)]
+    recalled_ids: list[str] = [record.id for record in (*handed_notes.kept, *stood_in)]
 
     async def recalled_now(present: str) -> str:
         """The notes recalled for this message that the context ``present`` (its user messages) no longer carries, as
@@ -4401,6 +4432,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             ),
         )
     )
+    # Counted as used only now the note that hands them is stored (item 3788): a start that failed above counts none.
+    await count_start_notes(runtime, run, recalled, handed_notes, memory_seen_at)
     facts: RunFacts = new_facts()
     # The facts as they stand when a tool asks: each step replaces them, so the context reads this variable (item 3095).
     context, checker = _run_context(agent, lambda: facts, browser, questions, scaffold, specs)

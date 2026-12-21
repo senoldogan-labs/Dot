@@ -1,0 +1,122 @@
+"""The notes a run starts with are read again before they are handed (item 3788, finding 9 of the engine review): one
+forgotten or changed since recall is dropped, never handed as it stood, and none counts as used until the note that
+hands them is stored. Real SQLite; no embedding service is used."""
+
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from dotagent.agent.loop import HandedNotes, count_start_notes, notes_to_hand
+from dotagent.config import AppConfig, load_config
+from dotagent.memory.render import render_note
+from dotagent.memory.service import MemoryIndex, Remembered, forget_memory, save_memory, update_memory_note
+from dotagent.store.db import Store
+from dotagent.store.models import MemoryRecord, RunRecord, ThreadRecord
+
+KEPT: str = "The weekly report goes into the reports folder."
+GONE: str = "The weekly report is written in British English."
+CHANGED: str = "The weekly report lists the late projects first."
+CHANGED_TO: str = "The weekly report lists the early projects first."
+
+
+class _Bus:
+    """The events a start tells, kept in order."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def emit(self, run_id: str, kind: str, data: dict[str, Any], stored: bool) -> None:
+        self.events.append((run_id, kind, data))
+
+
+@asynccontextmanager
+async def _room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[MemoryIndex, Store, SimpleNamespace, RunRecord]]:
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    config: AppConfig = load_config(tmp_path / "config.toml")
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        index: MemoryIndex = MemoryIndex(store=store, embedder=None, config=config.memory)
+        thread: ThreadRecord = await store.create_thread("t", "test")
+        run: RunRecord = await store.create_run(
+            thread.id, "goal", "task", "ollama:m", None, "test", None, "standard", None, "ask", False, None, None
+        )
+        runtime: SimpleNamespace = SimpleNamespace(memory=index, store=store, bus=_Bus())
+        yield index, store, runtime, run
+    finally:
+        await store.close()
+
+
+async def _recalled(index: MemoryIndex) -> tuple[MemoryRecord, MemoryRecord, MemoryRecord]:
+    """Three notes as recall handed them: the snapshots a start holds while it is still being put together."""
+    kept: MemoryRecord = (await save_memory(index, KEPT, (), None, None, None, False)).record
+    gone: MemoryRecord = (await save_memory(index, GONE, (), None, None, None, False)).record
+    changed: MemoryRecord = (await save_memory(index, CHANGED, (), None, None, None, False)).record
+    return kept, gone, changed
+
+
+async def test_a_note_forgotten_or_changed_since_recall_is_dropped_and_none_counts_before_it_is_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
+        kept, gone, changed = await _recalled(index)
+        # Between recall and the handing: one note forgotten, one rewritten, and the kept one used by another run
+        # and told its kind, neither of which changes what would be handed.
+        await forget_memory(index, gone.id)
+        await update_memory_note(index, changed.id, CHANGED_TO, [])
+        await store.mark_memories_used("run_other", [kept.id], time.time(), "start")
+        await store.set_memory_kind(kept.id, "rule" if kept.kind == "fact" else "fact", "model")
+
+        handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), "")
+
+        assert [record.id for record in handed.kept] == [kept.id]
+        assert handed.fresh == (render_note(await store.get_memory(kept.id)),)
+        assert GONE not in handed.fresh[0] and CHANGED not in handed.fresh[0] and CHANGED_TO not in handed.fresh[0]
+        assert handed.to_count == (kept.id,)
+        # Nothing counts as used yet: the note that hands them is not stored, and a start that fails here counts none.
+        assert (await store.get_memory(kept.id)).used_count == 1  # the other run's use alone
+        assert await store.handed_memory_ids(run.id) == set()
+        assert runtime.bus.events == []
+
+        recalled: Remembered = Remembered(
+            records=(kept, gone, changed),
+            tokens=999,
+            tainted_left_out=0,
+            similarities={kept.id: 0.9, gone.id: 0.8, changed.id: 0.7},
+            plan=None,
+            untold=3,
+        )
+        await count_start_notes(runtime, run, recalled, handed, time.time())
+
+        assert (await store.get_memory(kept.id)).used_count == 2
+        assert await store.handed_memory_ids(run.id) == {kept.id}
+        [(run_id, kind, data)] = runtime.bus.events
+        assert (run_id, kind) == (run.id, "memories")
+        assert data["ids"] == [kept.id]
+        assert data["similarities"] == {kept.id: 0.9}
+        assert data["tokens"] != 999
+
+
+async def test_a_quoted_note_forgotten_or_changed_since_recall_is_named_to_disregard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat already carries the old text of both, so dropping them from the fresh notes is not enough: they are
+    named among the forgotten, whose old text the model is told to disregard, and neither counts as used."""
+    async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
+        kept, gone, changed = await _recalled(index)
+        carried: str = "\n".join(render_note(record) for record in (kept, gone, changed))
+        await forget_memory(index, gone.id)
+        await update_memory_note(index, changed.id, CHANGED_TO, [])
+
+        handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), carried)
+
+        assert handed.fresh == ()
+        assert set(handed.forgotten) == {gone.id, changed.id}
+        assert handed.to_count == (kept.id,)
+        assert await store.handed_memory_ids(run.id) == set()

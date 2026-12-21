@@ -1255,8 +1255,11 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         inputs: PromptInputs = await run_prompt_inputs(agent, facts, door.specs)
         heard: list[Message] = earlier[: chat.seen]
         carried: str = "\n".join(message.content for message in heard if message.role == "user")
-        noted: Message = user_message(await handed_notes(agent, carried, inputs, turn_skills(facts)), ())
+        note_text, count_notes = await handed_notes(agent, carried, inputs, turn_skills(facts))
+        noted: Message = user_message(note_text, ())
         await runtime.store.append_messages(run.thread_id, [goal, noted])
+        # Counted as used only now the note that hands them is stored (item 3788).
+        await count_notes()
         system: str = harness_prompt(
             build_system_prompt(inputs) + free_mode_line(runtime),
             door.name,
