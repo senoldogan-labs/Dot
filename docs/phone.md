@@ -465,9 +465,10 @@ opens its page (General, Access › Vault, Channels, Devices, Connect apps; the 
 `GET /api/assistant/first-steps` once when it appears and once on the return from Settings; no polling.
 
 A bot’s profile shows its face, role and status, and no recent chats, model, connected apps or skills (item 3505):
-its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; approvals
-and actions are changed on the Mac, under **Advanced** on the bot’s page in Agents, where long instructions stand
-folded to their first four lines behind **Show all** (item 3565).
+its chats are behind its Chats row. Its role and instructions are edited from **Edit** on its profile; its
+approvals and reasoning effort are picked under **Advanced** on the bot’s page in Agents (item 3613), whose
+**Actions** row opens the actions it may use, All actions over a switch a row (item 3628), and where long
+instructions stand folded to their first four lines behind **Show all** (item 3565).
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
    an answer opens in a preview sheet, an image zoomable, a PDF's pages, a video or a sound playing with the system's
