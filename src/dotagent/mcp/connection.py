@@ -46,7 +46,7 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
-from dotagent.mcp.confinement import confine_stdio
+from dotagent.mcp.confinement import confine_stdio, own_defines
 from dotagent.mcp.elicitation import (
     ElicitationRecord,
     ElicitDecision,
@@ -369,7 +369,10 @@ class McpConnection:
             raise McpError("the MCP server configuration names no way to reach it", self._context())
 
     def _stdio_params(self, command: str, sandbox: Sandbox) -> StdioServerParameters:
-        program, args = confine_stdio(sandbox, command, self._config.args, env=self._env, cwd=self._cwd)
+        program, args = confine_stdio(
+            sandbox, command, self._config.args, env=self._env, cwd=self._cwd,
+            defines=own_defines(self._config, self._cwd),
+        )  # fmt: skip
         return StdioServerParameters(command=program, args=args, env=self._env, cwd=self._cwd)
 
     async def _hold_stdio(self, slot: _Slot, command: str, sandbox: Sandbox) -> None:

@@ -76,6 +76,8 @@ from dotagent.policy.paths import within
 from dotagent.policy.types import ActionInfo, ApprovalMode
 
 SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
+# The program that reads and writes the user's keychains, which an MCP child may not start (:func:`keychain_rules`).
+SECURITY_PROGRAM: Path = Path("/usr/bin/security")
 _CHECKED_PROGRAM: str = "/usr/bin/true"
 # How long the doctor probe of sandbox-exec itself may wait (item 3472).
 SANDBOX_EXEC_PROBE_TIMEOUT_S: float = 5.0
@@ -141,6 +143,12 @@ def _filters(kind: str, names: Sequence[str | Path]) -> str:
     return " ".join(f"({kind} {_quoted(str(name))})" for name in names)
 
 
+def _param_rule(name: str, rule: str, kind: str) -> str:
+    """``rule`` over the folder the ``sandbox-exec -D name=<path>`` parameter names, when the process is started with
+    one: a profile without it holds as if the rule were not there."""
+    return f"(if (param {_quoted(name)}) ({rule} ({kind} (param {_quoted(name)}))))"
+
+
 def sandbox_profile(
     sealed: tuple[Path, ...],
     unwritable: tuple[Path, ...],
@@ -151,6 +159,7 @@ def sandbox_profile(
     phone_ports: Collection[int],
     daemon_port: int,
     paths_open: bool = False,
+    open_params: tuple[str, ...] = (),
 ) -> str:
     """A profile that allows everything but reading or changing ``sealed``, changing ``unwritable``, changing anything
     in ``closed`` but in ``open_folders`` (Dot's home and its logs, but for the run's own workspace, item 676: the
@@ -170,7 +179,9 @@ def sandbox_profile(
     not the link a process names it by. Apple Events are not among them: macOS does not hold this profile to
     ``appleevent-send``. With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
     ``unwritable``, ``closed`` and ``open_folders``, ``launch_agents`` and the folders above them — and every other
-    rule is kept as it stands."""
+    rule is kept as it stands. ``open_params`` name ``sandbox-exec -D`` parameters whose folder is open as
+    ``open_folders`` are, the rules after it holding inside it too, for a process started with them (item 3769: an MCP
+    server's own folder, which only its start knows); a process started without one has no such folder."""
     ancestors: list[Path] = sorted(
         {
             folder
@@ -186,6 +197,7 @@ def sandbox_profile(
             rules.append(f"(deny file-write* {_filters('subpath', sorted(set(closed)))})")
         if open_folders:
             rules.append(f"(allow file-write* {_filters('subpath', sorted(set(open_folders)))})")
+        rules.extend(_param_rule(name, "allow file-write*", "subpath") for name in open_params)
         if sealed:
             rules.append(f"(deny file-read* file-write* {_filters('subpath', sorted(set(sealed)))})")
         if unwritable:
@@ -193,6 +205,7 @@ def sandbox_profile(
         rules.append(f"(deny file-write* {_filters('subpath', [launch_agents])})")
         if ancestors or open_folders:
             rules.append(f"(deny file-write* {_filters('literal', sorted(set(ancestors) | set(open_folders)))})")
+        rules.extend(_param_rule(name, "deny file-write*", "literal") for name in open_params)
     rules.append("(deny lsopen)")
     rules.append(f"(deny process-exec {_filters('literal', list(HANDING_PROGRAMS))})")
     rules.append(f"(deny mach-lookup {_filters('global-name', HANDING_SERVICES)})")
@@ -209,6 +222,22 @@ def sandbox_profile(
         rules.append(f'(deny network-outbound (remote unix-socket (path-literal "{USBMUXD_SOCKET}")))')
         rules.append(f"(deny mach-lookup {_filters('global-name', COREDEVICE_SERVICES)})")
     return "\n".join(rules)
+
+
+def keychain_rules(keychains: Path) -> str:
+    """Rules that keep a process from the user's keychains (item 3769): reading or changing anything in ``keychains``
+    (the resolved ``~/Library/Keychains``) and starting :data:`SECURITY_PROGRAM`. Dot's vault and the tokens of the
+    accounts signed in are items of the login keychain there (services ``dot-vault`` and ``dot-oauth``), and
+    ``security`` reads them unasked: it made them, so their access lists trust it. A copy of ``security`` is trusted as
+    much, by Apple's signature, so the file rule is what stops it: the Security framework reads a keychain's file in the
+    process that asks (Apple's own sandbox profiles open ``~/Library/Keychains`` to a service "for Keychain Access").
+    A program that asks for an item of the login keychain then fails as one without it does."""
+    return "\n".join(
+        (
+            f"(deny file-read* file-write* {_filters('subpath', [keychains])})",
+            f"(deny process-exec {_filters('literal', [SECURITY_PROGRAM])})",
+        )
+    )
 
 
 class Seal(FrozenModel):
