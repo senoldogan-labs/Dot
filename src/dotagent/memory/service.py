@@ -69,7 +69,8 @@ _MODEL_KEY: str = "memory.embed_model"
 # How many notes one embedding call takes. One call with hundreds of them broke Ollama's model runner.
 _BACKFILL_BATCH: int = 32
 # How many such calls a search or a save may spend on notes that have no vector. The query, or the note being saved,
-# is one more call. The rest wait for :func:`backfill`, which the scheduler runs off the request path.
+# is one more call. The rest wait for :func:`backfill`, which the scheduler runs off the request path, one such
+# pass at a time.
 _REQUEST_BATCHES: int = 1
 _QUERY_CHARS: int = 1500
 _SIMILAR_SHOWN: int = 3
@@ -263,18 +264,15 @@ async def _embed(store: Store, embedder: Embedder, texts: Sequence[str]) -> list
     return vectors
 
 
-async def backfill(index: MemoryIndex, *, batches: int | None = None) -> int:
-    """Embed notes that have no vector yet; returns how many were embedded.
-
-    ``batches`` is how many embedding calls this pass may make (``None``: until none are left). Each note's vector is
-    stored before the next call, so a process that dies mid-way leaves the notes it wrote and the rest for the next
-    pass. A pass over notes that already have vectors embeds nothing."""
+async def _backfill_pending(index: MemoryIndex, batches: int) -> int:
+    """Embed notes that have no vector yet, one embedding call per batch, ``batches`` calls at most; returns how many
+    were embedded. Each note's vector is stored before the next call, so a process that dies mid-way leaves the notes
+    it wrote and the rest for the next pass."""
     embedder: Embedder | None = index.embedder
-    if embedder is None or batches == 0:
+    if embedder is None:
         return 0
     embedded: int = 0
-    made: int = 0
-    while batches is None or made < batches:
+    for _ in range(batches):
         pending: list[MemoryRecord] = await index.store.memories_without_vectors(_BACKFILL_BATCH)
         if not pending:
             return embedded
@@ -282,20 +280,38 @@ async def backfill(index: MemoryIndex, *, batches: int | None = None) -> int:
         for record, vector in zip(pending, vectors, strict=True):
             await index.store.set_memory_vector(record.id, vector, record.content)
         embedded += len(pending)
-        made += 1
     return embedded
 
 
+async def backfill(index: MemoryIndex) -> int:
+    """Embed every note that has no vector yet; returns how many were embedded. A pass over notes that already have
+    vectors embeds nothing.
+
+    It goes one request-sized pass after another through the pass searches and saves share (:func:`_request_backfill`,
+    item 3796): a search or a save that comes meanwhile waits for the pass under way, never for the whole backfill,
+    and the notes that pass embeds are embedded once for all of them. It ends with the first pass that finds nothing
+    left to embed."""
+    if index.embedder is None:
+        return 0
+    embedded: int = 0
+    while True:
+        made: int = await _request_backfill(index)
+        if made == 0:
+            return embedded
+        embedded += made
+
+
 async def _request_backfill(index: MemoryIndex) -> int:
-    """One pass of :func:`backfill` of :data:`_REQUEST_BATCHES` calls, shared by every search and save that asks for
-    one while it runs (item 3715): memory searches run side by side in a step, and each one starting its own pass
-    embedded the same notes once per search. A caller that comes during a pass awaits that pass and gets its result
-    or its error; one that comes after it ended starts a new one, so a failed pass is tried again by the next caller.
-    A cancelled caller stops waiting while the pass goes on for the others, and stores what it embedded."""
+    """One pass of :func:`_backfill_pending` of :data:`_REQUEST_BATCHES` calls, shared by every search and save that
+    asks for one while it runs (item 3715), and by :func:`backfill` (item 3796): memory searches run side by side in a
+    step, and each one starting its own pass embedded the same notes once per search. A caller that comes during a pass
+    awaits that pass and gets its result or its error; one that comes after it ended starts a new one, so a failed pass
+    is tried again by the next caller. A cancelled caller stops waiting while the pass goes on for the others, and
+    stores what it embedded."""
     shared: _SharedPass = index.request_pass
     task: asyncio.Task[int] | None = shared.task
     if task is None:
-        task = asyncio.create_task(backfill(index, batches=_REQUEST_BATCHES), name="memory-request-backfill")
+        task = asyncio.create_task(_backfill_pending(index, _REQUEST_BATCHES), name="memory-request-backfill")
         shared.task = task
         task.add_done_callback(lambda done: _request_pass_ended(shared, done))
     return await asyncio.shield(task)

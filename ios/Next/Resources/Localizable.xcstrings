@@ -19937,6 +19937,17 @@
         }
       }
     },
+    "Screen Recording is not granted to Dot on the Mac.": {
+      "comment": "Live picture: no Screen Recording grant",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'te Dot'a Ekran Kaydı izni verilmemiş."
+          }
+        }
+      }
+    },
     "Screenshot": {
       "comment": "VoiceOver: a screenshot a tool step returned",
       "localizations": {
@@ -23411,6 +23422,28 @@
         }
       }
     },
+    "The Mac is locked, so its screen cannot be shown.": {
+      "comment": "Live picture: the Mac is locked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac kilitli, bu yüzden ekranı gösterilemiyor."
+          }
+        }
+      }
+    },
+    "The Mac is sending a black picture; the reason is not known.": {
+      "comment": "Live picture: black for an unknown reason",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac siyah bir görüntü gönderiyor; nedeni bilinmiyor."
+          }
+        }
+      }
+    },
     "The Mac refused the answer": {
       "comment": "Ask dock: the answer was refused without a reason",
       "localizations": {
@@ -23510,6 +23543,17 @@
         }
       }
     },
+    "The Mac's display is asleep.": {
+      "comment": "Live picture: the display is asleep",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in ekranı uyku durumunda."
+          }
+        }
+      }
+    },
     "The Mac's load could not be read.": {
       "comment": "Mac at a glance: a read failed",
       "localizations": {
@@ -23550,6 +23594,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in ekran kaydı başlamadı; yeniden deneniyor."
+          }
+        }
+      }
+    },
+    "The Mac's screen is hidden from Dot right now.": {
+      "comment": "Live picture: no GUI session to see",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in ekranı şu an Dot'tan gizli."
+          }
+        }
+      }
+    },
+    "The Mac's screen saver is on.": {
+      "comment": "Live picture: the screen saver is on",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in ekran koruyucusu açık."
           }
         }
       }

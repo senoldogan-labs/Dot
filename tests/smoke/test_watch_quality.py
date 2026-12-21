@@ -18,9 +18,10 @@ pytestmark = [pytest.mark.asyncio]
 
 @pytest.fixture(autouse=True)
 def _settings_told(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The capture says what it was made with, in one frame, and the screen counts as allowed."""
+    """The capture says what it was made with and whether the viewer takes black notices (item 3779), in one frame,
+    and the screen counts as allowed."""
 
-    async def frames(self: live.LiveScreen) -> AsyncGenerator[bytes]:
+    async def frames(self: live.LiveScreen, notices: bool) -> AsyncGenerator[bytes]:
         settings: live.LiveSettings = self._settings
         yield json.dumps(
             {
@@ -28,6 +29,7 @@ def _settings_told(monkeypatch: pytest.MonkeyPatch) -> None:
                 "fps": settings.fps,
                 "bitrate": settings.bitrate,
                 "key": settings.key_every_s,
+                "notices": notices,
             }
         ).encode()
 
@@ -41,11 +43,19 @@ async def test_a_phone_reads_the_light_quality_and_the_page_still_reads_hd(
     async with served(own_home_of(tmp_path, monkeypatch)) as (client, _port, _runtime):
         _phone, key = await pair_phone(client)
         headers: dict[str, str] = {**key, "Host": TAILNET_NAME}
-        light: httpx.Response = await client.get("/screen/live", params={"quality": "light"}, headers=headers)
+        light: httpx.Response = await client.get(
+            "/screen/live", params={"quality": "light", "notices": "1"}, headers=headers
+        )
         assert light.status_code == 200, light.text
         assert light.headers["content-type"] == "application/octet-stream"
-        assert json.loads(light.content) == {"max_edge": 1280, "fps": 30, "bitrate": 1_500_000, "key": 2}
+        assert json.loads(light.content) == {
+            "max_edge": 1280,
+            "fps": 30,
+            "bitrate": 1_500_000,
+            "key": 2,
+            "notices": True,
+        }
         hd: httpx.Response = await client.get("/screen/live", headers=headers)
-        assert json.loads(hd.content) == {"max_edge": 1920, "fps": 60, "bitrate": 8_000_000, "key": 4}
+        assert json.loads(hd.content) == {"max_edge": 1920, "fps": 60, "bitrate": 8_000_000, "key": 4, "notices": False}
         unknown: httpx.Response = await client.get("/screen/live", params={"quality": "4k"}, headers=headers)
         assert unknown.status_code == 422, unknown.text

@@ -83,7 +83,7 @@ _MEDIA_SUFFIXES: frozenset[str] = frozenset(
 _EXECUTABLE_MAGIC: tuple[bytes, ...] = (
     b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
     b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
-    b"\x7fELF", b"MZ", b"\x00asm",
+    b"\x7fELF", b"\x00asm",
 )  # fmt: skip
 # Keep ordinary emoji presentation, joiners between emoji, and the selector in keycaps.
 _EMOJI: str = r"\p{Extended_Pictographic}[\ufe0e\ufe0f]?\p{Emoji_Modifier}?"
@@ -258,6 +258,23 @@ def _head(path: Path) -> bytes:
         return handle.read(4)
 
 
+def _is_pe(path: Path, head: bytes) -> bool:
+    """Whether ``path`` is a Windows executable: a DOS header whose ``e_lfanew`` points inside the file to the
+    ``PE`` signature (``P``, ``E`` and two NUL bytes). ``MZ`` alone is two letters a text file may start with."""
+    if not head.startswith(b"MZ"):
+        return False
+    with path.open("rb") as handle:
+        dos: bytes = handle.read(64)
+        if len(dos) < 64:
+            return False
+        offset: int = int.from_bytes(dos[0x3C:0x40], "little")
+        handle.seek(0, os.SEEK_END)
+        if offset > handle.tell() - 4:
+            return False
+        handle.seek(offset)
+        return handle.read(4) == b"PE\0\0"
+
+
 def runnable(path: Path) -> bool:
     """Whether a run may be told to run ``path``: a script by its suffix, its ``#!`` line, or its executable mode."""
     return (
@@ -294,7 +311,7 @@ def _file_findings(path: Path, relative: str) -> list[Finding]:
     mode: int = os.lstat(path).st_mode
     head: bytes = _head(path)
     findings: list[Finding] = []
-    if any(head.startswith(magic) for magic in _EXECUTABLE_MAGIC):
+    if any(head.startswith(magic) for magic in _EXECUTABLE_MAGIC) or _is_pe(path, head):
         return [Finding(rule="binary", severity="high", path=relative, detail="a compiled or packed file")]
     if suffix in _BINARY_SUFFIXES:
         return [Finding(rule="binary", severity="high", path=relative, detail="a compiled or packed file")]

@@ -8,12 +8,16 @@ looks for one need, the instructions keep a skill that shares only some of the g
 than one kind of work. A skill that shares none is not listed, however well it fits in meaning, when the embeddings are
 off or have not been made yet; its name is still said. A tool group's line names at most
 :data:`dotagent.tools.groups.LISTED_TOOLS` of its tools: in a bigger group, those that share the most words with the
-goal come first. Everything here is pure."""
+goal come first. A spreadsheet, document or Mac-settings skill is also ranked by Turkish words for that work
+(:mod:`dotagent.help.turkish`, item 3650), a field of its own beside its name and description: the description a run
+is shown does not change, an English goal is measured against the English text alone, and a Turkish goal shares words
+with the skill even when the embeddings are off. Everything here is pure."""
 
 from collections.abc import Sequence
 
 from dotagent.core.types import FrozenModel
-from dotagent.help.rank import fitting, fused, named, ranked_text
+from dotagent.help.rank import fitting, fitting_indexed, fused, meant_text, named, ranked_text
+from dotagent.help.turkish import turkish_index
 from dotagent.llm.types import ToolSpec
 from dotagent.skills.types import Skill
 from dotagent.tools.groups import LISTED_TOOLS, group_of
@@ -33,9 +37,21 @@ class SkillListing(FrozenModel):
         return len(self.left_names)
 
 
-def skill_text(skill: Skill) -> str:
-    """What a skill is ranked by, for a run's instructions and for find_help: its name and its description."""
+def skill_words(skill: Skill) -> str:
+    """What a skill is ranked by in words, its index words apart (:func:`skill_index`): its name and description."""
     return ranked_text(skill.name, skill.description)
+
+
+def skill_index(skill: Skill) -> str:
+    """The Turkish words a spreadsheet, document or Mac-settings skill is also ranked by, a field of their own
+    (:func:`dotagent.help.turkish.turkish_index`); nothing for any other skill."""
+    return turkish_index(skill.name, skill.description)
+
+
+def skill_text(skill: Skill) -> str:
+    """What a skill is embedded by, for a run's instructions and for find_help: its name, its description and its
+    Turkish index words (:func:`skill_index`), so a Turkish goal is close to it in meaning too."""
+    return meant_text(skill_words(skill), skill_index(skill))
 
 
 def listed_skills(skills: Sequence[Skill], query: str, close: Sequence[int], limit: int) -> SkillListing:
@@ -48,7 +64,10 @@ def listed_skills(skills: Sequence[Skill], query: str, close: Sequence[int], lim
         order: list[int] = [*explicit, *(index for index in range(len(skills)) if index not in explicit)]
         return SkillListing(skills=tuple(skills[index] for index in order), left_names=())
     picked: list[int] = explicit[:limit]
-    rest: list[int] = fused(fitting([skill_text(skill) for skill in skills], query), close, limit)
+    by_words: list[int] = fitting_indexed(
+        [skill_words(skill) for skill in skills], [skill_index(skill) for skill in skills], query
+    )
+    rest: list[int] = fused(by_words, close, limit)
     picked += [index for index in rest if index not in picked][: limit - len(picked)]
     listed: set[int] = set(picked)
     return SkillListing(

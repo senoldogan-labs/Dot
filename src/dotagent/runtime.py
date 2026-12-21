@@ -82,6 +82,7 @@ from dotagent.llm.main_model import MainModel
 from dotagent.llm.price_list import PriceList, open_price_list
 from dotagent.llm.router import ModelRouter
 from dotagent.mcp.builtin import builtin_servers
+from dotagent.mcp.confinement import mcp_sandboxes
 from dotagent.mcp.connected import ConnectedServers, read_connected
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
@@ -533,17 +534,24 @@ async def _run_sandbox(config: AppConfig, protected: tuple[Path, ...], dot_paths
         sealed, protected, dot_paths, launch_agents, closed, workspace, phone_ports=ports,
         daemon_port=config.server.port, paths_open=True,
     )  # fmt: skip
+    # The MCP profile's two (item 3769), which a run's MCP call picks from by its mode as its shell does.
+    mcp_full, mcp_open = await asyncio.to_thread(mcp_sandboxes, config)
     # The profile matches paths: a hard link to a sealed file made outside the sandbox is a path it does not name,
     # so a sandboxed or unattended run fails closed at the start rather than reading through the other name.
     if config.shell.sandbox or config.shell.sandbox_unattended:
         await asyncio.to_thread(refuse_hard_linked, sealed)
         await check_sandbox(built)
         await check_sandbox(paths_open)
+        await check_sandbox(mcp_full)
+        await check_sandbox(mcp_open)
     else:
         for linked, names in (await asyncio.to_thread(hard_linked, sealed)).items():
             log.warning("sealed_file_has_other_names", path=str(linked), names=names)
     seal: Seal = Seal(sealed=sealed, unwritable=dot_paths, closed=closed, open_folders=workspace)
-    return SwitchedSandbox(built, seal, config.shell.sandbox, config.shell.sandbox_unattended, paths_open=paths_open)
+    return SwitchedSandbox(
+        built, seal, config.shell.sandbox, config.shell.sandbox_unattended, paths_open=paths_open,
+        mcp=(mcp_full, mcp_open),
+    )  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -794,6 +802,13 @@ async def reconcile_shell_startup(hold: RemoteHold) -> None:
     await asyncio.shield(ready)
 
 
+def _start_hub(
+    servers: tuple[McpServerConfig, ...], login_env: dict[str, str], sandbox: SwitchedSandbox
+) -> asyncio.Task[McpHub]:
+    """Start the MCP servers in the sandbox they run in outside a run (item 3769)."""
+    return asyncio.create_task(open_hub(servers, login_env, sandbox=sandbox.mcp_outside_runs()))
+
+
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
                          shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
@@ -829,7 +844,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         )
         # In a daemon the socket is already bound. Overlap discovery with other services, but do not
         # hand the runtime (and its tool registry) to recovery or to a request until discovery has finished.
-        opening = asyncio.create_task(open_hub([*others, *connected, *bundled], login_env))
+        opening = _start_hub((*others, *connected, *bundled), login_env, sandbox)
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
         cleanup.push_async_callback(close_memory_index, memory)
@@ -915,7 +930,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             memory=memory,
             snapshots=SnapshotService(config.snapshots, bus),
             help_vectors=(
-                None if memory.embedder is None else HelpVectors(memory.embedder, config.memory.min_similarity, store)
+                None if memory.embedder is None else HelpVectors(memory.embedder, config.skills.min_similarity, store)
             ),
             registry=registry,
             plugins=PluginShelf(plugins),

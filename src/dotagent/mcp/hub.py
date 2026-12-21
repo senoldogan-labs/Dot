@@ -25,6 +25,7 @@ from dotagent.mcp.naming import PREFIX, require_distinct_names
 from dotagent.mcp.purpose import READ_CHARS, purpose_of
 from dotagent.mcp.signin import kept_sign_in
 from dotagent.mcp.types import LeftOutTool, McpAnswer, McpCatalogue, McpFailure, McpPrompt, McpPurpose, McpTool
+from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
 from dotagent.secrets import known_secrets
 from dotagent.tools.schema import flatten_json_schema
 
@@ -146,7 +147,7 @@ def server_folder(config: McpServerConfig) -> Path:
 
 
 async def _connect_server(
-    config: McpServerConfig, login_env: Mapping[str, str], auth: httpx2.Auth | None
+    config: McpServerConfig, login_env: Mapping[str, str], auth: httpx2.Auth | None, sandbox: Sandbox
 ) -> _Connected:
     """Connect to ``config``, signing in with ``auth``, and take its tools; the connection is closed again when they
     cannot be used. An owner's client saved without its service's sign-in parameters takes them first
@@ -160,12 +161,12 @@ async def _connect_server(
     )
     async with AsyncExitStack() as cleanup:
         cleanup.push_async_callback(connection.close)
-        listed: tuple[McpTool, ...] = await connection.list_tools()
+        listed: tuple[McpTool, ...] = await connection.list_tools(sandbox)
         omitted: list[LeftOutTool] = []
         tools: tuple[McpTool, ...] = usable_tools(config, select_tools(config, listed), omitted)
         require_distinct_names(tools)
         try:
-            await connection.discover_catalogue()
+            await connection.discover_catalogue(sandbox)
         except McpError as error:
             # Resources and prompts are an optional extra: a server that cannot list them keeps the tools it served.
             message, context = masked_error(error)
@@ -178,13 +179,15 @@ async def _connect_server(
     )
 
 
-async def _connect_kept(config: McpServerConfig, login_env: Mapping[str, str]) -> _Connected:
+async def _connect_kept(config: McpServerConfig, login_env: Mapping[str, str], sandbox: Sandbox) -> _Connected:
     """Connect to ``config`` as runs do: one that signs in (``oauth``) with the sign-in kept for it, never a new one."""
     auth: httpx2.Auth | None = await asyncio.to_thread(kept_sign_in, config) if config.oauth else None
-    return await _connect_server(config, login_env, auth)
+    return await _connect_server(config, login_env, auth, sandbox)
 
 
-async def _offered_tools(config: McpServerConfig, login_env: Mapping[str, str]) -> tuple[McpTool, ...]:
+async def _offered_tools(
+    config: McpServerConfig, login_env: Mapping[str, str], sandbox: Sandbox
+) -> tuple[McpTool, ...]:
     """Every tool ``config`` lists, whatever its allow list, connecting as runs do and closing the connection again."""
     config = on_this_install(config)
     auth: httpx2.Auth | None = await asyncio.to_thread(kept_sign_in, config) if config.oauth else None
@@ -195,7 +198,7 @@ async def _offered_tools(config: McpServerConfig, login_env: Mapping[str, str]) 
         config, env, headers, auth, server_folder(config), server_log_path(config)
     )
     try:
-        return await connection.list_tools()
+        return await connection.list_tools(sandbox)
     finally:
         await connection.close()
 
@@ -216,6 +219,7 @@ class McpHub:
         login_env: Mapping[str, str],
         instructions: Mapping[str, str],
         omitted: tuple[LeftOutTool, ...] = (),
+        sandbox: Sandbox | None = None,
     ) -> None:
         self._connections: dict[str, McpConnection] = dict(connections)
         self.tools: tuple[McpTool, ...] = tools
@@ -224,7 +228,16 @@ class McpHub:
         self._configs: dict[str, McpServerConfig] = dict(configs)
         self._login_env: dict[str, str] = dict(login_env)
         self._instructions: dict[str, str] = dict(instructions)
+        # The sandbox of what no run asks (item 3769): connecting, listing, a prompt. The daemon's start names it, the
+        # confined profile while [shell] sandbox is on, else none; a run's call names its own.
+        self._sandbox: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
         self._changing: asyncio.Lock = asyncio.Lock()
+
+    @property
+    def sandbox(self) -> Sandbox:
+        """The sandbox of what no run asks: :meth:`get_prompt`, :meth:`attempt`, :meth:`offered`, :meth:`connect`, and
+        a call outside a run (the web search page's)."""
+        return self._sandbox
 
     def connected(self) -> tuple[str, ...]:
         """The names of the servers connected now."""
@@ -236,6 +249,8 @@ class McpHub:
         return McpCatalogue() if connection is None else connection.catalogue
 
     async def get_prompt(self, server: str, name: str, arguments: dict[str, str]) -> GetPromptResult:
+        """A prompt the server lists, filled with ``arguments``, from the session of :attr:`sandbox`: the owner asks for
+        it to edit in the composer, outside any run."""
         connection: McpConnection | None = self._connections.get(server)
         if connection is None:
             raise McpError("the MCP server is not connected", {"server": server})
@@ -253,7 +268,7 @@ class McpHub:
                 "the arguments do not match the MCP prompt",
                 {"server": server, "prompt": name, "missing": missing, "extra": extra},
             )
-        return await connection.get_prompt(name, arguments)
+        return await connection.get_prompt(name, arguments, self._sandbox)
 
     def configs(self) -> dict[str, McpServerConfig]:
         """Every enabled server the hub has, connected or left out, by name."""
@@ -272,7 +287,8 @@ class McpHub:
                 found[PREFIX + server] = purpose
         return found
 
-    async def call(self, tool: McpTool, arguments: JsonObject) -> McpAnswer:
+    async def call(self, tool: McpTool, arguments: JsonObject, *, sandbox: Sandbox) -> McpAnswer:
+        """Call ``tool`` on the session of ``sandbox``, the calling run's (item 3769)."""
         connection: McpConnection | None = self._connections.get(tool.server)
         if connection is None:
             raise McpError(
@@ -280,11 +296,14 @@ class McpHub:
                 {"server": tool.server, "tool": tool.remote_name},
             )
         # A tool the server declares read-only is called again once when its connection broke (item 513).
-        return await connection.call_tool(tool.remote_name, arguments, tool.hints.read_only is True)
+        return await connection.call_tool(tool.remote_name, arguments, tool.hints.read_only is True, sandbox)
 
-    async def call_unoffered(self, server: str, remote_name: str, arguments: JsonObject) -> CallToolResult:
+    async def call_unoffered(
+        self, server: str, remote_name: str, arguments: JsonObject, *, sandbox: Sandbox
+    ) -> CallToolResult:
         """Call the tool ``remote_name`` of the connected server ``server`` that its allow list keeps from the model
-        (item 655: the web-research server's search, which web_search asks); taken as read-only, so a broken
+        (item 655: the web-research server's search, which web_search asks), on the session of ``sandbox``, the calling
+        run's or, outside a run, :attr:`sandbox` (item 3769); taken as read-only, so a broken
         connection is tried again once. It judges neither the server, the tool nor the arguments: its one caller
         (``tools.web.web_research_search``) names them as constants, after Dot's own rule judged the query; a new
         caller must judge what it sends as a run's call is judged."""
@@ -292,25 +311,27 @@ class McpHub:
         if connection is None:
             raise McpError("the MCP server is not connected", {"server": server, "tool": remote_name})
         # Dot's own read asks the owner nothing: a request for input in it is declined or confirmed, and logged.
-        answer: McpAnswer = await connection.call_tool(remote_name, arguments, True)
+        answer: McpAnswer = await connection.call_tool(remote_name, arguments, True, sandbox)
         return answer.result
 
     async def attempt(self, config: McpServerConfig, auth: httpx2.Auth | None) -> tuple[McpTool, ...]:
         """Connect to ``config`` once, signing in with ``auth``, and close the connection again: the tools the model
-        would get from it. Raises when it cannot be used, as :func:`open_hub` would leave it out."""
-        done: _Connected = await _connect_server(config, self._login_env, auth)
+        would get from it, connected in :attr:`sandbox` as no run asks. Raises when it cannot be used, as
+        :func:`open_hub` would leave it out."""
+        done: _Connected = await _connect_server(config, self._login_env, auth, self._sandbox)
         await done.connection.close()
         return done.tools
 
     async def offered(self, config: McpServerConfig) -> tuple[McpTool, ...]:
-        """Every tool ``config`` lists, for the owner to choose its allow list from."""
-        return await _offered_tools(config, self._login_env)
+        """Every tool ``config`` lists, for the owner to choose its allow list from, connected in :attr:`sandbox`."""
+        return await _offered_tools(config, self._login_env, self._sandbox)
 
     async def connect(self, config: McpServerConfig) -> tuple[McpTool, ...]:
         """Connect ``config`` as runs connect to it, in the place of a server of the same name, and return the tools the
-        model gets from it. One that cannot be connected raises, and the hub stays as it was."""
+        model gets from it, its first session in :attr:`sandbox`. One that cannot be connected raises, and the hub stays
+        as it was."""
         async with self._changing:
-            done: _Connected = await _connect_kept(config, self._login_env)
+            done: _Connected = await _connect_kept(config, self._login_env, self._sandbox)
             previous: McpConnection | None = self._connections.pop(config.name, None)
             self._connections[config.name] = done.connection
             self._configs[config.name] = config
@@ -356,12 +377,15 @@ def _failure(config: McpServerConfig, error: Exception) -> McpFailure:
     return McpFailure(server=config.name, error=words, detail={}, log=log_file)
 
 
-async def open_hub(configs: Sequence[McpServerConfig], login_env: Mapping[str, str]) -> McpHub:
+async def open_hub(
+    configs: Sequence[McpServerConfig], login_env: Mapping[str, str], *, sandbox: Sandbox | None = None
+) -> McpHub:
     """Start every enabled server at once. One that cannot start is left out with the reason, and the others serve
     their tools, so Dot starts without the tools of a broken server. A cancellation stops every server again."""
+    active: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
     enabled: list[McpServerConfig] = [config for config in configs if config.enabled]
     tasks: list[asyncio.Task[_Connected]] = [
-        asyncio.create_task(_connect_kept(config, login_env)) for config in enabled
+        asyncio.create_task(_connect_kept(config, login_env, active)) for config in enabled
     ]
     try:
         outcomes: list[_Connected | BaseException] = list(await asyncio.gather(*tasks, return_exceptions=True))
@@ -401,15 +425,16 @@ async def open_hub(configs: Sequence[McpServerConfig], login_env: Mapping[str, s
         login_env,
         {name: done.instructions for name, done in connected.items()},
         omitted,
+        sandbox=active,
     )
 
 
-async def _inspect(config: McpServerConfig, login_env: Mapping[str, str]) -> ServerReport:
+async def _inspect(config: McpServerConfig, login_env: Mapping[str, str], sandbox: Sandbox) -> ServerReport:
     log_file: str = str(server_log_path(config))
     if not config.enabled:
         return ServerReport(server=config.name, enabled=False, listed=0, tools=(), error=None, detail={}, log=log_file)
     try:
-        connected: _Connected = await _connect_kept(config, login_env)
+        connected: _Connected = await _connect_kept(config, login_env, sandbox)
     except Exception as exc:  # noqa: BLE001 - _failure logs it, and the report shows it on the server's card
         # Any failure, as :func:`open_hub` leaves the server out with it.
         failure: McpFailure = _failure(config, exc)
@@ -435,6 +460,9 @@ async def _inspect(config: McpServerConfig, login_env: Mapping[str, str]) -> Ser
     )
 
 
-async def inspect_servers(configs: Sequence[McpServerConfig], login_env: Mapping[str, str]) -> tuple[ServerReport, ...]:
+async def inspect_servers(
+    configs: Sequence[McpServerConfig], login_env: Mapping[str, str], *, sandbox: Sandbox | None = None
+) -> tuple[ServerReport, ...]:
     """Connect to each server once and report what the model would get from it; failures are reported, not raised."""
-    return tuple(await asyncio.gather(*(_inspect(config, login_env) for config in configs)))
+    active: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
+    return tuple(await asyncio.gather(*(_inspect(config, login_env, active) for config in configs)))
