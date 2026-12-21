@@ -45,6 +45,7 @@ from dotagent.mcp.hub import open_hub
 from dotagent.mcp.launch import server_environment
 from dotagent.mcp.types import McpAnswer, McpTool
 from dotagent.policy.engine import auto_review
+from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
@@ -207,7 +208,9 @@ async def test_the_data_folder_of_the_server_is_in_dots_home(home: Path) -> None
     async with _runtime(home) as runtime:
         assert await asyncio.to_thread(_exists, home / "web-research")
         assert not await asyncio.to_thread(_exists, home / "web-research" / "crawl-jobs.sqlite3")
-        answer = await runtime.mcp.call(_tool(runtime, "web_crawl_status"), {"job_id": "no-such-job"})
+        answer = await runtime.mcp.call(
+            _tool(runtime, "web_crawl_status"), {"job_id": "no-such-job"}, sandbox=runtime.mcp.sandbox
+        )
         assert answer.result.is_error is True
         assert await asyncio.to_thread(_exists, home / "web-research" / "crawl-jobs.sqlite3")
 
@@ -571,9 +574,11 @@ async def test_the_servers_search_is_web_searchs_rung_asked_with_the_query_and_t
     stand-in of the server: nothing is searched."""
     async with _runtime(home, '[browser]\nblocked_hosts = ["blocked.example"]\n') as runtime:
         asked: list[tuple[str, str, JsonObject]] = []
+        sandboxes: list[Sandbox] = []
 
-        async def stand_in(server: str, tool: str, arguments: JsonObject) -> CallToolResult:
+        async def stand_in(server: str, tool: str, arguments: JsonObject, *, sandbox: Sandbox) -> CallToolResult:
             asked.append((server, tool, arguments))
+            sandboxes.append(sandbox)
             answer: JsonObject = {
                 "query": arguments["query"],
                 "results": [
@@ -595,6 +600,8 @@ async def test_the_servers_search_is_web_searchs_rung_asked_with_the_query_and_t
         prepared = await search.prepare({"query": "sqlite fts5", "max_results": 3}, context)
         result = await prepared.run(context)
         assert asked == [(SERVER, "web_search", {"query": "sqlite fts5", "limit": 3})]
+        # The search reaches the server's session of the run's own sandbox, an ask run's: the full MCP profile.
+        assert sandboxes == [runtime.sandbox.for_mcp("ask", False, free=False)]
         assert "from web_research" in result.text and "https://sqlite.org/fts5.html" in result.text
         assert "2026-10-01 · Full-text search" in result.text
 
@@ -605,7 +612,7 @@ async def test_the_server_is_handed_the_address_dot_checked(home: Path, monkeypa
     async with _runtime(home) as runtime:
         handed: list[JsonObject] = []
 
-        async def stand_in(tool: McpTool, arguments: JsonObject) -> McpAnswer:
+        async def stand_in(tool: McpTool, arguments: JsonObject, *, sandbox: Sandbox) -> McpAnswer:
             handed.append(arguments)
             return McpAnswer(
                 result=CallToolResult(content=[TextContent(type="text", text="{}")], isError=False), elicitations=()

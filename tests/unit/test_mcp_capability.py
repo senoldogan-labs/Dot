@@ -19,6 +19,7 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from email.message import Message
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
@@ -36,6 +37,7 @@ from dotagent.oauth.accounts import Accounts, CameBack
 from dotagent.oauth.keychain import Keychain
 from dotagent.oauth.providers import GOOGLE, ProviderId
 from dotagent.oauth.tokens import Tokens
+from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
 from dotagent.policy.types import ActionInfo
 from dotagent.store.db import Store
 from dotagent.store.models import DraftRecord
@@ -159,6 +161,9 @@ class _Runtime:
         self.config: AppConfig = config
         self.accounts: Accounts = accounts
         self.builtin_names: frozenset[str] = frozenset()
+        # Where a stdio server's call starts (item 3769): no sandbox, as the shell sandbox is off here.
+        self.sandbox: SwitchedSandbox = SwitchedSandbox(UNSANDBOXED, NO_SEAL, False, False, paths_open=UNSANDBOXED)
+        self.approvals: SimpleNamespace = SimpleNamespace(free=False)
 
 
 class _Session:

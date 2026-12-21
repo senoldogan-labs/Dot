@@ -76,6 +76,8 @@ from dotagent.policy.paths import within
 from dotagent.policy.types import ActionInfo, ApprovalMode
 
 SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
+# The program that reads and writes the user's keychains, which an MCP child may not start (:func:`keychain_rules`).
+SECURITY_PROGRAM: Path = Path("/usr/bin/security")
 _CHECKED_PROGRAM: str = "/usr/bin/true"
 # How long the doctor probe of sandbox-exec itself may wait (item 3472).
 SANDBOX_EXEC_PROBE_TIMEOUT_S: float = 5.0
@@ -141,6 +143,12 @@ def _filters(kind: str, names: Sequence[str | Path]) -> str:
     return " ".join(f"({kind} {_quoted(str(name))})" for name in names)
 
 
+def _param_rule(name: str, rule: str, kind: str) -> str:
+    """``rule`` over the folder the ``sandbox-exec -D name=<path>`` parameter names, when the process is started with
+    one: a profile without it holds as if the rule were not there."""
+    return f"(if (param {_quoted(name)}) ({rule} ({kind} (param {_quoted(name)}))))"
+
+
 def sandbox_profile(
     sealed: tuple[Path, ...],
     unwritable: tuple[Path, ...],
@@ -151,6 +159,7 @@ def sandbox_profile(
     phone_ports: Collection[int],
     daemon_port: int,
     paths_open: bool = False,
+    open_params: tuple[str, ...] = (),
 ) -> str:
     """A profile that allows everything but reading or changing ``sealed``, changing ``unwritable``, changing anything
     in ``closed`` but in ``open_folders`` (Dot's home and its logs, but for the run's own workspace, item 676: the
@@ -170,7 +179,9 @@ def sandbox_profile(
     not the link a process names it by. Apple Events are not among them: macOS does not hold this profile to
     ``appleevent-send``. With ``paths_open`` (free mode, item 3479) every file rule above is left out — ``sealed``,
     ``unwritable``, ``closed`` and ``open_folders``, ``launch_agents`` and the folders above them — and every other
-    rule is kept as it stands."""
+    rule is kept as it stands. ``open_params`` name ``sandbox-exec -D`` parameters whose folder is open as
+    ``open_folders`` are, the rules after it holding inside it too, for a process started with them (item 3769: an MCP
+    server's own folder, which only its start knows); a process started without one has no such folder."""
     ancestors: list[Path] = sorted(
         {
             folder
@@ -186,6 +197,7 @@ def sandbox_profile(
             rules.append(f"(deny file-write* {_filters('subpath', sorted(set(closed)))})")
         if open_folders:
             rules.append(f"(allow file-write* {_filters('subpath', sorted(set(open_folders)))})")
+        rules.extend(_param_rule(name, "allow file-write*", "subpath") for name in open_params)
         if sealed:
             rules.append(f"(deny file-read* file-write* {_filters('subpath', sorted(set(sealed)))})")
         if unwritable:
@@ -193,6 +205,7 @@ def sandbox_profile(
         rules.append(f"(deny file-write* {_filters('subpath', [launch_agents])})")
         if ancestors or open_folders:
             rules.append(f"(deny file-write* {_filters('literal', sorted(set(ancestors) | set(open_folders)))})")
+        rules.extend(_param_rule(name, "deny file-write*", "literal") for name in open_params)
     rules.append("(deny lsopen)")
     rules.append(f"(deny process-exec {_filters('literal', list(HANDING_PROGRAMS))})")
     rules.append(f"(deny mach-lookup {_filters('global-name', HANDING_SERVICES)})")
@@ -209,6 +222,22 @@ def sandbox_profile(
         rules.append(f'(deny network-outbound (remote unix-socket (path-literal "{USBMUXD_SOCKET}")))')
         rules.append(f"(deny mach-lookup {_filters('global-name', COREDEVICE_SERVICES)})")
     return "\n".join(rules)
+
+
+def keychain_rules(keychains: Path) -> str:
+    """Rules that keep a process from the user's keychains (item 3769): reading or changing anything in ``keychains``
+    (the resolved ``~/Library/Keychains``) and starting :data:`SECURITY_PROGRAM`. Dot's vault and the tokens of the
+    accounts signed in are items of the login keychain there (services ``dot-vault`` and ``dot-oauth``), and
+    ``security`` reads them unasked: it made them, so their access lists trust it. A copy of ``security`` is trusted as
+    much, by Apple's signature, so the file rule is what stops it: the Security framework reads a keychain's file in the
+    process that asks (Apple's own sandbox profiles open ``~/Library/Keychains`` to a service "for Keychain Access").
+    A program that asks for an item of the login keychain then fails as one without it does."""
+    return "\n".join(
+        (
+            f"(deny file-read* file-write* {_filters('subpath', [keychains])})",
+            f"(deny process-exec {_filters('literal', [SECURITY_PROGRAM])})",
+        )
+    )
 
 
 class Seal(FrozenModel):
@@ -524,9 +553,11 @@ class SwitchedSandbox:
     sandboxes are built at start whatever the settings, and checked to start each time the switch is turned on, so
     that a Mac without ``sandbox-exec`` refuses the switch rather than every process of a run."""
 
-    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox) -> None:
+    def __init__(self, built: Sandbox, seal: Seal, on: bool, unattended: bool, *, paths_open: Sandbox,
+                 mcp: tuple[Sandbox, Sandbox] = (UNSANDBOXED, UNSANDBOXED)) -> None:  # fmt: skip
         self._built: Sandbox = built
         self._paths_open: Sandbox = paths_open
+        self._mcp_full, self._mcp_open = mcp
         self._seal: Seal = seal
         self._on: bool = on
         self._unattended: bool = unattended
@@ -567,6 +598,22 @@ class SwitchedSandbox:
             return self._paths_open
         return self._built
 
+    def for_mcp(self, approvals: ApprovalMode, unattended: bool, *, free: bool) -> Sandbox:
+        """The sandbox an MCP stdio child of a run starts in (item 3769), by the rule :meth:`for_run` picks a run's
+        processes by, in the MCP profile (Dot's secrets, vault, database, browser profiles and ``DOT_KEYCHAIN``
+        sealed, :mod:`dotagent.mcp.confinement`): full unattended, none in yolo mode or with the shell sandbox off,
+        its file rules left out in free mode, else full."""
+        if unattended and self._unattended:
+            return self._mcp_full
+        if approvals == "yolo" or not self._on:
+            return UNSANDBOXED
+        return self._mcp_open if free else self._mcp_full
+
+    def mcp_outside_runs(self) -> Sandbox:
+        """The sandbox of an MCP stdio child no run asks for (item 3769: connecting, listing, a prompt, a search from
+        the web search page): the full MCP profile while the owner's switch is on, else none."""
+        return self._mcp_full if self._on else UNSANDBOXED
+
     def confines_as_far(self, session: tuple[str, ...], run: tuple[str, ...]) -> bool:
         """Whether a terminal session started by the words ``session`` keeps its lines in at least as far as the
         commands of a run that start with ``run`` do (item 3479): the same profile, or a run with no sandbox (yolo, or
@@ -588,5 +635,7 @@ class SwitchedSandbox:
             await asyncio.to_thread(refuse_hard_linked, self._seal.sealed)
             await check_sandbox(self._built)
             await check_sandbox(self._paths_open)
+            await check_sandbox(self._mcp_full)
+            await check_sandbox(self._mcp_open)
         self._on = on
         log.info("sandbox_switched", on=on)
