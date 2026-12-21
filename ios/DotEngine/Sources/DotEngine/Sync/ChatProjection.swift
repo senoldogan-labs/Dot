@@ -133,7 +133,11 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     public var hasEarlier: Bool { earlierLeft ?? view?.older ?? false }
 
     /// When the oldest run held began: the page before it is read from then.
-    public var oldestHeld: Double? { (earlier.first ?? view?.runs.first)?.createdAt }
+    public var oldestHeld: Double? { oldestHeldRun?.createdAt }
+
+    /// The oldest run held: the page before it is read from the token the daemon gave it, so runs begun at the
+    /// same instant as it are read too (item 3636).
+    public var oldestHeldRun: RunRecord? { earlier.first ?? view?.runs.first }
 
     /// Every run held, oldest first: the pages read before the view's window, then the window.
     public var heldRuns: [RunRecord] { earlier + (view?.runs ?? []) }
@@ -305,11 +309,13 @@ public enum ChatReducer {
     }
 
     /// A page of runs before those held came (`DaemonAPI.earlierRuns`, newest first): they go before the held ones, a run
-    /// held already once; `left` whether runs are left before them (the page was full).
+    /// held already once; `left` whether runs are left before them (the page was full). The page is turned round before
+    /// the stable sort by when each run began, so runs begun at the same instant keep the order they were made in
+    /// (item 3636).
     public static func earlierLoaded(_ state: ChatProjection, runs: [RunRecord], left: Bool) -> ChatProjection {
         var next: ChatProjection = state
         let held: Set<String> = Set(state.heldRuns.map(\.id))
-        next.earlier = runs.filter { !held.contains($0.id) }.sorted { $0.createdAt < $1.createdAt } + state.earlier
+        next.earlier = runs.reversed().filter { !held.contains($0.id) }.sorted { $0.createdAt < $1.createdAt } + state.earlier
         next.earlierLeft = left
         return next
     }

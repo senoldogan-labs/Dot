@@ -32,8 +32,8 @@ public struct Engine: Sendable {
     /// Reads the page of the open chat `thread`'s runs before those it holds and puts them in its picture; nothing when
     /// it holds none or has none left. A failure is thrown for the pill to say.
     public func loadEarlier(_ thread: String) async throws(DaemonRequestError) {
-        guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let before: Double = chat.oldestHeld else { return }
-        let runs: [RunRecord] = try await api.earlierRuns(thread, before: before, limit: Self.earlierPage)
+        guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let oldest: RunRecord = chat.oldestHeldRun else { return }
+        let runs: [RunRecord] = try await api.earlierRuns(thread, before: oldest.createdAt, cursor: oldest.cursor, limit: Self.earlierPage)
         await store.chatEarlierLoaded(thread, runs: runs, left: runs.count == Self.earlierPage)
     }
 
