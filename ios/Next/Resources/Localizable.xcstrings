@@ -4130,17 +4130,6 @@
         }
       }
     },
-    "Bot": {
-      "comment": "Settings section: how Dot and the bots work",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bot"
-          }
-        }
-      }
-    },
     "Bots": {
       "comment": "Group chat: the bots of the team\nSettings section: schedules, skills and agents\nTitle of the home: the list of bots",
       "localizations": {
@@ -16827,6 +16816,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eşlenmiş Mac"
+          }
+        }
+      }
+    },
+    "Pairing is paused while Dot is using the iPhone. Take it back, then try again.": {
+      "comment": "Pairing is paused because a run holds the iPhone; the pairing code was not checked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot iPhone’u kullanırken eşleme duraklatılır. Denetimi geri alıp yeniden dene."
           }
         }
       }

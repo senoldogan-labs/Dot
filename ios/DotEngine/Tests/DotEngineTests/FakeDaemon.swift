@@ -459,6 +459,9 @@ final class FakeDaemon: @unchecked Sendable {
             _ = found
             return Reply(status: 200, body: Self.json(DaemonStatus(version: version, storeId: store)), stream: false, lost: false)
         }
+        if method == "GET", Self.match(parts, ["api", "tools"]) != nil {
+            return Reply(status: 200, body: Data(#"["message_agent","read_file","web_fetch"]"#.utf8), stream: false, lost: false)
+        }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "threads", "view"]) {
             _ = found
             return Reply(status: 200, body: Self.json(threadsView()), stream: false, lost: false)

@@ -137,12 +137,17 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(index.first { $0.0.id == "skills-elsewhere" }?.1, .skillsElsewhere)
     }
 
+    private func sectionWord(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: Bundle(for: AppBundleAnchor.self))
+    }
+
     func testRoutineSearchReturnsToScheduledTasks() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
         for (query, page) in [("unscheduled", SettingsPage.unscheduled)] {
             let first: SettingsEntry? = searchSettings(query, in: index.map(\.0)).first
             XCTAssertEqual(index.first { $0.0.id == first?.id }?.1, page, query)
-            XCTAssertEqual(first?.path, "Scheduled tasks")
+            XCTAssertEqual(first?.path, sectionWord("Bots"))
+            XCTAssertTrue(searchSettings("scheduled tasks unscheduled", in: index.map(\.0)).contains { $0.id == first?.id })
             XCTAssertEqual(settingsTrail(page), [.schedules, page])
         }
     }
@@ -167,26 +172,48 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(searchSettings("resume", in: off).map(\.id), ["maintenance"])
     }
 
-    /// Item 2649: the pages Access holds are found under Access, and a result opens over Access; the others alone.
+    /// Access has no section header. Its name is still searchable, and Back follows the same trail.
     func testThePagesAccessHoldsAreFoundUnderAccess() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: true)
         let held: [String] = ["rules", "memory", "vault", "browser"]
         for id in held {
             let found: (SettingsEntry, SettingsPage)? = index.first { $0.0.id == id }
-            XCTAssertEqual(found?.0.path, "Access", id)
+            XCTAssertEqual(found?.0.path, "", id)
             XCTAssertEqual(found.map { settingsTrail($0.1) }, found.map { [.access, $0.1] }, id)
         }
-        XCTAssertEqual(Set(index.filter { $0.0.path == "Access" }.map(\.0.id)), Set(held))
+        for query in ["access", sectionWord("Access")] {
+            let hits = Set(searchSettings(query, in: index.map(\.0)).map(\.id))
+            XCTAssertTrue(Set(held + ["access"]).isSubset(of: hits), query)
+        }
         XCTAssertEqual(settingsTrail(.keys), [.keys])
         XCTAssertEqual(settingsTrail(.access), [.access])
         XCTAssertEqual(searchSettings("chrome", in: index.map(\.0)).first?.id, "browser")
+    }
+
+    func testSearchResultsNameTheirRootSection() {
+        let sections: [String: Set<String>] = [
+            sectionWord("General"): ["notifications", "appearance", "chat", "voice", "general"],
+            sectionWord("Connections"): ["connect-apps", "channels", "keys", "web-search"],
+            sectionWord("Bots"): ["schedules", "skills-elsewhere", "agents", "unscheduled"],
+            sectionWord("Devices"): ["mac"],
+            sectionWord("System"): ["maintenance", "backups", "system", "problems", "snapshots", "speed", "licences"],
+        ]
+        for developerMode in [false, true] {
+            let entries = settingsIndex(developerMode: developerMode).filter { listsPage($0.1, developerMode: developerMode) }.map(\.0)
+            XCTAssertEqual(searchSettings("channels", in: entries).first?.path, sectionWord("Connections"))
+            XCTAssertEqual(Set(entries.map(\.path)).subtracting([""]), Set(sections.keys))
+            for (section, ids) in sections {
+                let visible = developerMode ? ids : ids.subtracting(["system", "speed", "problems"])
+                XCTAssertEqual(Set(entries.filter { $0.path == section }.map(\.id)), visible, section)
+            }
+        }
     }
 
     func testDevicesSearchOpensStraightFromSettings() {
         let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
         let devices = index.filter { $0.1 == .mac }
         XCTAssertEqual(devices.map(\.0.id), ["mac"])
-        XCTAssertEqual(devices.first?.0.path, "")
+        XCTAssertEqual(devices.first?.0.path, sectionWord("Devices"))
         XCTAssertEqual(settingsTrail(.mac), [.mac])
         XCTAssertTrue(searchSettings("devices", in: index.map(\.0)).contains { $0.id == "mac" })
     }

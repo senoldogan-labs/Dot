@@ -211,7 +211,9 @@ final class SettingsUITests: XCTestCase {
         let app: XCUIApplication = launch("settings-home")
         let devices: XCUIElement = app.buttons["settings.devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
-        XCTAssertTrue(devices.isHittable, "Devices is in the first part of Settings")
+        // Devices is its own section below Bots and may start below the fold.
+        for _ in 0..<6 where !devices.isHittable { app.swipeUp() }
+        XCTAssertTrue(devices.isHittable, "Devices should be reachable by scrolling the Settings root")
         devices.tap()
         let bar: XCUIElement = app.navigationBars["Devices"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5))

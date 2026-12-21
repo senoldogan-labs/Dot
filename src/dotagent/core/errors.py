@@ -175,6 +175,10 @@ class PairingRefused(DotError):
     """A phone's pairing code is wrong, used or out of date (item 267)."""
 
 
+class PairingPaused(DotError):
+    """An active iPhone handover pauses all new pairing, without judging the code."""
+
+
 class ApprovalRejected(DotError):
     """A human rejected, or let expire, an approval request."""
 
