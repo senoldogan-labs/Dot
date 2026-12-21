@@ -224,11 +224,17 @@ def _fault_response(exc: Exception, method: str, path: str) -> JSONResponse:
             exception=mask("".join(traceback.format_exception(exc))),
         )
         return response
-    except Exception:  # noqa: BLE001 - handling an existing fault; its diagnostic must not become a second traceback.
+    except Exception as secondary:  # noqa: BLE001 - handling an existing fault; no second traceback.
         withheld = "diagnostic details withheld: could not safely mask or format the error"
         # Even if the sink itself failed, send a safe response without passing either exception to an outer logger.
+        # The class names are code, not data or a held value: they say what failed and what broke the masking.
         with suppress(Exception):
-            log.error("request_crashed", error=withheld)
+            log.error(
+                "request_crashed",
+                error=withheld,
+                error_type=type(exc).__name__,
+                masking_error_type=type(secondary).__name__,
+            )
         return JSONResponse({"message": message, "context": {"error": withheld}}, status_code=_SERVER_FAULT)
 
 

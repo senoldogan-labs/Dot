@@ -188,6 +188,7 @@ async def test_a_secondary_diagnostic_failure_withholds_the_whole_fault(
     line = json.loads(capsys.readouterr().err)
     assert line["event"] == "request_crashed" and line["error"] == error
     assert "path" not in line and "exception" not in line
+    assert line["error_type"] == "BrokenError" and line["masking_error_type"]
     assert all(value not in str(line) + response.text for value in (_TYPED, _STORED))
 
 
