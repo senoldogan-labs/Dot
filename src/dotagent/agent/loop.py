@@ -53,6 +53,7 @@ from dotagent.agent.continuity import (
     reminder_note,
     summary_part,
     with_actions,
+    with_compacted_size,
     with_compaction,
     with_empty_sections,
     with_instruction,
@@ -1047,6 +1048,17 @@ def compaction_ceiling(summarise_at: float) -> float:
     return summarise_at * (1 - _COMPACTION_ROOM)
 
 
+def summary_point(summarise_at: float, compacted_at: int | None, context_tokens: int) -> float:
+    """The size past which a step's prompt is summarised: ``summarise_at``, or, after a compaction that left the
+    prompt at ``compacted_at``, that size grown by the ``_COMPACTION_ROOM`` a compaction leaves, whichever is higher,
+    and never past the window (item 3788). A compaction that left the prompt above ``summarise_at`` but inside the
+    window is not followed by another at the next step, each summarising the last summary again at a model call per
+    step: the run summarises again once its prompt has grown by what an ordinary compaction leaves room for."""
+    if compacted_at is None:
+        return summarise_at
+    return min(float(context_tokens), max(summarise_at, compacted_at + summarise_at * _COMPACTION_ROOM))
+
+
 def _context_tokens(config: AppConfig, ref: ModelRef) -> int:
     """The loop's usual budget (:data:`~dotagent.config.CONTEXT_TOKENS`), cut to the window Dot asks of a model that
     runs on this Mac (``num_ctx``) when that is smaller. A cloud model keeps the whole budget, whatever
@@ -1231,7 +1243,7 @@ async def _fit_context(
         current = shrink_old_tool_results(current, config.keep_recent_tool_results)
         estimated = round(estimate_tokens([system, *current], specs) * ratio)
     summarise_at: float = context_tokens * config.context_summarise_share
-    if estimated > summarise_at:
+    if estimated > summary_point(summarise_at, ledger.compacted_at, context_tokens):
         tail_tokens: int = kept_tail_tokens(summarise_at, ratio, estimate_tokens([system], specs), context_tokens)
         head, tail = split_for_summary(current, tail_tokens)
         if head:
@@ -1256,6 +1268,9 @@ async def _fit_context(
                 # of summary but inside the window keeps its compaction: the summary is already paid for, and
                 # throwing it away would end a run whose next step fits.
                 raise _too_small(context_tokens, estimated)
+            # Its size is kept: summary_point holds the next compaction until the prompt has grown past it, so that
+            # a compaction left above the point of summary is not followed by another at every step.
+            ledger = with_compacted_size(ledger, estimated)
             if compaction.check is not None and not compaction.check.ok:
                 log.warning(
                     "compaction_check_failed",

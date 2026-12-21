@@ -94,7 +94,9 @@ the smaller of that budget and the window it requests via `num_ctx`; a cloud mod
 (`num_ctx_cloud` is only what Dot asks the server for). Dot shortens older tool output at 60% of that budget and
 summarises older messages at 85%. A summary must leave the prompt inside the window (item 3788): Dot keeps as many
 of the newest messages as the window leaves room for, shortens their largest tool results if the latest exchange alone is too big, and stops the
-run with an error that names `num_ctx` when even that does not fit, instead of summarising again. If another provider
+run with an error that names `num_ctx` when even that does not fit, instead of summarising again. A summary that
+leaves the prompt above 85% but inside the window is kept, and the next one waits until the prompt has grown past that
+size by the room a compaction leaves (15% of the 85%), or past the window. If another provider
 rejects the prompt because it is too long, Dot shortens the history (trying a gentler target if halving would not leave
 room for the fixed prompt and tools), remembers a provider-stated smaller ceiling for that model for the rest of the
 run, and retries the same step once if it can make the prompt smaller. Dot does not discard the latest exchange to make

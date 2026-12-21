@@ -211,3 +211,43 @@ async def test_a_compaction_still_over_the_window_stops_the_run(monkeypatch: pyt
         await _fit_context(agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW)
     assert events == []
     assert written == []
+
+
+async def test_a_compaction_kept_above_the_summary_point_is_not_followed_by_another_at_every_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Item 3788: a compaction kept at about 9,000 tokens, above the point of summary (8,500), must not make the next
+    # step of about the same size summarise the summary again; a step whose prompt has grown past the window does.
+    agent, events, written = _fit_agent(9_000, monkeypatch)
+    system: Message = system_message("System.")
+    current, estimated, ledger = await _fit_context(
+        agent, _fit_history(), system, (), 1.0, new_ledger("Go on."), _FIT_WINDOW
+    )
+    assert 8_500 < estimated <= _FIT_WINDOW
+    assert ledger.compactions == 1
+    assert ledger.compacted_at == estimated
+
+    same: list[Message] = [
+        *current,
+        assistant_message("Next.", None, ()),
+        user_message("s" * round(100 * CHARS_PER_TOKEN), ()),
+    ]
+    kept, again, ledger = await _fit_context(agent, same, system, (), 1.0, ledger, _FIT_WINDOW)
+    assert 8_500 < again <= _FIT_WINDOW
+    assert kept == same
+    assert ledger.compactions == 1
+    assert events == ["compacted"]
+    assert len(written) == 1
+
+    agent, events, written = _fit_agent(4_000, monkeypatch)
+    grown: list[Message] = [
+        *kept,
+        assistant_message("More.", None, ()),
+        user_message("g" * round(1_500 * CHARS_PER_TOKEN), ()),
+    ]
+    after, smaller, ledger = await _fit_context(agent, grown, system, (), 1.0, ledger, _FIT_WINDOW)
+    assert smaller < 8_500
+    assert after[0].content.startswith("nnn")
+    assert ledger.compactions == 2
+    assert ledger.compacted_at == smaller
+    assert events == ["compacted"]
