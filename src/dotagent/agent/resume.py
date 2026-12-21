@@ -174,6 +174,8 @@ _CUT_OFF_TEXT: dict[CutOff, str] = {
     ),
     "process_died": "the dotx command that drove it died while it ran (it was killed, or it crashed)",
 }
+# The endings :func:`cut_off_by` reads as a cut-off, as the store keeps them (``end_reason``).
+CUT_OFF_ENDINGS: frozenset[CutOff] = frozenset(_CUT_OFF_TEXT)
 _HANDOFF_TEXT: dict[HandOff, str] = {
     "blocked": "The run that worked on this goal is blocked.",
     "failed": "The run that worked on this goal failed.",

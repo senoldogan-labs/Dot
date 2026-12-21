@@ -2223,6 +2223,12 @@ def _copy_before_upgrade(path: Path, found: int) -> None:
         Path(older.path).unlink(missing_ok=True)
 
 
+def undecodable_row(error: sqlite3.OperationalError) -> bool:
+    """Whether ``error`` is a row's text that does not decode as UTF-8 (item 3682), which the ``sqlite3`` module
+    raises for that row alone, without an SQLite error code."""
+    return str(error).startswith("Could not decode to UTF-8 column")
+
+
 def disk_full(error: sqlite3.Error | OSError) -> bool:
     """Whether ``error`` is a full disk: SQLite's own (the online backup's write of the whole database, the copy's
     largest) or the system's (the compressed copy's)."""
@@ -5105,6 +5111,25 @@ class Store:
         """The runs that finished at or after ``since``, oldest first."""
         rows = await self._all("SELECT * FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
         return [_run(row) for row in rows]
+
+    async def run_ids_finished_since(self, since: float) -> list[str]:
+        """The ids of the runs that finished at or after ``since``, oldest first: read without the rest of their rows,
+        so that one row the store cannot read fails only the read of that run (item 3682)."""
+        rows = await self._all("SELECT id FROM runs WHERE finished_at >= ? ORDER BY created_at", (since,))
+        return [str(row["id"]) for row in rows]
+
+    @_writing
+    async def fail_unreadable_run(self, run_id: str, result: str, cut_endings: Collection[str]) -> bool:
+        """Mark failed with ``result`` the run ``run_id`` whose record or history could not be read (item 3682), if it
+        ended with one of ``cut_endings``, the endings of a run a stop cut off: any other run keeps its end. Whether
+        it was marked."""
+        cursor = await self._db.execute(
+            "UPDATE runs SET status = 'failed', result = ?, end_reason = ?"
+            f" WHERE id = ? AND end_reason IN ({','.join('?' * len(cut_endings))})",
+            (result, classify_ending("failed", result), run_id, *sorted(cut_endings)),
+        )
+        await self._db.commit()
+        return cursor.rowcount > 0
 
     async def tool_errors_of(self, run_ids: Sequence[str]) -> dict[str, int]:
         """How many of the tool calls of each of ``run_ids`` failed (a ``tool_result`` that is not ``ok``), a run with

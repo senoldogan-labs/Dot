@@ -132,6 +132,7 @@ from dotagent.agent.reaction_words import ANSWER as ANSWER_MESSAGE
 from dotagent.agent.reaction_words import RELEASE_NOTE, follow_up_goal, queued_reaction_note
 from dotagent.agent.reported_back import ReportedBack, report_words
 from dotagent.agent.resume import (
+    CUT_OFF_ENDINGS,
     RESUME_SOURCE,
     RESUMED_EVENT,
     RESUMES_FOLLOWED,
@@ -195,6 +196,7 @@ from dotagent.core.errors import (
     RunConflict,
     RunHoldLapsed,
     StoreError,
+    UnreadableRowError,
     failure_kind,
 )
 from dotagent.core.first_word import bind_run
@@ -234,7 +236,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.types import Skill, SkillCatalog
-from dotagent.store.db import Store
+from dotagent.store.db import Store, undecodable_row
 from dotagent.store.endings import (
     PREFIX_EMERGENCY_STOP,
     PREFIX_INTERNAL_ERROR,
@@ -810,6 +812,16 @@ class _HelperNote:
     text: str
     tainted: bool
     reported: ReportedBack | None = None
+
+
+@dataclass(frozen=True)
+class _CutRun:
+    """A run a stop cut off, as the daemon's start reads it to resume it (item 3682): the run, the calls of the step it
+    was in, and the newest run of its chat."""
+
+    run: RunRecord
+    calls: tuple[InterruptedCall, ...]
+    newest_run_id: str | None
 
 
 def handle_ended(handle: "RunHandle") -> bool:
@@ -4512,19 +4524,72 @@ class RunManager:
     async def resume_safe(self) -> tuple[RunRecord, ...]:
         """Resume the runs that :func:`dotagent.agent.resume.resumes_on_start` allows among those that ended at most
         ``[agent] resume_within_s`` seconds ago; for the daemon, when it starts. A run that cannot be resumed is logged
-        and left for the owner, so it never keeps the daemon from starting."""
+        and left for the owner, and a cut-off run a row of whose record or history does not decode is marked failed
+        with the reason (item 3682): neither keeps the daemon from starting. A store that cannot list those runs,
+        cannot mark one failed, or fails a read for any other reason stops the start."""
         since: float = time.time() - self._runtime.config.agent.resume_within_s
+        try:
+            run_ids: list[str] = await self._runtime.store.run_ids_finished_since(since)
+        except sqlite3.DatabaseError as error:
+            raise StoreError(
+                "the store cannot list the runs to resume, so Dot cannot start: restore the database from a backup",
+                {"since": since, "error": str(error)},
+            ) from error
         resumed: list[RunRecord] = []
-        for old in await self._runtime.store.runs_finished_since(since):
-            if cut_off_by(old) is None:
-                continue
+        for run_id in run_ids:
             try:
-                calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
-                if resumes_on_start(old, await self._newest_run_id(old.thread_id), calls):
-                    resumed.append(await self._resume(old, calls, True))
+                run: RunRecord | None = await self._resume_on_start(run_id)
+            except UnreadableRowError as error:
+                await self._fail_unreadable(run_id, error)
+                continue
             except DotError as exc:
-                log.warning("resume_on_start_failed", run_id=old.id, error=exc.message, context=exc.context)
+                log.warning("resume_on_start_failed", run_id=run_id, error=exc.message, context=exc.context)
+                continue
+            if run is not None:
+                resumed.append(run)
         return tuple(resumed)
+
+    async def _resume_on_start(self, run_id: str) -> RunRecord | None:
+        """The run that goes on from the run ``run_id`` at the daemon's start, ``None`` when that run was not cut off
+        or :func:`dotagent.agent.resume.resumes_on_start` leaves it for the owner. ``UnreadableRowError`` comes only
+        from the reads before anything starts."""
+        cut: _CutRun | None = await self._read_cut_run(run_id)
+        if cut is None or not resumes_on_start(cut.run, cut.newest_run_id, cut.calls):
+            return None
+        return await self._resume(cut.run, cut.calls, True)
+
+    async def _read_cut_run(self, run_id: str) -> _CutRun | None:
+        """The run ``run_id`` with what a resume reads of its history, ``None`` when it was not cut off. A row of its
+        record or history that does not decode is an ``UnreadableRowError``; any other failure of the store goes on
+        as it is."""
+        try:
+            old: RunRecord = await self._runtime.store.get_run(run_id)
+            if cut_off_by(old) is None:
+                return None
+            calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+            return _CutRun(old, calls, await self._newest_run_id(old.thread_id))
+        except sqlite3.OperationalError as error:
+            if not undecodable_row(error):
+                raise
+            raise UnreadableRowError(
+                "a row of the run's record or history does not decode", {"run_id": run_id, "error": str(error)}
+            ) from error
+
+    async def _fail_unreadable(self, run_id: str, error: UnreadableRowError) -> None:
+        """Mark failed, with the reason the pages show, the run ``run_id`` that a stop cut off and whose record or
+        history could not be read at the daemon's start (item 3682); any other run keeps its end, and is logged at
+        info, as one marked at an earlier start is. A write the store refuses is a ``StoreError`` that stops the
+        start."""
+        reason: str = str(error.context["error"])
+        marked: bool = await self._runtime.store.fail_unreadable_run(
+            run_id,
+            f"{PREFIX_INTERNAL_ERROR}Dot could not read this run when it started, so it did not resume it: {reason}",
+            CUT_OFF_ENDINGS,
+        )
+        if marked:
+            log.warning("resume_on_start_unreadable", run_id=run_id, error=reason)
+        else:
+            log.info("resume_on_start_unreadable_kept", run_id=run_id, error=reason)
 
     async def hold_queues_left_without_a_run(self) -> int:
         """Hold for the owner the queue of every chat that has queued messages and no run at work, once the daemon's
