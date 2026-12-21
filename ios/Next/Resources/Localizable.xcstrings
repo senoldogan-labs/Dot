@@ -24401,6 +24401,17 @@
         }
       }
     },
+    "The voice service did not confirm the call. Check Voice on your Mac and try again.": {
+      "comment": "Talk: provider setup timed out",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses hizmeti görüşmeyi onaylamadı. Mac'indeki Ses ayarlarını kontrol edip yeniden dene."
+          }
+        }
+      }
+    },
     "Theme in dark mode": {
       "comment": "Appearance section: the theme a dark screen draws (item 3552)",
       "localizations": {

@@ -28,6 +28,7 @@ task in the chat.
   spoken. On Google's free tier, Google may use them to improve its products.
 - What you say and what Dot says appear in the chat as you talk, as typed messages do, and stay there afterwards.
 - Ending the conversation does not stop a task: its answer waits in the chat. **Stop** stops it.
+- On iPhone, Connecting means the call is not ready yet. The call timer starts and the microphone begins sending audio only when the voice service is listening.
 - If the voice service refuses to start the conversation, the call screen says so in your language, with the
   service's own reason; check the voice model and key in Settings, then try again.
 - When a task from a call fails for a reason Dot knows — Calendar's permission is off, the connection was lost, a
