@@ -699,6 +699,14 @@ def _acts(calls: Sequence[ToolCall], questions: AskMode) -> bool:
     return any(call.name != ASK_USER_TOOL or _waits(call, questions) for call in calls)
 
 
+def _after_dispatch(
+    outcomes: Sequence[ToolOutcome], questions: AskMode, nudges: int, noted: list[tuple[int, str]]
+) -> tuple[int, list[tuple[int, str]]]:
+    """Only an accepted acting step resets the nudge count; finish alone can still restate earlier replies."""
+    calls = [one.call for one in outcomes]
+    return (0 if _acts(calls, questions) else nudges, [] if any(c.name != FINISH_TOOL for c in calls) else noted)
+
+
 def _waits(call: ToolCall, questions: AskMode) -> bool:
     """Whether the question ``call`` asks waits for its answer: every one where the run waits, and one asked with
     ``wait``, as the tool reads its arguments, where it chooses. A call whose arguments the tool refuses asks nothing,
@@ -3050,7 +3058,13 @@ async def _complete_unless_steered(inbox: RunInbox, call: Awaitable[ModelReply])
         if not reply_task.done():
             reply_task.cancel()
         await asyncio.wait(racing)
-    return None if reply_task.cancelled() else reply_task.result()
+    if reply_task.cancelled():
+        return None
+    if inbox.asks():
+        # Both can be ready on the same turn. Observe even a failed, superseded reply.
+        reply_task.exception()
+        return None
+    return reply_task.result()
 
 
 def _connection_broke(error: Exception) -> bool:
@@ -4626,7 +4640,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 config.model_call_timeout_s,
                 config.connection_check_s,
             )
-            # A step past the run's limit is its last: a message does not hold back the finish it ends with.
+            step_guard = bool if past_limit is not None else agent.inbox.step_guard()
             heard: ModelReply | None = (
                 await call if past_limit is not None else await _complete_unless_steered(agent.inbox, call)
             )
@@ -4793,25 +4807,20 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         # The replies this step's finish restates, when it ends the run (item 620).
         restating: tuple[tuple[int, str], ...] = ()
         if reply.tool_calls:
-            used_tools = True
-            # A step that calls anything but finish goes on with the work: the replies told to finish were steps
-            # announced, not the answer, and stay.
-            if any(call.name != FINISH_TOOL for call in reply.tool_calls):
-                noted_replies = []
-            # Only text replies in a row end a task run; a step that acts starts the count again.
-            if _acts(reply.tool_calls, questions):
-                nudges = 0
             calls_ended: list[ToolOutcome] = []
             try:
                 outcomes: list[ToolOutcome] = await execute_calls(
                     reply.tool_calls,
                     registry,
                     hidden,
-                    context,
+                    replace(context, superseded=step_guard),
                     agent.gate,
                     step_parallelism(reply.tool_calls, group_parallelism, config.parallel_tools),
                     calls_ended.append,
                 )
+                # If image description is cut, keep every completed call in its original order (item 879).
+                calls_ended = outcomes
+                results = await _tool_messages(agent, outcomes, info.vision)
             except BaseException:
                 # A stop of the run or of the daemon, the desktop's fail-safe, or an error outside a tool (the store
                 # could not keep a screenshot) cut the step: the results of the calls that had ended stay in the thread,
@@ -4822,28 +4831,20 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 except Exception as keeping:  # noqa: BLE001 - logged here; the error that cut the step is raised again
                     log.error("ended_calls_not_kept", run_id=run.id, step=steps, error=str(keeping))
                 raise
+            history.extend(results)
+            await runtime.store.append_messages(run.thread_id, results)
+            outcomes = [one for one in outcomes if not one.superseded]
+            if not outcomes:
+                continue
+            used_tools = True
+            nudges, noted_replies = _after_dispatch(outcomes, questions, nudges, noted_replies)
             turned_on: tuple[str, ...] = _turned_on(outcomes, hidden, on)
             if turned_on:
                 on = on | frozenset(turned_on)
                 await runtime.bus.emit(run.id, GROUPS_EVENT, groups_event(steps, groups, on, turned_on, ""), True)
-            try:
-                results: list[Message] = await _tool_messages(agent, outcomes, info.vision)
-            except BaseException:
-                # A model that cannot see has each image described by another model: a stop while it is asked cut a
-                # step whose calls had all ended (item 879), so their results stay in the thread as above, not
-                # left for the next run to read as never made and make again.
-                try:
-                    await _keep_ended(agent, reply.tool_calls, outcomes, info.vision)
-                except Exception as keeping:  # noqa: BLE001 - logged here; the error that cut the step is raised again
-                    log.error("ended_calls_not_kept", run_id=run.id, step=steps, error=str(keeping))
-                raise
             ledger = with_actions(
                 ledger, [(outcome.call, not outcome.result.is_error, outcome.result.text) for outcome in outcomes]
             )
-            # The results of calls that ended reach the thread before the next await that a stop can cut (item 2716):
-            # a stop in storing the loop state used to lose them, and the next run read the calls as never made.
-            history.extend(results)
-            await runtime.store.append_messages(run.thread_id, results)
             await _keep_loop()
             # The calls a code_run made in the step are calls of the run's own, and the facts read them too (item 1501).
             facts = with_outcomes(facts, with_nested(outcomes))
@@ -4870,6 +4871,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             refused_again: tuple[ToolOutcome, ...] = record_refusals(agent, step_outcomes)
             if refused_again and finished is None:
                 return await _refused_end(agent, refused_again, ledger)
+            if step_guard():
+                continue
             refused_turn: str | RunOutcome | None = (
                 await _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
                 if finished is not None and past_limit is None
@@ -4965,6 +4968,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
         else:
             answered: bool = bool(reply.text.strip())
+            if step_guard():
+                continue
             # Words that decline go the text-based way; a decline with no words ends the run at once (item 3043).
             # Past its limit, _declined_end returns None and the run ends with its limit below.
             said_no: str | RunOutcome | None = (
@@ -4972,6 +4977,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 if answered and past_limit is None
                 else await _declined_end(agent, reply, step_ref.label, past_limit is not None)
             )
+            if step_guard():
+                continue
             if past_limit is not None:
                 return await _limit_end(agent, past_limit, ledger, reply.text)
             elif isinstance(said_no, str):
