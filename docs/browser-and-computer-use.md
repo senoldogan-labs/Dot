@@ -1176,4 +1176,7 @@ picture within a third of a second.
   whole so a cursor counts), or blank/suspended ones, tell a viewer that asked (`?notices=1`, as the phone does) why —
   locked, display asleep, screen saver, no Screen Recording grant, hidden, or plainly unknown — and the phone shows that
   instead of "Live" until a real frame clears it.
-- The whole screen goes: what it shows, passwords typed in the open included, is seen by whoever holds a key.
+- The windows a screenshot hides — password-manager windows and Dot's own window while the vault shows a secret —
+  are left out of the live capture too (item 3798): the filter is refreshed in place within about a third of a second when
+  a window opens, closes or changes title, without restarting the stream or adding work to a frame. The rest of the
+  screen goes: what it shows, passwords typed in the open included, is seen by whoever holds a key.
