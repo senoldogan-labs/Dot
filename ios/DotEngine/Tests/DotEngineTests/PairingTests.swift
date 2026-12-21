@@ -21,6 +21,7 @@ final class PairingTests: XCTestCase {
     }
 
     func testTheMacsOwnRefusalsKeepTheirSentences() {
+        XCTAssertEqual(pairingFailure(status(423)), .pairingPaused)
         XCTAssertEqual(pairingFailure(status(422)), .tooManyPhones)
         XCTAssertEqual(pairingFailure(status(429)), .tooManyTries)
         XCTAssertEqual(pairingFailure(status(404)), .daemonTooOld)

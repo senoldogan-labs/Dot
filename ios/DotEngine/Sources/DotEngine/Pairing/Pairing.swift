@@ -97,6 +97,8 @@ public enum PairingFailure: Error, Equatable, Sendable {
     /// The code no longer works (403 with `tries_left` zero, or no count): used up by wrong tries, already used, or
     /// out of date. The daemon answers all three the same, so the phone cannot tell them apart.
     case codeGone
+    /// A run holds the iPhone; the Mac did not check or spend the code.
+    case pairingPaused
     /// The Mac holds keys for as many phones as it takes (422 from `check_room`): one is removed on the Mac first.
     case tooManyPhones
     /// Too many tries for now (429). The daemon's pair route does not answer it today; a proxy in front of it could.
@@ -122,7 +124,8 @@ public func normalizedPairingCode(_ typed: String) -> String? {
 
 /// What a failed `POST /api/phone/pair` means, from what the daemon answers today (`routes_phone.py`): 403 with
 /// `context.tries_left` for a code that did not match, 422 when the Mac holds as many phones as it takes (the code
-/// stays good), 404 from a Dot too old to have the route. Anything else keeps its own sentence: 429 too many tries,
+/// stays good), 423 on the pair route while a run holds the iPhone, 404 from a Dot too old to have the route.
+/// Anything else keeps its own sentence: 429 too many tries,
 /// a 5xx or unreadable answer a fault on the Mac, no network on this phone, and the rest unreachable (the caller
 /// probes which hop failed). Pure.
 public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
@@ -130,6 +133,7 @@ public func pairingFailure(_ error: DaemonRequestError) -> PairingFailure {
     case .status(_, 403, _):
         if let triesLeft: Int = error.pairingTriesLeft, triesLeft > 0 { return .codeRefused(triesLeft: triesLeft) }
         return .codeGone
+    case .status("/api/phone/pair", 423, _): return .pairingPaused
     case .status(_, 422, _): return .tooManyPhones
     case .status(_, 429, _): return .tooManyTries
     case .status(_, 404, _): return .daemonTooOld
