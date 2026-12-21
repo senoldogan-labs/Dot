@@ -764,7 +764,7 @@ that a provider refused at its last check reads so, and a provider's page with w
 check, **Check key**, **Add key** or **Replace key** in a secure field and **Remove key**. A key goes to the Mac and never
 comes back to the phone beyond the last four characters the web shows. The check's words are the provider's own, as the
 web shows them. Custom-provider checks mask the submitted key and secret values known to Dot before shortening an
-upstream diagnostic or a successful sample reply. A key Dot cannot read to mask is reported without the provider's
+upstream diagnostic, a retry or transport message, or a successful sample reply. A key Dot cannot read to mask is reported without the provider's
 answer. To keep diagnostics readable, one- and two-character settings from the keys file are not treated as secrets
 solely because they occur there. A key under test, a resolved credential, or a value filled into a page is masked
 regardless of length in these diagnostics. Built-in checks can show a provider's own shortened identifier (OpenAI's refusal names a key by its own mask, its first three and last four characters). A phone may change keys at most

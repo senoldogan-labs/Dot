@@ -1,6 +1,9 @@
 """Item 3677: provider and server diagnostic text are useful without repeating held values."""
 
 import json
+import os
+import stat
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -14,8 +17,10 @@ from structlog.testing import capture_logs
 
 from dotagent import secrets
 from dotagent.config import CustomProviderConfig, load_default_config
-from dotagent.core.logs import configure_logging
+from dotagent.core.logs import RotatingLog, configure_logging, get_logger
+from dotagent.core.paths import ensure_layout, log_dir
 from dotagent.llm import custom
+from dotagent.llm.http import wrap_transport_error
 from dotagent.server import app as app_module
 from dotagent.server.app import _AnswerFaults
 from dotagent.server.context import ServerContext
@@ -29,6 +34,7 @@ _STORED = "sample-saved-peach-0003"
 @pytest.fixture
 def saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    monkeypatch.setenv("DOT_LOG_DIR", str(tmp_path / "logs"))
     path = tmp_path / ".env"
     path.write_text(f"OTHER_KEY={_STORED}\n", encoding="utf-8")
     return path
@@ -203,3 +209,107 @@ async def test_a_broken_log_sink_cannot_make_the_fault_escape(saved: Path, monke
         response = await api.get("/fault")
     assert response.status_code == 500 and "details withheld" in response.text
     assert _TYPED not in response.text and _STORED not in response.text
+
+
+async def test_a_custom_check_retry_log_masks_the_key_and_saved_values_before_clipping(
+    saved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == f"Bearer {_TYPED}"
+        raise httpx.ConnectError(f"{'x' * 320} {_TYPED} {_STORED}")
+
+    monkeypatch.setattr(custom, "build_client", lambda *_: httpx.AsyncClient(transport=httpx.MockTransport(broken)))
+    config = CustomProviderConfig.model_validate(
+        {
+            "protocol": "chat",
+            "base_url": "https://provider.invalid/v1",
+            "api_key_env": "TYPED_KEY",
+            "list_models": True,
+            "models": [],
+            "attempts": 2,
+        }
+    )
+    with capture_logs() as logs:
+        result = await custom.check_call("custom", config, _TYPED, "")
+    retried = [entry for entry in logs if entry["event"] == "retrying_after_failure"]
+    assert len(retried) == 1
+    assert "***" in retried[0]["error"] and "sample-typed" not in retried[0]["error"]
+    assert _TYPED not in str(logs) and _STORED not in str(logs)
+    assert not result.ok and "***" in result.detail
+    assert "sample-typed" not in result.detail and _STORED not in result.detail
+
+
+def test_transport_error_wrap_can_mask_its_message_and_context(saved: Path) -> None:
+    mask = secrets.diagnostic_mask(_TYPED)
+    error = wrap_transport_error(
+        httpx.ConnectError(f"refused {_TYPED} and {_STORED}"), {"url": "https://provider.invalid/v1"}, mask_error=mask
+    )
+    assert _TYPED not in error.message and _STORED not in error.message
+    assert _TYPED not in str(error.context) and _STORED not in str(error.context)
+    assert "***" in error.message and "***" in str(error.context)
+
+
+def test_ordinary_transport_errors_keep_their_existing_words() -> None:
+    error = wrap_transport_error(httpx.ConnectError("refused"), {"url": "https://provider.invalid/v1"})
+    assert error.message == "transport failure while talking to the provider (ConnectError: refused)"
+    assert error.context == {
+        "url": "https://provider.invalid/v1",
+        "error_type": "ConnectError",
+        "error": "refused",
+    }
+
+
+@pytest.mark.parametrize("preexisting", [False, True])
+def test_start_creates_or_tightens_owner_only_log_dir_and_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preexisting: bool
+) -> None:
+    home = tmp_path / "home"
+    logs = tmp_path / "logs"
+    monkeypatch.setenv("DOT_HOME", str(home))
+    monkeypatch.setenv("DOT_LOG_DIR", str(logs))
+    if preexisting:
+        home.mkdir(mode=0o755)
+        logs.mkdir(mode=0o755)
+        os.chmod(home, 0o755)
+        os.chmod(logs, 0o755)
+        active = logs / "dotx.log"
+        active.write_text("old line\n", encoding="utf-8")
+        os.chmod(active, 0o644)
+        older = logs / "dotx.log.1"
+        older.write_text("older line\n", encoding="utf-8")
+        os.chmod(older, 0o644)
+    ensure_layout()
+    assert stat.S_IMODE(log_dir().stat().st_mode) == 0o700
+    prior = structlog.get_config()
+    try:
+        configure_logging("info", True, logs / "dotx.log")
+        get_logger("test").info("started")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and "started" not in (logs / "dotx.log").read_text(encoding="utf-8"):
+            time.sleep(0.01)
+    finally:
+        structlog.configure(**prior)
+    assert "started" in (logs / "dotx.log").read_text(encoding="utf-8")
+    assert stat.S_IMODE((logs / "dotx.log").stat().st_mode) == 0o600
+    if preexisting:
+        assert "old line" in (logs / "dotx.log").read_text(encoding="utf-8")
+        assert stat.S_IMODE((logs / "dotx.log.1").stat().st_mode) == 0o600
+
+
+def test_a_rotated_or_reopened_log_stays_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "dotx.log"
+    path.write_text("", encoding="utf-8")
+    os.chmod(path, 0o644)
+    older = tmp_path / "dotx.log.1"
+    older.write_text("older\n", encoding="utf-8")
+    os.chmod(older, 0o644)
+    log = RotatingLog(path, 10)
+    try:
+        log.info("first line over the limit")
+        assert stat.S_IMODE(older.stat().st_mode) == 0o600
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        path.unlink()
+        log.info("after the file was deleted")
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    finally:
+        log._handle.close()

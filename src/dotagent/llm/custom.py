@@ -181,7 +181,7 @@ async def check_call(name: str, config: CustomProviderConfig, key: str | None, m
         mask = await asyncio.to_thread(diagnostic_mask, key)
     except (OSError, UnicodeError):
         return CallCheck(ok=False, detail="cannot check the provider while the stored keys cannot be read for masking")
-    provider = CustomProvider(name, config, key, classify=_check_classifier(config.protocol, mask))
+    provider = CustomProvider(name, config, key, classify=_check_classifier(config.protocol, mask), mask_error=mask)
     try:
         async with asyncio.timeout(CHECK_TIMEOUT_S):
             if model == "":
@@ -203,12 +203,19 @@ class CustomProvider:
     """Connector to one custom provider, named ``name`` in model references."""
 
     def __init__(
-        self, name: str, config: CustomProviderConfig, api_key: str | None, *, classify: StatusClassifier | None = None
+        self,
+        name: str,
+        config: CustomProviderConfig,
+        api_key: str | None,
+        *,
+        classify: StatusClassifier | None = None,
+        mask_error: Callable[[str], str] | None = None,
     ) -> None:
         self._name: str = name
         self._config: CustomProviderConfig = config
         self._headers: dict[str, str] = protocol_headers(config, api_key)
         self._classify: StatusClassifier = classify or classifier(config.protocol)
+        self._mask_error: Callable[[str], str] | None = mask_error
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._slots: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
@@ -238,7 +245,13 @@ class CustomProvider:
     async def listed(self) -> list[str]:
         """The ids the provider's ``GET /models`` lists: one call."""
         answer: JsonObject = await get_json(
-            self._client, self._url("/models"), self._headers, self._classify, self._policy, f"{self._name}.models"
+            self._client,
+            self._url("/models"),
+            self._headers,
+            self._classify,
+            self._policy,
+            f"{self._name}.models",
+            mask_error=self._mask_error,
         )
         return listed_ids(answer)
 
@@ -259,11 +272,22 @@ class CustomProvider:
 
         async def attempt() -> ModelReply:
             return await stream_model_reply(
-                self._client, url, payload, self._headers, context, self._classify, codec, model, sink
+                self._client,
+                url,
+                payload,
+                self._headers,
+                context,
+                self._classify,
+                codec,
+                model,
+                sink,
+                mask_error=self._mask_error,
             )
 
         async with self._slots:
-            return await retry_with_reset(attempt, sink, self._policy, f"{self._name}.{self._config.protocol}")
+            return await retry_with_reset(
+                attempt, sink, self._policy, f"{self._name}.{self._config.protocol}", mask_error=self._mask_error
+            )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         model: CustomModel = self._model(request.model)

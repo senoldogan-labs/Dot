@@ -44,6 +44,7 @@ async def retry_async[T](
     *,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    mask_error: Callable[[str], str] | None = None,
 ) -> T:
     """Run ``operation`` up to ``policy.attempts`` times.
 
@@ -72,6 +73,9 @@ async def retry_async[T](
                     error_type=type(exc).__name__,
                 )
                 raise
+            text: str = str(exc)
+            if mask_error is not None:
+                text = mask_error(text)
             log.warning(
                 "retrying_after_failure",
                 label=label,
@@ -79,7 +83,7 @@ async def retry_async[T](
                 of=policy.attempts,
                 delay_s=round(delay, 2),
                 error_type=type(exc).__name__,
-                error=str(exc)[:400],
+                error=text[:400],
             )
             await sleep(delay)
     return await operation()
